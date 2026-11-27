@@ -47,7 +47,7 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 	}
 	var fundingHolds string
 	if !funding.CanReserveReward() {
-		if available <= priorAllocated {
+		if available <= priorAllocated && len(funding.Blockers) == 1 && funding.Blockers[0] == "FUNDING_HISTORY_UNVERIFIED" {
 			// A zero available balance is a recorded waiver. Keep the
 			// legacy marker so a later recharge cannot be captured.
 			fundingHolds = walletRefundLegacyRewardFunding
