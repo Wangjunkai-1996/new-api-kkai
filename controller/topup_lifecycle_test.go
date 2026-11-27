@@ -20,29 +20,13 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
-
-func TestWalletRequestHashIgnoresRefundTermsExtension(t *testing.T) {
-	quote := walletQuoteClaims{
-		UserID: 7, TenantID: 0,
-		Input:         dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "alipay", Amount: "100"},
-		ExpectedMinor: 10000, Currency: "CNY", Exponent: 2, CreditedQuota: 100000,
-		StoredAmount: 100, LegacyMoney: 100, PricingMode: "fixed",
-		CreditDisplay: dto.WalletCreditDisplay{Amount: "1", Unit: "USD"},
-		ConfigDigest:  "config", AccountRef: "epay:merchant", Environment: "live",
-	}
-	legacyHash := walletRequestHash(quote)
-	quote.RefundTerms = &dto.WalletRefundTerms{
-		Version: model.WalletRefundTermsVersion, PriceNumerator: "1", PriceDenominator: "1",
-		Currency: "CNY", CurrencyExponent: 2,
-	}
-	assert.Equal(t, legacyHash, walletRequestHash(quote))
-}
 
 func TestWalletTopUpDTORequiresReliableClosureAndExplicitAcknowledgement(t *testing.T) {
 	now := time.Now().Unix()
@@ -521,9 +505,106 @@ func TestWalletRefundTermsUseOriginalUnitAndCurrency(t *testing.T) {
 	assert.Nil(t, walletRefundTerms(&q, 0, ""))
 }
 
-func TestWalletRequestHashIgnoresOptionalRefundTerms(t *testing.T) {
-	base := walletQuoteClaims{UserID: 7, TenantID: 0, ExpectedMinor: 90000, Currency: "CNY", Exponent: 2, CreditedQuota: 1000000, PricingMode: "fixed", ConfigDigest: "digest"}
-	withTerms := base
-	withTerms.RefundTerms = &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, PriceNumerator: "9", PriceDenominator: "100", Currency: "CNY", CurrencyExponent: 2}
-	assert.Equal(t, walletRequestHash(base), walletRequestHash(withTerms))
+func TestWalletTopUpQuoteAcrossRefundRollout(t *testing.T) {
+	// The old serving slot decodes and hashes this exact field sequence.
+	type legacyQuoteClaims struct {
+		UserID        int                     `json:"user_id"`
+		TenantID      int64                   `json:"tenant_id"`
+		Input         dto.WalletQuoteRequest  `json:"input"`
+		ExpiresAt     int64                   `json:"expires_at"`
+		ExpectedMinor int64                   `json:"expected_minor"`
+		Currency      string                  `json:"currency"`
+		Exponent      int                     `json:"exponent"`
+		CreditedQuota int64                   `json:"credited_quota"`
+		StoredAmount  int64                   `json:"stored_amount"`
+		LegacyMoney   float64                 `json:"legacy_money"`
+		CreditDisplay dto.WalletCreditDisplay `json:"credit_display"`
+		PricingMode   string                  `json:"pricing_mode"`
+		ConfigDigest  string                  `json:"config_digest"`
+		AccountRef    string                  `json:"account_ref"`
+		Environment   string                  `json:"environment"`
+	}
+
+	db := walletCallbackDB(t)
+	enableWalletLegacyPayments(t)
+	t.Setenv("WALLET_PAYMENT_SECRET", strings.Repeat("c", 32))
+	t.Setenv("WALLET_REFUND_NEW_ENABLED", "false")
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
+	oldAddress, oldCallback := system_setting.ServerAddress, operation_setting.CustomCallbackAddress
+	oldMinimum, oldPrice, oldQuota := operation_setting.MinTopUp, operation_setting.Price, common.QuotaPerUnit
+	oldDisplay := operation_setting.GetGeneralSetting().QuotaDisplayType
+	t.Cleanup(func() {
+		system_setting.ServerAddress, operation_setting.CustomCallbackAddress = oldAddress, oldCallback
+		operation_setting.MinTopUp, operation_setting.Price, common.QuotaPerUnit = oldMinimum, oldPrice, oldQuota
+		operation_setting.GetGeneralSetting().QuotaDisplayType = oldDisplay
+	})
+	system_setting.ServerAddress, operation_setting.CustomCallbackAddress = "https://wallet.example.test", ""
+	operation_setting.MinTopUp, operation_setting.Price, common.QuotaPerUnit = 1, 2.5, 500000
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
+	assert.False(t, db.Migrator().HasTable(&model.WalletRefundCase{}))
+
+	for _, tc := range []struct {
+		name        string
+		user        int
+		useOldQuote bool
+	}{
+		{"old quote crosses to new create", 7, true},
+		{"new quote understood by old create and retry", 8, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, db.Create(&model.User{Id: tc.user, Username: tc.name[:3], AffCode: tc.name[:3], Group: "default"}).Error)
+			replay := func(token string) *httptest.ResponseRecorder {
+				recorder := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(recorder)
+				ctx.Set("id", tc.user)
+				body, err := common.Marshal(map[string]string{"quote_token": token, "expected_flow_revision": "0"})
+				require.NoError(t, err)
+				ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/wallet/orders", strings.NewReader(string(body)))
+				ctx.Request.Header.Set("Idempotency-Key", "wallet-rollout-test")
+				CreateWalletTopUpOrder(ctx)
+				return recorder
+			}
+			quoteCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			quoteCtx.Set("id", tc.user)
+			quoteCtx.Request = httptest.NewRequest(http.MethodPost, "/api/user/wallet/quote", nil)
+			quote, _, err := walletQuote(quoteCtx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "alipay", Amount: "10"})
+			require.NoError(t, err)
+			require.NotNil(t, quote.RefundTerms)
+			newToken, err := service.SignWalletQuote(quote)
+			require.NoError(t, err)
+			var legacy legacyQuoteClaims
+			require.NoError(t, service.VerifyWalletQuote(newToken, &legacy))
+			oldToken, err := service.SignWalletQuote(legacy)
+			require.NoError(t, err)
+			legacy.ExpiresAt = 0
+			legacyHash := walletHash(legacy)
+			require.Equal(t, legacyHash, walletRequestHash(*quote))
+
+			createToken, retryToken := newToken, oldToken
+			if tc.useOldQuote {
+				createToken, retryToken = oldToken, newToken
+			}
+			created := replay(createToken)
+			require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+			scope := model.WalletTopUpScope{UserID: tc.user}
+			order, err := model.FindWalletTopUpByRequestKey(scope, walletHash("wallet-rollout-test"))
+			require.NoError(t, err)
+			assert.Equal(t, legacyHash, order.RequestHash)
+			assert.Equal(t, quote.ExpectedMinor, order.PaidMinor)
+			assert.Equal(t, quote.CreditedQuota, order.CreditedQuota)
+			var snapshot walletQuoteClaims
+			require.NoError(t, common.UnmarshalJsonStr(order.PricingSnapshot, &snapshot))
+			if tc.useOldQuote {
+				assert.Nil(t, snapshot.RefundTerms)
+			} else {
+				assert.Equal(t, quote.RefundTerms, snapshot.RefundTerms)
+			}
+			retried := replay(retryToken)
+			require.Equal(t, http.StatusOK, retried.Code, retried.Body.String())
+			assert.Contains(t, retried.Body.String(), order.TradeNo)
+			var count int64
+			require.NoError(t, db.Model(&model.TopUp{}).Where("user_id = ?", tc.user).Count(&count).Error)
+			assert.EqualValues(t, 1, count)
+		})
+	}
 }

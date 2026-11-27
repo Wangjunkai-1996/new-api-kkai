@@ -144,13 +144,16 @@ func CreditWalletGift(userID int, quota int64, kind, sourceKey string) error {
 	return err
 }
 func creditWalletGiftTx(tx *gorm.DB, userID int, quota int64, kind, sourceKey string) error {
-	if quota <= 0 {
+	if quota < 0 {
 		return ErrWalletRefundFunding
+	}
+	var user User
+	if quota == 0 {
+		return tx.Select("id").First(&user, userID).Error
 	}
 	if !WalletRefundTrackingEnabled() {
 		return increaseUserQuotaWithDB(tx, userID, quota)
 	}
-	var user User
 	if err := lockForUpdate(tx).Select("id", "quota").First(&user, userID).Error; err != nil {
 		return err
 	}
