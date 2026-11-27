@@ -2,6 +2,7 @@ package kkaimigrate
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/model"
@@ -42,6 +43,22 @@ func PlanWalletRefundExpansion(db *gorm.DB) (string, error) {
 	}
 	return state, nil
 }
+
+// CheckWalletRefundSchema verifies the installed expansion without running DDL.
+func CheckWalletRefundSchema(ctx context.Context, db *gorm.DB) error {
+	if ctx == nil || db == nil {
+		return ErrSchemaNotReady
+	}
+	state, err := PlanWalletRefundExpansion(db.WithContext(ctx))
+	if err != nil {
+		return err
+	}
+	if state != "ready" {
+		return fmt.Errorf("%w: %s expansion is %s", ErrSchemaNotReady, WalletRefundExpansion, state)
+	}
+	return nil
+}
+
 func WalletRefundPlanChecksum(db *gorm.DB) (string, error) {
 	steps, err := walletRefundSchemaSteps(db)
 	if err != nil {

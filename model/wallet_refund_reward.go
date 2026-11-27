@@ -47,11 +47,10 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 	}
 	var fundingHolds string
 	if !funding.CanReserveReward() {
-		if available <= priorAllocated && len(funding.Blockers) == 1 && funding.Blockers[0] == "FUNDING_HISTORY_UNVERIFIED" {
-			// A zero available balance is a recorded waiver. Keep the
-			// legacy marker so a later recharge cannot be captured.
-			fundingHolds = walletRefundLegacyRewardFunding
-		} else {
+		fundingHolds = walletRefundLegacyRewardFunding
+		// A zero available balance has no funding lots to reserve. The
+		// saved hold records the waiver even if the user later recharges.
+		if available > priorAllocated {
 			if !WalletRefundTrackingEnabled() {
 				return nil, nil, ErrWalletRefundFunding
 			}
@@ -76,7 +75,6 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 			if inFlight {
 				return nil, nil, ErrWalletRefundFunding
 			}
-			fundingHolds = walletRefundLegacyRewardFunding
 		}
 	}
 	query := tx

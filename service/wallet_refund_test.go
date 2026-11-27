@@ -120,6 +120,80 @@ func (f refundTestWallet) prepare(t *testing.T) string {
 	return id
 }
 
+func TestWalletRefundWaitsForAmbiguousTaskBilling(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     model.TaskStatus
+		finalQuota int64
+		cash       string
+	}{
+		{"late success", model.TaskStatusSuccess, 475, "37500"},
+		{"late failure", model.TaskStatusFailure, 600, "50000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRefundTestWallet(t, 400, 0)
+			ctx := t.Context()
+			require.NoError(t, f.db.AutoMigrate(&model.Task{}))
+			task := model.Task{TaskID: "tracked-task", UserId: f.scope.UserID, Status: model.TaskStatusNotStart, PrivateData: model.TaskPrivateData{BillingState: model.TaskBillingStatePending}}
+			require.NoError(t, f.db.Create(&task).Error)
+			_, err := model.ReserveTaskBilling(ctx, task.ID, model.TaskBillingReservationRequest{Source: model.TaskBillingSourceWallet, Quota: 100})
+			require.NoError(t, err)
+			_, claimed, err := model.ClaimTaskSubmission(ctx, task.ID, nil)
+			require.NoError(t, err)
+			require.True(t, claimed)
+
+			recovery := TaskBillingRecoveryHandler{}
+			payload, err := common.Marshal(TaskBillingRecoveryPayload{TaskID: task.ID})
+			require.NoError(t, err)
+			require.NoError(t, recovery.Handle(ctx, model.KKAIOutboxEvent{Payload: string(payload)}))
+			require.NoError(t, f.db.First(&task, task.ID).Error)
+			assert.EqualValues(t, model.TaskStatusUnknown, task.Status)
+			assert.Equal(t, model.TaskBillingStateCompleted, task.PrivateData.BillingState)
+			assert.EqualValues(t, 500, f.quota(t))
+			q, err := WalletAdminRefundQuote(ctx, f.scope)
+			require.NoError(t, err)
+			assert.False(t, q.Confirmable)
+			assert.Contains(t, q.Blockers, RefundBlocker{Code: "BILLING_IN_FLIGHT"})
+
+			payload, err = common.Marshal(TaskBillingRecoveryPayload{
+				TaskID: task.ID, Acceptance: &TaskBillingRecoveryAcceptanceReceipt{
+					UpstreamTaskID: "accepted-task", Status: tc.status, TargetQuota: 125,
+				},
+			})
+			require.NoError(t, err)
+			for range 2 {
+				require.NoError(t, recovery.Handle(ctx, model.KKAIOutboxEvent{Payload: string(payload)}))
+			}
+			assert.Equal(t, tc.finalQuota, f.quota(t))
+			q, err = WalletAdminRefundQuote(ctx, f.scope)
+			require.NoError(t, err)
+			require.True(t, q.Confirmable, "%v", q.Blockers)
+			require.Len(t, q.CashTotals, 1)
+			assert.Equal(t, tc.cash, q.CashTotals[0].AmountMinor)
+		})
+	}
+}
+
+func TestWalletRefundUnsubmittedTaskHasNoReservationToSettle(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	require.NoError(t, f.db.AutoMigrate(&model.Task{}))
+	task := model.Task{
+		TaskID: "unsubmitted-task", UserId: f.scope.UserID, Status: model.TaskStatusNotStart,
+		PrivateData: model.TaskPrivateData{BillingState: model.TaskBillingStatePending, BillingSource: model.TaskBillingSourceWallet},
+	}
+	require.NoError(t, f.db.Create(&task).Error)
+	payload, err := common.Marshal(TaskBillingRecoveryPayload{TaskID: task.ID})
+	require.NoError(t, err)
+	require.NoError(t, (TaskBillingRecoveryHandler{}).Handle(t.Context(), model.KKAIOutboxEvent{Payload: string(payload)}))
+	require.NoError(t, f.db.First(&task, task.ID).Error)
+	assert.EqualValues(t, model.TaskStatusFailure, task.Status)
+	assert.Equal(t, model.TaskBillingStateCompleted, task.PrivateData.BillingState)
+	assert.EqualValues(t, 600, f.quota(t))
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	assert.True(t, q.Confirmable, "%v", q.Blockers)
+}
+
 func TestWalletRefundSettlementPreservesNewDeposits(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 10)
 	id := f.prepare(t)

@@ -24,6 +24,8 @@ func TestWalletRefundSchemaCaptureAndCheck(t *testing.T) {
 	state, err := PlanWalletRefundExpansion(db)
 	require.NoError(t, err)
 	require.Equal(t, "pristine", state)
+	require.ErrorIs(t, CheckWalletRefundSchema(t.Context(), db), ErrSchemaNotReady)
+	require.False(t, db.Migrator().HasTable(&model.WalletRefundCase{}))
 	require.ErrorIs(t, ApplyWalletRefundExpansion(t.Context(), db, Options{}), ErrUnsafeMigration)
 	digest, err := WalletRefundPlanChecksum(db)
 	require.NoError(t, err)
@@ -32,10 +34,15 @@ func TestWalletRefundSchemaCaptureAndCheck(t *testing.T) {
 	state, err = PlanWalletRefundExpansion(db)
 	require.NoError(t, err)
 	require.Equal(t, "ready", state)
+	require.NoError(t, CheckWalletRefundSchema(t.Context(), db))
 	require.NoError(t, db.Exec("DROP TRIGGER kkai_wallet_refund_quota_change_v1").Error)
 	state, err = PlanWalletRefundExpansion(db)
 	require.NoError(t, err)
 	assert.Equal(t, "partial", state)
+	require.ErrorIs(t, CheckWalletRefundSchema(t.Context(), db), ErrSchemaNotReady)
+	require.NoError(t, model.InstallWalletRefundTrigger(db))
+	require.NoError(t, db.Migrator().DropIndex(&model.WalletRefundEvidence{}, "idx_wallet_refund_evidences_event_key"))
+	require.ErrorIs(t, CheckWalletRefundSchema(t.Context(), db), ErrSchemaNotReady)
 }
 
 func TestWalletRefundSchemaPostgresRuntimeRoles(t *testing.T) {
@@ -86,6 +93,7 @@ func TestWalletRefundSchemaPostgresRuntimeRoles(t *testing.T) {
 	state, err = PlanWalletRefundExpansion(connections[standby])
 	require.NoError(t, err)
 	require.Equal(t, "ready", state)
+	require.NoError(t, CheckWalletRefundSchema(t.Context(), connections[standby]))
 	db := connections[writer]
 	require.NoError(t, db.Exec("INSERT INTO users(id, quota) VALUES (1, 500)").Error)
 	require.NoError(t, db.Create(&model.WalletRefundFundingAccount{UserID: 1, Version: 1, Ready: true}).Error)

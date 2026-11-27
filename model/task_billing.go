@@ -737,6 +737,11 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 		if task.PrivateData.BillingState == TaskBillingStateRefunded || task.PrivateData.BillingState == TaskBillingStateCompleted {
 			return nil
 		}
+		// A late acceptance may have arrived since recovery read an unknown
+		// task. Continue from that accepted state on the next recovery pass.
+		if task.PrivateData.BillingState == TaskBillingStateAccepted && task.Status != TaskStatusSuccess {
+			return ErrTaskAccountingNotReady
+		}
 		if task.Status == TaskStatusSuccess && task.PrivateData.TargetQuota != nil {
 			return ErrTaskAccountingNotReady
 		}
@@ -749,7 +754,9 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 				return ErrTaskAccountingNotReady
 			}
 		}
-		if task.PrivateData.BillingSource == TaskBillingSourceWallet && task.PrivateData.MembershipBillingRequestID == "" {
+		// An unknown submission can still acquire a late receipt. Preserve its
+		// wallet reservation so the eventual charge or release remains possible.
+		if task.Status == TaskStatusSuccess && task.PrivateData.BillingSource == TaskBillingSourceWallet && task.PrivateData.MembershipBillingRequestID == "" {
 			if _, err := SetWalletRefundUsageTx(tx, task.UserId, fmt.Sprintf("task:%d", task.ID), int64(task.Quota), "settle"); err != nil {
 				return err
 			}

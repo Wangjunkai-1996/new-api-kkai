@@ -342,6 +342,11 @@ func InitResources() error {
 			return fmt.Errorf("membership enabled without its verified schema: %w", err)
 		}
 	}
+	if model.WalletRefundTrackingEnabled() || service.WalletRefundNewEnabled() {
+		if err = kkaimigrate.CheckWalletRefundSchema(context.Background(), model.DB); err != nil {
+			return fmt.Errorf("wallet refund enabled without its verified schema: %w", err)
+		}
+	}
 	if !common.CanRunRuntimeAutoMigrate() {
 		if err = model.LoadLegacyAccessTokenRetireAt(); err != nil {
 			return fmt.Errorf("load legacy access token deadline: %w", err)

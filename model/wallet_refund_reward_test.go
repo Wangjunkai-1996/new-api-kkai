@@ -118,6 +118,7 @@ func TestWalletRefundRewardWaivesWhenEmptyWalletNeedsReconciliation(t *testing.T
 	const userID = 201
 	require.NoError(t, db.Create(&User{Id: userID, Username: "empty-inviter", AffCode: "empty-inviter"}).Error)
 	require.NoError(t, db.Create(&WalletRefundFundingAccount{UserID: userID, Ready: true}).Error)
+	require.NoError(t, db.Create(&WalletRefundFundingChange{UserID: userID, BeforeQuota: 10, AfterQuota: 0}).Error)
 	require.NoError(t, db.Create(&KKAIInternalBalanceAdjustment{OperationID: "original", UserID: userID, Delta: 50, Reason: KKAIBalanceAdjustmentReasonCredit}).Error)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		quote, err := QuoteWalletRefundRewardTx(tx, userID, "original", 50, 0)

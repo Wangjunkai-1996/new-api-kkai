@@ -1379,6 +1379,7 @@ func TestTaskBillingRecoveryDefersAcceptedUnknownWithUpstreamID(t *testing.T) {
 	claimedTask.PrivateData.BillingState = model.TaskBillingStateAccepted
 	claimedTask.PrivateData.UpstreamTaskID = "upstream-recoverable"
 	require.NoError(t, claimedTask.Update())
+	require.ErrorIs(t, model.CompleteTaskBillingRecovery(t.Context(), task.ID), model.ErrTaskAccountingNotReady)
 
 	payload, err := common.Marshal(TaskBillingRecoveryPayload{TaskID: task.ID})
 	require.NoError(t, err)
