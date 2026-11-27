@@ -77,6 +77,13 @@ export const TopupRebatePolicySummary = (props: {
               )}
             </p>
           )}
+          {showOrderRules && (
+            <p>
+              {t(
+                'When a referred payment is refunded, its rebate is reversed up to the available wallet balance. Any shortfall is waived permanently.'
+              )}
+            </p>
+          )}
           {props.signupRewardEnabled && (
             <p className='mt-1'>
               {t(

@@ -85,7 +85,18 @@ type WalletQuoteRequest struct {
 	WaffoPayMethodType string `json:"waffo_pay_method_type,omitempty"`
 	WaffoPayMethodName string `json:"waffo_pay_method_name,omitempty"`
 }
+
+// WalletRefundTerms records the price per raw wallet quota in the original
+// currency's minor units. Amounts are rational integers to avoid rounding each use.
+type WalletRefundTerms struct {
+	Version          string `json:"version"`
+	PriceNumerator   string `json:"price_numerator"`
+	PriceDenominator string `json:"price_denominator"`
+	Currency         string `json:"currency"`
+	CurrencyExponent int    `json:"currency_exponent"`
+}
 type WalletQuote struct {
+	RefundTerms       *WalletRefundTerms  `json:"refund_terms,omitempty"`
 	QuoteToken        string              `json:"quote_token"`
 	ExpiresAt         int64               `json:"expires_at"`
 	ExpectedPayment   *WalletMoney        `json:"expected_payment"`

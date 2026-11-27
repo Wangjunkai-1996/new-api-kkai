@@ -315,6 +315,15 @@ export async function quoteWalletPayment(
       payment_method: true,
     })
     .extend({
+      refund_terms: z
+        .object({
+          version: z.string().min(1),
+          price_numerator: z.string().regex(/^\d+$/),
+          price_denominator: z.string().regex(/^[1-9]\d*$/),
+          currency: z.string().regex(/^[A-Z]{3}$/),
+          currency_exponent: z.number().int().min(0).max(6),
+        })
+        .nullish(),
       quote_token: z.string().min(1),
       expires_at: z.number(),
       server_time: z.number(),

@@ -34,6 +34,10 @@ func CheckVideoWebhookSchema(db *gorm.DB) error {
 // ApplyVideoWebhookExpansion only creates new tables. A pre-existing table
 // must match the expected contract before any DDL is issued.
 func ApplyVideoWebhookExpansion(ctx context.Context, db *gorm.DB, options Options) error {
+	return applyOptionalTables(ctx, db, options, videoWebhookSchemaSteps(), nil)
+}
+
+func applyOptionalTables(ctx context.Context, db *gorm.DB, options Options, steps []tenantOnlineStep, finalize func(*gorm.DB) error) error {
 	if ctx == nil || db == nil {
 		return ErrSchemaNotReady
 	}
@@ -46,7 +50,7 @@ func ApplyVideoWebhookExpansion(ctx context.Context, db *gorm.DB, options Option
 	}
 	return withMigrationLock(ctx, db, dialect, func(locked *gorm.DB) error {
 		var missing []tenantOnlineStep
-		for _, step := range videoWebhookSchemaSteps() {
+		for _, step := range steps {
 			if !locked.Migrator().HasTable(step.model) {
 				missing = append(missing, step)
 			} else if err := step.validate(locked); err != nil {
@@ -61,7 +65,7 @@ func ApplyVideoWebhookExpansion(ctx context.Context, db *gorm.DB, options Option
 				return err
 			}
 		}
-		if len(missing) == 0 {
+		if len(missing) == 0 && finalize == nil {
 			return nil
 		}
 		create := func(tx *gorm.DB) error {
@@ -82,6 +86,14 @@ func ApplyVideoWebhookExpansion(ctx context.Context, db *gorm.DB, options Option
 					return err
 				}
 			}
+			if finalize != nil {
+				if options.AuthorizeMutation != nil {
+					if err := options.AuthorizeMutation(ctx, tx); err != nil {
+						return err
+					}
+				}
+				return finalize(tx)
+			}
 			return nil
 		}
 		if dialect == DialectMySQL {
@@ -94,11 +106,15 @@ func ApplyVideoWebhookExpansion(ctx context.Context, db *gorm.DB, options Option
 // PlanVideoWebhookExpansion reports existing tables only after validating
 // their shape. It does not provision or repair tables.
 func PlanVideoWebhookExpansion(db *gorm.DB) (string, error) {
+	return planOptionalTables(db, videoWebhookSchemaSteps())
+}
+
+func planOptionalTables(db *gorm.DB, steps []tenantOnlineStep) (string, error) {
 	if db == nil {
 		return "", ErrSchemaNotReady
 	}
 	present := 0
-	for _, step := range videoWebhookSchemaSteps() {
+	for _, step := range steps {
 		if !db.Migrator().HasTable(step.model) {
 			continue
 		}
@@ -110,15 +126,19 @@ func PlanVideoWebhookExpansion(db *gorm.DB) (string, error) {
 	if present == 0 {
 		return "pristine", nil
 	}
-	if present == len(videoWebhookSchemaSteps()) {
+	if present == len(steps) {
 		return "ready", nil
 	}
 	return "partial", nil
 }
 
 func VideoWebhookPlanChecksum(db *gorm.DB) (string, error) {
-	spec := VideoWebhookExpansion + "\n" + db.Dialector.Name()
-	for _, step := range videoWebhookSchemaSteps() {
+	return optionalTablesChecksum(db, VideoWebhookExpansion, videoWebhookSchemaSteps())
+}
+
+func optionalTablesChecksum(db *gorm.DB, expansion string, steps []tenantOnlineStep) (string, error) {
+	spec := expansion + "\n" + db.Dialector.Name()
+	for _, step := range steps {
 		stmt := &gorm.Statement{DB: db}
 		if err := stmt.Parse(step.model); err != nil {
 			return "", err

@@ -239,6 +239,10 @@ func completeLockedTopUpTx(tx *gorm.DB, topUp *TopUp, input FinalizeTopUpInput, 
 		return nil, ErrTopUpQuotaInvalid
 	}
 
+	if err := walletRefundRecordTopUpTx(tx, topUp, completion.QuotaDelta, user.Quota); err != nil {
+		return nil, err
+	}
+
 	if topUp.TenantID > 0 {
 		fee, err := decimalCeilInt64(decimal.NewFromInt(topUp.PaidMinor).Mul(decimal.RequireFromString(ResellerPaymentFeeRate)))
 		if err != nil {

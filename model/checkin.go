@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 	"time"
 
@@ -83,7 +84,7 @@ func UserCheckin(userId int) (*Checkin, error) {
 	}
 
 	// 根据数据库类型选择不同的策略
-	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) && !WalletRefundTrackingEnabled() {
 		// SQLite 不支持嵌套事务，使用顺序操作 + 手动回滚
 		return userCheckinWithoutTransaction(checkin, userId, quotaAwarded)
 	}
@@ -102,7 +103,7 @@ func userCheckinWithTransaction(checkin *Checkin, userId int, quotaAwarded int) 
 		}
 
 		// 步骤2: 在事务中增加用户额度
-		if err := increaseUserQuotaWithDB(tx, userId, int64(quotaAwarded)); err != nil {
+		if err := creditWalletGiftTx(tx, userId, int64(quotaAwarded), "checkin", fmt.Sprint(checkin.Id)); err != nil {
 			return errors.New("签到失败：更新额度出错")
 		}
 

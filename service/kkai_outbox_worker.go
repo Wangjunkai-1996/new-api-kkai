@@ -24,6 +24,7 @@ type kkaiOutboxRuntimeHandlers struct {
 	taskAccounting             KKAIOutboxHandler
 	riskActionCommitted        KKAIOutboxHandler
 	topUpCompleted             KKAIOutboxHandler
+	walletRefund               KKAIOutboxHandler
 	invoiceNotification        KKAIOutboxHandler
 	shop                       KKAIOutboxHandler
 }
@@ -78,6 +79,7 @@ func newKKAIOutboxRuntimeWorker(
 			name: "webhook",
 			handlers: []topicHandler{
 				{topic: model.KKAIOutboxTopicTopUpCompleted, handler: handlers.topUpCompleted},
+				{topic: walletRefundTopic, handler: handlers.walletRefund},
 				{topic: InvoiceNotificationTopic, handler: handlers.invoiceNotification},
 				{topic: model.ShopTopicReceipt, handler: handlers.shop},
 				{topic: model.ShopTopicFulfillment, handler: handlers.shop},

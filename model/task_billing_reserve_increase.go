@@ -42,7 +42,7 @@ func IncreaseTaskBillingReservation(ctx context.Context, taskID int64, targetQuo
 		delta := targetQuota - task.Quota
 		switch task.PrivateData.BillingSource {
 		case TaskBillingSourceWallet:
-			if err := reserveTaskWallet(tx, task.UserId, delta); err != nil {
+			if err := reserveRefundTrackedTask(tx, task, int64(targetQuota), delta, "adjust"); err != nil {
 				return err
 			}
 		case TaskBillingSourceSubscription:

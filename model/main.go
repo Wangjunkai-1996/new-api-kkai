@@ -293,6 +293,12 @@ func migrateDB() error {
 	if err != nil {
 		return err
 	}
+	if err := DB.AutoMigrate(WalletRefundSchemaModels()...); err != nil {
+		return err
+	}
+	if err := InstallWalletRefundTrigger(DB); err != nil {
+		return err
+	}
 	if err := InitializeTenantUserIdentities(); err != nil {
 		return err
 	}

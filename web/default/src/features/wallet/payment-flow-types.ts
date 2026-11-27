@@ -120,6 +120,13 @@ export interface PaymentQuoteRequest {
   waffo_pay_method_name?: string
 }
 export interface PaymentQuote extends PaymentPricing {
+  refund_terms?: {
+    version: string
+    price_numerator: string
+    price_denominator: string
+    currency: string
+    currency_exponent: number
+  } | null
   quote_token: string
   expires_at: number
   payment_provider: string

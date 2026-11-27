@@ -61,7 +61,10 @@ MAINTENANCE_PROFILES = {
         Path(__file__).with_name("rc49-expansion-contract.json").read_text())),
     "video-media-metadata-v1": ("video-media-metadata-preparation", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
+    "wallet-refund-v1": ("application", json.loads(
+        Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
 }
+ONLINE_PROTOCOLS = {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1", "wallet-refund-v1"}
 REQUIRED_CAPABILITIES = {
     "dashboard_jwt", "scoped_access_tokens", "task_plugins", "studio_media_urls",
 }
@@ -103,7 +106,7 @@ def release_plan(metadata_path, planned_infra_sha, planned_protocol):
     if planned_protocol not in MAINTENANCE_PROFILES:
         raise ValueError("unsupported planned maintenance protocol")
     purpose, expected_schema = MAINTENANCE_PROFILES[planned_protocol]
-    online = planned_protocol in {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1"}
+    online = planned_protocol in ONLINE_PROTOCOLS
     build_profile = "bridge" if planned_protocol == "tenant-online-v1" else "feature"
     release_purpose = purpose if online else "maintenance-preparation"
     if metadata_path.is_symlink() or not metadata_path.is_file():
@@ -116,7 +119,7 @@ def release_plan(metadata_path, planned_infra_sha, planned_protocol):
     ):
         raise ValueError("release version and source do not match")
     tag = f"kkai-newapi-manual:{version}"
-    if (metadata.get("release_purpose") != release_purpose
+    if (metadata.get("release_purpose", "application") != release_purpose
             or metadata.get("schema_contract") != build_profile
             or metadata.get("frontend_mode") != "external"
             or metadata.get("platform") != "linux/amd64"
@@ -147,6 +150,7 @@ def release_plan(metadata_path, planned_infra_sha, planned_protocol):
     expected_api_contracts = {
         "rc49-expansion-v1": [2, 3],
         "video-media-metadata-v1": [3, 4],
+        "wallet-refund-v1": [3, 4],
     }.get(planned_protocol, [2])
     if (console != metadata.get("console_contract") or console.get("format_version") != 1
             or console.get("api_contracts") != expected_api_contracts
@@ -221,7 +225,7 @@ def main():
     parser.add_argument("--planned-deployment-protocol", required=True)
     args = parser.parse_args()
     metadata_path = args.metadata.absolute()
-    online = args.planned_deployment_protocol in {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1"}
+    online = args.planned_deployment_protocol in ONLINE_PROTOCOLS
     plan_path = metadata_path.with_suffix(".online.json" if online else ".maintenance.json")
     if args.action == "create" and (plan_path.exists() or plan_path.is_symlink()):
         raise ValueError("maintenance plan already exists; verify or reuse it, never overwrite")
@@ -236,6 +240,7 @@ def main():
         "rc49-expansion-v1": "RC49_ONLINE",
         "tenant-online-v1": "TENANT_ONLINE",
         "video-media-metadata-v1": "VIDEO_MEDIA_METADATA",
+        "wallet-refund-v1": "WALLET_REFUND",
     }.get(args.planned_deployment_protocol, "MAINTENANCE")
     print(f"{prefix}_RELEASE_PLAN={plan_path}")
     print(f"{prefix}_RELEASE_PLAN_SHA256={digest_file(plan_path)}")

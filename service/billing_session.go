@@ -69,6 +69,11 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
+		if wallet, ok := s.funding.(*WalletFunding); ok && wallet.tracked {
+			if err := wallet.Settle(0); err != nil {
+				return err
+			}
+		}
 		s.settled = true
 		return nil
 	}
@@ -170,6 +175,9 @@ func (s *BillingSession) needsRefundLocked() bool {
 	if s.settled || s.refunded || s.fundingSettled {
 		// fundingSettled 时资金来源已提交结算，不能再退预扣费
 		return false
+	}
+	if wallet, ok := s.funding.(*WalletFunding); ok && wallet.tracked {
+		return true
 	}
 	if s.tokenConsumed > 0 {
 		return true
@@ -451,6 +459,14 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) error {
 	switch funding := s.funding.(type) {
 	case *WalletFunding:
+		if funding.tracked && !requireAvailableQuota {
+			_, err := model.SetWalletRefundRelayUsage(funding.userId, funding.requestID, int64(funding.consumed)+int64(delta), "reserve", true)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+			}
+			funding.consumed += delta
+			return nil
+		}
 		if requireAvailableQuota {
 			// Image quantities and task retry prices are known before
 			// submission. Reserve atomically instead of admitting wallet debt.
@@ -490,6 +506,15 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 func (s *BillingSession) rollbackFundingReserve(delta int) {
 	switch funding := s.funding.(type) {
 	case *WalletFunding:
+		if funding.tracked {
+			_, err := model.SetWalletRefundUsage(funding.userId, funding.requestID, int64(funding.consumed-delta), "reserve")
+			if err != nil {
+				common.SysError("wallet source reservation rollback failed: " + err.Error())
+				return
+			}
+			funding.consumed -= delta
+			return
+		}
 		if err := model.IncreaseUserQuota(funding.userId, int64(delta), false); err != nil {
 			common.SysLog(common.LogText("error rolling back wallet funding reserve: %s", err.Error()))
 		} else {
@@ -604,7 +629,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 
 		session := &BillingSession{
 			relayInfo: relayInfo,
-			funding:   &WalletFunding{userId: relayInfo.UserId},
+			funding:   &WalletFunding{userId: relayInfo.UserId, requestID: relayInfo.RequestId},
 			lang:      i18n.StatedLang(c),
 		}
 		if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {

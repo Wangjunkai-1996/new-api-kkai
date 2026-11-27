@@ -45,6 +45,7 @@ func TestStatus(c *gin.Context) {
 
 func GetStatus(c *gin.Context) {
 
+	refundAvailable := model.DB != nil && (model.WalletRefundTrackingEnabled() || os.Getenv("WALLET_REFUND_INVITATIONS_URL") != "") && model.DB.Migrator().HasTable(&model.WalletRefundCase{})
 	cs := console_setting.GetConsoleSetting()
 	passkeySetting := system_setting.PasskeySettingsSnapshot()
 	common.OptionMapRWMutex.RLock()
@@ -73,6 +74,7 @@ func GetStatus(c *gin.Context) {
 		"credit_epoch":                creditEpoch,
 		"version":                     common.Version,
 		"frontend_mode":               frontendMode,
+		"wallet_refund_available":     refundAvailable,
 		"start_time":                  common.StartTime,
 		"email_verification":          common.EmailVerificationEnabled,
 		"github_oauth":                common.GitHubOAuthEnabled,

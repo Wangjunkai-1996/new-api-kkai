@@ -101,7 +101,17 @@ func ReserveImageGenerationBillingTx(tx *gorm.DB, generationID int64, source str
 	}
 	switch source {
 	case TaskBillingSourceWallet:
-		if err := reserveImageWallet(tx, generation.UserID, effectiveQuota); err != nil {
+		tracked, err := SetWalletRefundUsageTx(tx, generation.UserID, "image:"+strconv.FormatInt(generation.ID, 10), int64(effectiveQuota), "reserve")
+		if errors.Is(err, ErrTaskBillingInsufficientWallet) {
+			return nil, ErrImageBillingInsufficientWallet
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !tracked {
+			err = reserveImageWallet(tx, generation.UserID, effectiveQuota)
+		}
+		if err != nil {
 			return nil, err
 		}
 	case TaskBillingSourceSubscription:
@@ -278,7 +288,7 @@ func SettleImageGenerationBillingTx(tx *gorm.DB, generationID int64, targetQuota
 		if accounting.AssessedQuota != 0 {
 			return nil, ErrImageBillingStateConflict
 		}
-		if err := adjustImageFunding(tx, generation, targetQuota-generation.ReservedQuota); err != nil {
+		if err := adjustImageFunding(tx, generation, targetQuota-generation.ReservedQuota, "settle"); err != nil {
 			return nil, err
 		}
 	}
@@ -384,8 +394,8 @@ func RefundImageGenerationBillingTx(tx *gorm.DB, generationID int64, expectedSta
 			return nil, err
 		}
 		mutation.MembershipRecord = record
-	} else if generation.BillingState != ImageGenerationBillingStatePending && generation.ReservedQuota > 0 {
-		if err := adjustImageFunding(tx, generation, -generation.ReservedQuota); err != nil {
+	} else if generation.BillingState != ImageGenerationBillingStatePending && (generation.ReservedQuota > 0 || generation.BillingSource == TaskBillingSourceWallet) {
+		if err := adjustImageFunding(tx, generation, -generation.ReservedQuota, "release"); err != nil {
 			return nil, err
 		}
 	}
@@ -492,7 +502,16 @@ func reserveImageSubscription(
 	return 0, 0, 0, ErrImageBillingInsufficientSubscription
 }
 
-func adjustImageFunding(tx *gorm.DB, generation *KKAIImageGeneration, delta int) error {
+func adjustImageFunding(tx *gorm.DB, generation *KKAIImageGeneration, delta int, decision string) error {
+	if generation.BillingSource == TaskBillingSourceWallet {
+		tracked, err := SetWalletRefundUsageTx(tx, generation.UserID, "image:"+strconv.FormatInt(generation.ID, 10), int64(generation.ReservedQuota+delta), decision)
+		if errors.Is(err, ErrTaskBillingInsufficientWallet) {
+			return ErrImageBillingInsufficientWallet
+		}
+		if err != nil || tracked {
+			return err
+		}
+	}
 	if delta == 0 {
 		return nil
 	}

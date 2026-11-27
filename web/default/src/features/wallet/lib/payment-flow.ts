@@ -118,6 +118,7 @@ export function hasSamePaymentTerms(
 ): boolean {
   return (
     JSON.stringify([
+      previous.refund_terms ?? null,
       previous.expected_payment,
       previous.payable_payment,
       previous.credited_quota,
@@ -128,6 +129,7 @@ export function hasSamePaymentTerms(
       previous.pricing_notice_code,
     ]) ===
     JSON.stringify([
+      next.refund_terms ?? null,
       next.expected_payment,
       next.payable_payment,
       next.credited_quota,

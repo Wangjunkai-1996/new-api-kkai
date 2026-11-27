@@ -1,0 +1,153 @@
+package model
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func TestWalletRefundCashMinor(t *testing.T) {
+	for _, tc := range []struct{ paid, used, n, d, occupied, want int64 }{{900, 400, 1, 1, 0, 500}, {900, 950, 1, 1, 0, 0}, {100, 25, 1, 2, 0, 87}, {100, 0, 1, 1, 40, 60}, {math.MaxInt64, math.MaxInt64 - 1, math.MaxInt64, math.MaxInt64, 0, 1}} {
+		got, err := WalletRefundCashMinor(tc.paid, tc.used, tc.n, tc.d, tc.occupied)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got)
+	}
+	_, err := WalletRefundCashMinor(10, 0, 1, 0, 0)
+	require.ErrorIs(t, err, ErrWalletRefundFunding)
+}
+func TestWalletRefundFundingTracksReservationsAndUnclassifiedOffsets(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	db := setupTopUpFinalizeTestDB(t)
+	require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
+	require.NoError(t, InstallWalletRefundTrigger(db))
+	user := User{Id: 901, Username: "funding", AffCode: "funding", Quota: 100}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&WalletRefundFundingAccount{UserID: user.Id, Ready: true}).Error)
+	a := WalletRefundFundingLot{UserID: user.Id, SourceKind: "topup", SourceKey: "11", TopUpID: 11, CompletedAt: 5, TotalQuota: 30, AvailableQuota: 30, PriceNumerator: 1, PriceDenominator: 1, TermsVersion: WalletRefundTermsVersion}
+	b := a
+	b.SourceKey = "12"
+	b.TopUpID = 12
+	b.CompletedAt = 6
+	b.TotalQuota, b.AvailableQuota = 70, 70
+	require.NoError(t, db.Create(&a).Error)
+	require.NoError(t, db.Create(&b).Error)
+	for _, input := range []struct {
+		amt int64
+		op  string
+	}{{0, "reserve"}, {45, "reserve"}, {50, "adjust"}, {35, "settle"}, {35, "settle"}} {
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+			tracked, err := SetWalletRefundUsageTx(tx, user.Id, "req:1", input.amt, input.op)
+			require.True(t, tracked)
+			return err
+		}))
+		q, err := WalletRefundFundingQuoteTx(db, user.Id, false)
+		require.NoError(t, err)
+		if input.op == "reserve" || input.op == "adjust" {
+			assert.Contains(t, q.Blockers, "BILLING_IN_FLIGHT")
+		} else {
+			assert.Empty(t, q.Blockers)
+			assert.EqualValues(t, 65, q.Quota)
+			assert.EqualValues(t, 30, q.Lots[0].ConsumedQuota)
+			assert.EqualValues(t, 5, q.Lots[1].ConsumedQuota)
+		}
+	}
+	simulated := errors.New("simulated confirmation abort")
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := HoldWalletRefundFundsTx(tx, user.Id, "case:1", b.ID, 65); err != nil {
+			return err
+		}
+		return simulated
+	})
+	require.ErrorIs(t, err, simulated)
+	for i := 0; i < 2; i++ {
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return HoldWalletRefundFundsTx(tx, user.Id, "case:1", b.ID, 65) }))
+	}
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return FinishWalletRefundFundsTx(tx, user.Id, "case:1", false) }))
+	q, err := WalletRefundFundingQuoteTx(db, user.Id, false)
+	require.NoError(t, err)
+	assert.Empty(t, q.Blockers)
+	assert.EqualValues(t, 65, q.Quota)
+	// Simulates a historical/admin writer bypassing the ordinary wallet adapter.
+	for _, v := range []int64{63, 65} {
+		require.NoError(t, db.Model(&User{}).Where("id = ?", user.Id).UpdateColumn("quota", v).Error)
+	}
+	q, err = WalletRefundFundingQuoteTx(db, user.Id, false)
+	require.NoError(t, err)
+	assert.Contains(t, q.Blockers, "FUNDING_CHANGE_UNCLASSIFIED")
+}
+func TestWalletRefundOpeningRejectsTamperedPrice(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	db := setupWalletFundingSummaryDB(t)
+	require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
+	require.NoError(t, InstallWalletRefundTrigger(db))
+	key, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	t.Setenv("WALLET_REFUND_OPENING_PUBLIC_KEY", base64.StdEncoding.EncodeToString(key))
+	order := walletTestOrder("opening-order")
+	order.UserId = 41
+	order.CompleteTime = 10
+	order.CreateTime = 5
+	order.Status = "success"
+	order.WalletLifecycleVersion = 1
+	order.PricingSnapshot = `{"refund_terms":{"price_numerator":"1","price_denominator":"5","currency":"CNY","currency_exponent":2,"version":"wallet-refund-v1"}}`
+	require.NoError(t, db.Create(order).Error)
+	id := order.Id
+	r := WalletPaymentReceipt{ReceiptKey: "receipt1", Provider: order.PaymentProvider, ProviderAccountRef: order.ProviderAccountRef, ProviderEnvironment: order.ProviderEnvironment, TransactionID: "tx-001", TopUpID: &id, AmountMinor: order.PaidMinor, Currency: "CNY", CurrencyExponent: 2, PricingVerified: true, PaidAt: 10, EvidenceRef: "verified", VerificationStatus: "verified", ProcessingStatus: "credited"}
+	require.NoError(t, db.Create(&r).Error)
+	setTestCreditEpoch(t, map[string]int64{"top_ups": int64(id)})
+	in := WalletRefundOpening{ExpiresAt: time.Now().Add(time.Hour).Unix(), UserID: 41, ExpectedQuota: 10, EvidenceRef: "audit-1", DrainEvidence: "drain-1", Lots: []WalletRefundOpeningLot{{TopUpID: order.Id, UsedQuota: 28, ReceiptKey: r.ReceiptKey, UsageEvidence: "ledger-1", TermsEvidence: "sale-1", PriceNumerator: 8, PriceDenominator: 3, TermsVersion: WalletRefundTermsVersion}}}
+	sign := func() {
+		in.Signature = ""
+		payload, err := common.Marshal(in)
+		require.NoError(t, err)
+		in.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, append([]byte("wallet-refund-opening-v1\n"), payload...)))
+	}
+	reconcile := func() error {
+		return db.Transaction(func(tx *gorm.DB) error { return ReconcileWalletRefundOpeningTx(tx, 42, in) })
+	}
+	sign()
+	in.Lots[0].PriceDenominator = 10
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding)
+	sign()
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "even a signed price must match the converted order terms")
+	in.Lots[0].PriceDenominator = 3
+	sign()
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		captured, err := SetWalletRefundUsageTx(tx, in.UserID, "opening-inflight", 0, "reserve")
+		require.True(t, captured)
+		return err
+	}))
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "an untracked request can still settle after a zero precharge")
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		_, err := SetWalletRefundUsageTx(tx, in.UserID, "opening-inflight", 0, "release")
+		return err
+	}))
+	hold := WalletRefundRewardHold{OperationID: "legacy-prior-reward", OriginalOperationID: "reward", UserID: in.UserID, HeldQuota: 5, State: "held", FundingHolds: "null"}
+	require.NoError(t, db.Create(&hold).Error)
+	in.LegacyRewardHoldIDs = []string{hold.OperationID}
+	sign()
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "a legacy debit could still be returned")
+	require.NoError(t, db.Model(&hold).Update("state", "committed").Error)
+	in.LegacyRewardHoldIDs = nil
+	sign()
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "finance has to account for the exact committed direct debit")
+	in.LegacyRewardHoldIDs = []string{hold.OperationID}
+	sign()
+	for i := 0; i < 2; i++ {
+		require.NoError(t, reconcile())
+	}
+	q, err := WalletRefundFundingQuoteTx(db, 41, false)
+	require.NoError(t, err)
+	assert.Empty(t, q.Blockers)
+	assert.EqualValues(t, 38, q.Lots[0].TotalQuota)
+	assert.EqualValues(t, 28, q.Lots[0].ConsumedQuota)
+}

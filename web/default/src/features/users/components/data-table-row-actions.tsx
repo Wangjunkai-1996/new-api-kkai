@@ -78,6 +78,8 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const user = row.original
   const {
+    canReadRefunds,
+    operatorRole,
     setOpen,
     setCurrentRow,
     triggerRefresh,
@@ -214,6 +216,18 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ariaLabel={t('Open menu')}
         contentClassName='w-48'
       >
+        {canReadRefunds &&
+          user.tenant_id === 0 &&
+          (operatorRole === USER_ROLE.ROOT || operatorRole > user.role) && (
+            <DropdownMenuItem
+              onClick={() => {
+                setCurrentRow(user)
+                setOpen('refund')
+              }}
+            >
+              {t('Wallet refund')}
+            </DropdownMenuItem>
+          )}
         {isDisabled ? (
           <DropdownMenuItem onClick={() => handleManage('enable')}>
             {t('Enable')}

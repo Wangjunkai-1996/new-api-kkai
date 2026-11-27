@@ -44,7 +44,7 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 
 // GetUserQuota gets quota from Redis first, falls back to DB if needed.
 func GetUserQuota(id int, fromDB bool) (quota int64, err error) {
-	if !fromDB && common.RedisEnabled {
+	if !fromDB && common.RedisEnabled && !WalletRefundTrackingEnabled() {
 		quota, err = getUserQuotaCache(id)
 		if err == nil {
 			return quota, nil

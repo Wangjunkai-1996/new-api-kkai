@@ -33,13 +33,29 @@ type FundingSource interface {
 var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 
 type WalletFunding struct {
-	userId   int
-	consumed int // 实际预扣的用户额度
+	requestID string
+	tracked   bool
+	userId    int
+	consumed  int // 实际预扣的用户额度
 }
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
 
 func (w *WalletFunding) PreConsume(amount int) error {
+	if w.requestID != "" && model.WalletRefundTrackingEnabled() {
+		applied, err := model.SetWalletRefundUsage(w.userId, w.requestID, int64(w.consumed)+int64(amount), "reserve")
+		if errors.Is(err, model.ErrTaskBillingInsufficientWallet) {
+			return ErrInsufficientWalletQuota
+		}
+		if err != nil {
+			return err
+		}
+		if applied {
+			w.tracked = true
+			w.consumed += amount
+			return nil
+		}
+	}
 	if amount <= 0 {
 		return nil
 	}
@@ -56,6 +72,10 @@ func (w *WalletFunding) PreConsume(amount int) error {
 }
 
 func (w *WalletFunding) Settle(delta int) error {
+	if w.tracked {
+		_, err := model.SetWalletRefundRelayUsage(w.userId, w.requestID, int64(w.consumed)+int64(delta), "settle", true)
+		return err
+	}
 	if delta == 0 {
 		return nil
 	}
@@ -66,6 +86,10 @@ func (w *WalletFunding) Settle(delta int) error {
 }
 
 func (w *WalletFunding) Refund() error {
+	if w.tracked {
+		_, err := model.SetWalletRefundUsage(w.userId, w.requestID, 0, "release")
+		return err
+	}
 	if w.consumed <= 0 {
 		return nil
 	}

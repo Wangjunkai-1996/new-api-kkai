@@ -44,6 +44,7 @@ export type SecurityProofScope =
   | 'admin.user.update'
   | 'admin.user.delete'
   | 'admin.user.manage'
+  | 'admin.user.refund'
   | 'admin.user.passkey.reset'
   | 'admin.user.2fa.disable'
   | 'admin.user.binding.clear'
@@ -100,6 +101,10 @@ export type VerificationOperation =
       context: { provider: string; email?: string; code?: string }
     }
   | { scope: 'account.binding.unbind'; context: { provider_id: number } }
+  | {
+      scope: 'admin.user.refund'
+      context: { user_id: number; quote_digest: string; reason_digest: string }
+    }
   | { scope: 'admin.user.create'; context: { role: number } }
   | {
       scope:

@@ -53,6 +53,8 @@ func main() {
 		membershipBillingRecoveryControllerProof string
 		rc49Expand                               string
 		rc49ControllerProof                      string
+		walletRefundExpand                       string
+		walletRefundProof                        string
 		videoWebhookExpand                       string
 		videoWebhookControllerProof              string
 		videoMediaMetadataExpand                 string
@@ -93,7 +95,31 @@ func main() {
 	flag.StringVar(&videoMediaMetadataControllerProof, "video-media-metadata-controller-proof", "", "fixed root media metadata controller proof mount for apply")
 	flag.StringVar(&videoWebhookExpand, "video-webhook-expand", "", "optional video webhook schema: plan/check, or root-proof apply")
 	flag.StringVar(&videoWebhookControllerProof, "video-webhook-controller-proof", "", "fixed root video webhook controller proof mount for apply")
+	flag.StringVar(&walletRefundExpand, "wallet-refund-expand", "", "optional wallet refund schema: plan, check, or root-proof apply")
+	flag.StringVar(&walletRefundProof, "wallet-refund-controller-proof", "", "fixed wallet refund proof mount for apply")
 	flag.Parse()
+	if walletRefundExpand != "" || walletRefundProof != "" {
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "wallet-refund-expand", "wallet-refund-controller-proof", "dsn", "dsn-stdin", "timeout", "json":
+			default:
+				log.Fatalf("--wallet-refund-expand cannot be combined with --%s", f.Name)
+			}
+		})
+		if !jsonOutput || flag.NArg() != 0 {
+			log.Fatal("--wallet-refund-expand requires --json")
+		}
+		dsn, err := resolveMigrationDSN(dsn, dsnFromStdin, os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if err := runOptionalExpansion(ctx, dsn, walletRefundExpand, walletRefundProof, os.Stdout, "/run/wallet-refund-expansion/proof.json", kkaimigrate.WalletRefundExpansion, "kkai_wallet_refund_expansion_proof_v1", kkaimigrate.PlanWalletRefundExpansion, kkaimigrate.WalletRefundPlanChecksum, kkaimigrate.ApplyWalletRefundExpansion); err != nil {
+			log.Fatalf("KKAI wallet refund expansion: %v", err)
+		}
+		return
+	}
 	if videoWebhookExpand != "" || videoWebhookControllerProof != "" {
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {

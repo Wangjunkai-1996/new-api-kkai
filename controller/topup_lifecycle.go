@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"net/http"
 	"os"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 )
 
 type walletQuoteClaims struct {
+	RefundTerms   *dto.WalletRefundTerms  `json:"refund_terms,omitempty"`
 	UserID        int                     `json:"user_id"`
 	TenantID      int64                   `json:"tenant_id"`
 	Input         dto.WalletQuoteRequest  `json:"input"`
@@ -597,6 +599,9 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClai
 	}
 	q.ExpectedMinor = minor.IntPart()
 	q.Currency = s.Currency
+	if scope.TenantID == 0 {
+		q.RefundTerms = walletRefundTerms(q, s.Exponent, user.Group)
+	}
 	q.Exponent = s.Exponent
 	q.Environment = s.Environment
 	s.AmountText = pay.StringFixed(int32(s.Exponent))
@@ -611,9 +616,43 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClai
 	q.ConfigDigest = walletHash(s)
 	return q, s, nil
 }
+
+// The original group and channel price survive a full-wallet refund. A Creem
+// bundle does not provide a separate, verified undiscounted quota price.
+func walletRefundTerms(q *walletQuoteClaims, exponent int, group string) *dto.WalletRefundTerms {
+	if q.CreditedQuota <= 0 || exponent < 0 || exponent > 6 {
+		return nil
+	}
+	var price *big.Rat
+	if q.Input.PaymentProvider == model.PaymentProviderStripe {
+		price = big.NewRat(q.ExpectedMinor, q.CreditedQuota)
+	} else {
+		var unit float64
+		switch q.Input.PaymentProvider {
+		case model.PaymentProviderEpay:
+			unit = operation_setting.Price
+		case model.PaymentProviderWaffo:
+			unit = setting.WaffoUnitPrice
+		case model.PaymentProviderWaffoPancake:
+			unit = setting.WaffoPancakeUnitPrice
+		default:
+			return nil
+		}
+		ratio, _ := topUpPromotionFactors(group, 0)
+		if !walletPositiveFinite(ratio, unit, common.QuotaPerUnit) {
+			return nil
+		}
+		price = decimal.NewFromFloat(unit).Mul(decimal.NewFromFloat(ratio)).Shift(int32(exponent)).Rat()
+		price.Quo(price, decimal.NewFromFloat(common.QuotaPerUnit).Rat())
+	}
+	if price.Sign() <= 0 || !price.Num().IsInt64() || !price.Denom().IsInt64() {
+		return nil
+	}
+	return &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, PriceNumerator: price.Num().String(), PriceDenominator: price.Denom().String(), Currency: q.Currency, CurrencyExponent: exponent}
+}
 func walletQuoteResponse(q *walletQuoteClaims, token string) dto.WalletQuote {
 	money := &dto.WalletMoney{AmountMinor: strconv.FormatInt(q.ExpectedMinor, 10), Currency: q.Currency, Exponent: q.Exponent}
-	out := dto.WalletQuote{QuoteToken: token, ExpiresAt: q.ExpiresAt, ExpectedPayment: money, PricingMode: q.PricingMode, CreditedQuota: strconv.FormatInt(q.CreditedQuota, 10), CreditDisplay: q.CreditDisplay, PaymentProvider: q.Input.PaymentProvider, PaymentMethod: q.Input.PaymentMethod, ServerTime: time.Now().Unix()}
+	out := dto.WalletQuote{RefundTerms: q.RefundTerms, QuoteToken: token, ExpiresAt: q.ExpiresAt, ExpectedPayment: money, PricingMode: q.PricingMode, CreditedQuota: strconv.FormatInt(q.CreditedQuota, 10), CreditDisplay: q.CreditDisplay, PaymentProvider: q.Input.PaymentProvider, PaymentMethod: q.Input.PaymentMethod, ServerTime: time.Now().Unix()}
 	if q.PricingMode == "fixed" {
 		out.PayablePayment = money
 	} else {

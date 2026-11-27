@@ -175,8 +175,14 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 		if user.Quota < input.WalletQuota {
 			return nil, ErrMembershipInsufficientQuota
 		}
-		if err := reserveTaskWallet(tx, input.UserID, int(input.WalletQuota)); err != nil {
+		tracked, err := SetWalletRefundUsageTx(tx, input.UserID, walletRefundUsageKey("membership", input.RequestID), input.WalletQuota, "reserve")
+		if err != nil {
 			return nil, err
+		}
+		if !tracked {
+			if err := reserveTaskWallet(tx, input.UserID, int(input.WalletQuota)); err != nil {
+				return nil, err
+			}
 		}
 		record.RemainingQuota = user.Quota - record.ReservedQuota
 	}
@@ -358,7 +364,15 @@ func completeMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int6
 		}
 		record.RemainingQuota = account.Available()
 	} else if record.Source == MembershipWalletSource {
-		if refund > 0 {
+		decision := "settle"
+		if release {
+			decision = "release"
+		}
+		tracked, err := SetWalletRefundUsageTx(tx, record.UserID, walletRefundUsageKey("membership", record.RequestID), charged, decision)
+		if err != nil {
+			return nil, err
+		}
+		if !tracked && refund > 0 {
 			if err := increaseUserQuotaWithDB(tx, record.UserID, refund); err != nil {
 				return nil, err
 			}

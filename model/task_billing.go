@@ -146,7 +146,7 @@ func ReserveTaskBilling(ctx context.Context, taskID int64, request TaskBillingRe
 		}
 		switch request.Source {
 		case TaskBillingSourceWallet:
-			if err := reserveTaskWallet(tx, task.UserId, effectiveQuota); err != nil {
+			if err := reserveRefundTrackedTask(tx, task, int64(effectiveQuota), effectiveQuota, "reserve"); err != nil {
 				return err
 			}
 		case TaskBillingSourceSubscription:
@@ -587,7 +587,7 @@ func AdjustTaskBillingWithAudit(ctx context.Context, taskID int64, targetQuota i
 			}
 			return tx.Save(task).Error
 		}
-		if err := adjustTaskFunding(tx, task, fundingDelta); err != nil {
+		if err := adjustTaskFunding(tx, task, fundingDelta, "adjust"); err != nil {
 			return err
 		}
 		_, err = adjustTaskToken(tx, task, tokenDelta)
@@ -680,7 +680,7 @@ func RefundTaskBillingWithAudit(ctx context.Context, taskID int64, audit TaskBil
 
 		fundingDelta := -task.Quota
 		tokenDelta := -task.PrivateData.TokenQuota
-		if err := adjustTaskFunding(tx, task, fundingDelta); err != nil {
+		if err := adjustTaskFunding(tx, task, fundingDelta, "release"); err != nil {
 			return err
 		}
 		_, err = adjustTaskToken(tx, task, tokenDelta)
@@ -747,6 +747,11 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 			}
 			if record.State == "reserved" {
 				return ErrTaskAccountingNotReady
+			}
+		}
+		if task.PrivateData.BillingSource == TaskBillingSourceWallet && task.PrivateData.MembershipBillingRequestID == "" {
+			if _, err := SetWalletRefundUsageTx(tx, task.UserId, fmt.Sprintf("task:%d", task.ID), int64(task.Quota), "settle"); err != nil {
+				return err
 			}
 		}
 		task.PrivateData.BillingState = TaskBillingStateCompleted
@@ -995,7 +1000,20 @@ func reserveTaskToken(tx *gorm.DB, userID int, tokenID int, quota int) error {
 	return tx.Save(&token).Error
 }
 
-func adjustTaskFunding(tx *gorm.DB, task *Task, delta int) error {
+func reserveRefundTrackedTask(tx *gorm.DB, task *Task, target int64, delta int, decision string) error {
+	tracked, err := SetWalletRefundUsageTx(tx, task.UserId, fmt.Sprintf("task:%d", task.ID), target, decision)
+	if err != nil || tracked {
+		return err
+	}
+	return reserveTaskWallet(tx, task.UserId, delta)
+}
+func adjustTaskFunding(tx *gorm.DB, task *Task, delta int, decision string) error {
+	if task.PrivateData.BillingSource == TaskBillingSourceWallet && task.PrivateData.BillingState != TaskBillingStatePending {
+		tracked, err := SetWalletRefundUsageTx(tx, task.UserId, fmt.Sprintf("task:%d", task.ID), int64(task.Quota+delta), decision)
+		if err != nil || tracked {
+			return err
+		}
+	}
 	if delta == 0 {
 		return nil
 	}

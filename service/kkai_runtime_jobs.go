@@ -59,6 +59,7 @@ func RegisterKKAIRuntimeBackgroundJobs(registry *BackgroundJobRegistry, workerID
 		taskAccounting:             TaskAccountingHandler{}.Handle,
 		riskActionCommitted:        riskOutboxHandler.Handle,
 		topUpCompleted:             topUpCompleted,
+		walletRefund:               handleWalletRefundWork,
 		invoiceNotification:        (InvoiceNotificationHandler{DB: model.DB}).Handle,
 		shop:                       (ShopOutboxHandler{DB: model.DB, WorkerID: workerID, LockTimeout: 2 * time.Minute}).Handle,
 	})

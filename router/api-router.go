@@ -172,6 +172,20 @@ func SetApiRouter(router *gin.Engine) {
 			adminRoute.Use(middleware.AdminAuth())
 			{
 				adminRoute.GET("/", controller.GetAllUsers)
+				refunds := adminRoute.Group("/:id/refunds", middleware.DisableCache(), middleware.WalletPaymentMutationGuard())
+				read := refunds.Group("", middleware.RequirePermission(authz.WalletRefundRead))
+				read.GET("", controller.WalletRefundList)
+				read.GET("/:refund_id", controller.WalletRefundGet)
+				read.POST("/quote", middleware.UserCriticalRateLimit("refund-quote"), controller.WalletRefundQuote)
+				manage := refunds.Group("", middleware.RequirePermission(authz.WalletRefundManage))
+				manage.POST("", middleware.UserCriticalRateLimit("refund-confirm"), controller.WalletRefundConfirm)
+				manage.POST("/:refund_id/cancel-prepare", controller.WalletRefundMutation("cancel-prepare"))
+				settle := refunds.Group("", middleware.RequirePermission(authz.WalletRefundSettle))
+				settle.POST("/evidence", controller.WalletRefundMutation("evidence"))
+				for _, action := range []string{"claim", "receipt", "cancel"} {
+					settle.POST("/:refund_id/items/:item_id/"+action, controller.WalletRefundMutation(action))
+				}
+
 				adminRoute.GET("/topup", controller.GetAllTopUps)
 				adminRoute.POST("/topup/complete", middleware.WalletPaymentMutationGuard(), middleware.WalletPaymentRateLimit("check"), controller.AdminCompleteTopUp)
 				adminRoute.GET("/search", controller.SearchUsers)

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -22,11 +23,17 @@ import {
   SecureVerificationDialog,
   useSecureVerification,
 } from '@/features/auth/secure-verification'
+import { useSiteConfig } from '@/features/site-config'
 import useDialogState from '@/hooks/use-dialog'
+import { hasPermission } from '@/lib/admin-permissions'
+import { statusQueryOptions } from '@/lib/status-query'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { User, UsersDialogType } from '../types'
 
 type UsersContextType = {
+  canReadRefunds: boolean
+  operatorRole: number
   open: UsersDialogType | null
   setOpen: (str: UsersDialogType | null) => void
   currentRow: User | null
@@ -44,6 +51,14 @@ type UsersContextType = {
 const UsersContext = React.createContext<UsersContextType | null>(null)
 
 export function UsersProvider({ children }: { children: React.ReactNode }) {
+  const viewer = useAuthStore((state) => state.auth.user)
+  const { data: site } = useSiteConfig()
+  const { data: capabilities } = useQuery(statusQueryOptions)
+  const canReadRefunds =
+    capabilities?.wallet_refund_available === true &&
+    site?.tenant_id === 0 &&
+    hasPermission(viewer, 'wallet_refund', 'read')
+  const operatorRole = viewer?.role ?? 0
   const [open, setOpen] = useDialogState<UsersDialogType>(null)
   const [currentRow, setCurrentRow] = useState<User | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
@@ -60,6 +75,8 @@ export function UsersProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(
     () => ({
+      canReadRefunds,
+      operatorRole,
       open,
       setOpen,
       currentRow,
@@ -70,6 +87,8 @@ export function UsersProvider({ children }: { children: React.ReactNode }) {
       verificationActive,
     }),
     [
+      canReadRefunds,
+      operatorRole,
       open,
       setOpen,
       currentRow,

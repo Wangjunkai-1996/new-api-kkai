@@ -58,6 +58,7 @@ import type {
 } from '../types'
 import { CreemProductsSection } from './creem-products-section'
 import { PaymentAmounts } from './payment-amounts'
+import { RefundTerms } from './refund-terms'
 
 interface RechargeFormCardProps {
   quote?: PaymentQuote
@@ -623,6 +624,9 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                 {props.selectedPaymentMethod?.name ?? '—'}
               </strong>
             </div>
+            {props.quote?.refund_terms && (
+              <RefundTerms terms={props.quote.refund_terms} />
+            )}
             <Button
               className='mt-6 h-[46px] w-full rounded-[9px] text-[13px] shadow-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:transform-none'
               disabled={

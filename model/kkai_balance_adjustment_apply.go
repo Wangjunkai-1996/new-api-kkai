@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -50,6 +51,14 @@ func ApplyKKAIBalanceAdjustment(input KKAIBalanceAdjustmentInput) (*KKAIBalanceA
 
 	result := &KKAIBalanceAdjustmentResult{}
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		if input.OriginalOperationID != nil {
+			// Refund reservations acquire the wallet before reading the
+			// original credit and any reversal of it.
+			var user User
+			if err := lockForUpdate(tx).Unscoped().Select("id").Where("id = ?", input.UserID).Find(&user).Error; err != nil {
+				return err
+			}
+		}
 		candidate := &KKAIInternalBalanceAdjustment{
 			OperationID:         input.OperationID,
 			UserID:              input.UserID,
@@ -92,7 +101,27 @@ func ApplyKKAIBalanceAdjustment(input KKAIBalanceAdjustmentInput) (*KKAIBalanceA
 		if err != nil {
 			return err
 		}
-		balanceAfter, err := updateKKAIBalanceUserQuota(tx, input.UserID, walletDelta)
+		var applied bool
+		if input.Reason == KKAIBalanceAdjustmentReasonReversal && walletDelta < 0 {
+			key := walletRefundUsageKey("invitation-reversal", input.OperationID)
+			applied, err = SetWalletRefundUsageTx(tx, input.UserID, key, -walletDelta, "reserve")
+			if errors.Is(err, ErrTaskBillingInsufficientWallet) {
+				return ErrKKAIBalanceAdjustmentInsufficientBalance
+			}
+			if err != nil {
+				return err
+			}
+			if applied {
+				if _, err := SetWalletRefundUsageTx(tx, input.UserID, key, -walletDelta, "settle"); err != nil {
+					return err
+				}
+			}
+		}
+		delta := walletDelta
+		if applied {
+			delta = 0
+		}
+		balanceAfter, err := updateKKAIBalanceUserQuota(tx, input.UserID, delta)
 		if err != nil {
 			return err
 		}
@@ -100,6 +129,12 @@ func ApplyKKAIBalanceAdjustment(input KKAIBalanceAdjustmentInput) (*KKAIBalanceA
 		candidate.BalanceBefore = balanceAfter - walletDelta
 		candidate.WalletDelta = &walletDelta
 		candidate.SourceEpoch = sourceEpoch
+		if walletDelta > 0 && input.Reason == KKAIBalanceAdjustmentReasonCredit {
+			lot := WalletRefundFundingLot{SourceKind: "invitation", SourceKey: input.OperationID, CompletedAt: input.CreatedAt, TotalQuota: walletDelta}
+			if err := walletRefundCaptureCreditTx(tx, input.UserID, lot, candidate.BalanceBefore); err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(&KKAIInternalBalanceAdjustment{}).
 			Where("id = ?", candidate.ID).
 			Updates(map[string]any{
@@ -192,6 +227,22 @@ func resolveKKAIBalanceWalletDelta(tx *gorm.DB, input KKAIBalanceAdjustmentInput
 	if original.UserID != input.UserID || original.Reason != KKAIBalanceAdjustmentReasonCredit ||
 		original.Delta <= 0 || original.Delta != -input.Delta {
 		return 0, "", ErrKKAIBalanceAdjustmentReversalConflict
+	}
+	// Serialize legacy reversals with the refund hold on this original credit.
+	// Old schema versions still support the original full-reversal protocol.
+	tables, err := tx.Migrator().GetTables()
+	if err != nil {
+		return 0, "", err
+	}
+	if slices.Contains(tables, "wallet_refund_reward_holds") {
+		var hold WalletRefundRewardHold
+		err := lockForUpdate(tx).Select("operation_id").Where("claim_original_id = ?", original.OperationID).Take(&hold).Error
+		if err == nil {
+			return 0, "", ErrKKAIBalanceAdjustmentReversalConflict
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, "", err
+		}
 	}
 	source := original.SourceEpoch
 	if source == "" {

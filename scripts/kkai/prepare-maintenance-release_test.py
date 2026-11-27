@@ -138,9 +138,15 @@ class MaintenanceReleaseTests(unittest.TestCase):
             "video-media-metadata-v1", "video-media-metadata-preparation", [3, 4],
         )
 
+    def test_wallet_refund_uses_the_unchanged_application_artifact(self):
+        self.assert_expansion_preparation("wallet-refund-v1", "application", [3, 4])
+
     def assert_expansion_preparation(self, protocol, purpose, api_contracts):
         metadata = json.loads(self.metadata.read_text())
-        metadata["release_purpose"] = purpose
+        if purpose == "application":
+            del metadata["release_purpose"]
+        else:
+            metadata["release_purpose"] = purpose
         self.console["api_contracts"] = api_contracts
         metadata["console_contract"] = self.console
         archive_path = self.root / metadata["archive"]

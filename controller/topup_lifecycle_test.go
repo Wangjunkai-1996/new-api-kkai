@@ -481,3 +481,25 @@ func TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP(t *testing.T
 	assert.Equal(t, "fail", invoke(), "failed durable storage must never ACK a paid fact")
 	assert.Equal(t, 1, requests)
 }
+
+func TestWalletRefundTermsUseOriginalUnitAndCurrency(t *testing.T) {
+	prevPrice, prevQuota := operation_setting.Price, common.QuotaPerUnit
+	t.Cleanup(func() { operation_setting.Price, common.QuotaPerUnit = prevPrice, prevQuota })
+	operation_setting.Price, common.QuotaPerUnit = 7.25, 500000
+	q := walletQuoteClaims{Input: dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderEpay}, CreditedQuota: 500000000, ExpectedMinor: 652500, Currency: "CNY"}
+	terms := walletRefundTerms(&q, 2, "wallet-refund-default")
+	require.NotNil(t, terms)
+	assert.Equal(t, "29", terms.PriceNumerator)
+	assert.Equal(t, "20000", terms.PriceDenominator)
+	assert.Equal(t, model.WalletRefundTermsVersion, terms.Version)
+	q.Input.PaymentProvider = model.PaymentProviderStripe
+	q.Currency = "JPY"
+	q.ExpectedMinor = 120
+	q.CreditedQuota = 240
+	terms = walletRefundTerms(&q, 0, "")
+	require.NotNil(t, terms)
+	assert.Equal(t, "1", terms.PriceNumerator)
+	assert.Equal(t, "2", terms.PriceDenominator)
+	q.Input.PaymentProvider = model.PaymentProviderCreem
+	assert.Nil(t, walletRefundTerms(&q, 0, ""))
+}

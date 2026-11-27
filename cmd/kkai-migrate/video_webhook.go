@@ -16,17 +16,20 @@ import (
 const videoWebhookProofPath = "/run/video-webhook-expansion/proof.json"
 
 func runVideoWebhookExpansion(ctx context.Context, dsn, operation, proofPath string, output io.Writer) error {
+	return runOptionalExpansion(ctx, dsn, operation, proofPath, output, videoWebhookProofPath, kkaimigrate.VideoWebhookExpansion, "kkai_video_webhook_expansion_proof_v1", kkaimigrate.PlanVideoWebhookExpansion, kkaimigrate.VideoWebhookPlanChecksum, kkaimigrate.ApplyVideoWebhookExpansion)
+}
+func runOptionalExpansion(ctx context.Context, dsn, operation, proofPath string, output io.Writer, fixedPath, protocol, proofSchema string, plan func(*gorm.DB) (string, error), checksum func(*gorm.DB) (string, error), apply func(context.Context, *gorm.DB, kkaimigrate.Options) error) error {
 	switch operation {
 	case "plan", "check":
 		if proofPath != "" {
-			return fmt.Errorf("read-only video webhook inspection does not accept a controller proof")
+			return fmt.Errorf("read-only schema inspection does not accept a controller proof")
 		}
 	case "apply":
-		if proofPath != videoWebhookProofPath || common.SchemaManagementMode != common.SchemaManagementExternal {
-			return fmt.Errorf("video webhook apply requires the external-schema image and fixed controller proof mount")
+		if proofPath != fixedPath || common.SchemaManagementMode != common.SchemaManagementExternal {
+			return fmt.Errorf("schema apply requires the external-schema image and fixed controller proof mount")
 		}
 	default:
-		return fmt.Errorf("--video-webhook-expand expects plan, check, or apply")
+		return fmt.Errorf("schema expansion expects plan, check, or apply")
 	}
 	db, err := openDatabase(dsn)
 	if err != nil {
@@ -39,12 +42,12 @@ func runVideoWebhookExpansion(ctx context.Context, dsn, operation, proofPath str
 	defer sqlDB.Close()
 	db = db.WithContext(ctx).Session(&gorm.Session{Logger: db.Logger.LogMode(logger.Silent)})
 	dialect := db.Dialector.Name()
-	state, err := kkaimigrate.PlanVideoWebhookExpansion(db)
+	state, err := plan(db)
 	if err != nil {
 		return err
 	}
-	status := map[string]any{"schema": kkaimigrate.VideoWebhookExpansion, "dialect": dialect, "state": state}
-	planChecksum, err := kkaimigrate.VideoWebhookPlanChecksum(db)
+	status := map[string]any{"schema": protocol, "dialect": dialect, "state": state}
+	planChecksum, err := checksum(db)
 	if err != nil {
 		return err
 	}
@@ -62,19 +65,19 @@ func runVideoWebhookExpansion(ctx context.Context, dsn, operation, proofPath str
 		status["required_source_digest"] = expected.MigrationSetDigest
 		status["expansion_digest"] = "sha256:" + planChecksum
 		if operation == "apply" {
-			raw, err := readRootControllerProofJSON(proofPath, videoWebhookProofPath)
+			raw, err := readRootControllerProofJSON(proofPath, fixedPath)
 			if err != nil {
 				return err
 			}
 			var proof canonical21ExpansionProof
 			if err := common.Unmarshal(raw, &proof); err != nil {
-				return fmt.Errorf("invalid video webhook controller proof JSON")
+				return fmt.Errorf("invalid expansion controller proof JSON")
 			}
-			if proof.Schema != "kkai_video_webhook_expansion_proof_v1" || proof.Protocol != kkaimigrate.VideoWebhookExpansion ||
+			if proof.Schema != proofSchema || proof.Protocol != protocol ||
 				proof.Operation != operation || proof.SourceVersion != kkaimigrate.MembershipBillingRecoverySchemaVersion || proof.TargetVersion != kkaimigrate.MembershipBillingRecoverySchemaVersion ||
 				proof.SourceDigest != expected.MigrationSetDigest || proof.PlanChecksum != planChecksum ||
 				proof.ExpansionDigest != "sha256:"+planChecksum {
-				return fmt.Errorf("video webhook proof does not match the compiled plan")
+				return fmt.Errorf("expansion proof does not match the compiled plan")
 			}
 			authorize := func(ctx context.Context, db *gorm.DB) error {
 				name, schema, err := kkaimigrate.TenantOnlineDatabaseIdentity(ctx, db)
@@ -82,7 +85,7 @@ func runVideoWebhookExpansion(ctx context.Context, dsn, operation, proofPath str
 					return err
 				}
 				if name == "" || name != proof.DatabaseName || schema == "" || schema != proof.DatabaseSchema {
-					return fmt.Errorf("video webhook proof does not match the database")
+					return fmt.Errorf("expansion proof does not match the database")
 				}
 				return validateCanonical21ExpansionRuntimeEvidence(&proof, time.Now(), func(runtime kkaimigrate.SchemaContract) error {
 					if !reflect.DeepEqual(runtime, expected) {
@@ -94,7 +97,7 @@ func runVideoWebhookExpansion(ctx context.Context, dsn, operation, proofPath str
 			if err := authorize(ctx, db); err != nil {
 				return err
 			}
-			if err := kkaimigrate.ApplyVideoWebhookExpansion(ctx, db, kkaimigrate.Options{AuthorizeMutation: authorize}); err != nil {
+			if err := apply(ctx, db, kkaimigrate.Options{AuthorizeMutation: authorize}); err != nil {
 				return err
 			}
 			status["state"] = "ready"

@@ -32,6 +32,7 @@ import {
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { PaymentAmounts } from './components/payment-amounts'
 import { RechargeFormCard } from './components/recharge-form-card'
+import { RefundTerms } from './components/refund-terms'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletRequestError } from './components/wallet-request-error'
 import { PAYMENT_TYPES } from './constants'
@@ -568,6 +569,9 @@ export function LifecycleWalletPage(props: WalletPageProps) {
               <section className='bg-card space-y-4 rounded-lg border p-5'>
                 <h3 className='font-semibold'>{product.name}</h3>
                 {currentQuote && <PaymentAmounts pricing={currentQuote} />}
+                {currentQuote?.refund_terms && (
+                  <RefundTerms terms={currentQuote.refund_terms} />
+                )}
                 <p className='text-muted-foreground text-sm'>
                   {t(
                     'Payment opens in a new tab. Your order remains available in this wallet.'

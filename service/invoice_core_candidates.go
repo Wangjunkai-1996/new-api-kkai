@@ -162,6 +162,18 @@ func (s InvoiceService) candidateRowsFor(ctx context.Context, scope InvoiceScope
 			topupReceipts[proof.TopUpID] = proof
 		}
 	}
+	refundAdjustments := map[int]model.WalletRefundInvoiceAmount{}
+	if len(topups) > 0 && db.Migrator().HasTable(&model.WalletRefundItem{}) {
+		ids := make([]int, 0, len(topups))
+		for _, o := range topups {
+			ids = append(ids, o.Id)
+		}
+		var err error
+		refundAdjustments, err = model.WalletRefundInvoiceAmounts(db, ids, lock)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, o := range topups {
 		if aliases[o.TradeNo] {
 			continue
@@ -184,6 +196,19 @@ func (s InvoiceService) candidateRowsFor(ctx context.Context, scope InvoiceScope
 			}
 		} else {
 			c.amount, c.paidAt, c.PaidAt = proof.AmountMinor, proof.PaidAt, invoiceTime(proof.PaidAt)
+		}
+		if adj, has := refundAdjustments[o.Id]; has {
+			if adj.Pending || !verified || adj.Minor > c.amount {
+				c.ReasonCodes = append(c.ReasonCodes, "REFUND_REVIEW")
+				c.AmountMinor = nil
+			} else {
+				c.amount -= adj.Minor
+				v := strconv.FormatInt(c.amount, 10)
+				c.AmountMinor = &v
+				if c.amount == 0 {
+					c.ReasonCodes = append(c.ReasonCodes, "REFUNDED")
+				}
+			}
 		}
 		result = append(result, c)
 	}

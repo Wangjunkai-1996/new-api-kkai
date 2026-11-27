@@ -1,0 +1,289 @@
+package model
+
+import (
+	"errors"
+	"math"
+	"math/big"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
+
+var ErrWalletRefundFunding = errors.New("wallet refund funding requires reconciliation")
+
+// Ready is set after the account's opening lots and historical movements have
+// been reconciled. Unknown opening balances are never classified as gifts.
+type WalletRefundFundingAccount struct {
+	OpeningEvidence string `gorm:"type:varchar(512);not null"`
+	OpeningDigest   string `gorm:"type:varchar(64);not null"`
+	OpeningActor    int    `gorm:"not null"`
+	OpenedAt        int64  `gorm:"not null"`
+	UserID          int    `gorm:"primaryKey;autoIncrement:false"`
+	Ready           bool   `gorm:"not null"`
+	Version         int64  `gorm:"not null"`
+}
+
+type WalletRefundFundingLot struct {
+	ID               int64  `gorm:"primaryKey"`
+	UserID           int    `gorm:"index;not null"`
+	TopUpID          int    `gorm:"index;not null"`
+	SourceKind       string `gorm:"type:varchar(24);not null;uniqueIndex:idx_refund_lot_source,priority:1"`
+	SourceKey        string `gorm:"type:varchar(128);not null;uniqueIndex:idx_refund_lot_source,priority:2"`
+	CompletedAt      int64  `gorm:"not null"`
+	TotalQuota       int64  `gorm:"not null"`
+	AvailableQuota   int64  `gorm:"not null"`
+	ReservedQuota    int64  `gorm:"not null"`
+	ConsumedQuota    int64  `gorm:"not null"`
+	FrozenQuota      int64  `gorm:"not null"`
+	ClearedQuota     int64  `gorm:"not null"`
+	PriceNumerator   int64  `gorm:"not null"`
+	PriceDenominator int64  `gorm:"not null"`
+	TermsVersion     string `gorm:"type:varchar(64);not null"`
+}
+
+type WalletRefundFundingHold struct {
+	OperationID string `gorm:"type:varchar(128);primaryKey"`
+	UserID      int    `gorm:"not null;index"`
+	LotID       int64  `gorm:"not null;index"`
+	Quota       int64  `gorm:"not null"`
+	State       string `gorm:"type:varchar(24);not null"`
+}
+
+type WalletRefundFundingQuote struct {
+	Quota    int64
+	Version  int64
+	Lots     []WalletRefundFundingLot
+	Blockers []string
+}
+
+// WalletRefundCashMinor floors the refundable cash once after cumulative
+// consumption is priced in the currency's minor unit.
+func WalletRefundCashMinor(paidMinor, consumedQuota, priceNumerator, priceDenominator, occupiedMinor int64) (int64, error) {
+	if paidMinor < 0 || consumedQuota < 0 || priceNumerator <= 0 || priceDenominator <= 0 || occupiedMinor < 0 || occupiedMinor > paidMinor {
+		return 0, ErrWalletRefundFunding
+	}
+	remaining := new(big.Int).Mul(big.NewInt(paidMinor-occupiedMinor), big.NewInt(priceDenominator))
+	used := new(big.Int).Mul(big.NewInt(consumedQuota), big.NewInt(priceNumerator))
+	remaining.Sub(remaining, used)
+	if remaining.Sign() <= 0 {
+		return 0, nil
+	}
+	return remaining.Quo(remaining, big.NewInt(priceDenominator)).Int64(), nil
+}
+
+const WalletRefundTermsVersion = "wallet-refund-v1"
+
+// Funding blockers about purchase terms prevent cash valuation. A reward
+// reservation only needs fully classified and reconciled quota sources.
+func (q *WalletRefundFundingQuote) CanReserveReward() bool {
+	for _, code := range q.Blockers {
+		if code != "FUNDING_TERMS_MISSING" {
+			return false
+		}
+	}
+	return true
+}
+func (lot WalletRefundFundingLot) balanced() bool {
+	left := lot.TotalQuota
+	for _, v := range []int64{lot.AvailableQuota, lot.ReservedQuota, lot.ConsumedQuota, lot.FrozenQuota, lot.ClearedQuota} {
+		if v < 0 || v > left {
+			return false
+		}
+		left -= v
+	}
+	return left == 0 && lot.TotalQuota > 0
+}
+
+// WalletRefundFundingQuoteTx is called from a primary database transaction.
+// A locked quote and all mutations it authorizes belong to the same transaction.
+func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefundFundingQuote, error) {
+	if tx == nil || userID <= 0 {
+		return nil, ErrWalletRefundFunding
+	}
+	q := tx
+	if lock {
+		q = lockForUpdate(tx)
+	}
+	var user User
+	if err := q.Select("id", "quota", "tenant_id").Where("id = ? AND tenant_id = 0", userID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	out := &WalletRefundFundingQuote{Quota: user.Quota}
+	var account WalletRefundFundingAccount
+	err := q.Where("user_id = ?", userID).First(&account).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		out.Blockers = append(out.Blockers, "FUNDING_HISTORY_UNVERIFIED")
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.Version = account.Version
+	if !account.Ready {
+		out.Blockers = append(out.Blockers, "FUNDING_HISTORY_UNVERIFIED")
+	}
+	if !WalletRefundTrackingEnabled() && !common.BatchUpdateEnabled {
+		out.Blockers = append(out.Blockers, "FUNDING_CAPTURE_DISABLED")
+	}
+	if common.BatchUpdateEnabled {
+		out.Blockers = append(out.Blockers, "PENDING_BATCH_WRITES")
+	}
+	installed, err := WalletRefundTriggerInstalled(tx)
+	if err != nil {
+		return nil, err
+	}
+	if !installed {
+		out.Blockers = append(out.Blockers, "FUNDING_CAPTURE_MISSING")
+	}
+	var unclassified WalletRefundFundingChange
+	err = q.Select("id").Where("user_id = ? AND kind = ?", userID, "").Take(&unclassified).Error
+	if err == nil {
+		out.Blockers = append(out.Blockers, "FUNDING_CHANGE_UNCLASSIFIED")
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	var inFlight WalletRefundUsage
+	err = q.Select("request_id").Where("user_id = ? AND (state = ? OR unfunded_quota > 0)", userID, "reserved").Take(&inFlight).Error
+	if err == nil {
+		out.Blockers = append(out.Blockers, "BILLING_IN_FLIGHT")
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if err := q.Where("user_id = ?", userID).Order("CASE WHEN top_up_id > 0 THEN 0 ELSE 1 END, completed_at, top_up_id, id").Find(&out.Lots).Error; err != nil {
+		return nil, err
+	}
+	sum := int64(0)
+	for _, lot := range out.Lots {
+		if !lot.balanced() || sum > math.MaxInt64-lot.AvailableQuota {
+			out.Blockers = append(out.Blockers, "FUNDING_SOURCES_MISMATCH")
+			return out, nil
+		}
+		sum += lot.AvailableQuota
+		if lot.ReservedQuota > 0 {
+			out.Blockers = append(out.Blockers, "BILLING_IN_FLIGHT")
+		}
+		if lot.SourceKind == "unknown" {
+			out.Blockers = append(out.Blockers, "FUNDING_EVIDENCE_MISSING")
+		}
+		if lot.AvailableQuota > 0 && lot.TopUpID > 0 && (lot.PriceNumerator <= 0 || lot.PriceDenominator <= 0 || lot.TermsVersion != WalletRefundTermsVersion) {
+			out.Blockers = append(out.Blockers, "FUNDING_TERMS_MISSING")
+		}
+	}
+	if sum != user.Quota {
+		out.Blockers = append(out.Blockers, "FUNDING_SOURCES_MISMATCH")
+	}
+	return out, nil
+}
+
+func HoldWalletRefundFundsTx(tx *gorm.DB, userID int, operationID string, lotID, quota int64) error {
+	if tx == nil || userID <= 0 || strings.TrimSpace(operationID) == "" || len(operationID) > 128 || lotID <= 0 || quota <= 0 {
+		return ErrWalletRefundFunding
+	}
+	var user User
+	if err := lockForUpdate(tx).Select("id", "quota").Where("id = ? AND tenant_id = 0", userID).First(&user).Error; err != nil {
+		return err
+	}
+	var saved WalletRefundFundingHold
+	err := tx.Where("operation_id = ?", operationID).First(&saved).Error
+	if err == nil {
+		if saved.UserID != userID || saved.LotID != lotID || saved.Quota != quota || saved.State == "released" {
+			return ErrWalletRefundFunding
+		}
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if user.Quota < quota {
+		return ErrWalletRefundFunding
+	}
+	lot := tx.Model(&WalletRefundFundingLot{}).Where("id = ? AND user_id = ? AND available_quota >= ? AND frozen_quota <= ?", lotID, userID, quota, math.MaxInt64-quota).Updates(map[string]any{"available_quota": gorm.Expr("available_quota - ?", quota), "frozen_quota": gorm.Expr("frozen_quota + ?", quota)})
+	if err := walletRefundUpdated(lot); err != nil {
+		return err
+	}
+	if err := walletRefundUpdated(tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, quota).UpdateColumn("quota", gorm.Expr("quota - ?", quota))); err != nil {
+		return err
+	}
+	if err := classifyWalletRefundChange(tx, userID, user.Quota, user.Quota-quota, "refund_hold", operationID); err != nil {
+		return err
+	}
+	if err := tx.Create(&WalletRefundFundingHold{OperationID: operationID, UserID: userID, LotID: lotID, Quota: quota, State: "held"}).Error; err != nil {
+		return err
+	}
+	return bumpRefundWalletVersion(tx, userID)
+}
+
+func FinishWalletRefundFundsTx(tx *gorm.DB, userID int, operationID string, commit bool) error {
+	state := "released"
+	if commit {
+		state = "cleared"
+	}
+	return finishWalletRefundHoldTx(tx, userID, operationID, state)
+}
+
+func FinishWalletRefundRewardFundsTx(tx *gorm.DB, userID int, operationID string, commit bool) error {
+	state := "released"
+	if commit {
+		state = "consumed"
+	}
+	return finishWalletRefundHoldTx(tx, userID, operationID, state)
+}
+
+func finishWalletRefundHoldTx(tx *gorm.DB, userID int, operationID, state string) error {
+	if tx == nil || userID <= 0 || operationID == "" {
+		return ErrWalletRefundFunding
+	}
+	var user User
+	if err := lockForUpdate(tx).Select("id", "quota").Where("id = ? AND tenant_id = 0", userID).First(&user).Error; err != nil {
+		return err
+	}
+	var hold WalletRefundFundingHold
+	if err := lockForUpdate(tx).Where("operation_id = ? AND user_id = ?", operationID, userID).First(&hold).Error; err != nil {
+		return err
+	}
+	if hold.State == state {
+		return nil
+	}
+	if hold.State != "held" || hold.Quota <= 0 {
+		return ErrWalletRefundFunding
+	}
+	field := "available_quota"
+	switch state {
+	case "cleared":
+		field = "cleared_quota"
+	case "consumed":
+		field = "consumed_quota"
+	case "released":
+		if err := increaseUserQuotaWithDB(tx, userID, hold.Quota); err != nil {
+			return err
+		}
+		if err := classifyWalletRefundChange(tx, userID, user.Quota, user.Quota+hold.Quota, "refund_release", operationID); err != nil {
+			return err
+		}
+	default:
+		return ErrWalletRefundFunding
+	}
+	lot := tx.Model(&WalletRefundFundingLot{}).Where("id = ? AND user_id = ? AND frozen_quota >= ?", hold.LotID, userID, hold.Quota).Where(field+" <= ?", math.MaxInt64-hold.Quota).Updates(map[string]any{"frozen_quota": gorm.Expr("frozen_quota - ?", hold.Quota), field: gorm.Expr(field+" + ?", hold.Quota)})
+	if err := walletRefundUpdated(lot); err != nil {
+		return err
+	}
+	if err := walletRefundUpdated(tx.Model(&hold).Where("state = ?", "held").Update("state", state)); err != nil {
+		return err
+	}
+	return bumpRefundWalletVersion(tx, userID)
+}
+
+func bumpRefundWalletVersion(tx *gorm.DB, userID int) error {
+	return walletRefundUpdated(tx.Model(&WalletRefundFundingAccount{}).Where("user_id = ? AND version < ?", userID, int64(math.MaxInt64)).UpdateColumn("version", gorm.Expr("version + 1")))
+}
+
+func walletRefundUpdated(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrWalletRefundFunding
+	}
+	return nil
+}

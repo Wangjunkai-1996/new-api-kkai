@@ -16,9 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { UsersDeleteDialog } from './components/users-delete-dialog'
 import { UsersMutateDrawer } from './components/users-mutate-drawer'
@@ -26,9 +29,14 @@ import { UsersPrimaryButtons } from './components/users-primary-buttons'
 import { UsersProvider, useUsers } from './components/users-provider'
 import { UsersTable } from './components/users-table'
 
+const RefundDialog = lazy(async () => ({
+  default: (await import('./components/refund-dialog')).RefundDialog,
+}))
+
 function UsersContent() {
   const { t } = useTranslation()
-  const { open, setOpen, currentRow } = useUsers()
+  const session = useAuthStore((state) => state.auth.session?.sid)
+  const { open, setOpen, currentRow, canReadRefunds, operatorRole } = useUsers()
 
   return (
     <>
@@ -48,6 +56,18 @@ function UsersContent() {
         currentRow={open === 'update' ? currentRow || undefined : undefined}
       />
       <UsersDeleteDialog />
+      {open === 'refund' &&
+        currentRow?.tenant_id === 0 &&
+        canReadRefunds &&
+        (operatorRole === ROLE.SUPER_ADMIN ||
+          operatorRole > currentRow.role) && (
+          <Suspense fallback={null}>
+            <RefundDialog
+              key={JSON.stringify([session, currentRow.id])}
+              user={currentRow}
+            />
+          </Suspense>
+        )}
     </>
   )
 }

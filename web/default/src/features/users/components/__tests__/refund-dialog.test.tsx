@@ -1,0 +1,311 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
+
+import type { User } from '../../types'
+import { RefundCommandForm } from '../refund-command-form'
+import { RefundDialog } from '../refund-dialog'
+
+const verify = vi.hoisted(() => vi.fn())
+vi.mock('../users-provider', () => ({
+  useUsers: () => ({
+    requestVerification: verify,
+    verificationActive: false,
+    setOpen: vi.fn(),
+    triggerRefresh: vi.fn(),
+  }),
+}))
+const ok = (data: unknown) => ({ data: { success: true, data } })
+const user = { id: 2, tenant_id: 0, username: 'wallet-test', role: 1 } as User
+const money = (amount_minor: string) => ({
+  amount_minor,
+  currency: 'CNY',
+  exponent: 2,
+})
+function setup(confirmable = true, canSettle = true) {
+  useAuthStore
+    .getState()
+    .auth.setUser({
+      id: 1,
+      username: 'operator',
+      role: canSettle ? 100 : 10,
+      permissions: { admin_permissions: { wallet_refund: { read: true } } },
+    })
+  const detail = {
+    refund_id: 'r-1234',
+    state: 'processing',
+    version: 2,
+    clear_quota: '600',
+    cleared_at: 2,
+    created_at: 1,
+    reason: '客服处理',
+    user_id: 2,
+    items: [],
+    cash_totals: [money('50000')],
+    paid_totals: [],
+    allowed_actions: [],
+  }
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    if (url === '/api/user/2/refunds/r-1234') return ok(detail)
+    return ok(
+      (config?.params as { operation_key?: string } | undefined)?.operation_key
+        ? { items: [detail], total: 1 }
+        : { items: [], total: 0 }
+    )
+  })
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url.endsWith('/quote')) {
+      return ok({
+        quote_token: 'tk',
+        quote_digest: 'digest',
+        expires_at: Math.floor(Date.now() / 1000) + 100,
+        clear_quota: confirmable ? '600' : '50',
+        cash_totals: [money(confirmable ? '50000' : '0')],
+        confirmable,
+        items: [],
+        blockers: canSettle
+          ? []
+          : [
+              { code: 'FUNDING_HISTORY_UNVERIFIED' },
+              { code: 'UNKNOWN_PAYMENT', top_up_id: 12 },
+            ],
+        rebate_summary: {
+          eligible_quota: '50',
+          held_quota: '20',
+          waived_quota: '30',
+        },
+      })
+    }
+    throw new Error('Network error')
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <RefundDialog user={user} />
+    </QueryClientProvider>
+  )
+  return { get, post }
+}
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  verify.mockReset()
+  useAuthStore.getState().auth.setUser(null)
+})
+it('keeps zero cash wallets intact and disables confirmation', async () => {
+  setup(false)
+  await screen.findByText('No refundable cash')
+  await userEvent.type(screen.getByLabelText('Refund reason'), '客服处理')
+  expect(
+    screen.getByRole('button', { name: 'Confirm wallet refund' })
+  ).toBeDisabled()
+  expect(verify).not.toHaveBeenCalled()
+})
+
+it('shows the evidence blockers without settlement controls for a read-only admin', async () => {
+  setup(false, false)
+  await screen.findByText(/Unverified wallet history/)
+  expect(screen.getByText(/Unverified payment/)).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Submit evidence' })
+  ).not.toBeInTheDocument()
+})
+it('recovers a lost confirmation with the same key and does not resend cash', async () => {
+  verify.mockResolvedValue({ proof_token: 'proof' })
+  const { get, post } = setup()
+  await screen.findByText(/CNY 500\.00/)
+  await userEvent.type(screen.getByLabelText('Refund reason'), '客服处理')
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Confirm wallet refund' })
+  )
+  await screen.findByText(/r-1234/)
+  const confirms = post.mock.calls.filter(
+    ([url]) => url === '/api/user/2/refunds'
+  )
+  expect(confirms).toHaveLength(1)
+  await waitFor(() =>
+    expect(
+      get.mock.calls.some(
+        ([, c]) =>
+          (c?.params as { operation_key?: string } | undefined)
+            ?.operation_key === confirms[0][2]?.headers?.['Idempotency-Key']
+      )
+    ).toBe(true)
+  )
+  expect(verify.mock.calls[0][0]).toMatchObject({
+    scope: 'admin.user.refund',
+    context: { user_id: 2, quote_digest: 'digest' },
+  })
+  expect(screen.getByText(/Quota originally frozen/)).toBeInTheDocument()
+})
+
+it('records an unknown channel outcome without inventing a refund ID, amount or date', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, role: 100, username: 'operator' })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true, data: {} } })
+  render(
+    <RefundCommandForm
+      userId={2}
+      record={{
+        refund_id: 'r',
+        state: 'processing',
+        user_id: '2',
+        version: 3,
+        clear_quota: '600',
+        created_at: 1,
+        reason: 'refund',
+        allowed_actions: [],
+      }}
+      item={{
+        item_id: 'i',
+        state: 'claimed',
+        source_kind: 'topup',
+        clear_quota: '600',
+        version: 2,
+        claimed_by: '1',
+        allowed_actions: ['receipt', 'cancel'],
+      }}
+      onDone={async () => {}}
+    />
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Verify receipt' }))
+  await userEvent.type(
+    screen.getByLabelText('Evidence reference'),
+    'provider-check-pending-1'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  const [url, body] = post.mock.calls[0]
+  expect(url).toBe('/api/user/2/refunds/r/items/i/receipt')
+  expect(body).toMatchObject({
+    observed_state: 'unknown',
+    expected_version: 2,
+    evidence_ref: 'provider-check-pending-1',
+  })
+  expect(body).not.toHaveProperty('observed_at')
+})
+
+it.each(['pending', 'claimed'])(
+  'requires a channel failure check only after payment is claimed (%s)',
+  async (state) => {
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 1, role: 100, username: 'operator' })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(ok({}))
+    render(
+      <RefundCommandForm
+        userId={2}
+        record={{
+          refund_id: 'r',
+          user_id: '2',
+          reason: 'refund',
+          state: 'processing',
+          clear_quota: '600',
+          created_at: 1,
+          version: 3,
+          allowed_actions: [],
+        }}
+        item={{
+          item_id: 'i',
+          source_kind: 'topup',
+          state,
+          clear_quota: '600',
+          version: 2,
+          claimed_by: state === 'claimed' ? '1' : '0',
+          allowed_actions: ['cancel'],
+        }}
+        onDone={async () => {}}
+      />
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Cancel unpaid item' })
+    )
+    await userEvent.type(
+      screen.getByLabelText('Reason'),
+      'requested cancellation'
+    )
+    await userEvent.type(
+      screen.getByLabelText('Evidence reference'),
+      'channel-record'
+    )
+    const payload: Record<string, unknown> = {
+      reason: 'requested cancellation',
+      evidence_ref: 'channel-record',
+      expected_version: 2,
+    }
+    if (state === 'claimed') {
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+      expect(post).not.toHaveBeenCalled()
+      await userEvent.type(
+        screen.getByLabelText('Original payment ID'),
+        'original-1'
+      )
+      const observedAt = '2026-11-20T12:00'
+      fireEvent.change(screen.getByLabelText('Verification time'), {
+        target: { value: observedAt },
+      })
+      await userEvent.click(screen.getByRole('checkbox'))
+      Object.assign(payload, {
+        observed_state: 'failed',
+        transaction_id: 'original-1',
+        observed_at: new Date(observedAt).getTime() / 1000,
+      })
+    } else {
+      expect(
+        screen.queryByLabelText('Original payment ID')
+      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        '/api/user/2/refunds/r/items/i/cancel',
+        payload,
+        expect.anything()
+      )
+    )
+  }
+)
+
+it('preserves the signed integer in opening evidence and rejects invalid documents', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue(ok({}))
+  render(<RefundCommandForm userId={2} opening onDone={async () => {}} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Submit evidence' }))
+  const input = screen.getByRole('textbox', {
+    name: 'Signed opening balance evidence (JSON)',
+  })
+  fireEvent.change(input, { target: { value: 'invalid' } })
+  await userEvent.type(screen.getByLabelText('Reason'), 'verified')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid JSON')
+  expect(post).not.toHaveBeenCalled()
+  const opening = '{"expected_quota":9007199254740993,"signature":"signed"}'
+  fireEvent.change(input, { target: { value: opening } })
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/2/refunds/evidence',
+      `{"kind":"opening","reason":"verified","opening":${opening}}`,
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'Content-Type': 'application/json',
+        }),
+      })
+    )
+  )
+})

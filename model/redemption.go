@@ -209,6 +209,9 @@ func Redeem(key string, userId int) (quota int, err error) {
 		if err := increaseUserQuotaWithDB(tx, userId, int64(redemption.Quota)); err != nil {
 			return err
 		}
+		if err := walletRefundCaptureCreditTx(tx, userId, WalletRefundFundingLot{SourceKind: "unknown", SourceKey: "redemption:" + strconv.Itoa(redemption.Id), CompletedAt: redeemedAt, TotalQuota: int64(redemption.Quota)}, invitee.Quota); err != nil {
+			return err
+		}
 		return enqueueRedemptionCompletedEvent(tx, redemption, invitee, redeemedAt)
 	})
 	if err != nil {

@@ -1,0 +1,238 @@
+package model
+
+import (
+	"errors"
+	"math"
+	"strconv"
+
+	"github.com/QuantumNous/new-api/dto"
+	"gorm.io/gorm"
+)
+
+var ErrWalletRefundConflict = errors.New("refund state changed")
+var ErrWalletRefundEvidence = errors.New("refund evidence does not match payment")
+
+type WalletRefundCase struct {
+	ID              string `gorm:"primaryKey;type:varchar(48)" json:"refund_id"`
+	UserID          int    `gorm:"not null;index" json:"user_id"`
+	ActiveUser      *int   `gorm:"uniqueIndex" json:"-"`
+	ActorID         int    `json:"actor_id"`
+	State           string `gorm:"type:varchar(32);not null;index" json:"state"`
+	Version         int64  `json:"version"`
+	Reason          string `gorm:"type:text" json:"reason"`
+	QuoteDigest     string `gorm:"type:char(64)" json:"-"`
+	LocalDigest     string `gorm:"type:char(64)" json:"-"`
+	ClearQuota      int64  `json:"clear_quota,string"`
+	CancelRequested bool   `json:"cancel_requested"`
+	CreatedAt       int64  `json:"created_at"`
+	ClearedAt       *int64 `json:"cleared_at"`
+}
+
+type WalletRefundItem struct {
+	ID                  string `gorm:"type:varchar(48);primaryKey" json:"item_id"`
+	CaseID              string `gorm:"type:varchar(48);index;not null" json:"-"`
+	TopUpID             int    `gorm:"index" json:"top_up_id"`
+	LotID               int64  `json:"-"`
+	TradeNo             string `gorm:"type:varchar(255);index" json:"trade_no"`
+	Provider            string `gorm:"type:varchar(50)" json:"provider"`
+	ProviderAccount     string `gorm:"type:varchar(128)" json:"provider_account"`
+	Environment         string `gorm:"type:varchar(32)" json:"environment"`
+	TransactionID       string `gorm:"type:varchar(255)" json:"transaction_id"`
+	CompletedAt         int64  `json:"completed_at"`
+	SourceKind          string `gorm:"type:varchar(32)" json:"source_kind"`
+	ClearQuota          int64  `json:"clear_quota,string"`
+	ConsumedQuota       int64  `json:"consumed_quota,string"`
+	PriceNumerator      int64  `json:"price_numerator,string"`
+	PriceDenominator    int64  `json:"price_denominator,string"`
+	Currency            string `gorm:"type:varchar(8)" json:"-"`
+	Exponent            int    `json:"-"`
+	PaidMinor           int64  `json:"-"`
+	OccupiedMinor       int64  `json:"-"`
+	RefundMinor         int64  `json:"-"`
+	State               string `gorm:"type:varchar(32);index" json:"state"`
+	Version             int64  `json:"version"`
+	ClaimedBy           int    `json:"claimed_by"`
+	EvidenceThroughID   int64  `json:"-"`
+	EvidenceRef         string `gorm:"type:varchar(255)" json:"evidence_ref"`
+	RebateKind          string `gorm:"type:varchar(20)" json:"rebate_kind"`
+	RewardVersion       string `gorm:"type:varchar(128)" json:"-"`
+	RewardID            int64  `json:"-"`
+	RewardSourceQuota   int64  `json:"-"`
+	OriginalOperationID string `gorm:"type:varchar(128)" json:"-"`
+	BeneficiaryID       int    `json:"-"`
+	EligibleQuota       int64  `json:"eligible_quota,string"`
+	HeldQuota           int64  `json:"held_quota,string"`
+	WaivedQuota         int64  `json:"waived_quota,string"`
+	RewardSynced        bool   `json:"reward_synced"`
+}
+
+type WalletRefundCommand struct {
+	Observation string `gorm:"type:text"`
+	KeyHash     string `gorm:"type:char(64);primaryKey"`
+	RequestHash string `gorm:"type:char(64);not null"`
+	CaseID      string `gorm:"type:varchar(48);index"`
+	ActorID     int
+	Action      string `gorm:"type:varchar(32)"`
+	Reason      string `gorm:"type:text"`
+	EvidenceRef string `gorm:"type:varchar(255)"`
+	ItemID      string `gorm:"type:varchar(48)"`
+	CreatedAt   int64
+}
+
+type WalletRefundEvidence struct {
+	ID               int64  `gorm:"primaryKey"`
+	UserID           int    `gorm:"index"`
+	TopUpID          int    `gorm:"index"`
+	EventKey         string `gorm:"type:char(64);uniqueIndex"`
+	ExternalKey      string `gorm:"type:char(64);index"`
+	Kind             string `gorm:"type:varchar(32)"`
+	ActorID          int
+	Currency         string `gorm:"type:varchar(8)"`
+	AmountMinor      int64
+	EvidenceRef      string `gorm:"type:varchar(255)"`
+	ProviderRefundID string `gorm:"type:varchar(191)"`
+	Reason           string `gorm:"type:text"`
+	ObservedAt       int64
+	CreatedAt        int64
+}
+
+type WalletRefundActivity struct {
+	ID          int64  `gorm:"primaryKey" json:"id,string"`
+	UserID      int    `gorm:"not null;index" json:"-"`
+	ItemID      string `gorm:"type:varchar(48)" json:"-"`
+	Kind        string `gorm:"type:varchar(32)" json:"kind"`
+	Quota       int64  `json:"quota,string"`
+	AmountMinor int64  `json:"-"`
+	Currency    string `gorm:"type:varchar(8)" json:"-"`
+	Exponent    int    `json:"-"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+func WalletRefundCaseSchemaModels() []any {
+	return []any{&WalletRefundCase{}, &WalletRefundItem{}, &WalletRefundCommand{}, &WalletRefundEvidence{}, &WalletRefundActivity{}}
+}
+
+func WalletRefundMoney(minor int64, currency string, exponent int) *dto.WalletMoney {
+	if currency == "" {
+		return nil
+	}
+	return &dto.WalletMoney{Currency: currency, AmountMinor: strconv.FormatInt(minor, 10), Exponent: exponent}
+}
+
+// WalletRefundPayment returns the exact original transaction and refuses ambiguous receipts.
+func WalletRefundPayment(tx *gorm.DB, userID, topUpID int, now int64, lock bool) (TopUp, WalletPaymentReceipt, error) {
+	var order TopUp
+	q := WalletTopUpOnlyQuery(tx.Model(&TopUp{}))
+	if lock {
+		q = lockForUpdate(q)
+	}
+	if err := q.Where("top_ups.id = ? AND top_ups.user_id = ? AND top_ups.tenant_id = 0 AND top_ups.status = ?", topUpID, userID, "success").First(&order).Error; err != nil {
+		return order, WalletPaymentReceipt{}, err
+	}
+	var confirmed walletConfirmedPayment
+	if err := walletConfirmedPaymentQuery(tx.Model(&TopUp{}).Where("top_ups.id = ?", topUpID), now).Scan(&confirmed).Error; err != nil {
+		return order, WalletPaymentReceipt{}, err
+	}
+	if confirmed.AmountMinor == nil || !confirmed.hasValidCurrency() {
+		return order, WalletPaymentReceipt{}, ErrWalletRefundEvidence
+	}
+	var rs []WalletPaymentReceipt
+	if err := tx.Where("top_up_id = ?", topUpID).Limit(2).Find(&rs).Error; err != nil {
+		return order, WalletPaymentReceipt{}, err
+	}
+	if len(rs) == 1 && rs[0].TransactionID != "" && rs[0].ProviderAccountRef != "" && rs[0].ProviderEnvironment != "" && rs[0].ProcessingStatus == "credited" && rs[0].VerificationStatus == "verified" && rs[0].PricingVerified && rs[0].AmountMinor == *confirmed.AmountMinor && rs[0].Currency == confirmed.Currency && rs[0].Provider == order.PaymentProvider && rs[0].ProviderAccountRef == order.ProviderAccountRef && rs[0].ProviderEnvironment == order.ProviderEnvironment && rs[0].CurrencyExponent == order.CurrencyExponent {
+		var conflicts int64
+		if err := tx.Model(&WalletPaymentEvent{}).Where("(top_up_id = ? OR receipt_id = ?) AND kind = ? AND status = ?", topUpID, rs[0].ID, "receipt_conflict", "review_required").Count(&conflicts).Error; err != nil {
+			return order, WalletPaymentReceipt{}, err
+		}
+		if conflicts == 0 {
+			return order, rs[0], nil
+		}
+	}
+	// A legacy invoice proof contains a digest of the transaction. Its raw
+	// merchant and transaction identity must be reconciled before paying cash.
+	return order, WalletPaymentReceipt{}, ErrWalletRefundEvidence
+}
+
+func LockRefundRow(tx *gorm.DB) *gorm.DB { return lockForUpdate(tx) }
+func HoldInvoiceForWalletRefund(tx *gorm.DB, item WalletRefundItem, userID int, now int64) error {
+	return holdInvoiceForPaymentExceptionTx(tx, item.Provider, item.TradeNo, userID, now)
+}
+
+// External observations are append-only. An in-flight adjustment that later
+// succeeds occupies its money once, under the original channel identity.
+func WalletRefundOccupancy(tx *gorm.DB, topUpID int, exceptExternal string) (int64, bool, error) {
+	var evidence []WalletRefundEvidence
+	q := tx.Where("top_up_id = ?", topUpID)
+	if exceptExternal != "" {
+		q = q.Where("external_key <> ?", exceptExternal)
+	}
+	if err := q.Order("id").Find(&evidence).Error; err != nil {
+		return 0, false, err
+	}
+	latest := make(map[string]WalletRefundEvidence)
+	for _, e := range evidence {
+		latest[e.ExternalKey] = e
+	}
+	var occupied int64
+	open := false
+	for _, e := range latest {
+		switch e.Kind {
+		case "in_flight":
+			open = true
+		case "external_refund", "chargeback", "refunded":
+		default:
+			continue
+		}
+		if e.AmountMinor < 0 || e.AmountMinor > math.MaxInt64-occupied {
+			return 0, false, ErrWalletRefundEvidence
+		}
+		occupied += e.AmountMinor
+	}
+	return occupied, open, nil
+}
+
+type WalletRefundInvoiceAmount struct {
+	Minor   int64
+	Pending bool
+}
+
+// Locking callers already own the original payments. Use current reads for
+// claims and adjustments as well, particularly under MySQL REPEATABLE READ.
+func WalletRefundInvoiceAmounts(tx *gorm.DB, ids []int, lock bool) (map[int]WalletRefundInvoiceAmount, error) {
+	q := tx
+	if lock {
+		q = lockForUpdate(tx)
+	}
+	var rows []WalletRefundEvidence
+	if err := q.Where("top_up_id IN ?", ids).Order("id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	latest := map[string]WalletRefundEvidence{}
+	for _, r := range rows {
+		latest[r.ExternalKey] = r
+	}
+	out := map[int]WalletRefundInvoiceAmount{}
+	for _, r := range latest {
+		if r.Kind != "in_flight" && r.Kind != "chargeback" && r.Kind != "external_refund" && r.Kind != "refunded" {
+			continue
+		}
+		v := out[r.TopUpID]
+		if r.AmountMinor < 0 || r.AmountMinor > math.MaxInt64-v.Minor {
+			return nil, ErrWalletRefundEvidence
+		}
+		v.Minor += r.AmountMinor
+		v.Pending = v.Pending || r.Kind == "in_flight"
+		out[r.TopUpID] = v
+	}
+	var items []WalletRefundItem
+	if err := q.Select("top_up_id").Where("top_up_id IN ? AND refund_minor > 0 AND state IN ?", ids, []string{"pending", "claimed", "unknown"}).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range items {
+		v := out[r.TopUpID]
+		v.Pending = true
+		out[r.TopUpID] = v
+	}
+	return out, nil
+}

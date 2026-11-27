@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -21,10 +22,13 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Main } from '@/components/layout'
-import { Button } from '@/components/ui/button'
 
 import '@/styles/wallet.css'
 
+import { Button } from '@/components/ui/button'
+import { statusQueryOptions } from '@/lib/status-query'
+
+import { WalletRefundActivity } from './components/wallet-refund-activity'
 import { WalletRequestError } from './components/wallet-request-error'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { useTopupInfo } from './hooks/use-topup-info'
@@ -67,6 +71,7 @@ export function Wallet(props: WalletProps) {
 function WalletPage(props: WalletProps) {
   const { t } = useTranslation()
   const topup = useTopupInfo()
+  const { data: capabilities } = useQuery(statusQueryOptions)
   const balance = useWalletBalance({ enabled: topup.identityReady })
   const [mode, setMode] = useState<WalletMode | null>(null)
   const [legacyPaymentStarted, setLegacyPaymentStarted] = useState(false)
@@ -169,6 +174,9 @@ function WalletPage(props: WalletProps) {
             onBalanceRetry={() => void balance.refetch()}
             fundingSummaryEnabled={mode === 'lifecycle'}
           />
+          {capabilities?.wallet_refund_available === true && (
+            <WalletRefundActivity />
+          )}
           {capabilityMismatch && (
             <WalletRequestError
               error={undefined}
