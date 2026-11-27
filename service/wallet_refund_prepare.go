@@ -50,6 +50,11 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 	db := model.DB.WithContext(ctx)
 	hash := RefundConfirmHash(token, reason)
 	e = refundWriteTransaction(db, func(tx *gorm.DB) error {
+		// Deletion locks the same active user before checking refund cases.
+		var target model.User
+		if err := model.LockRefundRow(tx).Select("id").Where("tenant_id = 0").First(&target, scope.UserID).Error; err != nil {
+			return err
+		}
 		if err := checkRefundAuthority(tx, scope, authz.WalletRefundManage); err != nil {
 			return err
 		}
@@ -259,7 +264,7 @@ func handleWalletRefundWork(ctx context.Context, event model.KKAIOutboxEvent) er
 		}
 		return tx.Model(&c).Updates(map[string]any{"state": "processing", "cleared_at": common.GetTimestamp(), "version": c.Version + 1}).Error
 	})
-	if errors.Is(err, ErrRefundStale) || errors.Is(err, ErrRefundForbidden) || errors.Is(err, model.ErrWalletRefundFunding) || errors.Is(err, model.ErrWalletRefundConflict) {
+	if errors.Is(err, ErrRefundStale) || errors.Is(err, ErrRefundForbidden) || errors.Is(err, model.ErrWalletRefundFunding) || errors.Is(err, model.ErrWalletRefundConflict) || errors.Is(err, gorm.ErrRecordNotFound) {
 		return cancelStaleRefund(db, c.ID)
 	}
 	if err == nil {

@@ -69,6 +69,9 @@ func persistRefundEvidence(tx *gorm.DB, scope RefundScope, item model.WalletRefu
 			}
 			return nil
 		}
+		if old.Kind == "paid_check" || kind == "paid_check" {
+			continue
+		}
 		if old.Kind == "refunded" && kind == "external_refund" {
 			return nil
 		}
@@ -101,6 +104,15 @@ func verifyRefundCapacity(tx *gorm.DB, item model.WalletRefundItem, replacing st
 	}
 	available, err := model.WalletRefundCashMinor(item.PaidMinor, item.ConsumedQuota, item.PriceNumerator, item.PriceDenominator, occupied)
 	if err != nil || unresolved || available < item.RefundMinor {
+		return model.ErrWalletRefundEvidence
+	}
+	return nil
+}
+
+func verifyRefundFailure(item model.WalletRefundItem, in RefundActionInput, now int64) error {
+	if in.ObservedState != "failed" || in.TransactionID != item.TransactionID ||
+		item.ClaimedAt <= 0 || in.ObservedAt < item.ClaimedAt ||
+		in.ObservedAt <= item.LastUncertainAt || in.ObservedAt > now {
 		return model.ErrWalletRefundEvidence
 	}
 	return nil
@@ -232,8 +244,14 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 							return err
 						}
 						i.State = "claimed"
+					} else {
+						// A handoff requires a new channel check before
+						// treating a previous attempt as unpaid.
+						i.State = "unknown"
+						i.LastUncertainAt = common.GetTimestamp()
 					}
 					i.ClaimedBy = scope.ActorID
+					i.ClaimedAt = common.GetTimestamp()
 				case "receipt":
 					if i.ClaimedBy != scope.ActorID || i.State != "claimed" && i.State != "unknown" {
 						return model.ErrWalletRefundConflict
@@ -249,14 +267,16 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 							i.State = "refunded"
 						case errors.Is(err, model.ErrWalletRefundEvidence), errors.Is(err, model.ErrWalletRefundConflict):
 							i.State = "unknown"
+							i.LastUncertainAt = common.GetTimestamp()
 						default:
 							return err
 						}
 					case "unknown":
 						i.State = "unknown"
+						i.LastUncertainAt = common.GetTimestamp()
 					case "failed":
-						if in.TransactionID != i.TransactionID || in.ObservedAt <= 0 || in.ObservedAt > common.GetTimestamp()+60 {
-							return model.ErrWalletRefundEvidence
+						if err := verifyRefundFailure(i, in, common.GetTimestamp()); err != nil {
+							return err
 						}
 						i.State = "claimed"
 					default:
@@ -273,8 +293,10 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 					if _, err := RefundReason(in.Reason); err != nil {
 						return err
 					}
-					if i.ClaimedBy != 0 && (in.ObservedState != "failed" || in.TransactionID != i.TransactionID || in.ObservedAt <= 0 || in.ObservedAt > common.GetTimestamp()+60) {
-						return model.ErrWalletRefundEvidence
+					if i.ClaimedBy != 0 {
+						if err := verifyRefundFailure(i, in, common.GetTimestamp()); err != nil {
+							return err
+						}
 					}
 					if !refundRef(in.EvidenceRef, 255) || i.State == "unknown" {
 						return model.ErrWalletRefundEvidence

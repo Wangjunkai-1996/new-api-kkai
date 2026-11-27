@@ -17,8 +17,10 @@ import { RefundCommandForm } from '../refund-command-form'
 import { RefundDialog } from '../refund-dialog'
 
 const verify = vi.hoisted(() => vi.fn())
+const capabilities = vi.hoisted(() => ({ newRefundEnabled: true }))
 vi.mock('../users-provider', () => ({
   useUsers: () => ({
+    newRefundEnabled: capabilities.newRefundEnabled,
     requestVerification: verify,
     verificationActive: false,
     setOpen: vi.fn(),
@@ -32,15 +34,13 @@ const money = (amount_minor: string) => ({
   currency: 'CNY',
   exponent: 2,
 })
-function setup(confirmable = true, canSettle = true) {
-  useAuthStore
-    .getState()
-    .auth.setUser({
-      id: 1,
-      username: 'operator',
-      role: canSettle ? 100 : 10,
-      permissions: { admin_permissions: { wallet_refund: { read: true } } },
-    })
+function setup(confirmable = true, canSettle = true, items?: unknown[]) {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'operator',
+    role: canSettle ? 100 : 10,
+    permissions: { admin_permissions: { wallet_refund: { read: true } } },
+  })
   const detail = {
     refund_id: 'r-1234',
     state: 'processing',
@@ -50,7 +50,7 @@ function setup(confirmable = true, canSettle = true) {
     created_at: 1,
     reason: '客服处理',
     user_id: 2,
-    items: [],
+    items: items ?? [],
     cash_totals: [money('50000')],
     paid_totals: [],
     allowed_actions: [],
@@ -58,7 +58,9 @@ function setup(confirmable = true, canSettle = true) {
   const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
     if (url === '/api/user/2/refunds/r-1234') return ok(detail)
     return ok(
-      (config?.params as { operation_key?: string } | undefined)?.operation_key
+      items ||
+        (config?.params as { operation_key?: string } | undefined)
+          ?.operation_key
         ? { items: [detail], total: 1 }
         : { items: [], total: 0 }
     )
@@ -102,8 +104,37 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   verify.mockReset()
+  capabilities.newRefundEnabled = true
   useAuthStore.getState().auth.setUser(null)
 })
+
+it('keeps refund history and the assigned operator settlement controls when new refunds are paused', async () => {
+  capabilities.newRefundEnabled = false
+  const { post } = setup(
+    true,
+    true,
+    [1, 3].map((operatorId) => ({
+      item_id: `item-${operatorId}`,
+      source_kind: 'topup',
+      state: 'claimed',
+      clear_quota: '300',
+      version: 2,
+      claimed_by: operatorId,
+      allowed_actions: ['claim', 'receipt', 'cancel'],
+    }))
+  )
+
+  await userEvent.click(await screen.findByRole('button', { name: /r-1234/ }))
+  expect(
+    await screen.findByRole('button', { name: 'Verify receipt' })
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Cancel unpaid item' })
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Refund quote' })).toBeNull()
+  expect(post).not.toHaveBeenCalled()
+})
+
 it('keeps zero cash wallets intact and disables confirmation', async () => {
   setup(false)
   await screen.findByText('No refundable cash')

@@ -44,6 +44,26 @@ func checkTenantUserDeletionTx(tx *gorm.DB, userID int) error {
 		return err
 	}
 	if user.TenantID == PlatformTenantID {
+		// Refund admission and reward holds lock the same user row first.
+		// Read the refund rows without locking to keep settlement's lock order.
+		if tx.Migrator().HasTable(&WalletRefundCase{}) {
+			var active int64
+			if err := tx.Model(&WalletRefundCase{}).Where("active_user = ?", userID).Count(&active).Error; err != nil {
+				return err
+			}
+			if active > 0 {
+				return ErrTenantAccountSettlementPending
+			}
+		}
+		if tx.Migrator().HasTable(&WalletRefundRewardHold{}) {
+			var held int64
+			if err := tx.Model(&WalletRefundRewardHold{}).Where("user_id = ? AND state = ?", userID, "held").Count(&held).Error; err != nil {
+				return err
+			}
+			if held > 0 {
+				return ErrTenantAccountSettlementPending
+			}
+		}
 		return CheckShopUserDeletionTx(tx, userID)
 	}
 	var pending int64

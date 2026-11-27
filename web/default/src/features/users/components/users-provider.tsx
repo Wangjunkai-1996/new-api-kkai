@@ -33,6 +33,7 @@ import type { User, UsersDialogType } from '../types'
 
 type UsersContextType = {
   canReadRefunds: boolean
+  newRefundEnabled: boolean
   operatorRole: number
   open: UsersDialogType | null
   setOpen: (str: UsersDialogType | null) => void
@@ -58,6 +59,7 @@ export function UsersProvider({ children }: { children: React.ReactNode }) {
     capabilities?.wallet_refund_available === true &&
     site?.tenant_id === 0 &&
     hasPermission(viewer, 'wallet_refund', 'read')
+  const newRefundEnabled = capabilities?.wallet_refund_new_enabled === true
   const operatorRole = viewer?.role ?? 0
   const [open, setOpen] = useDialogState<UsersDialogType>(null)
   const [currentRow, setCurrentRow] = useState<User | null>(null)
@@ -76,6 +78,7 @@ export function UsersProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       canReadRefunds,
+      newRefundEnabled,
       operatorRole,
       open,
       setOpen,
@@ -88,6 +91,7 @@ export function UsersProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       canReadRefunds,
+      newRefundEnabled,
       operatorRole,
       open,
       setOpen,

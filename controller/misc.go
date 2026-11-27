@@ -75,6 +75,7 @@ func GetStatus(c *gin.Context) {
 		"version":                     common.Version,
 		"frontend_mode":               frontendMode,
 		"wallet_refund_available":     refundAvailable,
+		"wallet_refund_new_enabled":   refundAvailable && service.WalletRefundNewEnabled(),
 		"start_time":                  common.StartTime,
 		"email_verification":          common.EmailVerificationEnabled,
 		"github_oauth":                common.GitHubOAuthEnabled,

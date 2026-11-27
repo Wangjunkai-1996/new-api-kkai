@@ -55,7 +55,13 @@ func refundScope(c *gin.Context) (service.RefundScope, bool) {
 		return s, false
 	}
 	var u model.User
-	if err := model.DB.Select("id", "role").Where("id = ? AND tenant_id = 0", user).First(&u).Error; err != nil {
+	target := model.DB.WithContext(c.Request.Context()).Select("id", "role").Where("id = ? AND tenant_id = 0", user)
+	// Soft-deleted accounts retain their role for historical access checks.
+	// Hard deletion removes the role and therefore closes this user-scoped path.
+	if c.Request.Method == http.MethodGet {
+		target = target.Unscoped()
+	}
+	if err := target.First(&u).Error; err != nil {
 		walletRefundError(c, err)
 		return s, false
 	}

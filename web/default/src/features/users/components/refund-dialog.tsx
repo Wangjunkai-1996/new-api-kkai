@@ -21,6 +21,7 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { isUserDeleted } from '../constants'
 import {
   confirmRefund,
   listRefunds,
@@ -175,12 +176,21 @@ function QuoteAmounts({ quote }: { quote: RefundQuote }) {
 
 export function RefundDialog({ user }: { user: User }) {
   const { t, i18n } = useTranslation()
-  const { requestVerification, verificationActive, setOpen, triggerRefresh } =
-    useUsers()
+  const {
+    newRefundEnabled,
+    requestVerification,
+    verificationActive,
+    setOpen,
+    triggerRefresh,
+  } = useUsers()
   const actor = useAuthStore((s) => s.auth.user)
   const sid = useAuthStore((s) => s.auth.session?.sid)
-  const canManage = hasPermission(actor, 'wallet_refund', 'manage')
-  const canSettle = hasPermission(actor, 'wallet_refund', 'settle')
+  const userDeleted = isUserDeleted(user)
+  const canQuote = newRefundEnabled && !userDeleted
+  const canManage =
+    !userDeleted && hasPermission(actor, 'wallet_refund', 'manage')
+  const canSettle =
+    !userDeleted && hasPermission(actor, 'wallet_refund', 'settle')
   const [filter, setFilter] = useState<RefundListFilter>({
     p: 1,
     page_size: 10,
@@ -232,7 +242,8 @@ export function RefundDialog({ user }: { user: User }) {
   const active = history.data?.items?.find((row) =>
     ['preparing', 'processing'].includes(row.state)
   )
-  const selected = refundId || (tab === 'quote' ? active?.refund_id : '') || ''
+  const showQuote = canQuote && tab === 'quote'
+  const selected = refundId || (showQuote ? active?.refund_id : '') || ''
   const detail = useQuery({
     queryKey: [...prefix, 'case', selected],
     queryFn: ({ signal }) => loadRefund(user.id, selected, signal),
@@ -247,7 +258,7 @@ export function RefundDialog({ user }: { user: User }) {
   const quote = useQuery({
     queryKey: [...prefix, 'quote'],
     queryFn: ({ signal }) => quoteRefund(user.id, signal),
-    enabled: tab === 'quote' && !selected && history.isSuccess && !uncertain,
+    enabled: showQuote && !selected && history.isSuccess && !uncertain,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -255,7 +266,7 @@ export function RefundDialog({ user }: { user: User }) {
   const q = quote.data
   const record = detail.data
   const close = () => setOpen(null)
-  const failures = [history.error, detail.error, quote.error]
+  const failures = [history.error, detail.error, showQuote && quote.error]
   const denied = failures.some(
     (e) => e && [403, 404].includes(getServerErrorStatus(e) ?? 0)
   )
@@ -289,6 +300,7 @@ export function RefundDialog({ user }: { user: User }) {
   }
   const confirm = async () => {
     if (
+      !showQuote ||
       !canManage ||
       !q ||
       !q.confirmable ||
@@ -383,18 +395,20 @@ export function RefundDialog({ user }: { user: User }) {
           ) : (
             <>
               <div className='flex flex-wrap gap-2'>
+                {canQuote && (
+                  <Button
+                    variant={showQuote ? 'default' : 'outline'}
+                    onClick={() => {
+                      setTab('quote')
+                      setRefundId('')
+                      setFilter({ p: 1, page_size: 10 })
+                    }}
+                  >
+                    {t('Refund quote')}
+                  </Button>
+                )}
                 <Button
-                  variant={tab === 'quote' ? 'default' : 'outline'}
-                  onClick={() => {
-                    setTab('quote')
-                    setRefundId('')
-                    setFilter({ p: 1, page_size: 10 })
-                  }}
-                >
-                  {t('Refund quote')}
-                </Button>
-                <Button
-                  variant={tab === 'history' ? 'default' : 'outline'}
+                  variant={showQuote ? 'outline' : 'default'}
                   onClick={() => {
                     setTab('history')
                     setRefundId('')
@@ -419,7 +433,7 @@ export function RefundDialog({ user }: { user: User }) {
                       void Promise.all([
                         history.refetch(),
                         ...(selected ? [detail.refetch()] : []),
-                        ...(tab === 'quote' && !selected
+                        ...(showQuote && !selected && !uncertain
                           ? [quote.refetch()]
                           : []),
                       ])
@@ -445,7 +459,7 @@ export function RefundDialog({ user }: { user: User }) {
                             }
                             rememberOperation('')
                             setBefore(q)
-                            void quote.refetch()
+                            if (showQuote) void quote.refetch()
                           }
                         })
                         .catch((e) => setError(getServerErrorMessage(e)))
@@ -517,7 +531,7 @@ export function RefundDialog({ user }: { user: User }) {
                     )}
                 </section>
               )}
-              {!selected && tab === 'history' && (
+              {!selected && !showQuote && (
                 <>
                   <form
                     className='grid gap-2 sm:grid-cols-2'
@@ -600,7 +614,7 @@ export function RefundDialog({ user }: { user: User }) {
                   </div>
                 </>
               )}
-              {tab === 'quote' && !selected && !uncertain && q && (
+              {showQuote && !selected && !uncertain && q && (
                 <>
                   {before && (
                     <details open>

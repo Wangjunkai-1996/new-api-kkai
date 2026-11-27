@@ -90,6 +90,15 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [resetTwoFAOpen, setResetTwoFAOpen] = useState(false)
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false)
+  const canOpenRefund =
+    canReadRefunds &&
+    user.tenant_id === 0 &&
+    (operatorRole === USER_ROLE.ROOT || operatorRole > user.role)
+
+  const handleRefund = () => {
+    setCurrentRow(user)
+    setOpen('refund')
+  }
 
   const handleEdit = () => {
     setCurrentRow(user)
@@ -191,7 +200,11 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const isRoot = user.role === USER_ROLE.ROOT
 
   if (isUserDeleted(user)) {
-    return null
+    return canOpenRefund ? (
+      <Button variant='ghost' size='sm' onClick={handleRefund}>
+        {t('Refund history')}
+      </Button>
+    ) : null
   }
 
   return (
@@ -216,18 +229,11 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ariaLabel={t('Open menu')}
         contentClassName='w-48'
       >
-        {canReadRefunds &&
-          user.tenant_id === 0 &&
-          (operatorRole === USER_ROLE.ROOT || operatorRole > user.role) && (
-            <DropdownMenuItem
-              onClick={() => {
-                setCurrentRow(user)
-                setOpen('refund')
-              }}
-            >
-              {t('Wallet refund')}
-            </DropdownMenuItem>
-          )}
+        {canOpenRefund && (
+          <DropdownMenuItem onClick={handleRefund}>
+            {t('Wallet refund')}
+          </DropdownMenuItem>
+        )}
         {isDisabled ? (
           <DropdownMenuItem onClick={() => handleManage('enable')}>
             {t('Enable')}

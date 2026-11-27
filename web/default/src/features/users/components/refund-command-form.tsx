@@ -131,7 +131,12 @@ export function RefundCommandForm({
   ) => (
     <label className='block'>
       {t(label)}
-      <Input name={name} type={type} required={required} />
+      <Input
+        name={name}
+        type={type}
+        required={required}
+        step={type === 'datetime-local' ? 1 : undefined}
+      />
     </label>
   )
   return (

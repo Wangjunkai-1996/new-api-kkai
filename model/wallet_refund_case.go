@@ -52,6 +52,8 @@ type WalletRefundItem struct {
 	State               string `gorm:"type:varchar(32);index" json:"state"`
 	Version             int64  `json:"version"`
 	ClaimedBy           int    `json:"claimed_by"`
+	ClaimedAt           int64  `json:"-"`
+	LastUncertainAt     int64  `json:"-"`
 	EvidenceThroughID   int64  `json:"-"`
 	EvidenceRef         string `gorm:"type:varchar(255)" json:"evidence_ref"`
 	RebateKind          string `gorm:"type:varchar(20)" json:"rebate_kind"`
@@ -172,6 +174,9 @@ func WalletRefundOccupancy(tx *gorm.DB, topUpID int, exceptExternal string) (int
 	}
 	latest := make(map[string]WalletRefundEvidence)
 	for _, e := range evidence {
+		if e.Kind == "paid_check" {
+			continue
+		}
 		latest[e.ExternalKey] = e
 	}
 	var occupied int64
@@ -210,6 +215,9 @@ func WalletRefundInvoiceAmounts(tx *gorm.DB, ids []int, lock bool) (map[int]Wall
 	}
 	latest := map[string]WalletRefundEvidence{}
 	for _, r := range rows {
+		if r.Kind == "paid_check" {
+			continue
+		}
 		latest[r.ExternalKey] = r
 	}
 	out := map[int]WalletRefundInvoiceAmount{}

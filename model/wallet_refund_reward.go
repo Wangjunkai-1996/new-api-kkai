@@ -47,31 +47,37 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 	}
 	var fundingHolds string
 	if !funding.CanReserveReward() {
-		if !WalletRefundTrackingEnabled() {
-			return nil, nil, ErrWalletRefundFunding
+		if available <= priorAllocated {
+			// A zero available balance is a recorded waiver. Keep the
+			// legacy marker so a later recharge cannot be captured.
+			fundingHolds = walletRefundLegacyRewardFunding
+		} else {
+			if !WalletRefundTrackingEnabled() {
+				return nil, nil, ErrWalletRefundFunding
+			}
+			tracked, err := walletRefundAccountTracked(tx, userID)
+			if err != nil {
+				return nil, nil, err
+			}
+			if tracked {
+				return nil, nil, ErrWalletRefundFunding
+			}
+			installed, err := WalletRefundTriggerInstalled(tx)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !installed {
+				return nil, nil, ErrWalletRefundFunding
+			}
+			inFlight, err := walletRefundUntrackedUsageInFlightTx(tx, userID, lock)
+			if err != nil {
+				return nil, nil, err
+			}
+			if inFlight {
+				return nil, nil, ErrWalletRefundFunding
+			}
+			fundingHolds = walletRefundLegacyRewardFunding
 		}
-		tracked, err := walletRefundAccountTracked(tx, userID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if tracked {
-			return nil, nil, ErrWalletRefundFunding
-		}
-		installed, err := WalletRefundTriggerInstalled(tx)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !installed {
-			return nil, nil, ErrWalletRefundFunding
-		}
-		inFlight, err := walletRefundUntrackedUsageInFlightTx(tx, userID, lock)
-		if err != nil {
-			return nil, nil, err
-		}
-		if inFlight {
-			return nil, nil, ErrWalletRefundFunding
-		}
-		fundingHolds = walletRefundLegacyRewardFunding
 	}
 	query := tx
 	if lock {

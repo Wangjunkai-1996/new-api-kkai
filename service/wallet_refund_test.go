@@ -213,6 +213,65 @@ func TestWalletRefundLateChargebackBlocksPayout(t *testing.T) {
 	assert.EqualValues(t, 0, f.quota(t))
 }
 
+func TestWalletRefundRejectsStaleUnpaidEvidence(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	id := f.prepare(t)
+	f.work(t, id, "", "prepare")
+	d, err := WalletRefundDetail(f.db, 2, id)
+	require.NoError(t, err)
+	item := d.Items[0]
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "claim", "claim", RefundActionInput{ExpectedVersion: 1})
+	require.NoError(t, err)
+	require.NoError(t, f.db.First(&item.WalletRefundItem, "id = ?", item.ID).Error)
+	in := RefundActionInput{ExpectedVersion: 2, ObservedState: "failed", TransactionID: "txn-1", ObservedAt: item.ClaimedAt - 1, EvidenceRef: "old-channel-check", Reason: "渠道确认未付款"}
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "cancel", "premature-cancel", in)
+	require.ErrorIs(t, err, model.ErrWalletRefundEvidence)
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "pending-result", RefundActionInput{ExpectedVersion: 2, ObservedState: "unknown", EvidenceRef: "outcome-unknown"})
+	require.NoError(t, err)
+	require.NoError(t, f.db.First(&item.WalletRefundItem, "id = ?", item.ID).Error)
+	in.ExpectedVersion, in.ObservedAt = item.Version, item.LastUncertainAt
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "stale-failure", in)
+	require.ErrorIs(t, err, model.ErrWalletRefundEvidence)
+	assert.EqualValues(t, 0, f.quota(t))
+
+	now := common.GetTimestamp()
+	require.NoError(t, f.db.Model(&item.WalletRefundItem).Updates(map[string]any{
+		"claimed_at": now - 20, "last_uncertain_at": now - 10,
+	}).Error)
+	in.ObservedAt, in.EvidenceRef = now, "fresh-channel-check"
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "new-failure", in)
+	require.NoError(t, err)
+	in.ExpectedVersion++
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "cancel", "verified-cancel", in)
+	require.NoError(t, err)
+	assert.EqualValues(t, 600, f.quota(t))
+}
+
+func TestWalletRefundPaymentCheckPreservesOpenAdjustment(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	fact := RefundActionInput{TopUpID: 1, Kind: "in_flight", Reason: "原渠道核查", EvidenceRef: "channel-pending", TransactionID: "txn-1", ProviderRefundID: "channel-adjustment", Currency: "CNY", AmountMinor: "4000", ObservedAt: common.GetTimestamp()}
+	_, err := RefundAction(f.db, f.scope, "", "", "evidence", "pending-fact", fact)
+	require.NoError(t, err)
+	fact.Kind, fact.EvidenceRef = "paid_check", "original-channel-lookup"
+	_, err = RefundAction(f.db, f.scope, "", "", "evidence", "payment-check", fact)
+	require.NoError(t, err)
+	q, err := WalletAdminRefundQuote(context.Background(), f.scope)
+	require.NoError(t, err)
+	assert.False(t, q.Confirmable)
+	assert.Contains(t, q.Blockers, RefundBlocker{Code: "REFUND_IN_FLIGHT", TopUpID: 1})
+	net, err := model.WalletRefundInvoiceAmounts(f.db, []int{1}, false)
+	require.NoError(t, err)
+	assert.Equal(t, model.WalletRefundInvoiceAmount{Minor: 4000, Pending: true}, net[1])
+
+	fact.Kind, fact.EvidenceRef = "failed", "channel-confirmed-failure"
+	_, err = RefundAction(f.db, f.scope, "", "", "evidence", "failed-fact", fact)
+	require.NoError(t, err)
+	q, err = WalletAdminRefundQuote(context.Background(), f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable)
+	assert.Equal(t, "50000", q.CashTotals[0].AmountMinor)
+}
+
 func TestWalletRefundPartialSettlementRestoresOnlyCancelledSources(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 10)
 	// A second paid order is credited before the refund. Its source and cash

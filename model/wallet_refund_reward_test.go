@@ -54,7 +54,7 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 		{name: "partial recovery", quota: 20, held: 20, commit: true},
 		{name: "release", quota: 80, held: 50},
 		{name: "no balance", commit: true},
-		{name: "untracked billing in flight", inFlight: true},
+		{name: "untracked billing in flight", quota: 20, inFlight: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupTopUpFinalizeTestDB(t)
@@ -81,8 +81,8 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 				assert.Equal(t, tc.held, quote.HeldQuota)
 				hold, err := HoldWalletRefundRewardTx(tx, "refund", userID, "original", 50, tc.held)
 				require.NoError(t, err)
-				assert.Equal(t, tc.held, hold.HeldQuota)
 				assert.Equal(t, walletRefundLegacyRewardFunding, hold.FundingHolds)
+				assert.Equal(t, tc.held, hold.HeldQuota)
 				return nil
 			})
 			if tc.inFlight {
@@ -108,4 +108,29 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWalletRefundRewardWaivesWhenEmptyWalletNeedsReconciliation(t *testing.T) {
+	db := setupTopUpFinalizeTestDB(t)
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	require.NoError(t, db.AutoMigrate(append(WalletRefundSchemaModels(), &KKAIInternalBalanceAdjustment{})...))
+	require.NoError(t, InstallWalletRefundTrigger(db))
+	const userID = 201
+	require.NoError(t, db.Create(&User{Id: userID, Username: "empty-inviter", AffCode: "empty-inviter"}).Error)
+	require.NoError(t, db.Create(&WalletRefundFundingAccount{UserID: userID, Ready: true}).Error)
+	require.NoError(t, db.Create(&WalletRefundFundingChange{UserID: userID, BeforeQuota: 10, AfterQuota: 0}).Error)
+	require.NoError(t, db.Create(&KKAIInternalBalanceAdjustment{OperationID: "original", UserID: userID, Delta: 50, Reason: KKAIBalanceAdjustmentReasonCredit}).Error)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		quote, err := QuoteWalletRefundRewardTx(tx, userID, "original", 50, 0)
+		require.NoError(t, err)
+		assert.EqualValues(t, 50, quote.EligibleQuota)
+		assert.Zero(t, quote.HeldQuota)
+		_, err = HoldWalletRefundRewardTx(tx, "refund", userID, "original", 50, quote.HeldQuota)
+		return err
+	}))
+	require.NoError(t, CreditWalletGift(userID, 100, "gift", "later"))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return FinishWalletRefundRewardTx(tx, "refund", true) }))
+	quota, err := GetUserQuota(userID, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 100, quota)
 }
