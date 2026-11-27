@@ -492,6 +492,7 @@
     "Affected windows:": "Fenêtres affectées :",
     "Affinity cache settings": "Cache d’affinité",
     "After clicking the button, you'll be asked to authorize the bot": "Après avoir cliqué sur le bouton, il vous sera demandé d'autoriser le bot",
+    "After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.": "Après confirmation et vérification, les crédits affichés sont bloqués. Le service financier effectue les remboursements via les canaux de paiement d’origine et vérifie les justificatifs.",
     "After conversion": "Après conversion",
     "After conversion, expression reservation and rounding rules apply. Effective unit prices are preserved; individual rounded charges may differ.": "Après conversion, les règles de réservation et d’arrondi des expressions s’appliquent. Les prix unitaires effectifs sont conservés, mais les montants arrondis peuvent différer.",
     "After disabling, it will no longer be shown to users, but historical orders are not affected. Continue?": "Après désactivation, il ne sera plus affiché aux utilisateurs, mais les commandes historiques ne sont pas affectées. Continuer ?",

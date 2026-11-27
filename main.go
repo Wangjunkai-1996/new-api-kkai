@@ -342,7 +342,7 @@ func InitResources() error {
 			return fmt.Errorf("membership enabled without its verified schema: %w", err)
 		}
 	}
-	if model.WalletRefundTrackingEnabled() || service.WalletRefundNewEnabled() {
+	if model.WalletRefundTrackingEnabled() || common.GetEnvOrDefaultBool("WALLET_REFUND_NEW_ENABLED", false) {
 		if err = kkaimigrate.CheckWalletRefundSchema(context.Background(), model.DB); err != nil {
 			return fmt.Errorf("wallet refund enabled without its verified schema: %w", err)
 		}

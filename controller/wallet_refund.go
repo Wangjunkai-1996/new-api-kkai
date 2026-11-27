@@ -76,7 +76,7 @@ func WalletRefundQuote(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !service.WalletRefundNewEnabled() {
+	if !service.WalletRefundNewEnabled(c.Request.Context()) {
 		walletRefundError(c, service.ErrRefundUnavailable)
 		return
 	}
@@ -128,15 +128,14 @@ func WalletRefundConfirm(c *gin.Context) {
 		walletRefundError(c, e)
 		return
 	}
-	hash := service.RefundConfirmHash(in.Token, reason)
-	if prior, e := service.WalletRefundReplay(model.DB, s, key, "confirm", hash); e == nil {
+	if prior, e := service.ReplayWalletRefundConfirmation(model.DB.WithContext(c.Request.Context()), s, key, in.Token, reason); e == nil {
 		writeRefundDetail(c, s, prior, 200)
 		return
 	} else if !errors.Is(e, gorm.ErrRecordNotFound) {
 		walletRefundError(c, e)
 		return
 	}
-	if !service.WalletRefundNewEnabled() {
+	if !service.WalletRefundNewEnabled(c.Request.Context()) {
 		walletRefundError(c, service.ErrRefundUnavailable)
 		return
 	}

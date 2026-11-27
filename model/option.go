@@ -28,6 +28,8 @@ type Option struct {
 	Value string `json:"value"`
 }
 
+const WalletRefundNewEnabledOption = "WalletRefundNewEnabled"
+
 func AllOption() ([]*Option, error) {
 	var options []*Option
 	var err error
@@ -115,6 +117,7 @@ func InitOptionMap() {
 	common.OptionMap["CreemTestMode"] = strconv.FormatBool(setting.CreemTestMode)
 	common.OptionMap["CreemWebhookSecret"] = setting.CreemWebhookSecret
 	common.OptionMap["WaffoEnabled"] = strconv.FormatBool(setting.WaffoEnabled)
+	common.OptionMap[WalletRefundNewEnabledOption] = "true"
 	common.OptionMap["WaffoApiKey"] = setting.WaffoApiKey
 	common.OptionMap["WaffoPrivateKey"] = setting.WaffoPrivateKey
 	common.OptionMap["WaffoPublicCert"] = setting.WaffoPublicCert
@@ -300,6 +303,15 @@ func UpdateOption(key string, value string) error {
 	}
 	if key == "GroupRatio" {
 		return UpdateOptionsBulk(map[string]string{key: value})
+	}
+	if key == WalletRefundNewEnabledOption {
+		// The admission transaction locks this same row. An upsert also
+		// serializes the initial pause with the first refund confirmation.
+		option := Option{Key: key, Value: value}
+		if err := DB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"value"})}).Create(&option).Error; err != nil {
+			return fmt.Errorf("save option %s: %w", key, err)
+		}
+		return updateOptionMap(key, value)
 	}
 	// Save to database first
 	option := Option{
@@ -777,6 +789,9 @@ func updateOptionMap(key string, value string) (err error) {
 }
 
 func validateOptionValue(key, value string) error {
+	if key == WalletRefundNewEnabledOption && value != "true" && value != "false" {
+		return errors.New("WalletRefundNewEnabled requires true or false")
+	}
 	if key == "EmailProvider" || key == "ResendApiKey" || key == "ResendFrom" {
 		if key == "EmailProvider" && value != "smtp" && value != "resend" {
 			return common.NewMessage("Email sending method must be SMTP or Resend")

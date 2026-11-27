@@ -36,8 +36,14 @@ func refundWriteTransaction(db *gorm.DB, fn func(*gorm.DB) error) error {
 }
 
 // Admissions can be paused while the worker and finance finish existing cases.
-func WalletRefundNewEnabled() bool {
-	return common.GetEnvOrDefaultBool("WALLET_REFUND_NEW_ENABLED", false)
+func WalletRefundNewEnabled(ctx context.Context) bool {
+	if !common.GetEnvOrDefaultBool("WALLET_REFUND_NEW_ENABLED", false) || model.DB == nil {
+		return false
+	}
+	var option model.Option
+	// A serving instance may not have refreshed its local options yet.
+	err := model.DB.WithContext(ctx).Where(&model.Option{Key: model.WalletRefundNewEnabledOption}).Take(&option).Error
+	return errors.Is(err, gorm.ErrRecordNotFound) || err == nil && option.Value == "true"
 }
 
 type RefundScope struct{ UserID, ActorID, Role int }
@@ -340,7 +346,20 @@ func WalletRefundReplay(db *gorm.DB, scope RefundScope, key, action, hash string
 	}
 	return command.CaseID, nil
 }
-func RefundConfirmHash(token, reason string) string {
-	v, _ := refundDigest([]string{token, reason})
+func refundConfirmHash(quoteDigest, reason string) string {
+	v, _ := refundDigest([]string{quoteDigest, reason})
 	return v
+}
+
+func ReplayWalletRefundConfirmation(db *gorm.DB, scope RefundScope, key, token, reason string) (string, error) {
+	digest, err := RefundTokenDigest(token, scope, false)
+	if err != nil {
+		return "", err
+	}
+	id, err := WalletRefundReplay(db, scope, key, "confirm", refundConfirmHash(digest, reason))
+	if errors.Is(err, model.ErrWalletRefundConflict) {
+		// Older accepted commands were bound to the full token, including expiry.
+		return WalletRefundReplay(db, scope, key, "confirm", refundConfirmHash(token, reason))
+	}
+	return id, err
 }

@@ -492,6 +492,7 @@
     "Affected windows:": "影响窗口：",
     "Affinity cache settings": "会话缓存设置",
     "After clicking the button, you'll be asked to authorize the bot": "点击按钮后，您将被要求授权机器人",
+    "After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.": "确认后，核验通过时将冻结所示额度。财务按原支付渠道办理退款并核验回单。",
     "After conversion": "迁移后",
     "After conversion, expression reservation and rounding rules apply. Effective unit prices are preserved; individual rounded charges may differ.": "转换后采用计费表达式的预扣与舍入规则。保留当前生效单价，单笔舍入后的费用可能不同。",
     "After disabling, it will no longer be shown to users, but historical orders are not affected. Continue?": "禁用后用户端不再展示，但历史订单不受影响。是否继续？",

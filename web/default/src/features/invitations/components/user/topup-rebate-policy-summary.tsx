@@ -9,6 +9,7 @@ import type { InvitationStats } from '../../types'
 export const TopupRebatePolicySummary = (props: {
   query: UseQueryResult<InvitationStats, Error>
   orderRebateEnabled: boolean | undefined
+  walletRefundEnabled: boolean
   signupRewardEnabled: boolean
 }) => {
   const { t, i18n } = useTranslation()
@@ -77,7 +78,7 @@ export const TopupRebatePolicySummary = (props: {
               )}
             </p>
           )}
-          {showOrderRules && (
+          {showOrderRules && props.walletRefundEnabled && (
             <p>
               {t(
                 'When a referred payment is refunded, its rebate is reversed up to the available wallet balance. Any shortfall is waived permanently.'

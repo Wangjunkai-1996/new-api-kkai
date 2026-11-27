@@ -690,7 +690,14 @@ func walletQuoteError(c *gin.Context, err error) {
 	}
 }
 
-func walletRequestHash(q walletQuoteClaims) string { q.ExpiresAt = 0; return walletHash(q) }
+// walletRequestHash keeps the original v1 idempotency payload stable. Refund
+// terms are an optional signed extension and must not make old/new serving
+// slots reject the same quote during a rollout.
+func walletRequestHash(q walletQuoteClaims) string {
+	q.ExpiresAt = 0
+	q.RefundTerms = nil
+	return walletHash(q)
+}
 func walletCreateResult(c *gin.Context, order *model.TopUp, status int) {
 	state, err := model.GetWalletTopUpState(walletScope(c))
 	if err != nil {
@@ -757,6 +764,12 @@ func CreateWalletTopUpOrder(c *gin.Context) {
 		return
 	}
 	if walletRequestHash(*fresh) != walletRequestHash(quote) {
+		walletError(c, 409, "QUOTE_STALE", nil)
+		return
+	}
+	// Preserve terms only when they were present in the signed purchase quote.
+	// Old slots may issue a quote without the optional terms during rollout.
+	if quote.RefundTerms != nil && (fresh.RefundTerms == nil || *fresh.RefundTerms != *quote.RefundTerms) {
 		walletError(c, 409, "QUOTE_STALE", nil)
 		return
 	}

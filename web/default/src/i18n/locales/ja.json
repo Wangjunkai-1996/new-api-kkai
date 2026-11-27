@@ -492,6 +492,7 @@
     "Affected windows:": "対象ウィンドウ:",
     "Affinity cache settings": "セッションキャッシュ設定",
     "After clicking the button, you'll be asked to authorize the bot": "ボタンをクリックすると、ボットの認証を求められます",
+    "After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.": "確定後、確認が完了すると表示されたクレジットが凍結されます。経理担当者が元の決済経路で返金し、返金の証憑を確認します。",
     "After conversion": "変換後",
     "After conversion, expression reservation and rounding rules apply. Effective unit prices are preserved; individual rounded charges may differ.": "変換後は式の事前引き落としと丸め規則が適用されます。有効な単価は維持されますが、個々の丸め後の料金は異なる場合があります。",
     "After disabling, it will no longer be shown to users, but historical orders are not affected. Continue?": "無効化するとユーザーに表示されなくなりますが、過去の注文には影響しません。続行しますか？",

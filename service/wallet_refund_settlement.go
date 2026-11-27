@@ -118,6 +118,32 @@ func verifyRefundFailure(item model.WalletRefundItem, in RefundActionInput, now 
 	return nil
 }
 
+// Cancellation releases the wallet hold because this refund item was not
+// paid. A later chargeback or refund on the original payment can reduce the
+// next quote, but it must not make an unpaid item impossible to cancel.
+func verifyRefundCancellationEvidence(tx *gorm.DB, item model.WalletRefundItem) error {
+	_, unresolved, err := model.WalletRefundOccupancy(tx, item.TopUpID, "")
+	if err != nil {
+		return err
+	}
+	if unresolved {
+		return model.ErrWalletRefundEvidence
+	}
+	// A successful refund first recorded after the quote might be this
+	// item's payout. Reconcile it before releasing either wallet hold.
+	var count int64
+	if err := tx.Model(&model.WalletRefundEvidence{}).
+		Where("top_up_id = ? AND id > ? AND amount_minor > 0 AND kind IN ?",
+			item.TopUpID, item.EvidenceThroughID, []string{"external_refund", "refunded"}).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return model.ErrWalletRefundEvidence
+	}
+	return nil
+}
+
 func checkRefundAuthority(tx *gorm.DB, scope RefundScope, permission authz.Permission) error {
 	var actor, target model.User
 	if err := tx.Select("id", "role", "status", "tenant_id").First(&actor, scope.ActorID).Error; err != nil {
@@ -284,9 +310,6 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 					}
 					i.EvidenceRef = in.EvidenceRef
 				case "cancel":
-					if err := verifyRefundCapacity(tx, i, ""); err != nil {
-						return err
-					}
 					if i.ClaimedBy != 0 && i.ClaimedBy != scope.ActorID {
 						return model.ErrWalletRefundConflict
 					}
@@ -300,6 +323,9 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 					}
 					if !refundRef(in.EvidenceRef, 255) || i.State == "unknown" {
 						return model.ErrWalletRefundEvidence
+					}
+					if err := verifyRefundCancellationEvidence(tx, i); err != nil {
+						return err
 					}
 					i.State = "cancelled"
 					i.EvidenceRef = in.EvidenceRef

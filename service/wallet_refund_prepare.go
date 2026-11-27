@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service/authz"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const walletRefundTopic = "wallet.refund.v1"
@@ -27,7 +28,7 @@ func enqueueRefund(ctx context.Context, tx *gorm.DB, caseID, itemID, action stri
 }
 
 func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reason string) (string, error) {
-	if !WalletRefundNewEnabled() {
+	if !WalletRefundNewEnabled(ctx) {
 		return "", ErrRefundUnavailable
 	}
 	digest, e := RefundTokenDigest(token, scope, true)
@@ -48,8 +49,20 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 	id = "wr_" + id
 	c := model.WalletRefundCase{ID: id, UserID: scope.UserID, ActiveUser: &scope.UserID, ActorID: scope.ActorID, Reason: reason, QuoteDigest: digest, LocalDigest: q.localDigest, State: "preparing", Version: 1, ClearQuota: q.ClearQuota, CreatedAt: common.GetTimestamp()}
 	db := model.DB.WithContext(ctx)
-	hash := RefundConfirmHash(token, reason)
+	hash := refundConfirmHash(digest, reason)
 	e = refundWriteTransaction(db, func(tx *gorm.DB) error {
+		// Serialize admission with a pause even if the option did not exist
+		// when the request began. Release the lock before any external work.
+		option := model.Option{Key: model.WalletRefundNewEnabledOption, Value: "true"}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&option).Error; err != nil {
+			return err
+		}
+		if err := model.LockRefundRow(tx).Where(&model.Option{Key: option.Key}).Take(&option).Error; err != nil {
+			return err
+		}
+		if option.Value != "true" {
+			return ErrRefundUnavailable
+		}
 		// Deletion locks the same active user before checking refund cases.
 		var target model.User
 		if err := model.LockRefundRow(tx).Select("id").Where("tenant_id = 0").First(&target, scope.UserID).Error; err != nil {
@@ -82,7 +95,7 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 		return enqueueRefund(ctx, tx, id, "", "prepare")
 	})
 	if e != nil {
-		if prior, re := WalletRefundReplay(db, scope, key, "confirm", hash); re == nil {
+		if prior, re := ReplayWalletRefundConfirmation(db, scope, key, token, reason); re == nil {
 			return prior, nil
 		} else if errors.Is(re, model.ErrWalletRefundConflict) {
 			return "", re

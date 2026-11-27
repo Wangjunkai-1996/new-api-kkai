@@ -27,6 +27,23 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestWalletRequestHashIgnoresRefundTermsExtension(t *testing.T) {
+	quote := walletQuoteClaims{
+		UserID: 7, TenantID: 0,
+		Input:         dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "alipay", Amount: "100"},
+		ExpectedMinor: 10000, Currency: "CNY", Exponent: 2, CreditedQuota: 100000,
+		StoredAmount: 100, LegacyMoney: 100, PricingMode: "fixed",
+		CreditDisplay: dto.WalletCreditDisplay{Amount: "1", Unit: "USD"},
+		ConfigDigest:  "config", AccountRef: "epay:merchant", Environment: "live",
+	}
+	legacyHash := walletRequestHash(quote)
+	quote.RefundTerms = &dto.WalletRefundTerms{
+		Version: model.WalletRefundTermsVersion, PriceNumerator: "1", PriceDenominator: "1",
+		Currency: "CNY", CurrencyExponent: 2,
+	}
+	assert.Equal(t, legacyHash, walletRequestHash(quote))
+}
+
 func TestWalletTopUpDTORequiresReliableClosureAndExplicitAcknowledgement(t *testing.T) {
 	now := time.Now().Unix()
 	order := &model.TopUp{WalletLifecycleVersion: 1, CreateTime: now, Status: common.TopUpStatusExpired, ClosedAt: now, CloseEvidenceRef: "stripe-session:original", ProviderPaymentState: "unpaid", CloseReason: "timeout", Version: 9007199254740993}
@@ -502,4 +519,11 @@ func TestWalletRefundTermsUseOriginalUnitAndCurrency(t *testing.T) {
 	assert.Equal(t, "2", terms.PriceDenominator)
 	q.Input.PaymentProvider = model.PaymentProviderCreem
 	assert.Nil(t, walletRefundTerms(&q, 0, ""))
+}
+
+func TestWalletRequestHashIgnoresOptionalRefundTerms(t *testing.T) {
+	base := walletQuoteClaims{UserID: 7, TenantID: 0, ExpectedMinor: 90000, Currency: "CNY", Exponent: 2, CreditedQuota: 1000000, PricingMode: "fixed", ConfigDigest: "digest"}
+	withTerms := base
+	withTerms.RefundTerms = &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, PriceNumerator: "9", PriceDenominator: "100", Currency: "CNY", CurrencyExponent: 2}
+	assert.Equal(t, walletRequestHash(base), walletRequestHash(withTerms))
 }

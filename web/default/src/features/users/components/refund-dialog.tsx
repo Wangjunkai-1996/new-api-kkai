@@ -660,6 +660,13 @@ export function RefundDialog({ user }: { user: User }) {
                   {!q.confirmable && !q.blockers?.length && (
                     <p role='status'>{t('No refundable cash')}</p>
                   )}
+                  {canManage && q.confirmable && (
+                    <p className='text-muted-foreground text-sm'>
+                      {t(
+                        'After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.'
+                      )}
+                    </p>
+                  )}
                   {canManage && (
                     <label className='block'>
                       {t('Refund reason')}

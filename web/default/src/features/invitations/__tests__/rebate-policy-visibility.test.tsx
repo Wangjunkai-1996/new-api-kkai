@@ -32,6 +32,8 @@ const rate = (percent: string) => `Rebate on a friend's top-up: ${percent}`
 const basis = "Based on the credits actually added to your friend's account."
 const disabled = 'Order rebates are not enabled.'
 const unavailable = 'The top-up rebate rate is temporarily unavailable.'
+const refundRule =
+  'When a referred payment is refunded, its rebate is reversed up to the available wallet balance. Any shortfall is waived permanently.'
 const available = (ratio: unknown) => ({ state: 'available', ratio })
 const ok = (data: unknown) => ({ data: { success: true, data } })
 const failure = {
@@ -60,7 +62,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function mockInvitations() {
+function mockInvitations(walletRefundEnabled?: boolean) {
   const status: Partial<InvitationFeatureStatus> = {
     available: true,
     userInvitationRebateEnabled: true,
@@ -75,6 +77,7 @@ function mockInvitations() {
     .mockResolvedValue(summary('QA-A', available(0.075)))
   const records = vi.fn<() => Promise<Reply>>().mockResolvedValue(ok(emptyPage))
   const responses: Record<string, () => Reply | Promise<Reply>> = {
+    '/api/status': () => ok({ wallet_refund_new_enabled: walletRefundEnabled }),
     [`${base}/status`]: () => ok({ ...status }),
     [`${base}/sales-profile`]: () => ok({ ...profile }),
     [`${base}/my-code`]: myCode,
@@ -222,6 +225,22 @@ test('ordinary inviters can open their invited customers from the invitation pag
   expect(await screen.findByText('No invited customers')).toBeVisible()
   expect(screen.getByText('Overview')).toBeVisible()
 })
+
+test.each([undefined, false, true])(
+  'shows the refund rule only when new wallet refunds are enabled (%s)',
+  async (walletRefundEnabled) => {
+    const server = mockInvitations(walletRefundEnabled)
+    const { user } = await visit()
+    await screen.findByText(rate('7.5%'))
+    await waitFor(() => expect(server.get).toHaveBeenCalledWith('/api/status'))
+    await user.click(screen.getByText('Other reward rules'))
+    if (walletRefundEnabled) {
+      expect(await screen.findByText(refundRule)).toBeVisible()
+    } else {
+      expect(screen.queryByText(refundRule)).not.toBeInTheDocument()
+    }
+  }
+)
 
 test('keeps the rate and totals visible with an empty invitation code and no usable share actions', async () => {
   const server = mockInvitations()

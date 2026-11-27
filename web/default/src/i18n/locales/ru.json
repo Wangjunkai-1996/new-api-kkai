@@ -492,6 +492,7 @@
     "Affected windows:": "Затронутые окна:",
     "Affinity cache settings": "Настройки кеша привязки",
     "After clicking the button, you'll be asked to authorize the bot": "После нажатия кнопки вам будет предложено авторизовать бота",
+    "After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.": "После подтверждения и проверки указанные кредиты будут заморожены. Финансовый отдел выполнит возврат по исходным каналам оплаты и проверит подтверждающие документы.",
     "After conversion": "После преобразования",
     "After conversion, expression reservation and rounding rules apply. Effective unit prices are preserved; individual rounded charges may differ.": "После преобразования действуют правила резервирования и округления выражений. Текущие цены за единицу сохраняются, но округлённые суммы отдельных списаний могут отличаться.",
     "After disabling, it will no longer be shown to users, but historical orders are not affected. Continue?": "После отключения план не будет отображаться пользователям, но исторические заказы не затронуты. Продолжить?",

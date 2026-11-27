@@ -76,7 +76,7 @@ func newRefundTestWallet(t *testing.T, consumed, gift int64) refundTestWallet {
 			_ = sql.Close()
 		}
 	})
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.TopUp{}, &model.WalletPaymentReceipt{}, &model.WalletPaymentEvent{}))
+	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.User{}, &model.TopUp{}, &model.WalletPaymentReceipt{}, &model.WalletPaymentEvent{}))
 	require.NoError(t, db.AutoMigrate(model.WalletRefundSchemaModels()...))
 	require.NoError(t, model.InstallWalletRefundTrigger(db))
 	require.NoError(t, db.Create(&model.User{Id: 1, Username: "admin", AffCode: "admin", Role: common.RoleRootUser, Status: common.UserStatusEnabled}).Error)
@@ -114,10 +114,32 @@ func (f refundTestWallet) prepare(t *testing.T) string {
 	require.True(t, q.Confirmable, "%v", q.Blockers)
 	id, err := AcceptWalletRefund(context.Background(), f.scope, "confirm-1", q.Token, "用户要求退还余额")
 	require.NoError(t, err)
-	replay, err := WalletRefundReplay(f.db, f.scope, "confirm-1", "confirm", RefundConfirmHash(q.Token, "用户要求退还余额"))
+	replay, err := ReplayWalletRefundConfirmation(f.db, f.scope, "confirm-1", q.Token, "用户要求退还余额")
 	require.NoError(t, err)
 	assert.Equal(t, id, replay)
 	return id
+}
+
+func TestWalletRefundConfirmReplayWithRefreshedQuote(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable)
+	const reason = "用户要求退还余额"
+	id, err := AcceptWalletRefund(t.Context(), f.scope, "confirm", q.Token, reason)
+	require.NoError(t, err)
+	refreshed, err := SignWalletQuote(walletRefundClaims{"admin-wallet-refund-v1", f.scope.ActorID, f.scope.UserID, q.Digest, q.ExpiresAt + 30})
+	require.NoError(t, err)
+	replay, err := ReplayWalletRefundConfirmation(f.db, f.scope, "confirm", refreshed, reason)
+	require.NoError(t, err)
+	assert.Equal(t, id, replay)
+	_, err = ReplayWalletRefundConfirmation(f.db, f.scope, "confirm", refreshed, "不同退款原因")
+	require.ErrorIs(t, err, model.ErrWalletRefundConflict)
+
+	require.NoError(t, f.db.Model(&model.WalletRefundCommand{}).Where("case_id = ?", id).Update("request_hash", refundConfirmHash(q.Token, reason)).Error)
+	replay, err = ReplayWalletRefundConfirmation(f.db, f.scope, "confirm", q.Token, reason)
+	require.NoError(t, err)
+	assert.Equal(t, id, replay)
 }
 
 func TestWalletRefundWaitsForAmbiguousTaskBilling(t *testing.T) {
@@ -194,9 +216,61 @@ func TestWalletRefundUnsubmittedTaskHasNoReservationToSettle(t *testing.T) {
 	assert.True(t, q.Confirmable, "%v", q.Blockers)
 }
 
+func TestWalletRefundAdmissionPause(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	ctx := t.Context()
+	assert.True(t, WalletRefundNewEnabled(ctx))
+	q, err := WalletAdminRefundQuote(ctx, f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable)
+
+	// Simulate a pause saved by another serving process before options sync.
+	require.NoError(t, f.db.Create(&model.Option{Key: model.WalletRefundNewEnabledOption, Value: "false"}).Error)
+	assert.False(t, WalletRefundNewEnabled(ctx))
+	_, err = AcceptWalletRefund(ctx, f.scope, "paused", q.Token, "用户要求退还余额")
+	require.ErrorIs(t, err, ErrRefundUnavailable)
+	var count int64
+	require.NoError(t, f.db.Model(&model.WalletRefundCase{}).Count(&count).Error)
+	assert.Zero(t, count)
+	assert.EqualValues(t, 600, f.quota(t))
+
+	require.NoError(t, f.db.Model(&model.Option{Key: model.WalletRefundNewEnabledOption}).Update("value", "true").Error)
+	assert.True(t, WalletRefundNewEnabled(ctx))
+	t.Setenv("WALLET_REFUND_NEW_ENABLED", "false")
+	assert.False(t, WalletRefundNewEnabled(ctx))
+}
+
+func TestWalletRefundRechecksPauseAfterQuote(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	ctx := t.Context()
+	q, err := WalletAdminRefundQuote(ctx, f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		pause := model.Option{Key: model.WalletRefundNewEnabledOption, Value: "false"}
+		if err := f.db.Create(&pause).Error; err != nil {
+			t.Error(err)
+			http.Error(w, "pause failed", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"user_id":2,"topup_id":1,"reward_version":"v1","kind":"none","state":"preview","eligible_quota":"0"}`))
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("WALLET_REFUND_INVITATIONS_URL", server.URL)
+	_, err = AcceptWalletRefund(ctx, f.scope, "pause-during-preview", q.Token, "用户要求退还余额")
+	require.ErrorIs(t, err, ErrRefundUnavailable)
+	var count int64
+	require.NoError(t, f.db.Model(&model.WalletRefundCase{}).Count(&count).Error)
+	assert.Zero(t, count)
+	assert.EqualValues(t, 600, f.quota(t))
+}
+
 func TestWalletRefundSettlementPreservesNewDeposits(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 10)
 	id := f.prepare(t)
+	require.NoError(t, f.db.Model(&model.Option{Key: model.WalletRefundNewEnabledOption}).Update("value", "false").Error)
+	assert.False(t, WalletRefundNewEnabled(t.Context()))
 	assert.EqualValues(t, 610, f.quota(t))
 	f.work(t, id, "", "prepare")
 	f.work(t, id, "", "prepare")

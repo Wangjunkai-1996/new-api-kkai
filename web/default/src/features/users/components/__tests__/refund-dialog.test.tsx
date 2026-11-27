@@ -157,6 +157,7 @@ it('recovers a lost confirmation with the same key and does not resend cash', as
   verify.mockResolvedValue({ proof_token: 'proof' })
   const { get, post } = setup()
   await screen.findByText(/CNY 500\.00/)
+  expect(screen.getByText(/Finance issues the refunds/)).toBeVisible()
   await userEvent.type(screen.getByLabelText('Refund reason'), '客服处理')
   await userEvent.click(
     screen.getByRole('button', { name: 'Confirm wallet refund' })

@@ -26,6 +26,7 @@ import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { statusQueryOptions } from '@/lib/status-query'
 import { cn } from '@/lib/utils'
 
 import { getMyInvitationCode } from './api'
@@ -46,6 +47,7 @@ export const Invitations = () => {
   const navigate = useNavigate()
   const search = useSearch({ from: '/_authenticated/invitations/' })
   const feature = useInvitationFeatureStatus()
+  const status = useQuery(statusQueryOptions)
   const invitationQuery = useQuery({
     queryKey: ['kkai', 'invitations', 'my-code', feature.userId],
     enabled: feature.userVisible,
@@ -130,6 +132,9 @@ export const Invitations = () => {
         <TopupRebatePolicySummary
           query={invitationQuery}
           orderRebateEnabled={feature.confirmedOrderRebateEnabled}
+          walletRefundEnabled={
+            status.isSuccess && status.data?.wallet_refund_new_enabled === true
+          }
           signupRewardEnabled={feature.status.invitationSignupRewardEnabled}
         />
         <Tabs
