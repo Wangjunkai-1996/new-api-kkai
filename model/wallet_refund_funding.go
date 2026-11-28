@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -159,6 +160,33 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 	if err := q.Where("user_id = ?", userID).Order("CASE WHEN top_up_id > 0 THEN 0 ELSE 1 END, completed_at, top_up_id, id").Find(&out.Lots).Error; err != nil {
 		return nil, err
 	}
+	// Load original sale terms once for batches captured before pricing was tracked.
+	missingTerms := make([]int, 0)
+	for _, lot := range out.Lots {
+		if lot.AvailableQuota > 0 && lot.SourceKind == "topup" && lot.TopUpID > 0 && lot.PriceNumerator == 0 && lot.PriceDenominator == 0 && lot.TermsVersion == "" {
+			missingTerms = append(missingTerms, lot.TopUpID)
+		}
+	}
+	var orders []TopUp
+	for part := range slices.Chunk(missingTerms, 200) {
+		var batch []TopUp
+		if err := WalletTopUpOnlyQuery(tx.Model(&TopUp{})).Select(walletRefundPurchaseColumns).Where("top_ups.id IN ? AND top_ups.user_id = ? AND top_ups.tenant_id = 0 AND top_ups.status = ?", part, userID, common.TopUpStatusSuccess).Find(&batch).Error; err != nil {
+			return nil, err
+		}
+		orders = append(orders, batch...)
+	}
+	orderByID := make(map[int]TopUp, len(orders))
+	var epay []TopUp
+	for _, order := range orders {
+		orderByID[order.Id] = order
+		if order.PaymentProvider == PaymentProviderEpay && order.WalletLifecycleVersion == 1 {
+			epay = append(epay, order)
+		}
+	}
+	receipts, err := walletRefundReviewPayments(tx, userID, epay)
+	if err != nil {
+		return nil, err
+	}
 	sum := int64(0)
 	for index := range out.Lots {
 		lot := &out.Lots[index]
@@ -176,13 +204,8 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 		// Some batches were captured before refund terms were stored on the
 		// lot. Recover only a price proved by its own immutable purchase.
 		if lot.AvailableQuota > 0 && lot.SourceKind == "topup" && lot.TopUpID > 0 && lot.PriceNumerator == 0 && lot.PriceDenominator == 0 && lot.TermsVersion == "" {
-			var order TopUp
-			err := tx.Select(walletRefundPurchaseColumns).Where("id = ? AND user_id = ? AND tenant_id = 0 AND status = ?", lot.TopUpID, userID, common.TopUpStatusSuccess).Take(&order).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, err
-			}
-			if err == nil {
-				total, price, version, err := walletRefundOriginalTerms(&order)
+			if order, ok := orderByID[lot.TopUpID]; ok {
+				total, price, version, err := walletRefundOriginalTerms(&order, receipts[order.Id])
 				if err != nil {
 					return nil, err
 				}

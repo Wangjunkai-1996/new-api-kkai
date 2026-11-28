@@ -70,16 +70,19 @@ type RefundItemView struct {
 	AllowedActions []string         `json:"allowed_actions"`
 }
 type RefundQuote struct {
-	Digest      string              `json:"quote_digest"`
-	Token       string              `json:"quote_token"`
-	ExpiresAt   int64               `json:"expires_at"`
-	Confirmable bool                `json:"confirmable"`
-	Blockers    []RefundBlocker     `json:"blockers"`
-	ClearQuota  int64               `json:"clear_quota,string"`
-	CashTotals  []dto.WalletMoney   `json:"cash_totals"`
-	Items       []RefundItemView    `json:"items"`
-	Summary     RefundRebateSummary `json:"rebate_summary"`
-	localDigest string
+	Digest             string                              `json:"quote_digest"`
+	Token              string                              `json:"quote_token"`
+	ExpiresAt          int64                               `json:"expires_at"`
+	Confirmable        bool                                `json:"confirmable"`
+	Blockers           []RefundBlocker                     `json:"blockers"`
+	ClearQuota         int64                               `json:"clear_quota,string"`
+	WalletBalanceQuota int64                               `json:"wallet_balance_quota,string"`
+	HistoricalOrders   []model.WalletRefundHistoricalOrder `json:"historical_orders,omitempty"`
+	legacyLots         []model.WalletRefundFundingLot
+	CashTotals         []dto.WalletMoney   `json:"cash_totals"`
+	Items              []RefundItemView    `json:"items"`
+	Summary            RefundRebateSummary `json:"rebate_summary"`
+	localDigest        string
 }
 type walletRefundClaims struct {
 	Purpose     string
@@ -143,25 +146,44 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 	if err != nil {
 		return nil, err
 	}
-	q := RefundQuote{ClearQuota: max(f.Quota, 0), Items: []RefundItemView{}, Blockers: []RefundBlocker{}}
-	for _, b := range f.Blockers {
-		q.Blockers = append(q.Blockers, RefundBlocker{Code: b})
-	}
+	q := RefundQuote{ClearQuota: max(f.Quota, 0), WalletBalanceQuota: f.Quota, Items: []RefundItemView{}, Blockers: []RefundBlocker{}}
 	if f.Version == 0 && slices.Contains(f.Blockers, "FUNDING_HISTORY_UNVERIFIED") {
-		orders, err := model.WalletRefundHistoricalReviewTx(tx, scope.UserID)
+		q.legacyLots, err = model.WalletRefundLegacyEpayLotsTx(tx, scope.UserID, lock)
 		if err != nil {
 			return nil, err
 		}
-		for _, order := range orders {
-			for _, code := range order.Blockers {
-				q.Blockers = append(q.Blockers, RefundBlocker{Code: code, TopUpID: order.TopUpID, TradeNo: order.TradeNo})
+		if len(q.legacyLots) > 0 {
+			f.Lots = q.legacyLots
+			f.Blockers = slices.DeleteFunc(f.Blockers, func(code string) bool { return code == "FUNDING_HISTORY_UNVERIFIED" })
+		} else {
+			q.HistoricalOrders, err = model.WalletRefundHistoricalReviewTx(tx, scope.UserID)
+			if err != nil {
+				return nil, err
 			}
 		}
+	}
+	for _, b := range f.Blockers {
+		q.Blockers = append(q.Blockers, RefundBlocker{Code: b})
+	}
+	for _, order := range q.HistoricalOrders {
+		for _, code := range order.Blockers {
+			q.Blockers = append(q.Blockers, RefundBlocker{Code: code, TopUpID: order.TopUpID, TradeNo: order.TradeNo})
+		}
+	}
+	orderIDs := make([]int, 0, len(f.Lots))
+	for _, lot := range f.Lots {
+		if lot.TopUpID > 0 && (lot.AvailableQuota > 0 || len(q.legacyLots) > 0) {
+			orderIDs = append(orderIDs, lot.TopUpID)
+		}
+	}
+	payments, err := model.WalletRefundQuotePaymentsTx(tx, scope.UserID, orderIDs, lock)
+	if err != nil {
+		return nil, err
 	}
 	// A payment can fund only one source batch in this release.
 	seen := map[int]bool{}
 	for _, lot := range f.Lots {
-		if lot.AvailableQuota <= 0 {
+		if lot.AvailableQuota <= 0 && len(q.legacyLots) == 0 {
 			continue
 		}
 		i := model.WalletRefundItem{TopUpID: lot.TopUpID, LotID: lot.ID, CompletedAt: lot.CompletedAt, SourceKind: lot.SourceKind, ClearQuota: lot.AvailableQuota, ConsumedQuota: lot.ConsumedQuota, PriceNumerator: lot.PriceNumerator, PriceDenominator: lot.PriceDenominator, RebateKind: "none"}
@@ -170,30 +192,22 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 				q.Blockers = append(q.Blockers, RefundBlocker{Code: "AMBIGUOUS_PAYMENT", TopUpID: lot.TopUpID})
 			}
 			seen[lot.TopUpID] = true
-			order, r, e := model.WalletRefundPayment(tx, scope.UserID, lot.TopUpID, common.GetTimestamp(), lock)
-			if e != nil && !errors.Is(e, model.ErrWalletRefundEvidence) && !errors.Is(e, gorm.ErrRecordNotFound) {
-				return nil, e
-			}
-			i.TradeNo = order.TradeNo
-			if e != nil {
-				q.Blockers = append(q.Blockers, RefundBlocker{Code: "UNKNOWN_PAYMENT", TopUpID: lot.TopUpID, TradeNo: order.TradeNo})
+			facts := payments[lot.TopUpID]
+			r := facts.Receipt
+			i.TradeNo = facts.TradeNo
+			if r.TopUpID == nil {
+				q.Blockers = append(q.Blockers, RefundBlocker{Code: "UNKNOWN_PAYMENT", TopUpID: lot.TopUpID, TradeNo: facts.TradeNo})
 			} else {
 				i.Provider, i.ProviderAccount, i.Environment, i.TransactionID = r.Provider, r.ProviderAccountRef, r.ProviderEnvironment, r.TransactionID
 				i.Currency, i.Exponent, i.PaidMinor = r.Currency, r.CurrencyExponent, r.AmountMinor
-				occupied, open, e := model.WalletRefundOccupancy(tx, lot.TopUpID, "")
-				if e != nil {
-					return nil, e
-				}
-				if e := tx.Model(&model.WalletRefundEvidence{}).Where("top_up_id = ?", lot.TopUpID).Select("COALESCE(MAX(id), 0)").Scan(&i.EvidenceThroughID).Error; e != nil {
-					return nil, e
-				}
-				i.OccupiedMinor = occupied
-				if open {
+				i.EvidenceThroughID = facts.EvidenceThroughID
+				i.OccupiedMinor = facts.OccupiedMinor
+				if facts.InFlight {
 					q.Blockers = append(q.Blockers, RefundBlocker{Code: "REFUND_IN_FLIGHT", TopUpID: lot.TopUpID})
 				}
-				i.RefundMinor, e = model.WalletRefundCashMinor(i.PaidMinor, i.ConsumedQuota, i.PriceNumerator, i.PriceDenominator, occupied)
-				if e != nil {
-					q.Blockers = append(q.Blockers, RefundBlocker{Code: "MISSING_BASE_PRICE", TopUpID: lot.TopUpID, TradeNo: order.TradeNo})
+				i.RefundMinor, err = model.WalletRefundCashMinor(i.PaidMinor, i.ConsumedQuota, i.PriceNumerator, i.PriceDenominator, i.OccupiedMinor)
+				if err != nil {
+					q.Blockers = append(q.Blockers, RefundBlocker{Code: "MISSING_BASE_PRICE", TopUpID: lot.TopUpID, TradeNo: facts.TradeNo})
 				}
 			}
 		}
@@ -264,6 +278,14 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 		}
 	}
 	q.Confirmable = len(q.Blockers) == 0 && len(q.CashTotals) > 0
+	if len(q.Blockers) == 0 && len(q.legacyLots) > 0 && len(q.CashTotals) == 0 {
+		// This historical policy accepts only verified CNY originals. A
+		// fully priced zero quote is informative but cannot authorize payment.
+		q.CashTotals = []dto.WalletMoney{*model.WalletRefundMoney(0, q.Items[0].Currency, q.Items[0].Exponent)}
+	}
+	if !q.Confirmable {
+		q.ClearQuota = 0
+	}
 	// Private binding fields are included even though they are not exposed by the DTO.
 	binding := []any{q.localDigest, q.Summary}
 	for _, i := range q.Items {

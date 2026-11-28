@@ -65,6 +65,13 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 		if option.Value != "true" {
 			return ErrRefundUnavailable
 		}
+		// Payment completion locks the original order before the wallet owner.
+		if len(q.legacyLots) > 0 {
+			var locked []int
+			if err := model.LockRefundRow(tx).Model(&model.TopUp{}).Where("user_id = ? AND tenant_id = 0", scope.UserID).Order("id").Pluck("id", &locked).Error; err != nil {
+				return err
+			}
+		}
 		// Deletion locks the same active user before checking refund cases.
 		var target model.User
 		if err := model.LockRefundRow(tx).Select("id").Where("tenant_id = 0").First(&target, scope.UserID).Error; err != nil {
@@ -73,10 +80,59 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 		if err := checkRefundAuthority(tx, scope, authz.WalletRefundManage); err != nil {
 			return err
 		}
+		if len(q.legacyLots) > 0 {
+			// Approval covers the original cash, per-order usage, balance and adjustments.
+			// Reconstruct them while locked before opening a historical funding account.
+			checked, err := localRefundQuote(tx, scope, true)
+			if err != nil {
+				return err
+			}
+			if len(checked.legacyLots) == 0 || len(checked.Blockers) != 0 || checked.localDigest != q.localDigest {
+				return ErrRefundStale
+			}
+			if err := model.BookWalletRefundLegacyEpayLotsTx(tx, scope.UserID, scope.ActorID, checked.legacyLots); err != nil {
+				return err
+			}
+			booked, err := localRefundQuote(tx, scope, true)
+			if err != nil {
+				return err
+			}
+			if len(booked.Blockers) != 0 || len(booked.legacyLots) != 0 || booked.ClearQuota != q.ClearQuota {
+				return ErrRefundStale
+			}
+			// The signed preview also lists spent orders. Only lots that still
+			// carry wallet funds create holds and settlement items.
+			bookedItems := make(map[int]model.WalletRefundItem, len(booked.Items))
+			for _, view := range booked.Items {
+				bookedItems[view.TopUpID] = view.WalletRefundItem
+			}
+			for n, item := range checked.Items {
+				if item.ClearQuota == 0 {
+					continue
+				}
+				persisted, ok := bookedItems[item.TopUpID]
+				if !ok || persisted.LotID <= 0 {
+					return ErrRefundStale
+				}
+				item.LotID = persisted.LotID
+				if item.WalletRefundItem != persisted {
+					return ErrRefundStale
+				}
+				q.Items[n].LotID = persisted.LotID
+				delete(bookedItems, item.TopUpID)
+			}
+			if len(bookedItems) != 0 {
+				return ErrRefundStale
+			}
+			c.LocalDigest = booked.localDigest
+		}
 		if err := tx.Create(&c).Error; err != nil {
 			return err
 		}
 		for n, view := range q.Items {
+			if view.ClearQuota == 0 {
+				continue
+			}
 			i := view.WalletRefundItem
 			i.CaseID = id
 			i.ID = fmt.Sprintf("%s_%d", id, n+1)

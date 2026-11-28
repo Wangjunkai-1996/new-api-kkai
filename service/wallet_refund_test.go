@@ -151,7 +151,7 @@ func TestWalletRefundHistoricalAccountRequiresFundingHistory(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 0)
 	require.NoError(t, f.db.Where("user_id = ?", f.scope.UserID).Delete(&model.WalletRefundFundingLot{}).Error)
 	require.NoError(t, f.db.Where("user_id = ?", f.scope.UserID).Delete(&model.WalletRefundFundingAccount{}).Error)
-	require.NoError(t, f.db.Where("top_up_id = ?", 1).Delete(&model.WalletPaymentReceipt{}).Error)
+	require.NoError(t, f.db.Model(&model.TopUp{}).Where("id = 1").Update("credited_quota", 1000).Error)
 	original := model.TopUp{Id: 2, UserId: f.scope.UserID, TradeNo: "historic-order", Status: common.TopUpStatusSuccess, PaymentProvider: model.PaymentProviderEpay}
 	require.NoError(t, f.db.Create(&original).Error)
 
@@ -161,6 +161,15 @@ func TestWalletRefundHistoricalAccountRequiresFundingHistory(t *testing.T) {
 		assert.False(t, q.Confirmable)
 		assert.Empty(t, q.Token)
 		assert.Empty(t, q.CashTotals)
+		assert.Zero(t, q.ClearQuota)
+		assert.EqualValues(t, 600, q.WalletBalanceQuota)
+		require.Len(t, q.HistoricalOrders, 2)
+		require.NotNil(t, q.HistoricalOrders[0].Paid)
+		assert.Equal(t, "90000", q.HistoricalOrders[0].Paid.AmountMinor)
+		require.NotNil(t, q.HistoricalOrders[0].CreditedQuota)
+		assert.EqualValues(t, 1000, *q.HistoricalOrders[0].CreditedQuota)
+		assert.Nil(t, q.HistoricalOrders[1].Paid)
+		assert.Nil(t, q.HistoricalOrders[1].CreditedQuota)
 		assert.Contains(t, q.Blockers, RefundBlocker{Code: "FUNDING_HISTORY_UNVERIFIED"})
 		assert.Contains(t, q.Blockers, RefundBlocker{Code: "UNKNOWN_PAYMENT", TopUpID: original.Id, TradeNo: original.TradeNo})
 	}

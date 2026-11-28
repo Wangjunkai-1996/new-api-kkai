@@ -193,6 +193,10 @@ func WalletRefundOccupancy(tx *gorm.DB, topUpID int, exceptExternal string) (int
 	if err := q.Order("id").Find(&evidence).Error; err != nil {
 		return 0, false, err
 	}
+	return walletRefundEvidenceOccupancy(evidence)
+}
+
+func walletRefundEvidenceOccupancy(evidence []WalletRefundEvidence) (int64, bool, error) {
 	latest := make(map[string]WalletRefundEvidence)
 	for _, e := range evidence {
 		if e.Kind == "paid_check" || e.Kind == walletRefundOriginalPayment {

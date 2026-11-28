@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -34,7 +35,12 @@ const money = (amount_minor: string) => ({
   currency: 'CNY',
   exponent: 2,
 })
-function setup(confirmable = true, canSettle = true, items?: unknown[]) {
+function setup(
+  confirmable = true,
+  canSettle = true,
+  items?: unknown[],
+  quoteFields?: Record<string, unknown>
+) {
   useAuthStore.getState().auth.setUser({
     id: 1,
     username: 'operator',
@@ -86,6 +92,7 @@ function setup(confirmable = true, canSettle = true, items?: unknown[]) {
           held_quota: '20',
           waived_quota: '30',
         },
+        ...quoteFields,
       })
     }
     throw new Error('Network error')
@@ -136,8 +143,36 @@ it('keeps refund history and the assigned operator settlement controls when new 
 })
 
 it('keeps zero cash wallets intact and disables confirmation', async () => {
-  setup(false)
+  setup(false, true, undefined, {
+    wallet_balance_quota: '50',
+    clear_quota: '0',
+    items: [
+      {
+        source_kind: 'topup',
+        trade_no: 'used-at-original-rate',
+        clear_quota: '50',
+        consumed_quota: '950',
+        price_numerator: '100',
+        price_denominator: '1',
+        paid: money('90000'),
+        occupied: money('0'),
+        refund: money('0'),
+      },
+    ],
+  })
   await screen.findByText('No refundable cash')
+  expect(screen.getByText('Cash refund').parentElement).toHaveTextContent(
+    'CNY 0.00'
+  )
+  await userEvent.click(screen.getByText(/used-at-original-rate/))
+  expect(screen.getByText('CNY 900.00')).toBeVisible()
+  expect(screen.getByText('950')).toBeVisible()
+  expect(
+    screen.getByText(
+      'Usage priced at the original rate has used up this payment.'
+    )
+  ).toBeVisible()
+  expect(screen.getByText('Current Balance · 50 Quota units')).toBeVisible()
   await userEvent.type(screen.getByLabelText('Refund reason'), '客服处理')
   expect(
     screen.getByRole('button', { name: 'Confirm wallet refund' })
@@ -149,9 +184,75 @@ it('shows the evidence blockers without settlement controls for a read-only admi
   setup(false, false)
   await screen.findByText(/how much of each payment is left/)
   expect(screen.getByText(/Unverified payment/)).toBeVisible()
+  expect(screen.getByText('Current Balance · 50 Quota units')).toBeVisible()
+  expect(
+    screen.getByText('Wallet credits to freeze · 0 Quota units')
+  ).toBeVisible()
   expect(
     screen.queryByRole('button', { name: 'Submit evidence' })
   ).not.toBeInTheDocument()
+})
+it('shows verified historical deposits separately from the refundable balance and identifies missing evidence per order', async () => {
+  setup(false, true, undefined, {
+    wallet_balance_quota: '-3',
+    clear_quota: '0',
+    cash_totals: [],
+    historical_orders: [
+      {
+        top_up_id: 1,
+        trade_no: 'reconciled-1',
+        paid: money('90000'),
+        credited_quota: '9007199254740993',
+        blockers: ['MISSING_BASE_PRICE'],
+      },
+      {
+        top_up_id: 2,
+        trade_no: 'pending-2',
+        paid: null,
+        credited_quota: null,
+        blockers: ['UNKNOWN_PAYMENT'],
+      },
+    ],
+    blockers: [
+      { code: 'FUNDING_HISTORY_UNVERIFIED' },
+      { code: 'MISSING_BASE_PRICE', top_up_id: 1, trade_no: 'reconciled-1' },
+      { code: 'UNKNOWN_PAYMENT', top_up_id: 2, trade_no: 'pending-2' },
+    ],
+  })
+  await screen.findByRole('heading', {
+    name: 'Historical top-up reconciliation',
+  })
+  const rows = screen.getAllByRole('listitem')
+  expect(rows).toHaveLength(2)
+  expect(within(rows[0]).getByText('CNY 900.00')).toBeVisible()
+  expect(
+    within(rows[0]).getByText('9007199254740993 Quota units')
+  ).toBeVisible()
+  expect(screen.getAllByText('Missing original price')).toHaveLength(1)
+  expect(within(rows[1]).getAllByText('Unverified')).toHaveLength(2)
+  expect(
+    within(rows[1]).getByRole('button', { name: 'Match original payment' })
+  ).toBeVisible()
+  expect(
+    screen.queryByText(
+      'Usage priced at the original rate has used up this payment.'
+    )
+  ).toBeNull()
+  expect(screen.getByText('Current Balance · -3 Quota units')).toBeVisible()
+  expect(
+    screen.getByText('Wallet credits to freeze · 0 Quota units')
+  ).toBeVisible()
+  expect(screen.getByText('Cash refund').parentElement).toHaveTextContent(
+    'Cash refund · —'
+  )
+  await userEvent.type(
+    screen.getByLabelText('Refund reason'),
+    'review requested'
+  )
+  expect(
+    screen.getByRole('button', { name: 'Confirm wallet refund' })
+  ).toBeDisabled()
+  expect(verify).not.toHaveBeenCalled()
 })
 it('recovers a lost confirmation with the same key and does not resend cash', async () => {
   verify.mockResolvedValue({ proof_token: 'proof' })

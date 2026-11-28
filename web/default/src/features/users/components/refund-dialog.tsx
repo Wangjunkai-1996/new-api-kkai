@@ -82,7 +82,13 @@ const labels: Record<string, string> = {
   REFUND_IN_FLIGHT: 'A previous refund is under review',
   REBATE_UNCERTAIN: 'Rebate under review',
 }
-function RefundLine({ item }: { item: RefundItem }) {
+function RefundLine({
+  item,
+  reconciled = false,
+}: {
+  item: RefundItem
+  reconciled?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const knownGift = [
     'checkin',
@@ -93,6 +99,14 @@ function RefundLine({ item }: { item: RefundItem }) {
     'gift',
     'gift_redemption',
   ].includes(item.source_kind)
+  const usedUpPayment =
+    reconciled &&
+    item.refund?.amount_minor === '0' &&
+    item.occupied?.amount_minor === '0' &&
+    !!item.paid &&
+    item.paid.amount_minor !== '0' &&
+    !!item.consumed_quota &&
+    item.consumed_quota !== '0'
   return (
     <details className='min-w-0 rounded-md border p-3'>
       <summary className='cursor-pointer break-all'>
@@ -101,6 +115,11 @@ function RefundLine({ item }: { item: RefundItem }) {
           ? t('No refundable cash')
           : formatPaymentMoney(item.refund ?? null, i18n.language)}{' '}
         · {item.clear_quota} {t('Quota units')}
+        {usedUpPayment && (
+          <span className='text-muted-foreground mt-1 block text-sm'>
+            {t('Usage priced at the original rate has used up this payment.')}
+          </span>
+        )}
       </summary>
       <dl className='mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 break-all'>
         {[
@@ -159,6 +178,12 @@ function RefundLine({ item }: { item: RefundItem }) {
 }
 function QuoteAmounts({ quote }: { quote: RefundQuote }) {
   const { t, i18n } = useTranslation()
+  const legacyHistory = quote.blockers?.some(
+    (blocker) => blocker.code === 'FUNDING_HISTORY_UNVERIFIED'
+  )
+  const walletBalance =
+    quote.wallet_balance_quota ??
+    (legacyHistory ? quote.clear_quota : undefined)
   return (
     <div className='space-y-1'>
       <p>
@@ -167,8 +192,14 @@ function QuoteAmounts({ quote }: { quote: RefundQuote }) {
           ?.map((m) => formatPaymentMoney(m, i18n.language))
           .join(' / ') || '—'}
       </p>
+      {walletBalance != null && (
+        <p>
+          {t('Current Balance')} · {walletBalance} {t('Quota units')}
+        </p>
+      )}
       <p>
-        {t('Wallet credits to freeze')} · {quote.clear_quota} {t('Quota units')}
+        {t('Wallet credits to freeze')} ·{' '}
+        {quote.confirmable ? quote.clear_quota : '0'} {t('Quota units')}
         {quote.confirmable ? ' → 0' : ''}
       </p>
       <p>
@@ -269,6 +300,17 @@ export function RefundDialog({ user }: { user: User }) {
     refetchOnWindowFocus: false,
   })
   const q = quote.data
+  const historicalBlockers = new Map(
+    q?.historical_orders?.map((order) => [
+      order.top_up_id,
+      order.blockers ?? [],
+    ])
+  )
+  const otherBlockers = q?.blockers?.filter(
+    (blocker) =>
+      !blocker.top_up_id ||
+      !historicalBlockers.get(blocker.top_up_id)?.includes(blocker.code)
+  )
   const record = detail.data
   const close = () => setOpen(null)
   const failures = [history.error, detail.error, showQuote && quote.error]
@@ -638,9 +680,72 @@ export function RefundDialog({ user }: { user: User }) {
                   )}
                   <QuoteAmounts quote={q} />
                   {q.items?.map((item, index) => (
-                    <RefundLine key={item.item_id || index} item={item} />
+                    <RefundLine
+                      key={item.item_id || index}
+                      item={item}
+                      reconciled={!q.blockers?.length}
+                    />
                   ))}
-                  {q.blockers?.map((b, index) => (
+                  {!!q.historical_orders?.length && (
+                    <section className='space-y-2'>
+                      <h3 className='font-semibold'>
+                        {t('Historical top-up reconciliation')}
+                      </h3>
+                      <ul className='space-y-2'>
+                        {q.historical_orders.map((order) => (
+                          <li
+                            key={order.top_up_id}
+                            className='space-y-2 rounded-md border p-3'
+                          >
+                            <p className='font-medium break-all'>
+                              {t('Order number')} ·{' '}
+                              {order.trade_no || order.top_up_id}
+                            </p>
+                            <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1'>
+                              <dt>{t('Payment received')}</dt>
+                              <dd>
+                                {order.paid
+                                  ? formatPaymentMoney(
+                                      order.paid,
+                                      i18n.language
+                                    )
+                                  : t('Unverified')}
+                              </dd>
+                              <dt>{t('Credits added')}</dt>
+                              <dd>
+                                {order.credited_quota != null
+                                  ? `${order.credited_quota} ${t('Quota units')}`
+                                  : t('Unverified')}
+                              </dd>
+                            </dl>
+                            {order.blockers
+                              ?.filter((code) => code !== 'UNKNOWN_PAYMENT')
+                              .map((code) => (
+                                <p
+                                  key={code}
+                                  className='text-muted-foreground text-sm'
+                                >
+                                  {t(labels[code] ?? 'Under review')}
+                                </p>
+                              ))}
+                            {canSettle &&
+                              order.blockers?.includes('UNKNOWN_PAYMENT') && (
+                                <RefundCommandForm
+                                  userId={user.id}
+                                  topUpID={order.top_up_id}
+                                  tradeNo={order.trade_no}
+                                  historicalPayment
+                                  onDone={async () => {
+                                    await quote.refetch()
+                                  }}
+                                />
+                              )}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  {otherBlockers?.map((b, index) => (
                     <div
                       className='space-y-2 rounded-md border p-3'
                       key={[b.code, b.top_up_id, index].join('-')}

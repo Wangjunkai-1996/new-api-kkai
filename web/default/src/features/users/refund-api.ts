@@ -51,6 +51,21 @@ const quoteSchema = z.object({
   expires_at: z.number().int(),
   confirmable: z.boolean(),
   clear_quota: quota,
+  wallet_balance_quota: z
+    .string()
+    .regex(/^-?\d+$/)
+    .optional(),
+  historical_orders: z
+    .array(
+      z.object({
+        top_up_id: id,
+        trade_no: z.string(),
+        paid: amount.nullish(),
+        credited_quota: quota.nullish(),
+        blockers: z.array(z.string()).nullish(),
+      })
+    )
+    .nullish(),
   cash_totals: z.array(amount).nullable(),
   blockers: z
     .array(
