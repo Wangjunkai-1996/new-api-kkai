@@ -13,9 +13,15 @@ import (
 // SetWalletRefundUsageTx applies a cumulative wallet charge to a single
 // request. Reservation growth and release preserve the original FIFO allocation.
 func SetWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target int64, decision string) (bool, error) {
-	return setWalletRefundUsageTx(tx, userID, requestID, target, decision, false)
+	return setWalletRefundUsageTx(tx, userID, requestID, target, decision, walletRefundUsageOptions{})
 }
-func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target int64, decision string, allowDebt bool) (bool, error) {
+
+type walletRefundUsageOptions struct {
+	synchronousRelay bool
+	allowDebt        bool
+}
+
+func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target int64, decision string, options walletRefundUsageOptions) (bool, error) {
 	if !WalletRefundTrackingEnabled() {
 		return false, nil
 	}
@@ -49,7 +55,10 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 			}
 			return true, ErrWalletRefundFunding
 		}
-		if !tracked {
+		// A synchronous relay owns settlement until completion, even if a new
+		// version starts serving traffic during the request. Its receipt can
+		// safely precede enrollment. Durable tasks can finish on an older worker.
+		if !tracked && !options.synchronousRelay {
 			enabled, err := WalletRefundEnrollmentEnabled(tx)
 			if err != nil || !enabled {
 				return false, err
@@ -78,13 +87,13 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 		return true, ErrWalletRefundFunding
 	}
 	delta := target - usage.Quota
-	if !allowDebt && delta > user.Quota && delta > 0 {
+	if !options.allowDebt && delta > user.Quota && delta > 0 {
 		return true, ErrTaskBillingInsufficientWallet
 	}
 	funded := delta
 	oldDebt := usage.UnfundedQuota
 	if tracked && delta > 0 {
-		if allowDebt {
+		if options.allowDebt {
 			funded = min(delta, max(int64(0), user.Quota))
 		}
 		left := funded
@@ -154,7 +163,7 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 	if delta != 0 {
 		if delta > 0 {
 			minimum := delta
-			if allowDebt {
+			if options.allowDebt {
 				minimum = int64(math.MinInt64) + delta
 			}
 			if err := walletRefundUpdated(tx.Model(&User{}).Where("id = ? AND quota >= ?", userID, minimum).UpdateColumn("quota", gorm.Expr("quota - ?", delta))); err != nil {
@@ -188,19 +197,23 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 }
 
 func SetWalletRefundUsage(userID int, requestID string, target int64, decision string) (bool, error) {
-	return SetWalletRefundRelayUsage(userID, requestID, target, decision, false)
+	return setWalletRefundUsage(userID, requestID, target, decision, walletRefundUsageOptions{})
 }
 
-// Relay may incur additional usage after dispatch. Track the amount beyond
-// funded lots separately so the existing debt behaviour remains auditable.
+// A synchronous relay records its reservation from process startup while runtime
+// tracking is enabled. Only usage incurred after dispatch can exceed funded lots.
 func SetWalletRefundRelayUsage(userID int, requestID string, target int64, decision string, allowDebt bool) (bool, error) {
+	return setWalletRefundUsage(userID, requestID, target, decision, walletRefundUsageOptions{synchronousRelay: true, allowDebt: allowDebt})
+}
+
+func setWalletRefundUsage(userID int, requestID string, target int64, decision string, options walletRefundUsageOptions) (bool, error) {
 	if !WalletRefundTrackingEnabled() {
 		return false, nil
 	}
 	var applied bool
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var err error
-		applied, err = setWalletRefundUsageTx(tx, userID, requestID, target, decision, allowDebt)
+		applied, err = setWalletRefundUsageTx(tx, userID, requestID, target, decision, options)
 		return err
 	})
 	if applied && err == nil && common.RedisEnabled {

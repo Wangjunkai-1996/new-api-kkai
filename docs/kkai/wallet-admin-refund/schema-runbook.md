@@ -35,14 +35,14 @@ sudo kkai-newapi-schema-migrate wallet-refund plan --artifact-receipt RECEIPT.js
 
 1. 首次交付时，在主库显式保存 `WalletRefundEnrollmentEnabled=false` 和 `WalletRefundNewEnabled=false`，并保持所有进程的 `WALLET_REFUND_TRACKING_ENABLED`、`WALLET_REFUND_NEW_ENABLED` 关闭。按标准灰度先交付识别这两个数据库选项的代码，同时升级 Invitations 的协议、权限和 writer。较早的版本会忽略建账选项，部分版本还将缺失的受理选项视为允许。
 2. 第二次蓝绿交付配置资金写入进程的 `WALLET_REFUND_TRACKING_ENABLED=true`、`BATCH_UPDATE_ENABLED=false`，业务启用所需的 `WALLET_REFUND_NEW_ENABLED=true` 可在两个数据库选项均为 false 时准备。逐个核实实际 serving、回退槽和 writer 的镜像、环境、健康以及数据库选项，确认三者均识别建账开关。任何旧版仍会写账、旧式批量模式仍开或退款扩展尚未就绪时，停止启用。回退到忽略选项的版本之前，排尽该版本无法恢复的资金操作，将其进程的两个环境开关显式关闭，并复核实际容器环境。进入窗口前再次确认首启账本没有既有纳管账户、冻结和未完成退款；有存量时按恢复流程核对其处理进程与状态。
-3. 先单独打开 `WalletRefundEnrollmentEnabled`。此后成功注册的主站用户在注册事务内建账，切换前已注册的账号继续作为历史账户。旧请求只能结算到原账户；未建账账户已经启动的旧请求可能尚无预扣凭据。开放任何旧账户签名建账、邀请扣回或退款受理前，暂停新钱包支出，逐进程排空切换前的请求、长连接、批量余额写、支付回调和异步任务，核对业务、主库及 Redis 凭据，确认所有旧版工作进程已退出。核实公私网 Invitations 协议和回退后，显式设置 `WalletRefundNewEnabled=true`。两项都从主库读取，缺行默认为关闭。日常暂停新受理使用 `WalletRefundNewEnabled=false`，保留建账和在途单恢复能力。
+3. 先单独打开 `WalletRefundEnrollmentEnabled`。此后成功注册的主站用户在注册事务内建账，切换前已注册的账号继续作为历史账户。最终版本的同步 Relay 从进程启动起将主钱包预扣与请求收据一起提交，包括零额预扣和发送前追加。已有请求跨越建账时点后，继续按同一收据结算或释放。异步任务可能换进程完成；建账开启前按原业务记录跟踪。开放旧账户签名建账、邀请扣回或退款受理前，按下节核实旧进程排空、钱包收据及原业务记录。核实公私网 Invitations 协议和回退后，显式设置 `WalletRefundNewEnabled=true`。两项都从主库读取，缺行默认为关闭。日常暂停新受理使用 `WalletRefundNewEnabled=false`，保留建账和在途单恢复能力。
 4. 在新账号、不同币种和多批次的验收夹具运行 PRD R02–R15，含邀请人只有自充、收款超时、过早重放与晚到消息。核对源端原入账、邀请准备、两方实际钱包冻结、出款回单及放弃额。先择低交易量账号验收后台，按数据库锁等待、Relay 延迟、未归类变动数与在途恢复结果扩大。
 5. 旧账户的首次建账由财务独立核对。输入按 `top_up_id` 排列的完整历史充值清单，以及已证实的独立赠额 `gifts`，每笔注明原来源键、原始到账时间、核实到账额度、净消耗及证据，附原单、归属、消费、当时条款、近期排空证据以及过期时间，核对已验交易号、商户及环境。若建账前曾直接扣回邀请奖励，按字典序在 `legacy_reward_hold_ids` 包含每一笔已核销扣除的操作编号，金额计入各批次的净消耗。有在途预扣或邀请奖励冻结时先结清。管理员接口接收 `kind=opening` 与 `opening` 的完整证据。原始签名是标准 Base64 Ed25519，消息为 `wallet-refund-opening-v1\n` 的 UTF-8 字节紧接 `common.Marshal(WalletRefundOpening)` 的字节，序列化时签名字段为空并由 omitempty 忽略。服务只装载标准 Base64 验证公钥 `WALLET_REFUND_OPENING_PUBLIC_KEY`，财务私钥由出具核对文件的一方持有。无原交易、价格无从证明、无法分摊已用、独立赠送无法查明等无法对平时保存原因和资金，继续原账户业务。
 6. 经授权发布和回退操作仍由对应正常发布手册执行。切换后记录即时、延迟健康和脱敏 Relay 窗口，保留正常业务验收、每笔退款的办理号、付款证据和回退就绪情况。
 
 ## 启用时核对仍会改动余额的业务
 
-通过受控只读身份连接 PostgreSQL 主库，在只读会话中用 `psql -X -v ON_ERROR_STOP=1 -v cutover_epoch=实际启用秒 -f activation-audit.sql` 留下聚合快照。脚本只返回计数和固定队列分类。记录各 serving／writer 实际容器身份以及旧实例停止接收新请求的时点。开放退款前核实原进程的同步 Relay、长连接、预扣和批量写已完成，或旧进程已退出且其业务结算已核对。单凭已等待的分钟数、数据库连接空闲或预扣表空不能证明内存结算已结束。[只读核对脚本](./activation-audit.sql)
+通过受控只读身份连接 PostgreSQL 主库，在只读会话中用 `psql -X -v ON_ERROR_STOP=1 -v cutover_epoch=实际启用秒 -f activation-audit.sql` 留下聚合快照。脚本只返回计数和固定队列分类。记录各 serving／writer 实际容器身份以及旧实例停止接收新请求的时点。开放退款前核实原进程的同步 Relay、长连接、预扣和批量写已完成，或旧进程已退出且其业务结算已核对。旧实例关闭 HTTP 服务后可能仍有异步退回预扣，须检查强制退出、结算／释放失败及对应资金对账。开放后，最终版活跃请求由退款事务按账户检查收据。[只读核对脚本](./activation-audit.sql)
 
 在检查付款人、邀请人的实际资金事务内，仍可修改其主钱包的异步任务、歧义任务、图片、旧 Midjourney 和钱包来源的会员预扣会暂缓该笔退款。任务即使标为计费完成，仍可能处于 `UNKNOWN` 并收到迟到的上游结果。订阅及纯会员额度按独立资金来源判断。签名历史建账也检查同一组业务凭据。历史交易的退款条款、现金实付、赠额来源和已消耗分摊仍由财务逐账户出证。
 

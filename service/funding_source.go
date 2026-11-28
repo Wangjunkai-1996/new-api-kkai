@@ -43,7 +43,7 @@ func (w *WalletFunding) Source() string { return BillingSourceWallet }
 
 func (w *WalletFunding) PreConsume(amount int) error {
 	if w.requestID != "" && model.WalletRefundTrackingEnabled() {
-		applied, err := model.SetWalletRefundUsage(w.userId, w.requestID, int64(w.consumed)+int64(amount), "reserve")
+		applied, err := model.SetWalletRefundRelayUsage(w.userId, w.requestID, int64(w.consumed)+int64(amount), "reserve", false)
 		if errors.Is(err, model.ErrTaskBillingInsufficientWallet) {
 			return ErrInsufficientWalletQuota
 		}

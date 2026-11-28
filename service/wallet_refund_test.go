@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -143,6 +144,55 @@ func TestWalletRefundConfirmReplayWithRefreshedQuote(t *testing.T) {
 	replay, err = ReplayWalletRefundConfirmation(f.db, f.scope, "confirm", q.Token, reason)
 	require.NoError(t, err)
 	assert.Equal(t, id, replay)
+}
+
+func TestWalletRefundSynchronousRelayBeforeEnrollment(t *testing.T) {
+	f := newRefundTestWallet(t, 0, 0)
+	require.NoError(t, f.db.Model(&model.Option{}).Where(&model.Option{Key: model.WalletRefundEnrollmentOption}).Update("value", "false").Error)
+	user := model.User{Id: 3, Username: "legacy-relay", AffCode: "legacy-relay", Quota: 100}
+	require.NoError(t, f.db.Create(&user).Error)
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
+	oldSettled := &WalletFunding{userId: user.Id, requestID: "old-settle"}
+	oldReleased := &WalletFunding{userId: user.Id, requestID: "old-release"}
+	require.NoError(t, oldSettled.PreConsume(4))
+	require.NoError(t, oldReleased.PreConsume(3))
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	wallet := &WalletFunding{userId: user.Id, requestID: "synchronous-settle"}
+	require.NoError(t, wallet.PreConsume(0))
+	var receipt model.WalletRefundUsage
+	require.NoError(t, f.db.Where("request_id = ?", wallet.requestID).Take(&receipt).Error)
+	require.Equal(t, "reserved", receipt.State)
+	assert.Zero(t, receipt.Quota)
+
+	session := &BillingSession{funding: wallet, relayInfo: &relaycommon.RelayInfo{UserId: user.Id, IsPlayground: true}}
+	require.NoError(t, session.ReserveBeforeSubmit(30))
+	require.Error(t, session.ReserveBeforeSubmit(110))
+	cancelled := &WalletFunding{userId: user.Id, requestID: "synchronous-release"}
+	require.NoError(t, cancelled.PreConsume(10))
+	applied, err := model.SetWalletRefundUsageTx(f.db, user.Id, "task:legacy", 10, "reserve")
+	require.NoError(t, err)
+	assert.False(t, applied)
+
+	// Both live relay requests keep their funding choice across enrollment.
+	require.NoError(t, f.db.Model(&model.Option{}).Where(&model.Option{Key: model.WalletRefundEnrollmentOption}).Update("value", "true").Error)
+	require.NoError(t, session.Settle(35))
+	require.NoError(t, cancelled.Refund())
+	require.NoError(t, cancelled.Refund())
+	require.NoError(t, oldSettled.Settle(2))
+	require.NoError(t, oldReleased.Refund())
+	var receipts []model.WalletRefundUsage
+	require.NoError(t, f.db.Where("user_id = ?", user.Id).Order("request_id").Find(&receipts).Error)
+	require.Len(t, receipts, 2)
+	assert.Equal(t, "release", receipts[0].State)
+	assert.Zero(t, receipts[0].FinalQuota)
+	assert.Equal(t, "settle", receipts[1].State)
+	assert.EqualValues(t, 35, receipts[1].FinalQuota)
+	balance, err := model.GetUserQuota(user.Id, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 59, balance)
+	var accounts int64
+	require.NoError(t, f.db.Model(&model.WalletRefundFundingAccount{}).Where("user_id = ?", user.Id).Count(&accounts).Error)
+	assert.Zero(t, accounts)
 }
 
 func TestWalletRefundWaitsForAmbiguousTaskBilling(t *testing.T) {
