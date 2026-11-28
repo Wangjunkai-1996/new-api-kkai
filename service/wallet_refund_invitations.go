@@ -10,11 +10,13 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 )
 
 var ErrWalletRefundInvitationConflict = errors.New("invitation refund evidence changed")
@@ -22,6 +24,7 @@ var ErrWalletRefundInvitationConflict = errors.New("invitation refund evidence c
 type WalletRefundInvitationRequest struct {
 	UserID          int    `json:"user_id"`
 	TopUpID         int    `json:"topup_id"`
+	RedemptionID    int    `json:"redemption_id,omitempty"`
 	RewardVersion   string `json:"reward_version,omitempty"`
 	DecisionVersion int64  `json:"decision_version,omitempty"`
 	HeldQuota       int64  `json:"held_quota,string"`
@@ -35,6 +38,7 @@ type WalletRefundInvitationResult struct {
 	OperationID         string `json:"operation_id"`
 	UserID              int    `json:"user_id"`
 	TopUpID             int    `json:"topup_id"`
+	RedemptionID        int    `json:"redemption_id,omitempty"`
 	BeneficiaryID       int    `json:"beneficiary_id"`
 	OriginalOperationID string `json:"original_operation_id"`
 	RewardID            int64  `json:"reward_id"`
@@ -43,9 +47,25 @@ type WalletRefundInvitationResult struct {
 	Reason              string `json:"reason"`
 }
 
+func walletRefundInvitationSource(userID int, i model.WalletRefundItem) WalletRefundInvitationRequest {
+	input := WalletRefundInvitationRequest{UserID: userID, TopUpID: i.TopUpID}
+	if i.SourceKind == "redemption" {
+		input.TopUpID = 0
+		suffix, ok := strings.CutPrefix(i.TransactionID, "redemption:")
+		id, err := strconv.Atoi(suffix)
+		if i.TopUpID == 0 && ok && err == nil && id > 0 && strconv.Itoa(id) == suffix {
+			input.RedemptionID = id
+		}
+	}
+	return input
+}
+
 // WalletRefundInvitation calls the trusted Invitations ledger. Absence of a
 // configured service or response is unknown evidence, never a zero reward.
 func WalletRefundInvitation(ctx context.Context, action, operationID string, input WalletRefundInvitationRequest) (*WalletRefundInvitationResult, error) {
+	if input.UserID <= 0 || input.TopUpID < 0 || input.RedemptionID < 0 || (input.TopUpID == 0) == (input.RedemptionID == 0) {
+		return nil, errors.New("invalid invitation refund source")
+	}
 	endpoint, err := url.Parse(os.Getenv("WALLET_REFUND_INVITATIONS_URL"))
 	secret := os.Getenv("WALLET_REFUND_INVITATIONS_SECRET")
 	if file := os.Getenv("WALLET_REFUND_INVITATIONS_SECRET_FILE"); file != "" {
@@ -106,10 +126,19 @@ func WalletRefundInvitation(ctx context.Context, action, operationID string, inp
 		return nil, fmt.Errorf("invitation refund service returned HTTP %d", resp.StatusCode)
 	}
 	var result WalletRefundInvitationResult
-	if err := common.DecodeJson(io.LimitReader(resp.Body, 32<<10), &result); err != nil {
+	// A redemption reply must explicitly echo both IDs, including topup_id=0.
+	wire := struct {
+		*WalletRefundInvitationResult
+		TopUpID *int `json:"topup_id"`
+	}{WalletRefundInvitationResult: &result}
+	if err := common.DecodeJson(io.LimitReader(resp.Body, 32<<10), &wire); err != nil {
 		return nil, err
 	}
-	if result.UserID != input.UserID || result.TopUpID != input.TopUpID || (action != "preview" && result.OperationID != operationID) || result.RewardVersion == "" || result.EligibleQuota < 0 {
+	if wire.TopUpID == nil {
+		return nil, errors.New("missing invitation refund source")
+	}
+	result.TopUpID = *wire.TopUpID
+	if result.UserID != input.UserID || result.TopUpID != input.TopUpID || result.RedemptionID != input.RedemptionID || (action != "preview" && result.OperationID != operationID) || result.RewardVersion == "" || result.EligibleQuota < 0 {
 		return nil, errors.New("unexpected invitation refund response identity")
 	}
 	switch action {

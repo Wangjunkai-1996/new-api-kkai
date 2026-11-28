@@ -448,8 +448,10 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 							}
 						}
 					}
-					if err := enqueueRefund(tx.Statement.Context, tx, c.ID, i.ID, notify); err != nil {
-						return err
+					if !i.RewardSynced {
+						if err := enqueueRefund(tx.Statement.Context, tx, c.ID, i.ID, notify); err != nil {
+							return err
+						}
 					}
 					if err := finalizeRefundCase(tx, &c); err != nil {
 						return err
