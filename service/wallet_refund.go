@@ -37,13 +37,17 @@ func refundWriteTransaction(db *gorm.DB, fn func(*gorm.DB) error) error {
 
 // Admissions can be paused while the worker and finance finish existing cases.
 func WalletRefundNewEnabled(ctx context.Context) bool {
-	if !common.GetEnvOrDefaultBool("WALLET_REFUND_NEW_ENABLED", false) || model.DB == nil {
+	if !common.GetEnvOrDefaultBool("WALLET_REFUND_NEW_ENABLED", false) || !model.WalletRefundTrackingEnabled() || model.DB == nil {
+		return false
+	}
+	tx := model.DB.WithContext(ctx)
+	if enabled, err := model.WalletRefundEnrollmentEnabled(tx); err != nil || !enabled {
 		return false
 	}
 	var option model.Option
 	// A serving instance may not have refreshed its local options yet.
-	err := model.DB.WithContext(ctx).Where(&model.Option{Key: model.WalletRefundNewEnabledOption}).Take(&option).Error
-	return errors.Is(err, gorm.ErrRecordNotFound) || err == nil && option.Value == "true"
+	err := tx.Where(&model.Option{Key: model.WalletRefundNewEnabledOption}).Limit(1).Find(&option).Error
+	return err == nil && option.Value == "true"
 }
 
 type RefundScope struct{ UserID, ActorID, Role int }

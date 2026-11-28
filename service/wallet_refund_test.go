@@ -77,6 +77,8 @@ func newRefundTestWallet(t *testing.T, consumed, gift int64) refundTestWallet {
 		}
 	})
 	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.User{}, &model.TopUp{}, &model.WalletPaymentReceipt{}, &model.WalletPaymentEvent{}))
+	require.NoError(t, db.Create(&model.Option{Key: model.WalletRefundEnrollmentOption, Value: "true"}).Error)
+	require.NoError(t, db.Create(&model.Option{Key: model.WalletRefundNewEnabledOption, Value: "true"}).Error)
 	require.NoError(t, db.AutoMigrate(model.WalletRefundSchemaModels()...))
 	require.NoError(t, model.InstallWalletRefundTrigger(db))
 	require.NoError(t, db.Create(&model.User{Id: 1, Username: "admin", AffCode: "admin", Role: common.RoleRootUser, Status: common.UserStatusEnabled}).Error)
@@ -224,8 +226,14 @@ func TestWalletRefundAdmissionPause(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, q.Confirmable)
 
+	require.NoError(t, f.db.Delete(&model.Option{Key: model.WalletRefundEnrollmentOption}).Error)
+	assert.False(t, WalletRefundNewEnabled(ctx))
+	_, err = AcceptWalletRefund(ctx, f.scope, "pre-cutover", q.Token, "用户要求退还余额")
+	require.ErrorIs(t, err, ErrRefundUnavailable)
+	require.NoError(t, f.db.Create(&model.Option{Key: model.WalletRefundEnrollmentOption, Value: "true"}).Error)
+
 	// Simulate a pause saved by another serving process before options sync.
-	require.NoError(t, f.db.Create(&model.Option{Key: model.WalletRefundNewEnabledOption, Value: "false"}).Error)
+	require.NoError(t, f.db.Delete(&model.Option{Key: model.WalletRefundNewEnabledOption}).Error)
 	assert.False(t, WalletRefundNewEnabled(ctx))
 	_, err = AcceptWalletRefund(ctx, f.scope, "paused", q.Token, "用户要求退还余额")
 	require.ErrorIs(t, err, ErrRefundUnavailable)
@@ -234,7 +242,7 @@ func TestWalletRefundAdmissionPause(t *testing.T) {
 	assert.Zero(t, count)
 	assert.EqualValues(t, 600, f.quota(t))
 
-	require.NoError(t, f.db.Model(&model.Option{Key: model.WalletRefundNewEnabledOption}).Update("value", "true").Error)
+	require.NoError(t, f.db.Create(&model.Option{Key: model.WalletRefundNewEnabledOption, Value: "true"}).Error)
 	assert.True(t, WalletRefundNewEnabled(ctx))
 	t.Setenv("WALLET_REFUND_NEW_ENABLED", "false")
 	assert.False(t, WalletRefundNewEnabled(ctx))
@@ -248,8 +256,7 @@ func TestWalletRefundRechecksPauseAfterQuote(t *testing.T) {
 	require.True(t, q.Confirmable)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		pause := model.Option{Key: model.WalletRefundNewEnabledOption, Value: "false"}
-		if err := f.db.Create(&pause).Error; err != nil {
+		if err := f.db.Model(&model.Option{Key: model.WalletRefundNewEnabledOption}).Update("value", "false").Error; err != nil {
 			t.Error(err)
 			http.Error(w, "pause failed", http.StatusInternalServerError)
 			return

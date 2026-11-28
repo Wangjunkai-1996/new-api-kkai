@@ -24,6 +24,55 @@ func TestWalletRefundCashMinor(t *testing.T) {
 	_, err := WalletRefundCashMinor(10, 0, 1, 0, 0)
 	require.ErrorIs(t, err, ErrWalletRefundFunding)
 }
+
+func TestWalletRefundEnrollmentStartsWithNewRegistrations(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	previousSignupQuota := common.QuotaForNewUser
+	common.QuotaForNewUser = 100
+	t.Cleanup(func() { common.QuotaForNewUser = previousSignupQuota })
+	db := setupTopUpFinalizeTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
+	require.NoError(t, InstallWalletRefundTrigger(db))
+	old := User{Username: "before-cutover"}
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return old.InsertWithTx(tx, 0) }))
+	applied, err := SetWalletRefundUsage(old.Id, "pre-cutover-request", 10, "reserve")
+	require.NoError(t, err)
+	assert.False(t, applied)
+	reserved, err := TryReserveUserQuota(old.Id, 10)
+	require.NoError(t, err)
+	require.True(t, reserved)
+	var receipts int64
+	require.NoError(t, db.Model(&WalletRefundUsage{}).Count(&receipts).Error)
+	assert.Zero(t, receipts)
+
+	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
+	newUser := User{Username: "after-cutover"}
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return newUser.InsertWithTx(tx, 0) }))
+	require.NotEqual(t, old.Id, newUser.Id)
+	applied, err = SetWalletRefundUsage(old.Id, "pre-cutover-request", 15, "settle")
+	require.NoError(t, err)
+	assert.False(t, applied)
+	require.NoError(t, DecreaseUserQuota(old.Id, 5, true))
+	oldQuota, err := GetUserQuota(old.Id, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 85, oldQuota)
+	newQuota, err := GetUserQuota(newUser.Id, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 100, newQuota)
+	var accounts []WalletRefundFundingAccount
+	require.NoError(t, db.Find(&accounts).Error)
+	require.Len(t, accounts, 1)
+	assert.Equal(t, newUser.Id, accounts[0].UserID)
+	assert.True(t, accounts[0].Ready)
+	applied, err = SetWalletRefundUsage(newUser.Id, "post-cutover-request", 0, "reserve")
+	require.NoError(t, err)
+	assert.True(t, applied)
+	var usage WalletRefundUsage
+	require.NoError(t, db.Take(&usage).Error)
+	assert.Equal(t, newUser.Id, usage.UserID)
+	assert.Equal(t, "post-cutover-request", usage.RequestID)
+}
 func TestWalletRefundFundingTracksReservationsAndUnclassifiedOffsets(t *testing.T) {
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
 	db := setupTopUpFinalizeTestDB(t)
@@ -114,6 +163,10 @@ func TestWalletRefundOpeningRejectsTamperedPrice(t *testing.T) {
 	reconcile := func() error {
 		return db.Transaction(func(tx *gorm.DB) error { return ReconcileWalletRefundOpeningTx(tx, 42, in) })
 	}
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	sign()
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "a valid signature cannot open an account before cutover")
+	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
 	sign()
 	in.Lots[0].PriceDenominator = 10
 	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding)

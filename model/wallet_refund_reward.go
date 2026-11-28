@@ -37,6 +37,13 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 	if userID <= 0 || sourceQuota <= 0 || priorAllocated < 0 || strings.TrimSpace(originalID) == "" {
 		return nil, nil, ErrWalletRefundFunding
 	}
+	enabled, err := WalletRefundEnrollmentEnabled(tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !enabled {
+		return nil, nil, ErrWalletRefundFunding
+	}
 	funding, err := WalletRefundFundingQuoteTx(tx, userID, lock)
 	if err != nil {
 		return nil, nil, err

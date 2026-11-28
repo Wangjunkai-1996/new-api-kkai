@@ -11,7 +11,6 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service/authz"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 const walletRefundTopic = "wallet.refund.v1"
@@ -51,13 +50,16 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 	db := model.DB.WithContext(ctx)
 	hash := refundConfirmHash(digest, reason)
 	e = refundWriteTransaction(db, func(tx *gorm.DB) error {
-		// Serialize admission with a pause even if the option did not exist
-		// when the request began. Release the lock before any external work.
-		option := model.Option{Key: model.WalletRefundNewEnabledOption, Value: "true"}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&option).Error; err != nil {
+		enrolled, err := model.WalletRefundEnrollmentEnabled(model.LockRefundRow(tx))
+		if err != nil {
 			return err
 		}
-		if err := model.LockRefundRow(tx).Where(&model.Option{Key: option.Key}).Take(&option).Error; err != nil {
+		if !enrolled {
+			return ErrRefundUnavailable
+		}
+		// Serialize admission with a pause. Release both locks before external work.
+		var option model.Option
+		if err := model.LockRefundRow(tx).Where(&model.Option{Key: model.WalletRefundNewEnabledOption}).Limit(1).Find(&option).Error; err != nil {
 			return err
 		}
 		if option.Value != "true" {

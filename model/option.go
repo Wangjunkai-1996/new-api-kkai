@@ -29,6 +29,7 @@ type Option struct {
 }
 
 const WalletRefundNewEnabledOption = "WalletRefundNewEnabled"
+const WalletRefundEnrollmentOption = "WalletRefundEnrollmentEnabled"
 
 func AllOption() ([]*Option, error) {
 	var options []*Option
@@ -117,7 +118,8 @@ func InitOptionMap() {
 	common.OptionMap["CreemTestMode"] = strconv.FormatBool(setting.CreemTestMode)
 	common.OptionMap["CreemWebhookSecret"] = setting.CreemWebhookSecret
 	common.OptionMap["WaffoEnabled"] = strconv.FormatBool(setting.WaffoEnabled)
-	common.OptionMap[WalletRefundNewEnabledOption] = "true"
+	common.OptionMap[WalletRefundNewEnabledOption] = "false"
+	common.OptionMap[WalletRefundEnrollmentOption] = "false"
 	common.OptionMap["WaffoApiKey"] = setting.WaffoApiKey
 	common.OptionMap["WaffoPrivateKey"] = setting.WaffoPrivateKey
 	common.OptionMap["WaffoPublicCert"] = setting.WaffoPublicCert
@@ -304,7 +306,7 @@ func UpdateOption(key string, value string) error {
 	if key == "GroupRatio" {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
-	if key == WalletRefundNewEnabledOption {
+	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption {
 		// The admission transaction locks this same row. An upsert also
 		// serializes the initial pause with the first refund confirmation.
 		option := Option{Key: key, Value: value}
@@ -789,8 +791,8 @@ func updateOptionMap(key string, value string) (err error) {
 }
 
 func validateOptionValue(key, value string) error {
-	if key == WalletRefundNewEnabledOption && value != "true" && value != "false" {
-		return errors.New("WalletRefundNewEnabled requires true or false")
+	if (key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption) && value != "true" && value != "false" {
+		return fmt.Errorf("%s requires true or false", key)
 	}
 	if key == "EmailProvider" || key == "ResendApiKey" || key == "ResendFrom" {
 		if key == "EmailProvider" && value != "smtp" && value != "resend" {

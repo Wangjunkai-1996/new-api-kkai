@@ -12,6 +12,8 @@ import (
 func TestWalletRefundRewardFixesRecoveryAtOriginalAvailableFunds(t *testing.T) {
 	db := setupTopUpFinalizeTestDB(t)
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
 	require.NoError(t, db.AutoMigrate(&KKAIInternalBalanceAdjustment{}, &WalletRefundRewardHold{}, &WalletRefundFundingAccount{}, &WalletRefundFundingLot{}, &WalletRefundFundingHold{}, &WalletRefundFundingChange{}, &WalletRefundUsage{}, &WalletRefundUsageAllocation{}))
 	require.NoError(t, InstallWalletRefundTrigger(db))
 	require.NoError(t, db.Create(&User{Id: 201, Username: "invite-refund", AffCode: "invite-refund", Quota: 20}).Error)
@@ -59,17 +61,21 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupTopUpFinalizeTestDB(t)
 			t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+			require.NoError(t, db.AutoMigrate(&Option{}))
 			require.NoError(t, db.AutoMigrate(append(WalletRefundSchemaModels(), &KKAIInternalBalanceAdjustment{})...))
 			require.NoError(t, InstallWalletRefundTrigger(db))
 			const userID = 201
 			require.NoError(t, db.Create(&User{Id: userID, Username: "legacy-inviter", AffCode: "legacy-inviter", Quota: tc.quota}).Error)
 			require.NoError(t, db.Create(&KKAIInternalBalanceAdjustment{OperationID: "original", UserID: userID, Delta: 50, Reason: KKAIBalanceAdjustmentReasonCredit}).Error)
+			_, err := HoldWalletRefundRewardTx(db, "pre-cutover", userID, "original", 50, tc.held)
+			require.ErrorIs(t, err, ErrWalletRefundFunding)
+			require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
 			if tc.inFlight {
 				applied, err := SetWalletRefundUsage(userID, "relay:legacy", 0, "reserve")
 				require.NoError(t, err)
 				require.True(t, applied)
 			}
-			err := db.Transaction(func(tx *gorm.DB) error {
+			err = db.Transaction(func(tx *gorm.DB) error {
 				quote, err := QuoteWalletRefundRewardTx(tx, userID, "original", 50, 0)
 				if tc.inFlight {
 					require.ErrorIs(t, err, ErrWalletRefundFunding)
@@ -113,6 +119,8 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 func TestWalletRefundRewardWaivesWhenEmptyWalletNeedsReconciliation(t *testing.T) {
 	db := setupTopUpFinalizeTestDB(t)
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
 	require.NoError(t, db.AutoMigrate(append(WalletRefundSchemaModels(), &KKAIInternalBalanceAdjustment{})...))
 	require.NoError(t, InstallWalletRefundTrigger(db))
 	const userID = 201

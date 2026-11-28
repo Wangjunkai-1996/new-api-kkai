@@ -49,6 +49,12 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 			}
 			return true, ErrWalletRefundFunding
 		}
+		if !tracked {
+			enabled, err := WalletRefundEnrollmentEnabled(tx)
+			if err != nil || !enabled {
+				return false, err
+			}
+		}
 		usage = WalletRefundUsage{RequestID: requestID, UserID: userID, State: "reserved"}
 		if err = tx.Create(&usage).Error; err != nil {
 			return true, err

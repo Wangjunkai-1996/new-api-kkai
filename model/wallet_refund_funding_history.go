@@ -96,6 +96,13 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
+	enabled, err := WalletRefundEnrollmentEnabled(tx)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return ErrWalletRefundFunding
+	}
 	if in.ExpiresAt <= time.Now().Unix() || user.Quota != in.ExpectedQuota {
 		return ErrWalletRefundFunding
 	}

@@ -44,6 +44,14 @@ func WalletRefundTrackingEnabled() bool {
 	return common.GetEnvOrDefaultBool("WALLET_REFUND_TRACKING_ENABLED", false) && !common.BatchUpdateEnabled
 }
 
+// Read the cutover decision from the primary in the caller's transaction.
+// The missing option on a new installation means enrollment is closed.
+func WalletRefundEnrollmentEnabled(tx *gorm.DB) (bool, error) {
+	var option Option
+	err := tx.Where(&Option{Key: WalletRefundEnrollmentOption}).Limit(1).Find(&option).Error
+	return option.Value == "true", err
+}
+
 func WalletRefundSchemaModels() []any {
 	models := WalletRefundCaseSchemaModels()
 	return append(models, &WalletRefundRewardHold{}, &WalletRefundFundingAccount{}, &WalletRefundFundingLot{}, &WalletRefundFundingHold{}, &WalletRefundFundingOpeningProof{}, &WalletRefundFundingChange{}, &WalletRefundUsage{}, &WalletRefundUsageAllocation{})
@@ -77,6 +85,10 @@ func classifyWalletRefundChange(tx *gorm.DB, userID int, before, after int64, ki
 func openRefundWalletForNewUser(tx *gorm.DB, user *User) error {
 	if !WalletRefundTrackingEnabled() || user.TenantID != 0 {
 		return nil
+	}
+	enabled, err := WalletRefundEnrollmentEnabled(tx)
+	if err != nil || !enabled {
+		return err
 	}
 	if err := tx.Create(&WalletRefundFundingAccount{UserID: user.Id, Ready: true, Version: 1}).Error; err != nil {
 		return err
