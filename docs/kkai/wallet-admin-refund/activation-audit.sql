@@ -4,7 +4,8 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '15s';
 SET LOCAL lock_timeout = '2s';
 
-SELECT count(*) AS enrolled, count(*) FILTER (WHERE opening_digest <> '') AS signed_openings
+-- A stored opening digest identifies an account opened from historical evidence.
+SELECT count(*) AS enrolled, count(*) FILTER (WHERE opening_digest <> '') AS historical_openings
 FROM wallet_refund_funding_accounts;
 SELECT count(*) AS unclassified, count(DISTINCT user_id) AS affected_users
 FROM wallet_refund_funding_changes WHERE kind = '';

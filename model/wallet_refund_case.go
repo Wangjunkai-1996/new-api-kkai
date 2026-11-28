@@ -131,29 +131,50 @@ func WalletRefundPayment(tx *gorm.DB, userID, topUpID int, now int64, lock bool)
 	if err := q.Where("top_ups.id = ? AND top_ups.user_id = ? AND top_ups.tenant_id = 0 AND top_ups.status = ?", topUpID, userID, "success").First(&order).Error; err != nil {
 		return order, WalletPaymentReceipt{}, err
 	}
-	var confirmed walletConfirmedPayment
-	if err := walletConfirmedPaymentQuery(tx.Model(&TopUp{}).Where("top_ups.id = ?", topUpID), now).Scan(&confirmed).Error; err != nil {
+	var receipt WalletPaymentReceipt
+	if err := walletRefundOriginalPaymentQuery(tx.Model(&TopUp{}).Where("top_ups.id = ?", topUpID), now).Select("paid.*").Scan(&receipt).Error; err != nil {
 		return order, WalletPaymentReceipt{}, err
 	}
-	if confirmed.AmountMinor == nil || !confirmed.hasValidCurrency() {
-		return order, WalletPaymentReceipt{}, ErrWalletRefundEvidence
-	}
-	var rs []WalletPaymentReceipt
-	if err := tx.Where("top_up_id = ?", topUpID).Limit(2).Find(&rs).Error; err != nil {
-		return order, WalletPaymentReceipt{}, err
-	}
-	if len(rs) == 1 && rs[0].TransactionID != "" && rs[0].ProviderAccountRef != "" && rs[0].ProviderEnvironment != "" && rs[0].ProcessingStatus == "credited" && rs[0].VerificationStatus == "verified" && rs[0].PricingVerified && rs[0].AmountMinor == *confirmed.AmountMinor && rs[0].Currency == confirmed.Currency && rs[0].Provider == order.PaymentProvider && rs[0].ProviderAccountRef == order.ProviderAccountRef && rs[0].ProviderEnvironment == order.ProviderEnvironment && rs[0].CurrencyExponent == order.CurrencyExponent {
-		var conflicts int64
-		if err := tx.Model(&WalletPaymentEvent{}).Where("(top_up_id = ? OR receipt_id = ?) AND kind = ? AND status = ?", topUpID, rs[0].ID, "receipt_conflict", "review_required").Count(&conflicts).Error; err != nil {
+	native := receipt.ID != 0 && (walletConfirmedPayment{Currency: receipt.Currency}).hasValidCurrency()
+	if order.WalletLifecycleVersion == 0 && order.PaymentProvider == PaymentProviderEpay {
+		var link WalletRefundEvidence
+		if err := tx.Where("top_up_id = ? AND user_id = ? AND kind = ?", topUpID, userID, walletRefundOriginalPayment).Limit(1).Find(&link).Error; err != nil {
 			return order, WalletPaymentReceipt{}, err
 		}
-		if conflicts == 0 {
-			return order, rs[0], nil
+		if link.ID != 0 || !native {
+			transactionID := order.ProviderOrderID
+			if link.ID != 0 {
+				transactionID = link.EvidenceRef
+			}
+			var nativeID int64
+			if native {
+				nativeID = receipt.ID
+			}
+			historical, err := historicalInvoiceRefundReceipt(tx, order, transactionID, now, nativeID)
+			if err != nil {
+				return order, WalletPaymentReceipt{}, err
+			}
+			if link.ID != 0 && link.ExternalKey != historicalWalletPaymentLinkKey(historical.ReceiptKey) {
+				return order, WalletPaymentReceipt{}, ErrWalletRefundEvidence
+			}
+			if native && (receipt.TransactionID != transactionID || receipt.AmountMinor != historical.AmountMinor || receipt.Currency != historical.Currency || receipt.CurrencyExponent != historical.CurrencyExponent) {
+				return order, WalletPaymentReceipt{}, ErrWalletRefundEvidence
+			}
+			order.Currency, order.CurrencyExponent = historical.Currency, historical.CurrencyExponent
+			return order, historical, nil
 		}
 	}
-	// A legacy invoice proof contains a digest of the transaction. Its raw
-	// merchant and transaction identity must be reconciled before paying cash.
+	if native {
+		return order, receipt, nil
+	}
 	return order, WalletPaymentReceipt{}, ErrWalletRefundEvidence
+}
+
+func walletRefundOriginalPaymentQuery(q *gorm.DB, now int64) *gorm.DB {
+	return walletConfirmedPaymentQuery(q, now).
+		Where("paid.id IS NOT NULL AND paid.transaction_id <> '' AND paid.provider_account_ref <> '' AND paid.provider_environment <> ''").
+		Where("NOT EXISTS (SELECT 1 FROM wallet_payment_receipts r WHERE r.top_up_id = top_ups.id AND r.id <> paid.id)").
+		Where("NOT EXISTS (SELECT 1 FROM wallet_payment_events e WHERE (e.top_up_id = top_ups.id OR e.receipt_id = paid.id) AND e.kind = ? AND e.status = ?)", "receipt_conflict", "review_required")
 }
 
 func LockRefundRow(tx *gorm.DB) *gorm.DB { return lockForUpdate(tx) }
@@ -174,7 +195,7 @@ func WalletRefundOccupancy(tx *gorm.DB, topUpID int, exceptExternal string) (int
 	}
 	latest := make(map[string]WalletRefundEvidence)
 	for _, e := range evidence {
-		if e.Kind == "paid_check" {
+		if e.Kind == "paid_check" || e.Kind == walletRefundOriginalPayment {
 			continue
 		}
 		latest[e.ExternalKey] = e
@@ -215,7 +236,7 @@ func WalletRefundInvoiceAmounts(tx *gorm.DB, ids []int, lock bool) (map[int]Wall
 	}
 	latest := map[string]WalletRefundEvidence{}
 	for _, r := range rows {
-		if r.Kind == "paid_check" {
+		if r.Kind == "paid_check" || r.Kind == walletRefundOriginalPayment {
 			continue
 		}
 		latest[r.ExternalKey] = r
