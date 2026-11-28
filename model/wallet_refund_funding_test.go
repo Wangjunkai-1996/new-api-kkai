@@ -283,6 +283,8 @@ func TestWalletRefundOpeningRejectsTamperedPrice(t *testing.T) {
 	sign()
 	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "a valid signature cannot open an account before cutover")
 	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
+	in.Signature = ""
+	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "an administrator's unverified allocation cannot open a historical wallet")
 	sign()
 	in.Lots[0].PriceDenominator = 10
 	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding)
