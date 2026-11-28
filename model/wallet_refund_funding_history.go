@@ -274,9 +274,6 @@ func WalletRefundHistoricalReviewTx(tx *gorm.DB, userID int) ([]WalletRefundHist
 		return nil, err
 	}
 	for _, id := range legacy {
-		if receipts[id] {
-			continue
-		}
 		_, _, err := WalletRefundPayment(tx, userID, id, common.GetTimestamp(), false)
 		if err != nil && !errors.Is(err, ErrWalletRefundEvidence) && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
