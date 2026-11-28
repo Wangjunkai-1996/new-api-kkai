@@ -53,7 +53,13 @@ const quoteSchema = z.object({
   clear_quota: quota,
   cash_totals: z.array(amount).nullable(),
   blockers: z
-    .array(z.object({ code: z.string(), top_up_id: id.nullish() }))
+    .array(
+      z.object({
+        code: z.string(),
+        top_up_id: id.nullish(),
+        trade_no: z.string().optional(),
+      })
+    )
     .nullable(),
   items: z.array(item).nullable(),
   rebate_summary: summary.nullish(),
@@ -160,7 +166,7 @@ export async function confirmRefund(
 export async function refundAction(
   userId: number,
   path: string,
-  input: Record<string, unknown> | string,
+  input: Record<string, unknown>,
   key: string
 ) {
   const response = await api.post(`${root(userId)}/${path}`, input, {

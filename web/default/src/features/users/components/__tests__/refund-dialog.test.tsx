@@ -147,7 +147,7 @@ it('keeps zero cash wallets intact and disables confirmation', async () => {
 
 it('shows the evidence blockers without settlement controls for a read-only admin', async () => {
   setup(false, false)
-  await screen.findByText(/Unverified wallet history/)
+  await screen.findByText(/how much of each payment is left/)
   expect(screen.getByText(/Unverified payment/)).toBeVisible()
   expect(
     screen.queryByRole('button', { name: 'Submit evidence' })
@@ -314,30 +314,44 @@ it.each(['pending', 'claimed'])(
   }
 )
 
-it('preserves the signed integer in opening evidence and rejects invalid documents', async () => {
+it('matches the original transaction without accepting a manually stated payment amount', async () => {
   const post = vi.spyOn(api, 'post').mockResolvedValue(ok({}))
-  render(<RefundCommandForm userId={2} opening onDone={async () => {}} />)
-  await userEvent.click(screen.getByRole('button', { name: 'Submit evidence' }))
-  const input = screen.getByRole('textbox', {
-    name: 'Signed opening balance evidence (JSON)',
-  })
-  fireEvent.change(input, { target: { value: 'invalid' } })
-  await userEvent.type(screen.getByLabelText('Reason'), 'verified')
-  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid JSON')
-  expect(post).not.toHaveBeenCalled()
-  const opening = '{"expected_quota":9007199254740993,"signature":"signed"}'
-  fireEvent.change(input, { target: { value: opening } })
+  render(
+    <RefundCommandForm
+      userId={2}
+      topUpID='12'
+      tradeNo='order-12'
+      historicalPayment
+      onDone={async () => {}}
+    />
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Match original payment' })
+  )
+  expect(screen.getByLabelText('Order number')).toHaveValue('order-12')
+  expect(screen.queryByLabelText('Amount in minor units')).toBeNull()
+  await userEvent.type(screen.getByLabelText('Original payment ID'), 'pay-123')
+  await userEvent.type(
+    screen.getByLabelText('Evidence reference'),
+    'channel-12'
+  )
+  await userEvent.type(screen.getByLabelText('Reason'), 'verify before refund')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
       '/api/user/2/refunds/evidence',
-      `{"kind":"opening","reason":"verified","opening":${opening}}`,
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          'Content-Type': 'application/json',
-        }),
-      })
+      {
+        kind: 'historical_payment',
+        top_up_id: 12,
+        reason: 'verify before refund',
+        historical_payment: {
+          top_up_id: 12,
+          trade_no: 'order-12',
+          transaction_id: 'pay-123',
+          evidence_ref: 'channel-12',
+        },
+      },
+      expect.anything()
     )
   )
 })

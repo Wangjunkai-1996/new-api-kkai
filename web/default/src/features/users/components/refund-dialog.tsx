@@ -65,7 +65,12 @@ const labels: Record<string, string> = {
   gift: 'Gift credit',
   gift_redemption: 'Gift redemption credit',
   AMBIGUOUS_PAYMENT: 'Conflicting payment receipts',
-  FUNDING_HISTORY_UNVERIFIED: 'Unverified wallet history',
+  FUNDING_HISTORY_UNVERIFIED:
+    'The records do not show how much of each payment is left in this wallet.',
+  FUNDING_TERMS_MISSING: 'Missing original price',
+  FUNDING_CHANGE_UNCLASSIFIED: 'Unverified credit source',
+  FUNDING_CAPTURE_DISABLED: 'Wallet tracking is unavailable',
+  FUNDING_CAPTURE_MISSING: 'Wallet tracking is unavailable',
   PENDING_BATCH_WRITES: 'Pending balance updates',
   FUNDING_SOURCES_MISMATCH: 'Wallet balance differs from its sources',
   BILLING_IN_FLIGHT: 'Unsettled usage',
@@ -641,15 +646,23 @@ export function RefundDialog({ user }: { user: User }) {
                       key={[b.code, b.top_up_id, index].join('-')}
                     >
                       <p>
-                        {t(labels[b.code] ?? 'Under review')} {b.top_up_id}
+                        {t(labels[b.code] ?? 'Under review')}{' '}
+                        {b.top_up_id && (
+                          <span>
+                            {t('Order number')} · {b.trade_no || b.top_up_id}
+                          </span>
+                        )}
                       </p>
                       {canSettle &&
-                        (b.top_up_id ||
-                          b.code === 'FUNDING_HISTORY_UNVERIFIED') && (
+                        b.top_up_id &&
+                        ['UNKNOWN_PAYMENT', 'REFUND_IN_FLIGHT'].includes(
+                          b.code
+                        ) && (
                           <RefundCommandForm
                             userId={user.id}
                             topUpID={b.top_up_id ?? undefined}
-                            opening={b.code === 'FUNDING_HISTORY_UNVERIFIED'}
+                            historicalPayment={b.code === 'UNKNOWN_PAYMENT'}
+                            tradeNo={b.trade_no}
                             onDone={async () => {
                               await quote.refetch()
                             }}

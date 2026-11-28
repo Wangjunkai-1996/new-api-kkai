@@ -15,19 +15,22 @@ const titles: Record<string, string> = {
   cancel: 'Cancel unpaid item',
   'cancel-prepare': 'Cancel preparation',
   evidence: 'Submit evidence',
+  historical_payment: 'Match original payment',
 }
 export function RefundCommandForm({
   userId,
   record,
   item,
   topUpID,
-  opening,
+  historicalPayment,
+  tradeNo,
   onDone,
 }: {
   userId: number
   record?: RefundCase
   item?: RefundItem
-  opening?: boolean
+  historicalPayment?: boolean
+  tradeNo?: string
   topUpID?: string
   onDone: () => Promise<void>
 }) {
@@ -40,8 +43,8 @@ export function RefundCommandForm({
   const inFlight = useRef(false)
   const last = useRef({ digest: '', key: '' })
   let available = ['cancel-prepare']
-  if (topUpID || opening) {
-    available = ['evidence']
+  if (topUpID) {
+    available = [historicalPayment ? 'historical_payment' : 'evidence']
   } else if (item) {
     available = item.allowed_actions.filter(
       (action) =>
@@ -60,26 +63,21 @@ export function RefundCommandForm({
     if (inFlight.current || !available.includes(action)) return
     const fields = Object.fromEntries(new FormData(e.currentTarget))
     const payload: Record<string, unknown> = { ...fields }
-    let signedBody: string | undefined
     let path = 'evidence'
-    if (opening) {
-      try {
-        const openingPayload: unknown = JSON.parse(String(fields.opening))
-        if (
-          !openingPayload ||
-          typeof openingPayload !== 'object' ||
-          Array.isArray(openingPayload)
-        ) {
-          throw new Error()
-        }
-        // Signed amounts can exceed JavaScript's safe integer range.
-        signedBody = `{"kind":"opening","reason":${JSON.stringify(String(fields.reason))},"opening":${String(fields.opening)}}`
-      } catch {
-        setError(t('Invalid JSON'))
-        return
-      }
-    } else if (topUpID) {
+    if (topUpID) {
       payload.top_up_id = Number(topUpID)
+      if (historicalPayment) {
+        payload.kind = 'historical_payment'
+        payload.historical_payment = {
+          top_up_id: Number(topUpID),
+          trade_no: fields.trade_no,
+          transaction_id: fields.transaction_id,
+          evidence_ref: fields.evidence_ref,
+        }
+        delete payload.trade_no
+        delete payload.transaction_id
+        delete payload.evidence_ref
+      }
     } else {
       if (!record) return
       path = `${encodeURIComponent(record.refund_id)}/cancel-prepare`
@@ -97,14 +95,13 @@ export function RefundCommandForm({
     } else {
       delete payload.observed_at
     }
-    const body = signedBody ?? payload
-    const digest = JSON.stringify([path, body])
+    const digest = JSON.stringify([path, payload])
     if (last.current.digest !== digest) last.current = { digest, key: nanoid() }
     inFlight.current = true
     setBusy(true)
     setError('')
     try {
-      await refundAction(userId, path, body, last.current.key)
+      await refundAction(userId, path, payload, last.current.key)
       setAction('')
       last.current = { digest: '', key: '' }
     } catch (err) {
@@ -165,17 +162,21 @@ export function RefundCommandForm({
           className='grid gap-2 rounded-md border p-3 sm:grid-cols-2'
         >
           <strong className='sm:col-span-2'>{t(titles[action])}</strong>
-          {opening && (
-            <label className='sm:col-span-2'>
-              {t('Signed opening balance evidence (JSON)')}
-              <textarea
-                name='opening'
-                className='block w-full rounded-md border p-2'
-                required
-              />
-            </label>
+          {action === 'historical_payment' && (
+            <>
+              <label>
+                {t('Order number')}
+                <Input
+                  name='trade_no'
+                  defaultValue={tradeNo || ''}
+                  required
+                  readOnly={!!tradeNo}
+                />
+              </label>
+              {field('transaction_id', 'Original payment ID')}
+            </>
           )}
-          {action === 'evidence' && !opening && (
+          {action === 'evidence' && (
             <label>
               {t('Evidence type')}
               <select name='kind' className='w-full rounded-md border p-2'>
@@ -208,8 +209,7 @@ export function RefundCommandForm({
               'text',
               action !== 'claim' || !!Number(item?.claimed_by)
             )}
-          {!opening &&
-            action !== 'cancel-prepare' &&
+          {action !== 'cancel-prepare' &&
             (action !== 'claim' || !!Number(item?.claimed_by)) &&
             field('evidence_ref', 'Evidence reference')}
           {cancellingClaim && (
@@ -230,7 +230,7 @@ export function RefundCommandForm({
               </label>
             </>
           )}
-          {!opening && (action === 'receipt' || action === 'evidence') && (
+          {(action === 'receipt' || action === 'evidence') && (
             <>
               {field(
                 'transaction_id',
