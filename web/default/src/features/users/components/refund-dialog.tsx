@@ -115,8 +115,10 @@ function RefundLine({
     !!item.consumed_quota &&
     item.consumed_quota !== '0'
   const regularPrice = refundRegularPrice(item, i18n.language)
-  const estimate = item.redemption_estimate
-  const source = item.redemption_id
+  const redemption = item.source_kind === 'redemption' || !!item.redemption_id
+  const estimate =
+    item.source_kind === 'redemption' ? item.redemption_estimate : null
+  const source = redemption
     ? t('Credit from a redemption code')
     : t(labels[item.source_kind] ?? 'Unverified credit source')
   const paid = item.paid
@@ -132,11 +134,11 @@ function RefundLine({
   return (
     <details className='min-w-0 rounded-md border p-3'>
       <summary className='cursor-pointer break-words'>
-        {item.trade_no || source}
+        {redemption ? source : item.trade_no || source}
         {item.redemption_id && ` · #${item.redemption_id}`}
         {estimate ? (
           <span className='mt-1 block text-sm'>
-            {t('Estimated refund at online top-up rates')} ·{' '}
+            {t('Cash refund')} ·{' '}
             {formatPaymentMoney(estimate.refund, i18n.language)}
             <span className='block'>
               {t('Price for the same online top-up')} ·{' '}
@@ -151,7 +153,7 @@ function RefundLine({
             {t('Cash refund')} · {cash}
           </span>
         )}
-        {(item.paid || item.source_kind === 'topup') && (
+        {!redemption && (item.paid || item.source_kind === 'topup') && (
           <span className='mt-1 block text-sm'>
             {t('Original payment received')} · {paid}
           </span>
@@ -166,11 +168,9 @@ function RefundLine({
             {t('Used wallet credit')} · {wallet(item.consumed_quota)}
           </span>
         )}
-        {item.redemption_id && (
+        {redemption && !estimate && (
           <span className='text-muted-foreground mt-1 block text-sm'>
-            {t(
-              'A redemption was recorded. Check the original purchase order to verify the buyer and the amount paid for the code.'
-            )}
+            {t('A refund price is not yet available for this redemption.')}
           </span>
         )}
         {usedUpPayment && (
@@ -182,41 +182,50 @@ function RefundLine({
       <dl className='mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 break-all'>
         {[
           [t('Source'), source],
-          [
-            t('Usage at the original price'),
-            regularPrice?.usage ??
-              (item.paid && item.consumed_quota === '0'
-                ? formatPaymentMoney(
-                    { ...item.paid, amount_minor: '0' },
-                    i18n.language
-                  )
-                : undefined),
-          ],
+          ...(!redemption
+            ? [
+                [
+                  t('Usage at the original price'),
+                  regularPrice?.usage ??
+                    (item.paid && item.consumed_quota === '0'
+                      ? formatPaymentMoney(
+                          { ...item.paid, amount_minor: '0' },
+                          i18n.language
+                        )
+                      : undefined),
+                ],
+              ]
+            : []),
           [t('Used wallet credit'), wallet(item.consumed_quota)],
           [t('Remaining wallet credit'), wallet(item.clear_quota)],
-          [
-            t('Original price'),
-            regularPrice &&
-              t('{{amount}} per {{wallet}} in wallet credit', {
-                amount: regularPrice.amount,
-                wallet: regularPrice.wallet,
-              }),
-          ],
-          [
-            t('Reserved cash'),
-            formatPaymentMoney(item.occupied ?? null, i18n.language),
-          ],
-          [t('Payment provider'), item.provider],
-          [t('Transaction ID'), item.transaction_id],
-          [t('Merchant account'), item.provider_account],
-          [t('Environment'), item.environment],
-          [
-            t('Rebate status'),
-            item.rebate_kind && t(labels[item.rebate_kind] ?? 'Under review'),
-          ],
-          [t('Original rebate'), wallet(item.eligible_quota)],
-          [t('Rebate to recover'), wallet(item.held_quota)],
-          [t('Rebate waived'), wallet(item.waived_quota)],
+          ...(!redemption
+            ? [
+                [
+                  t('Original price'),
+                  regularPrice &&
+                    t('{{amount}} per {{wallet}} in wallet credit', {
+                      amount: regularPrice.amount,
+                      wallet: regularPrice.wallet,
+                    }),
+                ],
+                [
+                  t('Reserved cash'),
+                  formatPaymentMoney(item.occupied ?? null, i18n.language),
+                ],
+                [t('Payment provider'), item.provider],
+                [t('Transaction ID'), item.transaction_id],
+                [t('Merchant account'), item.provider_account],
+                [t('Environment'), item.environment],
+                [
+                  t('Rebate status'),
+                  item.rebate_kind &&
+                    t(labels[item.rebate_kind] ?? 'Under review'),
+                ],
+                [t('Original rebate'), wallet(item.eligible_quota)],
+                [t('Rebate to recover'), wallet(item.held_quota)],
+                [t('Rebate waived'), wallet(item.waived_quota)],
+              ]
+            : []),
           [t('Status'), item.state && t(labels[item.state] ?? item.state)],
           [t('Claimed by'), item.claimed_by],
           [t('Evidence reference'), item.evidence_ref],
@@ -246,17 +255,6 @@ function QuoteAmounts({ quote }: { quote: RefundQuote }) {
     refundWalletValue(value, i18n.language)
   return (
     <div className='space-y-1'>
-      {!!quote.redemption_estimate_totals?.length && (
-        <p>
-          <strong>
-            {t('Redemption refund estimate at online top-up rates')}
-          </strong>{' '}
-          ·{' '}
-          {quote.redemption_estimate_totals
-            .map((m) => formatPaymentMoney(m, i18n.language))
-            .join(' / ')}
-        </p>
-      )}
       <p>
         <strong>{t('Cash refund')}</strong> ·{' '}
         {blocked ? t('Unverified') : cash || t('No refundable cash')}
@@ -518,7 +516,7 @@ export function RefundDialog({ user }: { user: User }) {
             {t('Wallet refund')} · {user.username}
           </SheetTitle>
           <SheetDescription>
-            {t('Review the wallet balance and original payments.')}
+            {t('Review the wallet balance and refund details.')}
           </SheetDescription>
         </SheetHeader>
         <div className='space-y-4 px-4 pb-6'>
@@ -874,9 +872,15 @@ export function RefundDialog({ user }: { user: User }) {
                   )}
                   {canManage && q.confirmable && (
                     <p className='text-muted-foreground text-sm'>
-                      {t(
-                        'After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.'
-                      )}
+                      {q.items?.some(
+                        (item) => item.source_kind === 'redemption'
+                      )
+                        ? t(
+                            'Once the credits are frozen, finance transfers redemption refunds offline and records each transfer receipt.'
+                          )
+                        : t(
+                            'After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.'
+                          )}
                     </p>
                   )}
                   {canManage && (

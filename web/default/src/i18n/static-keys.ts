@@ -45,6 +45,7 @@ export const STATIC_I18N_KEYS = [
   'Wallet tracking is unavailable',
   'Missing original price',
   'No refundable cash',
+  'Offline transfer reference',
   'Original payment ID',
   'Original price',
   'Original rebate',

@@ -35,6 +35,10 @@ export function RefundCommandForm({
   onDone: () => Promise<void>
 }) {
   const { t } = useTranslation()
+  const redemption = item?.source_kind === 'redemption'
+  const receiptTitle = redemption
+    ? t('Record offline transfer')
+    : t('Verify receipt')
   const actorId = useAuthStore((s) => s.auth.user?.id)
   const [action, setAction] = useState('')
   const [observedState, setObservedState] = useState('unknown')
@@ -83,6 +87,10 @@ export function RefundCommandForm({
       path = `${encodeURIComponent(record.refund_id)}/cancel-prepare`
       payload.expected_version = record.version
       if (item) {
+        if (redemption && (action === 'receipt' || cancellingClaim)) {
+          payload.transaction_id =
+            item.transaction_id || `redemption:${item.redemption_id}`
+        }
         if (!item.item_id || item.version === undefined) return
         path = `${encodeURIComponent(record.refund_id)}/items/${encodeURIComponent(item.item_id)}/${action}`
         payload.expected_version = item.version
@@ -108,7 +116,9 @@ export function RefundCommandForm({
       setError(
         getServerErrorMessage(
           err,
-          t('Check the original payment before retrying.')
+          redemption
+            ? t('Check the offline transfer before retrying.')
+            : t('Check the original payment before retrying.')
         )
       )
     } finally {
@@ -150,7 +160,7 @@ export function RefundCommandForm({
               setError('')
             }}
           >
-            {t(titles[a])}
+            {a === 'receipt' ? receiptTitle : t(titles[a])}
           </Button>
         ))}
       </div>
@@ -161,7 +171,9 @@ export function RefundCommandForm({
           onSubmit={submit}
           className='grid gap-2 rounded-md border p-3 sm:grid-cols-2'
         >
-          <strong className='sm:col-span-2'>{t(titles[action])}</strong>
+          <strong className='sm:col-span-2'>
+            {action === 'receipt' ? receiptTitle : t(titles[action])}
+          </strong>
           {action === 'historical_payment' && (
             <>
               <label>
@@ -214,7 +226,7 @@ export function RefundCommandForm({
             field('evidence_ref', 'Evidence reference')}
           {cancellingClaim && (
             <>
-              {field('transaction_id', 'Original payment ID')}
+              {!redemption && field('transaction_id', 'Original payment ID')}
               {field('observed_at', 'Verification time', 'datetime-local')}
               <label className='sm:col-span-2'>
                 <input
@@ -224,23 +236,26 @@ export function RefundCommandForm({
                   required
                   className='me-2'
                 />
-                {t(
-                  'I verified with the payment channel that this refund was not paid.'
-                )}
+                {redemption
+                  ? t('I verified that the offline transfer was not paid.')
+                  : t(
+                      'I verified with the payment channel that this refund was not paid.'
+                    )}
               </label>
             </>
           )}
           {(action === 'receipt' || action === 'evidence') && (
             <>
-              {field(
-                'transaction_id',
-                'Original payment ID',
-                'text',
-                action === 'evidence' || observedState !== 'unknown'
-              )}
+              {!redemption &&
+                field(
+                  'transaction_id',
+                  'Original payment ID',
+                  'text',
+                  action === 'evidence' || observedState !== 'unknown'
+                )}
               {field(
                 'provider_refund_id',
-                'Channel refund ID',
+                redemption ? 'Offline transfer reference' : 'Channel refund ID',
                 'text',
                 action === 'evidence' || observedState === 'succeeded'
               )}
@@ -266,7 +281,7 @@ export function RefundCommandForm({
           )}
           {action === 'receipt' && (
             <label>
-              {t('Channel result')}
+              {redemption ? t('Offline transfer status') : t('Channel result')}
               <select
                 name='observed_state'
                 value={observedState}

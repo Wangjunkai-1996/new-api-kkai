@@ -258,13 +258,13 @@ it('shows verified historical deposits separately from the refundable balance an
   ).toBeDisabled()
   expect(verify).not.toHaveBeenCalled()
 })
-it('explains a code balance without asserting a cash refund or exposing internal units', async () => {
-  setup(false, true, undefined, {
+it('confirms redeemed wallet credit at online rates without an original payment', async () => {
+  setup(true, true, undefined, {
     wallet_balance_quota: '4656100',
     redemption_estimate_totals: [money('931')],
-    cash_totals: [],
-    clear_quota: '0',
-    blockers: [{ code: 'FUNDING_EVIDENCE_MISSING' }],
+    cash_totals: [money('931')],
+    clear_quota: '4656100',
+    blockers: [],
     items: [
       {
         redemption_id: 765,
@@ -273,7 +273,7 @@ it('explains a code balance without asserting a cash refund or exposing internal
           regular_usage: money('69'),
           refund: money('931'),
         },
-        source_kind: 'unknown',
+        source_kind: 'redemption',
         credited_quota: '5000000',
         clear_quota: '4656100',
         consumed_quota: '343900',
@@ -284,13 +284,7 @@ it('explains a code balance without asserting a cash refund or exposing internal
     /Credit from a redemption code · #765/
   )
   expect(summary).toBeVisible()
-  expect(
-    screen.getByText('Redemption refund estimate at online top-up rates')
-      .parentElement
-  ).toHaveTextContent('CNY 9.31')
-  expect(summary).toHaveTextContent(
-    'Estimated refund at online top-up rates · CNY 9.31'
-  )
+  expect(summary).toHaveTextContent('Cash refund · CNY 9.31')
   expect(summary).toHaveTextContent(
     'Price for the same online top-up · CNY 10.00 · Usage at the regular price · CNY 0.69'
   )
@@ -299,20 +293,105 @@ it('explains a code balance without asserting a cash refund or exposing internal
     'Credits added · $10 · Used wallet credit · $0.6878'
   )
   expect(screen.getByText('Wallet credit balance · $9.31')).toBeVisible()
-  expect(screen.getByText(/Check the original purchase order/)).toBeVisible()
+  expect(screen.getByText(/transfers redemption refunds offline/)).toBeVisible()
   expect(screen.queryByText(/do not link this balance/)).not.toBeInTheDocument()
   expect(screen.queryByText('No refundable cash')).not.toBeInTheDocument()
   expect(
     screen.getByText('Cash refund', { selector: 'strong' }).parentElement
-  ).toHaveTextContent('Unverified')
+  ).toHaveTextContent('CNY 9.31')
+  await userEvent.type(screen.getByLabelText('Refund reason'), 'request')
   expect(
     screen.getByRole('button', { name: 'Confirm wallet refund' })
-  ).toBeDisabled()
+  ).toBeEnabled()
   expect(document.body).not.toHaveTextContent(
     /4656100|343900|5000000|Quota units|Tokens/
   )
   await userEvent.click(summary)
   expect(screen.getByText('$9.3122')).toBeVisible()
+  expect(screen.queryByText('Transaction ID')).not.toBeInTheDocument()
+  expect(screen.queryByText('Merchant account')).not.toBeInTheDocument()
+})
+
+it('explains legacy unpriced redemptions without asking for the purchase order', async () => {
+  setup(false, true, undefined, {
+    blockers: [
+      { code: 'FUNDING_EVIDENCE_MISSING' },
+      { code: 'BILLING_IN_FLIGHT' },
+    ],
+    items: [{ source_kind: 'unknown', redemption_id: 7, clear_quota: '10' }],
+    cash_totals: [],
+  })
+  expect(
+    await screen.findByText(
+      'A refund price is not yet available for this redemption.'
+    )
+  ).toBeVisible()
+  expect(screen.getByText('Unsettled usage')).toBeVisible()
+  expect(screen.queryByText(/purchase order/i)).toBeNull()
+  expect(
+    screen.getByRole('button', { name: 'Confirm wallet refund' })
+  ).toBeDisabled()
+})
+
+it('records an offline transfer against the redemption from refund history', async () => {
+  const { post } = setup(true, true, [
+    {
+      source_kind: 'redemption',
+      redemption_id: 7,
+      item_id: 'i',
+      version: 1,
+      state: 'claimed',
+      claimed_by: 1,
+      transaction_id: 'redemption:7',
+      trade_no: 'internal-row-key',
+      clear_quota: '4656100',
+      refund: money('931'),
+      redemption_estimate: {
+        online_price: money('1000'),
+        regular_usage: money('69'),
+        refund: money('931'),
+      },
+      allowed_actions: ['receipt'],
+    },
+  ])
+  post.mockImplementation(async () => ok({}))
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Record offline transfer' })
+  )
+  expect(screen.queryByLabelText('Original payment ID')).toBeNull()
+  expect(screen.queryByText('internal-row-key')).toBeNull()
+  expect(screen.queryByText('Merchant account')).toBeNull()
+  await userEvent.selectOptions(
+    screen.getByLabelText('Offline transfer status'),
+    'succeeded'
+  )
+  await userEvent.type(
+    screen.getByLabelText('Offline transfer reference'),
+    'bank-123'
+  )
+  await userEvent.type(screen.getByLabelText('Currency'), 'CNY')
+  await userEvent.type(screen.getByLabelText('Amount in minor units'), '931')
+  await userEvent.type(
+    screen.getByLabelText('Evidence reference'),
+    'receipt-123'
+  )
+  fireEvent.change(screen.getByLabelText('Verification time'), {
+    target: { value: '2026-11-28T12:00' },
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/user/2/refunds/r-1234/items/i/receipt',
+      expect.objectContaining({
+        transaction_id: 'redemption:7',
+        provider_refund_id: 'bank-123',
+        observed_state: 'succeeded',
+        amount_minor: '931',
+        currency: 'CNY',
+      }),
+      expect.anything()
+    )
+  )
 })
 
 it('uses the configured wallet display while preserving original payment currency and cent rounding', async () => {
