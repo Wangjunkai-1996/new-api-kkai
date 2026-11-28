@@ -154,7 +154,8 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 		return nil, err
 	}
 	sum := int64(0)
-	for _, lot := range out.Lots {
+	for index := range out.Lots {
+		lot := &out.Lots[index]
 		if !lot.balanced() || sum > math.MaxInt64-lot.AvailableQuota {
 			out.Blockers = append(out.Blockers, "FUNDING_SOURCES_MISMATCH")
 			return out, nil
@@ -165,6 +166,24 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 		}
 		if lot.SourceKind == "unknown" {
 			out.Blockers = append(out.Blockers, "FUNDING_EVIDENCE_MISSING")
+		}
+		// Some batches were captured before refund terms were stored on the
+		// lot. Recover only a price proved by its own immutable purchase.
+		if lot.AvailableQuota > 0 && lot.SourceKind == "topup" && lot.TopUpID > 0 && lot.PriceNumerator == 0 && lot.PriceDenominator == 0 && lot.TermsVersion == "" {
+			var order TopUp
+			err := tx.Select(walletRefundPurchaseColumns).Where("id = ? AND user_id = ? AND tenant_id = 0 AND status = ?", lot.TopUpID, userID, common.TopUpStatusSuccess).Take(&order).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+			if err == nil {
+				total, price, version, err := walletRefundOriginalTerms(&order)
+				if err != nil {
+					return nil, err
+				}
+				if price != nil && lot.TotalQuota == total && price.Num().IsInt64() && price.Denom().IsInt64() {
+					lot.PriceNumerator, lot.PriceDenominator, lot.TermsVersion = price.Num().Int64(), price.Denom().Int64(), version
+				}
+			}
 		}
 		if lot.AvailableQuota > 0 && lot.TopUpID > 0 && (lot.PriceNumerator <= 0 || lot.PriceDenominator <= 0 || lot.TermsVersion != WalletRefundTermsVersion) {
 			out.Blockers = append(out.Blockers, "FUNDING_TERMS_MISSING")

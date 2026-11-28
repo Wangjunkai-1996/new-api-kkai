@@ -185,6 +185,11 @@ func FinalizeVerifiedWalletTopUp(input FinalizeVerifiedWalletTopUpInput) (*Final
 			result = &FinalizeTopUpResult{TopUp: *order, AlreadyCompleted: true}
 			return nil
 		}
+		if WalletRefundTrackingEnabled() && order.TenantID == 0 && order.Status != common.TopUpStatusSuccess && stored.AmountMinor > 0 {
+			if err := openRefundWalletAtZeroTx(tx, order.UserId, stored.ReceiptKey); err != nil {
+				return err
+			}
+		}
 		var other int64
 		if err := tx.Model(&WalletPaymentReceipt{}).Where("top_up_id = ? AND id <> ? AND processing_status = ?", order.Id, stored.ID, "credited").Count(&other).Error; err != nil {
 			return err

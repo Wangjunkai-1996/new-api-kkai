@@ -176,6 +176,17 @@ func TestWalletRefundHistoricalAccountRequiresFundingHistory(t *testing.T) {
 	}
 }
 
+func TestWalletRefundHistoricalOverdraftHasNothingToFreeze(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	require.NoError(t, f.db.Where("user_id = ?", f.scope.UserID).Delete(&model.WalletRefundFundingAccount{}).Error)
+	require.NoError(t, f.db.Model(&model.User{}).Where("id = ?", f.scope.UserID).Update("quota", -3).Error)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	assert.Zero(t, q.ClearQuota)
+	assert.False(t, q.Confirmable)
+	assert.EqualValues(t, -3, f.quota(t))
+}
+
 func TestWalletRefundHistoricalPaymentRequiresOriginalReceipt(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 0)
 	require.NoError(t, f.db.AutoMigrate(&model.InvoicePaymentReceipt{}))

@@ -130,15 +130,6 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 	if !slices.Equal(legacyDebits, in.LegacyRewardHoldIDs) {
 		return ErrWalletRefundFunding
 	}
-	epoch, err := common.CurrentCreditEpoch()
-	if err != nil {
-		return err
-	}
-	if epoch != nil {
-		if _, ok := epoch.LegacyMaxIDs["top_ups"]; !ok {
-			return common.ErrCreditEpochInvalid
-		}
-	}
 	var all []int
 	if err := WalletTopUpOnlyQuery(tx.Model(&TopUp{})).Where("top_ups.user_id = ? AND top_ups.tenant_id = 0 AND top_ups.status = ?", in.UserID, common.TopUpStatusSuccess).Order("top_ups.id").Pluck("top_ups.id", &all).Error; err != nil {
 		return err
@@ -159,21 +150,12 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 		if receipt.TransactionID == "" || receipt.ProviderAccountRef == "" || receipt.ProviderEnvironment == "" || receipt.ReceiptKey != entry.ReceiptKey || order.CreditedQuota <= 0 {
 			return ErrWalletRefundFunding
 		}
-		total := order.CreditedQuota
-		legacy := epoch.IsLegacy("top_ups", int64(order.Id))
-		if legacy {
-			total = common.LegacyCreditToUSD(total)
+		total, savedPrice, version, err := walletRefundOriginalTerms(&order)
+		if err != nil {
+			return err
 		}
-		if n, d, v := walletRefundTopUpTerms(&order); v != "" {
-			savedPrice := big.NewRat(n, d)
-			if legacy {
-				// Cash is unchanged. Express the original regular price per
-				// current unit without applying balance rounding to the price.
-				savedPrice.Mul(savedPrice, big.NewRat(epoch.Denominator, epoch.Numerator))
-			}
-			if v != entry.TermsVersion || savedPrice.Cmp(big.NewRat(entry.PriceNumerator, entry.PriceDenominator)) != 0 {
-				return ErrWalletRefundFunding
-			}
+		if savedPrice != nil && (version != entry.TermsVersion || savedPrice.Cmp(big.NewRat(entry.PriceNumerator, entry.PriceDenominator)) != 0) {
+			return ErrWalletRefundFunding
 		}
 		_, open, err := WalletRefundOccupancy(tx, entry.TopUpID, "")
 		if err != nil {
@@ -223,4 +205,94 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 type WalletRefundFundingOpeningProof struct {
 	UserID  int    `gorm:"primaryKey;autoIncrement:false"`
 	Payload string `gorm:"type:text;not null"`
+}
+
+func walletRefundOriginalTerms(order *TopUp) (int64, *big.Rat, string, error) {
+	epoch, err := common.CurrentCreditEpoch()
+	if err != nil {
+		return 0, nil, "", err
+	}
+	if epoch != nil {
+		if _, ok := epoch.LegacyMaxIDs["top_ups"]; !ok {
+			return 0, nil, "", common.ErrCreditEpochInvalid
+		}
+	}
+	total := order.CreditedQuota
+	n, d, v := walletRefundTopUpTerms(order)
+	var price *big.Rat
+	if v != "" {
+		price = big.NewRat(n, d)
+	}
+	if epoch.IsLegacy("top_ups", int64(order.Id)) {
+		total = common.LegacyCreditToUSD(total)
+		if price != nil {
+			price.Mul(price, big.NewRat(epoch.Denominator, epoch.Numerator))
+		}
+	}
+	return total, price, v, nil
+}
+
+type WalletRefundHistoricalOrder struct {
+	TopUpID  int
+	TradeNo  string
+	Blockers []string
+}
+
+const walletRefundPurchaseColumns = "id, user_id, tenant_id, trade_no, wallet_lifecycle_version, payment_provider, payment_method, currency, currency_exponent, paid_minor, credited_quota, pricing_mode, pricing_snapshot, provider_account_ref, provider_environment"
+
+// WalletRefundHistoricalReviewTx reports which original order facts are
+// missing. Even a verified receipt cannot attribute an old aggregate balance.
+func WalletRefundHistoricalReviewTx(tx *gorm.DB, userID int) ([]WalletRefundHistoricalOrder, error) {
+	if tx == nil || userID <= 0 {
+		return nil, ErrWalletRefundFunding
+	}
+	scope := tx.Model(&TopUp{}).Where("top_ups.user_id = ? AND top_ups.tenant_id = 0 AND top_ups.status = ?", userID, common.TopUpStatusSuccess)
+	var orders []TopUp
+	query := WalletTopUpOnlyQuery(scope.Session(&gorm.Session{})).
+		Where("COALESCE(top_ups.payment_provider, '') NOT IN ?", []string{PaymentProviderBalance, PaymentProviderRedemption})
+	if err := query.Select(walletRefundPurchaseColumns).Order("id").Find(&orders).Error; err != nil {
+		return nil, err
+	}
+	if len(orders) == 0 {
+		return nil, nil
+	}
+	var verified []walletConfirmedPayment
+	if err := walletRefundOriginalPaymentQuery(scope, common.GetTimestamp()).Select("top_ups.id AS top_up_id, paid.currency AS currency").Scan(&verified).Error; err != nil {
+		return nil, err
+	}
+	receipts := make(map[int]bool, len(verified))
+	for _, payment := range verified {
+		receipts[payment.TopUpID] = payment.hasValidCurrency()
+	}
+	// Only the small subset with an original Epay identity or a saved link
+	// can qualify via the separately verified invoice receipt.
+	var legacy []int
+	if err := tx.Model(&TopUp{}).Where("top_ups.user_id = ? AND top_ups.tenant_id = 0 AND top_ups.status = ? AND top_ups.payment_provider = ? AND COALESCE(top_ups.wallet_lifecycle_version, 0) = 0", userID, common.TopUpStatusSuccess, PaymentProviderEpay).
+		Where("top_ups.provider_account_ref <> '' AND top_ups.provider_environment <> ''").
+		Where("COALESCE(top_ups.provider_order_id, '') <> '' OR EXISTS (SELECT 1 FROM wallet_refund_evidences e WHERE e.top_up_id = top_ups.id AND e.user_id = top_ups.user_id AND e.kind = ?)", walletRefundOriginalPayment).
+		Pluck("top_ups.id", &legacy).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range legacy {
+		if receipts[id] {
+			continue
+		}
+		_, _, err := WalletRefundPayment(tx, userID, id, common.GetTimestamp(), false)
+		if err != nil && !errors.Is(err, ErrWalletRefundEvidence) && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		receipts[id] = err == nil
+	}
+	out := make([]WalletRefundHistoricalOrder, 0, len(orders))
+	for _, order := range orders {
+		row := WalletRefundHistoricalOrder{TopUpID: order.Id, TradeNo: order.TradeNo}
+		if !receipts[order.Id] {
+			row.Blockers = append(row.Blockers, "UNKNOWN_PAYMENT")
+		}
+		if _, _, v := walletRefundTopUpTerms(&order); v == "" {
+			row.Blockers = append(row.Blockers, "MISSING_BASE_PRICE")
+		}
+		out = append(out, row)
+	}
+	return out, nil
 }

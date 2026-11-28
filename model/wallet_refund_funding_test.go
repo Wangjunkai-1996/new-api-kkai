@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,119 @@ func TestWalletRefundCashMinor(t *testing.T) {
 	}
 	_, err := WalletRefundCashMinor(10, 0, 1, 0, 0)
 	require.ErrorIs(t, err, ErrWalletRefundFunding)
+}
+
+func TestWalletRefundHistoricalZeroBalanceStartsAtVerifiedPayment(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	for _, scenario := range []string{"eligible", "prior_balance", "pending_usage", "pending_task", "reward_hold", "closed_enrollment"} {
+		t.Run(scenario, func(t *testing.T) {
+			db := setupWalletFundingSummaryDB(t)
+			require.NoError(t, db.AutoMigrate(&Option{}, &Task{}, &MembershipBillingRecord{}, &KKAIImageGeneration{}, &Midjourney{}))
+			require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
+			require.NoError(t, InstallWalletRefundTrigger(db))
+			if scenario != "closed_enrollment" {
+				require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
+			}
+			if scenario != "prior_balance" {
+				require.NoError(t, db.Model(&User{}).Where("id = ?", 41).UpdateColumn("quota", 0).Error)
+			}
+			switch scenario {
+			case "pending_usage":
+				applied, err := SetWalletRefundUsage(41, "before-recharge", 0, "reserve")
+				require.NoError(t, err)
+				require.True(t, applied)
+			case "pending_task":
+				require.NoError(t, db.Create(&Task{UserId: 41, Status: TaskStatusInProgress}).Error)
+			case "reward_hold":
+				require.NoError(t, db.Create(&WalletRefundRewardHold{UserID: 41, OperationID: "old-reward", State: "held", HeldQuota: 10, FundingHolds: "null"}).Error)
+			}
+			draft := walletTestOrder("verified-from-legacy-account")
+			draft.PaymentProvider, draft.PaymentMethod, draft.PricingMode = PaymentProviderStripe, PaymentMethodStripe, "channel_adjusted"
+			draft.PricingSnapshot = `{"user_id":41,"tenant_id":0,"input":{"payment_provider":"stripe","payment_method":"stripe","amount":"1"},"expected_minor":100,"credited_quota":500,"currency":"CNY","exponent":2,"pricing_mode":"channel_adjusted","account_ref":"merchant-one","environment":"test"}`
+			order, _, _, err := CreateWalletTopUp(WalletTopUpScope{UserID: 41}, strings.Repeat("a", 64), strings.Repeat("b", 64), 0, draft)
+			require.NoError(t, err)
+			input := FinalizeVerifiedWalletTopUpInput{PricingVerified: true, TradeNo: order.TradeNo, Receipt: walletReceiptFor(order, "paid-at-checkout")}
+			input.Receipt.AmountMinor = 90
+			result, err := FinalizeVerifiedWalletTopUp(input)
+			require.NoError(t, err)
+			require.False(t, result.AlreadyCompleted)
+			result, err = FinalizeVerifiedWalletTopUp(input)
+			require.NoError(t, err)
+			require.True(t, result.AlreadyCompleted)
+			quote, err := WalletRefundFundingQuoteTx(db, 41, false)
+			require.NoError(t, err)
+			if scenario != "eligible" {
+				assert.Contains(t, quote.Blockers, "FUNDING_HISTORY_UNVERIFIED")
+				assert.Empty(t, quote.Lots)
+				want := int64(500)
+				if scenario == "prior_balance" {
+					want += 10
+				}
+				assert.Equal(t, want, quote.Quota)
+				return
+			}
+			assert.Empty(t, quote.Blockers)
+			require.Len(t, quote.Lots, 1)
+			var change WalletRefundFundingChange
+			require.NoError(t, db.Where("user_id = ?", 41).Take(&change).Error)
+			assert.EqualValues(t, 0, change.BeforeQuota)
+			assert.EqualValues(t, 500, change.AfterQuota)
+			assert.Equal(t, "topup", change.Kind)
+			applied, err := SetWalletRefundUsage(41, "first-charge", 100, "reserve")
+			require.NoError(t, err)
+			require.True(t, applied)
+			_, err = SetWalletRefundUsage(41, "first-charge", 100, "settle")
+			require.NoError(t, err)
+			// Lots captured by older code can have an empty price even with a
+			// complete Stripe purchase snapshot.
+			require.NoError(t, db.Model(&quote.Lots[0]).Updates(map[string]any{"price_numerator": 0, "price_denominator": 0, "terms_version": ""}).Error)
+			quote, err = WalletRefundFundingQuoteTx(db, 41, false)
+			require.NoError(t, err)
+			require.Empty(t, quote.Blockers)
+			lot := quote.Lots[0]
+			assert.EqualValues(t, 400, lot.AvailableQuota)
+			_, receipt, err := WalletRefundPayment(db, 41, order.Id, common.GetTimestamp(), false)
+			require.NoError(t, err)
+			cash, err := WalletRefundCashMinor(receipt.AmountMinor, lot.ConsumedQuota, lot.PriceNumerator, lot.PriceDenominator, 0)
+			require.NoError(t, err)
+			assert.EqualValues(t, 70, cash)
+			require.NoError(t, db.Model(order).Update("pricing_snapshot", strings.Replace(draft.PricingSnapshot, "merchant-one", "another-merchant", 1)).Error)
+			quote, err = WalletRefundFundingQuoteTx(db, 41, false)
+			require.NoError(t, err)
+			assert.Contains(t, quote.Blockers, "FUNDING_TERMS_MISSING")
+		})
+	}
+}
+
+func TestWalletRefundHistoricalOrdersSeparateProofFromBalance(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	db := setupWalletFundingSummaryDB(t)
+	require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
+	order := walletTestOrder("epay-bulk")
+	order.PricingSnapshot = `{"expected_minor":100,"credited_quota":500}`
+	order.UserId, order.WalletLifecycleVersion, order.Status = 41, 1, common.TopUpStatusSuccess
+	require.NoError(t, db.Create(order).Error)
+	receipt := walletReceiptFor(order, "epay-cash")
+	receipt.ReceiptKey, receipt.PricingVerified, receipt.ProcessingStatus = "verified-payment", true, "credited"
+	require.NoError(t, db.Create(&receipt).Error)
+	// Historical admin adjustments could offset each other, even when the
+	// final wallet is exactly equal to the original credit.
+	for _, balance := range []int64{500, 380, 500} {
+		require.NoError(t, db.Model(&User{}).Where("id = ?", 41).UpdateColumn("quota", balance).Error)
+	}
+	rows, err := WalletRefundHistoricalReviewTx(db, 41)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, []string{"MISSING_BASE_PRICE"}, rows[0].Blockers)
+	q, err := WalletRefundFundingQuoteTx(db, 41, false)
+	require.NoError(t, err)
+	assert.Contains(t, q.Blockers, "FUNDING_HISTORY_UNVERIFIED")
+	assert.Empty(t, q.Lots)
+	require.NoError(t, db.Create(&WalletPaymentEvent{TopUpID: order.Id, Kind: "receipt_conflict", Status: "review_required"}).Error)
+	rows, err = WalletRefundHistoricalReviewTx(db, 41)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.ElementsMatch(t, []string{"UNKNOWN_PAYMENT", "MISSING_BASE_PRICE"}, rows[0].Blockers)
 }
 
 func TestWalletRefundEnrollmentStartsWithNewRegistrations(t *testing.T) {

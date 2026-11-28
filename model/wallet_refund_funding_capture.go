@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"math/big"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -99,6 +100,50 @@ func openRefundWalletForNewUser(tx *gorm.DB, user *User) error {
 	return tx.Create(&WalletRefundFundingLot{UserID: user.Id, SourceKind: "signup", SourceKey: strconv.Itoa(user.Id), TotalQuota: user.Quota, AvailableQuota: user.Quota, CompletedAt: user.CreatedAt}).Error
 }
 
+// An existing user can start a new ledger at a witnessed zero balance. The
+// verified payment transaction must call this before its first nonlocking
+// read so pending reservations committed before the user lock are visible on
+// MySQL as well. The following quota UPDATE is captured by the usual trigger.
+func openRefundWalletAtZeroTx(tx *gorm.DB, userID int, receiptKey string) error {
+	var user User
+	if err := lockForUpdate(tx).Select("id", "quota", "tenant_id").First(&user, userID).Error; err != nil {
+		return err
+	}
+	if user.Quota != 0 || user.TenantID != 0 {
+		return nil
+	}
+	tracked, err := walletRefundAccountTracked(tx, userID)
+	if err != nil || tracked {
+		return err
+	}
+	enabled, err := WalletRefundEnrollmentEnabled(tx)
+	if err != nil || !enabled {
+		return err
+	}
+	installed, err := WalletRefundTriggerInstalled(tx)
+	if errors.Is(err, ErrWalletRefundFunding) {
+		return nil // No verified capture trigger for this new account.
+	}
+	if err != nil || !installed {
+		return err
+	}
+	pending, err := walletRefundBillingInFlightTx(tx, userID)
+	if err != nil || pending {
+		return err
+	}
+	for _, query := range []*gorm.DB{
+		tx.Model(&WalletRefundRewardHold{}).Where("user_id = ? AND state = ?", userID, "held"),
+		tx.Model(&WalletRefundFundingHold{}).Where("user_id = ? AND state = ?", userID, "held"),
+		tx.Model(&WalletRefundCase{}).Where("active_user = ?", userID),
+	} {
+		var exists int
+		if err := query.Select("1").Limit(1).Scan(&exists).Error; err != nil || exists != 0 {
+			return err
+		}
+	}
+	return tx.Create(&WalletRefundFundingAccount{UserID: userID, Ready: true, Version: 1, OpenedAt: common.GetTimestamp(), OpeningEvidence: "zero_before_receipt:" + receiptKey}).Error
+}
+
 func walletRefundCaptureCreditTx(tx *gorm.DB, userID int, lot WalletRefundFundingLot, before int64) error {
 	if !WalletRefundTrackingEnabled() {
 		return nil
@@ -130,15 +175,42 @@ func walletRefundRecordTopUpTx(tx *gorm.DB, order *TopUp, credited, before int64
 }
 func walletRefundTopUpTerms(order *TopUp) (int64, int64, string) {
 	var snapshot struct {
-		RefundTerms *dto.WalletRefundTerms `json:"refund_terms"`
+		RefundTerms   *dto.WalletRefundTerms `json:"refund_terms"`
+		UserID        int                    `json:"user_id"`
+		TenantID      *int64                 `json:"tenant_id"`
+		Input         dto.WalletQuoteRequest `json:"input"`
+		ExpectedMinor int64                  `json:"expected_minor"`
+		CreditedQuota int64                  `json:"credited_quota"`
+		Currency      string                 `json:"currency"`
+		Exponent      *int                   `json:"exponent"`
+		PricingMode   string                 `json:"pricing_mode"`
+		AccountRef    string                 `json:"account_ref"`
+		Environment   string                 `json:"environment"`
 	}
-	if order.PricingSnapshot != "" && common.UnmarshalJsonStr(order.PricingSnapshot, &snapshot) == nil && snapshot.RefundTerms != nil {
+	if order.PricingSnapshot == "" || common.UnmarshalJsonStr(order.PricingSnapshot, &snapshot) != nil {
+		return 0, 0, ""
+	}
+	if snapshot.RefundTerms != nil {
 		t := snapshot.RefundTerms
 		n, e1 := strconv.ParseInt(t.PriceNumerator, 10, 64)
 		d, e2 := strconv.ParseInt(t.PriceDenominator, 10, 64)
 		if e1 == nil && e2 == nil && n > 0 && d > 0 && t.Version == WalletRefundTermsVersion && t.Currency == order.Currency && t.CurrencyExponent == order.CurrencyExponent {
 			return n, d, t.Version
 		}
+		return 0, 0, ""
+	}
+	// Stripe's historical purchase quote records the original catalog charge
+	// before checkout promotions. Other providers' amount may already include
+	// the volume discount and cannot reconstruct the regular price.
+	if order.WalletLifecycleVersion == 1 && order.PaymentProvider == PaymentProviderStripe && order.PaymentMethod == PaymentMethodStripe &&
+		snapshot.UserID > 0 && snapshot.UserID == order.UserId && snapshot.TenantID != nil && *snapshot.TenantID == 0 && order.TenantID == 0 &&
+		snapshot.Input.PaymentProvider == order.PaymentProvider && snapshot.Input.PaymentMethod == order.PaymentMethod &&
+		snapshot.ExpectedMinor > 0 && snapshot.ExpectedMinor == order.PaidMinor && snapshot.CreditedQuota > 0 && snapshot.CreditedQuota == order.CreditedQuota &&
+		snapshot.Currency != "" && snapshot.Currency == order.Currency && snapshot.Exponent != nil && *snapshot.Exponent == order.CurrencyExponent &&
+		(snapshot.PricingMode == "fixed" || snapshot.PricingMode == "channel_adjusted") && snapshot.PricingMode == order.PricingMode &&
+		snapshot.AccountRef != "" && snapshot.AccountRef == order.ProviderAccountRef && snapshot.Environment != "" && snapshot.Environment == order.ProviderEnvironment {
+		price := big.NewRat(snapshot.ExpectedMinor, snapshot.CreditedQuota)
+		return price.Num().Int64(), price.Denom().Int64(), WalletRefundTermsVersion
 	}
 	return 0, 0, ""
 }

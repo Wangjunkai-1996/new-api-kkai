@@ -143,7 +143,7 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 	if err != nil {
 		return nil, err
 	}
-	q := RefundQuote{ClearQuota: f.Quota, Items: []RefundItemView{}, Blockers: []RefundBlocker{}}
+	q := RefundQuote{ClearQuota: max(f.Quota, 0), Items: []RefundItemView{}, Blockers: []RefundBlocker{}}
 	for _, b := range f.Blockers {
 		q.Blockers = append(q.Blockers, RefundBlocker{Code: b})
 	}
