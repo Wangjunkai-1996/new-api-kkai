@@ -79,7 +79,7 @@
 
 **发票。** 清零事务先锁原付款并登记退款占用，再在同一事务查该付款的发票 claim、使现有申请进入财务待核查。从发票候选、创建、审批及出具的最终再校验路径同时读取退款占用，覆盖“开始退款时尚无发票申请”的并发。已有文件继续可查。成功后财务按已证实的净实收核对可开票或红冲，取消后依据原支付事实及其他在途退款恢复资格。原开票记录及人工异常标记不得被后到的退款消息自行清空。与申请发票并发时统一先锁原支付，按相同顺序锁明细、claim 和请求。[发票资金安全](../../../model/invoice_payment_safety.go) · [发票写入及再验证](../../../service/invoice_core_mutations.go)
 
-**历史核对。** `POST /quote` 返回逐原单的 `UNKNOWN_PAYMENT`、`MISSING_BASE_PRICE` 及账户的资金来源阻断。已有核实收款回执沿用原单。旧 Epay 订单有已核实的发票付款凭据、交易号哈希和原商户／环境时，服务端可核对原渠道交易号。已保存的渠道订单标识与该哈希吻合时直接采用。具备结算权限的管理员也可通过 `POST /evidence` 提交 `kind=historical_payment`、顶层 `top_up_id` 及 `historical_payment` 对象，并使用 `Idempotency-Key`。对象中填写同一 `top_up_id`、本地 `trade_no`、原渠道 `transaction_id` 及 `evidence_ref`。系统从原凭证读取币种、实收与付款时间，记录经办人和匹配依据。关联成功后重新试算；其他缺少的历史条款或消费归属仍各自显示。[原单核对](../../../model/wallet_refund_historical_payment.go)
+**历史核对。** `POST /quote` 返回逐原单的 `UNKNOWN_PAYMENT`、`MISSING_BASE_PRICE` 及账户的资金来源阻断。已有核实收款回执沿用原单。旧 Epay 订单有已核实的发票付款凭据、交易号哈希和原商户／环境时，服务端可核对原渠道交易号。已保存的渠道订单标识与该哈希吻合时直接采用。具备结算权限的管理员也可通过 `POST /evidence` 提交 `kind=historical_payment`、顶层 `top_up_id` 及 `historical_payment` 对象，并使用 `Idempotency-Key`。对象中填写同一 `top_up_id`、本地 `trade_no`、原渠道 `transaction_id` 及 `evidence_ref`。系统从原凭证读取币种、实收与付款时间，记录经办人和匹配依据。关联成功后重新试算。可核平的主站易支付固定价人民币旧单按每份 1 元、先充先用自动试算。其余待核项分别显示，面板按原单展示已核实实付和到账额。[原单核对](../../../model/wallet_refund_historical_payment.go)
 
 ## 5. 联调样例
 
