@@ -115,6 +115,7 @@ function RefundLine({
     !!item.consumed_quota &&
     item.consumed_quota !== '0'
   const regularPrice = refundRegularPrice(item, i18n.language)
+  const estimate = item.redemption_estimate
   const source = item.redemption_id
     ? t('Credit from a redemption code')
     : t(labels[item.source_kind] ?? 'Unverified credit source')
@@ -133,15 +134,28 @@ function RefundLine({
       <summary className='cursor-pointer break-words'>
         {item.trade_no || source}
         {item.redemption_id && ` · #${item.redemption_id}`}
-        <span className='mt-1 block text-sm'>
-          {t('Cash refund')} · {cash}
-          {(item.paid || item.source_kind === 'topup') && (
-            <>
-              {' '}
-              · {t('Original payment received')} · {paid}
-            </>
-          )}
-        </span>
+        {estimate ? (
+          <span className='mt-1 block text-sm'>
+            {t('Estimated refund at online top-up rates')} ·{' '}
+            {formatPaymentMoney(estimate.refund, i18n.language)}
+            <span className='block'>
+              {t('Price for the same online top-up')} ·{' '}
+              {formatPaymentMoney(estimate.online_price, i18n.language)}
+              {' · '}
+              {t('Usage at the regular price')} ·{' '}
+              {formatPaymentMoney(estimate.regular_usage, i18n.language)}
+            </span>
+          </span>
+        ) : (
+          <span className='mt-1 block text-sm'>
+            {t('Cash refund')} · {cash}
+          </span>
+        )}
+        {(item.paid || item.source_kind === 'topup') && (
+          <span className='mt-1 block text-sm'>
+            {t('Original payment received')} · {paid}
+          </span>
+        )}
         {item.redemption_id && (
           <span className='mt-1 block text-sm'>
             {item.credited_quota != null && (
@@ -232,6 +246,17 @@ function QuoteAmounts({ quote }: { quote: RefundQuote }) {
     refundWalletValue(value, i18n.language)
   return (
     <div className='space-y-1'>
+      {!!quote.redemption_estimate_totals?.length && (
+        <p>
+          <strong>
+            {t('Redemption refund estimate at online top-up rates')}
+          </strong>{' '}
+          ·{' '}
+          {quote.redemption_estimate_totals
+            .map((m) => formatPaymentMoney(m, i18n.language))
+            .join(' / ')}
+        </p>
+      )}
       <p>
         <strong>{t('Cash refund')}</strong> ·{' '}
         {blocked ? t('Unverified') : cash || t('No refundable cash')}

@@ -21,6 +21,13 @@ const item = z.object({
     .union([z.string().regex(/^[1-9]\d*$/), z.number().int().positive().safe()])
     .transform(String)
     .nullish(),
+  redemption_estimate: z
+    .object({
+      online_price: amount,
+      regular_usage: amount,
+      refund: amount,
+    })
+    .nullish(),
   trade_no: z.string().optional(),
   provider: z.string().optional(),
   transaction_id: z.string().optional(),
@@ -72,6 +79,7 @@ const quoteSchema = z.object({
     )
     .nullish(),
   cash_totals: z.array(amount).nullable(),
+  redemption_estimate_totals: z.array(amount).nullish(),
   blockers: z
     .array(
       z.object({

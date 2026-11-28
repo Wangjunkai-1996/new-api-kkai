@@ -261,12 +261,18 @@ it('shows verified historical deposits separately from the refundable balance an
 it('explains a code balance without asserting a cash refund or exposing internal units', async () => {
   setup(false, true, undefined, {
     wallet_balance_quota: '4656100',
+    redemption_estimate_totals: [money('931')],
     cash_totals: [],
     clear_quota: '0',
     blockers: [{ code: 'FUNDING_EVIDENCE_MISSING' }],
     items: [
       {
         redemption_id: 765,
+        redemption_estimate: {
+          online_price: money('1000'),
+          regular_usage: money('69'),
+          refund: money('931'),
+        },
         source_kind: 'unknown',
         credited_quota: '5000000',
         clear_quota: '4656100',
@@ -278,6 +284,17 @@ it('explains a code balance without asserting a cash refund or exposing internal
     /Credit from a redemption code · #765/
   )
   expect(summary).toBeVisible()
+  expect(
+    screen.getByText('Redemption refund estimate at online top-up rates')
+      .parentElement
+  ).toHaveTextContent('CNY 9.31')
+  expect(summary).toHaveTextContent(
+    'Estimated refund at online top-up rates · CNY 9.31'
+  )
+  expect(summary).toHaveTextContent(
+    'Price for the same online top-up · CNY 10.00 · Usage at the regular price · CNY 0.69'
+  )
+  expect(summary).not.toHaveTextContent('Original payment received')
   expect(summary).toHaveTextContent(
     'Credits added · $10 · Used wallet credit · $0.6878'
   )
@@ -329,9 +346,8 @@ it('uses the configured wallet display while preserving original payment currenc
     await screen.findByText('Wallet credit balance · ¥69.13')
   ).toBeVisible()
   const summary = screen.getByText('paid-order', { selector: 'summary' })
-  expect(summary).toHaveTextContent(
-    'Cash refund · CNY 9.87 · Original payment received · CNY 10.00'
-  )
+  expect(summary).toHaveTextContent('Cash refund · CNY 9.87')
+  expect(summary).toHaveTextContent('Original payment received · CNY 10.00')
   await userEvent.click(summary)
   expect(screen.getByText('CNY 0.13')).toBeVisible()
   expect(screen.getByText('CNY 1.00 per ¥7 in wallet credit')).toBeVisible()
