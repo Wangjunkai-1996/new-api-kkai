@@ -140,7 +140,11 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 	remaining := int64(0)
 	lots := make([]WalletRefundFundingLot, 0, len(in.Lots))
 	for index, entry := range in.Lots {
-		if entry.TopUpID != all[index] || entry.UsedQuota < 0 || entry.PriceNumerator <= 0 || entry.PriceDenominator <= 0 || entry.TermsVersion != WalletRefundTermsVersion || !walletRefundEvidenceRefValid(entry.UsageEvidence) || !walletRefundEvidenceRefValid(entry.TermsEvidence) || !walletRefundEvidenceRefValid(entry.ReceiptKey) {
+		if entry.TopUpID != all[index] || entry.UsedQuota < 0 || !walletRefundEvidenceRefValid(entry.UsageEvidence) || !walletRefundEvidenceRefValid(entry.ReceiptKey) {
+			return ErrWalletRefundFunding
+		}
+		unusedWithoutPrice := entry.UsedQuota == 0 && entry.PriceNumerator == 0 && entry.PriceDenominator == 0 && entry.TermsVersion == "" && entry.TermsEvidence == ""
+		if !unusedWithoutPrice && (entry.PriceNumerator <= 0 || entry.PriceDenominator <= 0 || entry.TermsVersion != WalletRefundTermsVersion || !walletRefundEvidenceRefValid(entry.TermsEvidence)) {
 			return ErrWalletRefundFunding
 		}
 		order, receipt, err := WalletRefundPayment(tx, in.UserID, entry.TopUpID, common.GetTimestamp(), true)
@@ -154,7 +158,7 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 		if err != nil {
 			return err
 		}
-		if savedPrice != nil && (version != entry.TermsVersion || savedPrice.Cmp(big.NewRat(entry.PriceNumerator, entry.PriceDenominator)) != 0) {
+		if savedPrice != nil && !unusedWithoutPrice && (version != entry.TermsVersion || savedPrice.Cmp(big.NewRat(entry.PriceNumerator, entry.PriceDenominator)) != 0) {
 			return ErrWalletRefundFunding
 		}
 		_, open, err := WalletRefundOccupancy(tx, entry.TopUpID, "")

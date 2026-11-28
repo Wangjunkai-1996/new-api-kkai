@@ -24,6 +24,13 @@ func TestWalletRefundCashMinor(t *testing.T) {
 	}
 	_, err := WalletRefundCashMinor(10, 0, 1, 0, 0)
 	require.ErrorIs(t, err, ErrWalletRefundFunding)
+	got, err := WalletRefundCashMinor(90, 0, 0, 0, 20)
+	require.NoError(t, err)
+	assert.EqualValues(t, 70, got)
+	_, err = WalletRefundCashMinor(90, 1, 0, 0, 20)
+	require.ErrorIs(t, err, ErrWalletRefundFunding)
+	_, err = WalletRefundCashMinor(90, 0, 0, 0, 91)
+	require.ErrorIs(t, err, ErrWalletRefundFunding)
 }
 
 func TestWalletRefundHistoricalZeroBalanceStartsAtVerifiedPayment(t *testing.T) {
@@ -283,6 +290,28 @@ func TestWalletRefundOpeningRejectsTamperedPrice(t *testing.T) {
 	sign()
 	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "a valid signature cannot open an account before cutover")
 	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
+	t.Run("signed unused opening without a purchase price", func(t *testing.T) {
+		unused := in
+		unused.Lots = []WalletRefundOpeningLot{{TopUpID: order.Id, ReceiptKey: r.ReceiptKey, UsageEvidence: "ledger-no-usage"}}
+		unused.Signature = ""
+		unsigned, err := common.Marshal(unused)
+		require.NoError(t, err)
+		unused.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, append([]byte("wallet-refund-opening-v1\n"), unsigned...)))
+		rollback := errors.New("discard unused opening fixture")
+		err = db.Transaction(func(tx *gorm.DB) error {
+			// 133 pre-cutover quota converts to 10 today, exactly the audited opening balance.
+			require.NoError(t, tx.Model(order).Updates(map[string]any{"pricing_snapshot": "", "credited_quota": 133}).Error)
+			require.NoError(t, ReconcileWalletRefundOpeningTx(tx, 42, unused))
+			report, err := WalletRefundFundingQuoteTx(tx, 41, false)
+			require.NoError(t, err)
+			require.Empty(t, report.Blockers)
+			require.Len(t, report.Lots, 1)
+			assert.Zero(t, report.Lots[0].PriceNumerator)
+			assert.EqualValues(t, 10, report.Lots[0].AvailableQuota)
+			return rollback
+		})
+		require.ErrorIs(t, err, rollback)
+	})
 	in.Signature = ""
 	require.ErrorIs(t, reconcile(), ErrWalletRefundFunding, "an administrator's unverified allocation cannot open a historical wallet")
 	sign()

@@ -60,7 +60,13 @@ type WalletRefundFundingQuote struct {
 // WalletRefundCashMinor floors the refundable cash once after cumulative
 // consumption is priced in the currency's minor unit.
 func WalletRefundCashMinor(paidMinor, consumedQuota, priceNumerator, priceDenominator, occupiedMinor int64) (int64, error) {
-	if paidMinor < 0 || consumedQuota < 0 || priceNumerator <= 0 || priceDenominator <= 0 || occupiedMinor < 0 || occupiedMinor > paidMinor {
+	if paidMinor < 0 || consumedQuota < 0 || occupiedMinor < 0 || occupiedMinor > paidMinor {
+		return 0, ErrWalletRefundFunding
+	}
+	if consumedQuota == 0 && priceNumerator == 0 && priceDenominator == 0 {
+		return paidMinor - occupiedMinor, nil
+	}
+	if priceNumerator <= 0 || priceDenominator <= 0 {
 		return 0, ErrWalletRefundFunding
 	}
 	remaining := new(big.Int).Mul(big.NewInt(paidMinor-occupiedMinor), big.NewInt(priceDenominator))
@@ -179,6 +185,10 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 				total, price, version, err := walletRefundOriginalTerms(&order)
 				if err != nil {
 					return nil, err
+				}
+				if price == nil && lot.AvailableQuota == total && lot.TotalQuota == total {
+					// The entire original credit remains in its reconciled lot.
+					continue
 				}
 				if price != nil && lot.TotalQuota == total && price.Num().IsInt64() && price.Denom().IsInt64() {
 					lot.PriceNumerator, lot.PriceDenominator, lot.TermsVersion = price.Num().Int64(), price.Denom().Int64(), version

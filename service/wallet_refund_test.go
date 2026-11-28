@@ -510,6 +510,41 @@ func TestWalletRefundLateChargebackBlocksPayout(t *testing.T) {
 	assert.EqualValues(t, 0, f.quota(t))
 }
 
+func TestWalletRefundUnusedPaymentWithoutBasePrice(t *testing.T) {
+	f := newRefundTestWallet(t, 0, 0)
+	require.NoError(t, f.db.Model(&model.TopUp{}).Where("id = 1").Update("credited_quota", 1000).Error)
+	require.NoError(t, f.db.Model(&model.WalletRefundFundingLot{}).Where("top_up_id = 1").Updates(map[string]any{
+		"price_numerator": 0, "price_denominator": 0, "terms_version": "",
+	}).Error)
+	fact := RefundActionInput{TopUpID: 1, Kind: "external_refund", Reason: "原渠道退款", EvidenceRef: "statement-1", TransactionID: "txn-1", ProviderRefundID: "prior-refund", Currency: "CNY", AmountMinor: "10000", ObservedAt: common.GetTimestamp()}
+	_, err := RefundAction(f.db, f.scope, "", "", "evidence", "prior", fact)
+	require.NoError(t, err)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable, "%v", q.Blockers)
+	require.Len(t, q.CashTotals, 1)
+	assert.Equal(t, "80000", q.CashTotals[0].AmountMinor)
+	id, err := AcceptWalletRefund(t.Context(), f.scope, "confirm", q.Token, "余额退款")
+	require.NoError(t, err)
+	f.work(t, id, "", "prepare")
+	d, err := WalletRefundDetail(f.db, f.scope.UserID, id)
+	require.NoError(t, err)
+	require.Len(t, d.Items, 1)
+	i := d.Items[0]
+	_, err = RefundAction(f.db, f.scope, id, i.ID, "claim", "claim", RefundActionInput{ExpectedVersion: i.Version})
+	require.NoError(t, err)
+	fact.Kind, fact.EvidenceRef, fact.ProviderRefundID, fact.AmountMinor = "chargeback", "statement-2", "new-chargeback", "100"
+	_, err = RefundAction(f.db, f.scope, "", "", "evidence", "late", fact)
+	require.NoError(t, err)
+	in := RefundActionInput{ExpectedVersion: i.Version + 1, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "80000", TransactionID: "txn-1", ProviderRefundID: "new-refund", ObservedAt: common.GetTimestamp(), EvidenceRef: "channel-check"}
+	_, err = RefundAction(f.db, f.scope, id, i.ID, "receipt", "receipt", in)
+	require.NoError(t, err)
+	d, err = WalletRefundDetail(f.db, f.scope.UserID, id)
+	require.NoError(t, err)
+	assert.Equal(t, "unknown", d.Items[0].State)
+	assert.Empty(t, d.PaidTotals)
+}
+
 func TestWalletRefundRejectsStaleUnpaidEvidence(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 0)
 	id := f.prepare(t)
