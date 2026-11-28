@@ -135,7 +135,7 @@ func TestWalletRefundRedemptionReference(t *testing.T) {
 	f := newRefundTestWallet(t, 1000, int64(len(sources)))
 	require.NoError(t, f.db.Where("source_kind = ?", "signup").Delete(&model.WalletRefundFundingLot{}).Error)
 	for n, source := range sources {
-		lot := model.WalletRefundFundingLot{UserID: f.scope.UserID, SourceKind: source.kind, SourceKey: source.key, TotalQuota: 1, AvailableQuota: 1, CompletedAt: int64(n + 1)}
+		lot := model.WalletRefundFundingLot{UserID: f.scope.UserID, SourceKind: source.kind, SourceKey: source.key, TotalQuota: 10, AvailableQuota: 1, ConsumedQuota: 9, CompletedAt: int64(n + 1)}
 		require.NoError(t, f.db.Create(&lot).Error)
 	}
 	scope := f.scope
@@ -157,13 +157,16 @@ func TestWalletRefundRedemptionReference(t *testing.T) {
 		assert.Nil(t, item.Refund)
 		if n == 0 {
 			assert.Contains(t, string(payload), `"redemption_id":42`)
+			assert.Contains(t, string(payload), `"credited_quota":"10"`)
 		} else {
 			assert.NotContains(t, string(payload), "redemption_id")
+			assert.NotContains(t, string(payload), "credited_quota")
 		}
 	}
 	facts, err := model.WalletRefundFundingQuoteTx(f.db, f.scope.UserID, false)
 	require.NoError(t, err)
 	q.Items[0].RedemptionID = 0
+	q.Items[0].CreditedQuota = 0
 	previousDigest, err := refundDigest([]any{f.scope.UserID, facts.Version, facts.Lots, q.Items, q.Blockers, make([]int64, len(q.Items))})
 	require.NoError(t, err)
 	assert.Equal(t, previousDigest, q.localDigest)

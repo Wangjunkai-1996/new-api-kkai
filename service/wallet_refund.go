@@ -67,6 +67,7 @@ type RefundRebateSummary struct {
 type RefundItemView struct {
 	model.WalletRefundItem
 	RedemptionID   int              `json:"redemption_id,omitempty"`
+	CreditedQuota  int64            `json:"credited_quota,string,omitempty"`
 	Paid           *dto.WalletMoney `json:"paid"`
 	Occupied       *dto.WalletMoney `json:"occupied"`
 	Refund         *dto.WalletMoney `json:"refund"`
@@ -185,7 +186,6 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 	}
 	// A payment can fund only one source batch in this release.
 	seen := map[int]bool{}
-	redemptionIDs := map[int64]int{}
 	for _, lot := range f.Lots {
 		if lot.AvailableQuota <= 0 && len(q.legacyLots) == 0 {
 			continue
@@ -215,13 +215,6 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 				}
 			}
 		}
-		if lot.SourceKind == "unknown" && lot.TopUpID == 0 {
-			if suffix, ok := strings.CutPrefix(lot.SourceKey, "redemption:"); ok {
-				if id, err := strconv.Atoi(suffix); err == nil && id > 0 && strconv.Itoa(id) == suffix {
-					redemptionIDs[lot.ID] = id
-				}
-			}
-		}
 		q.Items = append(q.Items, refundItemView(i))
 	}
 	sort.Slice(q.Items, func(a, b int) bool {
@@ -236,13 +229,26 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 	})
 	q.CashTotals = refundTotals(q.Items, false)
 	evidenceVersions := make([]int64, 0, len(q.Items))
-	for _, item := range q.Items {
+	unknownItems := map[int64]*RefundItemView{}
+	for n := range q.Items {
+		item := &q.Items[n]
 		evidenceVersions = append(evidenceVersions, item.EvidenceThroughID)
+		if item.SourceKind == "unknown" && item.TopUpID == 0 {
+			unknownItems[item.LotID] = item
+		}
 	}
 	q.localDigest, err = refundDigest([]any{scope.UserID, f.Version, f.Lots, q.Items, q.Blockers, evidenceVersions})
-	// This display reference is already bound by the original lot's source key.
-	for n := range q.Items {
-		q.Items[n].RedemptionID = redemptionIDs[q.Items[n].LotID]
+	// The original lot already binds these display fields into the quote.
+	for _, lot := range f.Lots {
+		item := unknownItems[lot.ID]
+		if item == nil {
+			continue
+		}
+		suffix, ok := strings.CutPrefix(lot.SourceKey, "redemption:")
+		id, parseErr := strconv.Atoi(suffix)
+		if ok && parseErr == nil && id > 0 && strconv.Itoa(id) == suffix {
+			item.RedemptionID, item.CreditedQuota = id, lot.TotalQuota
+		}
 	}
 	return &q, err
 }
