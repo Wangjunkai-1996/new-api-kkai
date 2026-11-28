@@ -50,19 +50,25 @@ func lockRedemptionPayout(tx *gorm.DB, userID int, item model.WalletRefundItem) 
 	suffix, ok := strings.CutPrefix(item.TransactionID, "redemption:")
 	id, err := strconv.Atoi(suffix)
 	if !ok || err != nil || id <= 0 || strconv.Itoa(id) != suffix || item.TopUpID != 0 ||
-		item.LotID <= 0 || item.Provider != "redemption" || item.ClearQuota <= 0 ||
-		item.Currency != "CNY" || item.Exponent != 2 || item.RefundMinor <= 0 || item.RefundMinor > item.PaidMinor {
+		item.LotID <= 0 || item.Provider != model.PaymentProviderRedemption || item.ClearQuota <= 0 ||
+		item.Currency != "CNY" || item.Exponent != 2 || item.RefundMinor <= 0 || item.PriceNumerator <= 0 || item.PriceDenominator <= 0 {
+		return "", model.ErrWalletRefundEvidence
+	}
+	due, err := model.WalletRefundCashMinor(item.PaidMinor, item.ConsumedQuota, item.PriceNumerator, item.PriceDenominator, item.OccupiedMinor)
+	if err != nil || due != item.RefundMinor {
 		return "", model.ErrWalletRefundEvidence
 	}
 	hold := tx.Model(&model.WalletRefundFundingHold{}).Select("lot_id").
 		Where("operation_id = ? AND user_id = ? AND quota = ? AND state = ?", item.ID, userID, item.ClearQuota, "held")
-	lot := tx.Model(&model.WalletRefundFundingLot{}).Select("total_quota").
-		Where("id = ? AND id IN (?) AND user_id = ? AND top_up_id = 0 AND source_kind = ? AND source_key = ? AND completed_at = ?",
-			item.LotID, hold, userID, "unknown", item.TransactionID, item.CompletedAt)
+	lot := tx.Model(&model.WalletRefundFundingLot{}).Select("id").
+		Where("id = ? AND id IN (?) AND user_id = ? AND top_up_id = 0 AND source_kind IN ? AND source_key = ? AND completed_at = ?",
+			item.LotID, hold, userID, []string{"unknown", "redemption"}, item.TransactionID, item.CompletedAt).
+		Where("consumed_quota = ? AND total_quota - consumed_quota = ? AND frozen_quota >= ?", item.ConsumedQuota, item.ClearQuota, item.ClearQuota)
+	// The signed quote and freeze already verified the face and redemption time.
+	// Administrators can later edit the code's face or archive the used record.
 	var record model.Redemption
 	if err := model.LockRefundRow(tx).Unscoped().Select("id").
-		Where("id = ? AND used_user_id = ? AND status = ? AND redeemed_time = ? AND quota IN (?)",
-			id, userID, common.RedemptionCodeStatusUsed, item.CompletedAt, lot).Take(&record).Error; err != nil {
+		Where("id = ? AND used_user_id = ? AND EXISTS (?)", id, userID, lot).Take(&record).Error; err != nil {
 		return "", err
 	}
 	source := model.WalletPaymentReceiptKey("redemption-source", strconv.Itoa(userID), strconv.FormatInt(item.LotID, 10), item.TransactionID)

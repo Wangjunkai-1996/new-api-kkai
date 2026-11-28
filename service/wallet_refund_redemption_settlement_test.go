@@ -21,11 +21,14 @@ func TestWalletRefundRedemptionOfflineSettlement(t *testing.T) {
 	for n := range items {
 		id := n + 51
 		source := fmt.Sprintf("redemption:%d", id)
-		credit := model.Redemption{Id: id, UsedUserId: c.UserID, Key: fmt.Sprintf("private-%d", id), Status: common.RedemptionCodeStatusUsed, Quota: 10, RedeemedTime: 12345}
-		lot := model.WalletRefundFundingLot{UserID: c.UserID, SourceKind: "unknown", SourceKey: source, TotalQuota: 10, AvailableQuota: 10, CompletedAt: credit.RedeemedTime}
+		credit := model.Redemption{Id: id, UsedUserId: c.UserID, Key: fmt.Sprintf("private-%d", id), Status: common.RedemptionCodeStatusUsed, Quota: 11, RedeemedTime: 12345}
+		lot := model.WalletRefundFundingLot{UserID: c.UserID, SourceKind: "unknown", SourceKey: source, TotalQuota: 11, ConsumedQuota: 1, AvailableQuota: 10, CompletedAt: credit.RedeemedTime}
+		if n == 1 {
+			lot.SourceKind = "redemption"
+		}
 		require.NoError(t, f.db.Create(&credit).Error)
 		require.NoError(t, f.db.Create(&lot).Error)
-		items[n] = model.WalletRefundItem{ID: fmt.Sprintf("offline-%d", id), CaseID: c.ID, LotID: lot.ID, SourceKind: "redemption", Provider: "redemption", TransactionID: source, Currency: "CNY", Exponent: 2, PaidMinor: 1000, RefundMinor: 931, ClearQuota: 10, CompletedAt: lot.CompletedAt, State: "pending", Version: 1, RebateKind: "none"}
+		items[n] = model.WalletRefundItem{ID: fmt.Sprintf("offline-%d", id), CaseID: c.ID, LotID: lot.ID, SourceKind: "redemption", Provider: model.PaymentProviderRedemption, TransactionID: source, Currency: "CNY", Exponent: 2, PaidMinor: 1000, RefundMinor: 931, ConsumedQuota: 1, PriceNumerator: 687, PriceDenominator: 10, ClearQuota: 10, CompletedAt: lot.CompletedAt, State: "pending", Version: 1, RebateKind: "none"}
 		require.NoError(t, f.db.Create(&items[n]).Error)
 		require.NoError(t, f.db.Transaction(func(tx *gorm.DB) error {
 			return model.HoldWalletRefundFundsTx(tx, c.UserID, items[n].ID, lot.ID, 10)
@@ -38,6 +41,11 @@ func TestWalletRefundRedemptionOfflineSettlement(t *testing.T) {
 	_, err := RefundAction(f.db, f.scope, c.ID, first.ID, "claim", "wrong-source", RefundActionInput{ExpectedVersion: 1})
 	require.Error(t, err)
 	require.NoError(t, f.db.Model(&first).Update("transaction_id", "redemption:51").Error)
+	require.NoError(t, f.db.Model(&first).UpdateColumn("refund_minor", 932).Error)
+	_, err = RefundAction(f.db, f.scope, c.ID, first.ID, "claim", "overpayment", RefundActionInput{ExpectedVersion: 1})
+	require.ErrorIs(t, err, model.ErrWalletRefundEvidence)
+	require.NoError(t, f.db.Model(&first).UpdateColumn("refund_minor", 931).Error)
+	require.NoError(t, f.db.Model(&model.Redemption{}).Where("id = ?", 51).Update("quota", 99).Error)
 	for _, item := range []model.WalletRefundItem{first, second} {
 		_, err = RefundAction(f.db, f.scope, c.ID, item.ID, "claim", "claim", RefundActionInput{ExpectedVersion: 1})
 		require.NoError(t, err)
