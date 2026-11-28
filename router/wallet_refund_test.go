@@ -49,6 +49,7 @@ func TestWalletRefundRoutesRespectDashboardAndPersonalLedger(t *testing.T) {
 		{http.MethodGet, "/api/user/84321/refunds", "", http.StatusUnauthorized},
 		{http.MethodPost, "/api/user/84321/refunds/quote", bundle.AccessToken, http.StatusForbidden},
 		{http.MethodPost, "/api/user/84321/refunds", bundle.AccessToken, http.StatusForbidden},
+		{http.MethodPost, "/api/user/84321/refunds/evidence", bundle.AccessToken, http.StatusForbidden},
 		{http.MethodGet, "/api/user/topup/refund-activity?user_id=84322", bundle.AccessToken, http.StatusOK},
 	} {
 		req := httptest.NewRequest(test.method, test.path, strings.NewReader("{}"))

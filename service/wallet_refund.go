@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"time"
 
@@ -54,6 +55,7 @@ type RefundScope struct{ UserID, ActorID, Role int }
 type RefundBlocker struct {
 	Code    string `json:"code"`
 	TopUpID int    `json:"top_up_id,omitempty"`
+	TradeNo string `json:"trade_no,omitempty"`
 }
 type RefundRebateSummary struct {
 	Eligible int64 `json:"eligible_quota,string"`
@@ -145,6 +147,17 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 	for _, b := range f.Blockers {
 		q.Blockers = append(q.Blockers, RefundBlocker{Code: b})
 	}
+	if f.Version == 0 && slices.Contains(f.Blockers, "FUNDING_HISTORY_UNVERIFIED") {
+		orders, err := model.WalletRefundHistoricalReviewTx(tx, scope.UserID)
+		if err != nil {
+			return nil, err
+		}
+		for _, order := range orders {
+			for _, code := range order.Blockers {
+				q.Blockers = append(q.Blockers, RefundBlocker{Code: code, TopUpID: order.TopUpID, TradeNo: order.TradeNo})
+			}
+		}
+	}
 	// A payment can fund only one source batch in this release.
 	seen := map[int]bool{}
 	for _, lot := range f.Lots {
@@ -154,7 +167,7 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 		i := model.WalletRefundItem{TopUpID: lot.TopUpID, LotID: lot.ID, CompletedAt: lot.CompletedAt, SourceKind: lot.SourceKind, ClearQuota: lot.AvailableQuota, ConsumedQuota: lot.ConsumedQuota, PriceNumerator: lot.PriceNumerator, PriceDenominator: lot.PriceDenominator, RebateKind: "none"}
 		if lot.TopUpID > 0 {
 			if seen[lot.TopUpID] {
-				q.Blockers = append(q.Blockers, RefundBlocker{"AMBIGUOUS_PAYMENT", lot.TopUpID})
+				q.Blockers = append(q.Blockers, RefundBlocker{Code: "AMBIGUOUS_PAYMENT", TopUpID: lot.TopUpID})
 			}
 			seen[lot.TopUpID] = true
 			order, r, e := model.WalletRefundPayment(tx, scope.UserID, lot.TopUpID, common.GetTimestamp(), lock)
@@ -163,7 +176,7 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 			}
 			i.TradeNo = order.TradeNo
 			if e != nil {
-				q.Blockers = append(q.Blockers, RefundBlocker{"UNKNOWN_PAYMENT", lot.TopUpID})
+				q.Blockers = append(q.Blockers, RefundBlocker{Code: "UNKNOWN_PAYMENT", TopUpID: lot.TopUpID, TradeNo: order.TradeNo})
 			} else {
 				i.Provider, i.ProviderAccount, i.Environment, i.TransactionID = r.Provider, r.ProviderAccountRef, r.ProviderEnvironment, r.TransactionID
 				i.Currency, i.Exponent, i.PaidMinor = r.Currency, r.CurrencyExponent, r.AmountMinor
@@ -176,11 +189,11 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 				}
 				i.OccupiedMinor = occupied
 				if open {
-					q.Blockers = append(q.Blockers, RefundBlocker{"REFUND_IN_FLIGHT", lot.TopUpID})
+					q.Blockers = append(q.Blockers, RefundBlocker{Code: "REFUND_IN_FLIGHT", TopUpID: lot.TopUpID})
 				}
 				i.RefundMinor, e = model.WalletRefundCashMinor(i.PaidMinor, i.ConsumedQuota, i.PriceNumerator, i.PriceDenominator, occupied)
 				if e != nil {
-					q.Blockers = append(q.Blockers, RefundBlocker{"MISSING_BASE_PRICE", lot.TopUpID})
+					q.Blockers = append(q.Blockers, RefundBlocker{Code: "MISSING_BASE_PRICE", TopUpID: lot.TopUpID, TradeNo: order.TradeNo})
 				}
 			}
 		}
@@ -219,7 +232,7 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 		}
 		r, e := WalletRefundInvitation(ctx, "preview", "", WalletRefundInvitationRequest{UserID: scope.UserID, TopUpID: i.TopUpID})
 		if e != nil || r.Kind == "review" {
-			q.Blockers = append(q.Blockers, RefundBlocker{"REBATE_UNCERTAIN", i.TopUpID})
+			q.Blockers = append(q.Blockers, RefundBlocker{Code: "REBATE_UNCERTAIN", TopUpID: i.TopUpID})
 			continue
 		}
 		i.RebateKind, i.BeneficiaryID, i.RewardVersion, i.OriginalOperationID, i.RewardID = r.Kind, r.BeneficiaryID, r.RewardVersion, r.OriginalOperationID, r.RewardID
@@ -237,7 +250,7 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 				return e
 			})
 			if e != nil {
-				q.Blockers = append(q.Blockers, RefundBlocker{"REBATE_UNCERTAIN", i.TopUpID})
+				q.Blockers = append(q.Blockers, RefundBlocker{Code: "REBATE_UNCERTAIN", TopUpID: i.TopUpID})
 				continue
 			}
 			i.EligibleQuota, i.HeldQuota, i.WaivedQuota = eligible, held, eligible-held

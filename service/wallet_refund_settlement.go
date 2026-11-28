@@ -14,18 +14,18 @@ import (
 )
 
 type RefundActionInput struct {
-	Opening          *model.WalletRefundOpening `json:"opening,omitempty"`
-	ExpectedVersion  int64                      `json:"expected_version"`
-	Reason           string                     `json:"reason"`
-	EvidenceRef      string                     `json:"evidence_ref"`
-	ProviderRefundID string                     `json:"provider_refund_id"`
-	TransactionID    string                     `json:"transaction_id"`
-	Currency         string                     `json:"currency"`
-	AmountMinor      string                     `json:"amount_minor"`
-	ObservedState    string                     `json:"observed_state"`
-	ObservedAt       int64                      `json:"observed_at"`
-	TopUpID          int                        `json:"top_up_id"`
-	Kind             string                     `json:"kind"`
+	HistoricalPayment *model.WalletRefundHistoricalPayment `json:"historical_payment,omitempty"`
+	ExpectedVersion   int64                                `json:"expected_version"`
+	Reason            string                               `json:"reason"`
+	EvidenceRef       string                               `json:"evidence_ref"`
+	ProviderRefundID  string                               `json:"provider_refund_id"`
+	TransactionID     string                               `json:"transaction_id"`
+	Currency          string                               `json:"currency"`
+	AmountMinor       string                               `json:"amount_minor"`
+	ObservedState     string                               `json:"observed_state"`
+	ObservedAt        int64                                `json:"observed_at"`
+	TopUpID           int                                  `json:"top_up_id"`
+	Kind              string                               `json:"kind"`
 }
 
 func RefundReason(s string) (string, error) {
@@ -159,12 +159,24 @@ func checkRefundAuthority(tx *gorm.DB, scope RefundScope, permission authz.Permi
 }
 
 func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key string, in RefundActionInput) (string, error) {
+	if action == "evidence" {
+		switch in.Kind {
+		case "historical_payment":
+			if in.HistoricalPayment == nil || in.TopUpID <= 0 || in.HistoricalPayment.TopUpID != in.TopUpID ||
+				in.AmountMinor != "" || in.Currency != "" {
+				return "", ErrRefundInvalid
+			}
+		case "in_flight", "external_refund", "chargeback", "failed", "paid_check":
+		default:
+			return "", ErrRefundInvalid
+		}
+	}
 	contextKey := action + "/" + caseID + "/" + itemID
 	digest, err := refundDigest(in)
 	if err != nil {
 		return "", err
 	}
-	if in.Reason != "" {
+	if in.Reason != "" || action == "evidence" {
 		if _, err = RefundReason(in.Reason); err != nil {
 			return "", err
 		}
@@ -173,7 +185,7 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 	err = refundWriteTransaction(db, func(tx *gorm.DB) error {
 		// An invoice also locks the source payment before reading refund items.
 		// Acquire it before the first consistent read under MySQL repeatable read.
-		if itemID != "" || action == "evidence" && in.Kind != "opening" {
+		if itemID != "" || action == "evidence" {
 			payment := model.LockRefundRow(tx).Model(&model.TopUp{}).Where("user_id = ? AND tenant_id = 0", scope.UserID)
 			if itemID != "" {
 				payment = payment.Where("id IN (?)", tx.Model(&model.WalletRefundItem{}).Select("top_up_id").Where("id = ? AND case_id = ?", itemID, caseID))
@@ -198,25 +210,11 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 			return e
 		}
 		var c model.WalletRefundCase
-		if action == "evidence" && in.Kind == "opening" {
-			if in.Opening == nil || in.Opening.UserID != scope.UserID {
-				return ErrRefundInvalid
-			}
-			if _, err := RefundReason(in.Reason); err != nil {
-				return err
-			}
-			if err := model.ReconcileWalletRefundOpeningTx(tx, scope.ActorID, *in.Opening); err != nil {
+		if action == "evidence" && in.Kind == "historical_payment" {
+			if err := model.BindWalletRefundHistoricalPaymentTx(tx, scope.UserID, scope.ActorID, *in.HistoricalPayment); err != nil {
 				return err
 			}
 		} else if action == "evidence" {
-			switch in.Kind {
-			case "in_flight", "external_refund", "chargeback", "failed", "paid_check":
-			default:
-				return ErrRefundInvalid
-			}
-			if _, err := RefundReason(in.Reason); err != nil {
-				return err
-			}
 			order, r, e := model.WalletRefundPayment(tx, scope.UserID, in.TopUpID, common.GetTimestamp(), true)
 			if e != nil {
 				return e

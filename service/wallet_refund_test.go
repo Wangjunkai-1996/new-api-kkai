@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -144,6 +145,85 @@ func TestWalletRefundConfirmReplayWithRefreshedQuote(t *testing.T) {
 	replay, err = ReplayWalletRefundConfirmation(f.db, f.scope, "confirm", q.Token, reason)
 	require.NoError(t, err)
 	assert.Equal(t, id, replay)
+}
+
+func TestWalletRefundHistoricalAccountRequiresFundingHistory(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	require.NoError(t, f.db.Where("user_id = ?", f.scope.UserID).Delete(&model.WalletRefundFundingLot{}).Error)
+	require.NoError(t, f.db.Where("user_id = ?", f.scope.UserID).Delete(&model.WalletRefundFundingAccount{}).Error)
+	require.NoError(t, f.db.Where("top_up_id = ?", 1).Delete(&model.WalletPaymentReceipt{}).Error)
+	original := model.TopUp{Id: 2, UserId: f.scope.UserID, TradeNo: "historic-order", Status: common.TopUpStatusSuccess, PaymentProvider: model.PaymentProviderEpay}
+	require.NoError(t, f.db.Create(&original).Error)
+
+	for range 2 {
+		q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+		require.NoError(t, err)
+		assert.False(t, q.Confirmable)
+		assert.Empty(t, q.Token)
+		assert.Empty(t, q.CashTotals)
+		assert.Contains(t, q.Blockers, RefundBlocker{Code: "FUNDING_HISTORY_UNVERIFIED"})
+		assert.Contains(t, q.Blockers, RefundBlocker{Code: "UNKNOWN_PAYMENT", TopUpID: original.Id, TradeNo: original.TradeNo})
+	}
+	var proposed RefundActionInput
+	require.NoError(t, common.UnmarshalJsonStr(`{"kind":"opening","reason":"account review","opening":{"user_id":2,"expected_quota":600,"lots":[{"top_up_id":2,"used_quota":0}]}}`, &proposed))
+	_, err := RefundAction(f.db, f.scope, "", "", "evidence", "opening", proposed)
+	require.ErrorIs(t, err, ErrRefundInvalid)
+	assert.EqualValues(t, 600, f.quota(t))
+	for _, table := range []any{&model.WalletRefundFundingAccount{}, &model.WalletRefundFundingLot{}, &model.WalletRefundFundingHold{}, &model.WalletRefundCase{}, &model.WalletRefundCommand{}} {
+		var count int64
+		require.NoError(t, f.db.Model(table).Count(&count).Error)
+		assert.Zero(t, count, "%T", table)
+	}
+}
+
+func TestWalletRefundHistoricalPaymentRequiresOriginalReceipt(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	require.NoError(t, f.db.AutoMigrate(&model.InvoicePaymentReceipt{}))
+	require.NoError(t, f.db.Where("top_up_id = ?", 1).Delete(&model.WalletPaymentReceipt{}).Error)
+	require.NoError(t, f.db.Model(&model.TopUp{}).Where("id = 1").Updates(map[string]any{
+		"payment_provider": model.PaymentProviderEpay, "wallet_lifecycle_version": 0,
+	}).Error)
+	ref := model.WalletRefundHistoricalPayment{TopUpID: 1, TradeNo: "order-1", TransactionID: "original-transaction", EvidenceRef: "merchant-statement"}
+	in := RefundActionInput{Kind: "historical_payment", TopUpID: ref.TopUpID, Reason: "核对原交易", HistoricalPayment: &ref}
+	_, err := RefundAction(f.db, f.scope, "", "", "evidence", "bind", in)
+	require.ErrorIs(t, err, model.ErrWalletRefundEvidence)
+
+	digest := sha256.Sum256([]byte(model.PaymentProviderEpay + ":" + ref.TransactionID))
+	receipt := model.InvoicePaymentReceipt{UserID: f.scope.UserID, TopUpID: 1, Provider: model.PaymentProviderEpay, ReceiptKey: fmt.Sprintf("%x", digest), AmountMinor: 90000, Currency: "CNY", Status: "verified", PaidAt: common.GetTimestamp() - 60}
+	require.NoError(t, f.db.Create(&receipt).Error)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	assert.False(t, q.Confirmable)
+	assert.Contains(t, q.Blockers, RefundBlocker{Code: "UNKNOWN_PAYMENT", TopUpID: ref.TopUpID, TradeNo: ref.TradeNo})
+	in.AmountMinor = "100000"
+	_, err = RefundAction(f.db, f.scope, "", "", "evidence", "bind", in)
+	require.ErrorIs(t, err, ErrRefundInvalid)
+	in.AmountMinor = ""
+	for range 2 {
+		_, err = RefundAction(f.db, f.scope, "", "", "evidence", "bind", in)
+		require.NoError(t, err)
+	}
+	var commands []model.WalletRefundCommand
+	require.NoError(t, f.db.Find(&commands).Error)
+	require.Len(t, commands, 1)
+	assert.Equal(t, f.scope.ActorID, commands[0].ActorID)
+	assert.Equal(t, in.Reason, commands[0].Reason)
+	assert.Contains(t, commands[0].Observation, ref.EvidenceRef)
+	assert.EqualValues(t, 600, f.quota(t))
+	q, err = WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable, "%v", q.Blockers)
+	require.Len(t, q.CashTotals, 1)
+	assert.Equal(t, "50000", q.CashTotals[0].AmountMinor)
+
+	// A newly disputed original invalidates the earlier confirmation token.
+	require.NoError(t, f.db.Model(&receipt).Update("status", "review_required").Error)
+	_, err = AcceptWalletRefund(t.Context(), f.scope, "old-quote", q.Token, "原路退还")
+	require.ErrorIs(t, err, ErrRefundStale)
+	assert.EqualValues(t, 600, f.quota(t))
+	var count int64
+	require.NoError(t, f.db.Model(&model.WalletRefundCase{}).Count(&count).Error)
+	assert.Zero(t, count)
 }
 
 func TestWalletRefundSynchronousRelayBeforeEnrollment(t *testing.T) {
