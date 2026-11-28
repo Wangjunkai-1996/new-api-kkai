@@ -906,6 +906,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		"aff_count",
 		"aff_quota",
 		"aff_history",
+		"inviter_id", // Invitation attribution is set at registration.
 		"auth_version",
 	).Updates(newUser).Error; err != nil {
 		return err

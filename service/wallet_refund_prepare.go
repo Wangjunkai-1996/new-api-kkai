@@ -126,6 +126,16 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 			}
 			c.LocalDigest = booked.localDigest
 		}
+		if len(q.RedemptionEstimateTotals) > 0 {
+			// The current tier, consumption and invitation provenance must still match the approved quote.
+			checked, err := localRefundQuote(tx, scope, true)
+			if err != nil {
+				return err
+			}
+			if len(checked.Blockers) != 0 || checked.localDigest != q.localDigest {
+				return ErrRefundStale
+			}
+		}
 		if err := tx.Create(&c).Error; err != nil {
 			return err
 		}
@@ -215,7 +225,7 @@ func handleWalletRefundWork(ctx context.Context, event model.KKAIOutboxEvent) er
 	}
 	if c.CancelRequested {
 		for _, i := range items {
-			if i.RefundMinor > 0 {
+			if i.RefundMinor > 0 && !i.RewardSynced {
 				if err := notifyRefundReward(ctx, c, i, "release"); err != nil {
 					return DeferKKAIOutboxUntil(time.Now().Add(time.Minute), err)
 				}
@@ -238,10 +248,12 @@ func handleWalletRefundWork(ctx context.Context, event model.KKAIOutboxEvent) er
 		})
 	}
 	for _, i := range items {
-		if i.RefundMinor <= 0 {
+		if i.RefundMinor <= 0 || i.RewardSynced {
 			continue
 		}
-		r, err := WalletRefundInvitation(ctx, "prepare", i.ID, WalletRefundInvitationRequest{UserID: c.UserID, TopUpID: i.TopUpID, RewardVersion: i.RewardVersion})
+		req := walletRefundInvitationSource(c.UserID, i)
+		req.RewardVersion = i.RewardVersion
+		r, err := WalletRefundInvitation(ctx, "prepare", i.ID, req)
 		if err != nil {
 			if errors.Is(err, ErrWalletRefundInvitationConflict) {
 				return cancelStaleRefund(db, c.ID)
@@ -324,7 +336,7 @@ func handleWalletRefundWork(ctx context.Context, event model.KKAIOutboxEvent) er
 			if err := model.HoldWalletRefundFundsTx(tx, c.UserID, i.ID, i.LotID, i.ClearQuota); err != nil {
 				return err
 			}
-			if i.RefundMinor > 0 {
+			if i.RefundMinor > 0 && i.TopUpID > 0 {
 				if err := model.HoldInvoiceForWalletRefund(tx, i, c.UserID, common.GetTimestamp()); err != nil {
 					return err
 				}
@@ -357,7 +369,9 @@ func cancelStaleRefund(db *gorm.DB, id string) error {
 	})
 }
 func notifyRefundReward(ctx context.Context, c model.WalletRefundCase, i model.WalletRefundItem, action string) error {
-	req := WalletRefundInvitationRequest{UserID: c.UserID, TopUpID: i.TopUpID, RewardVersion: i.RewardVersion, DecisionVersion: i.Version, HeldQuota: i.HeldQuota, EligibleQuota: i.EligibleQuota, EvidenceRef: i.EvidenceRef}
+	req := walletRefundInvitationSource(c.UserID, i)
+	req.RewardVersion, req.DecisionVersion = i.RewardVersion, i.Version
+	req.HeldQuota, req.EligibleQuota, req.EvidenceRef = i.HeldQuota, i.EligibleQuota, i.EvidenceRef
 	if c.CancelRequested && c.ClearedAt == nil && action == "release" {
 		req.EligibleQuota, req.HeldQuota = 0, 0
 		req.EvidenceRef = c.ID + ":prepare-cancel"

@@ -179,31 +179,8 @@ func getPayMoney(amount int64, group string) float64 {
 }
 
 func getPayMoneyDecimal(amount int64, group string, tenant bool) decimal.Decimal {
-	if !walletPositiveFinite(common.QuotaPerUnit, operation_setting.Price) {
-		return decimal.Zero
-	}
-	dAmount := decimal.NewFromInt(amount)
-	// 充值金额以“展示类型”为准：
-	// - USD/CNY: 前端传 amount 为金额单位；TOKENS: 前端传 tokens，需要换成 USD 金额
-	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
-		dAmount = dAmount.Div(dQuotaPerUnit)
-	}
-
-	topupGroupRatio, discount := topUpPromotionFactors(group, amount)
-	if tenant {
-		topupGroupRatio, discount = 1, 1
-	}
-	if !walletPositiveFinite(topupGroupRatio, discount) {
-		return decimal.Zero
-	}
-	dTopupGroupRatio := decimal.NewFromFloat(topupGroupRatio)
-	dPrice := decimal.NewFromFloat(operation_setting.Price)
-	dDiscount := decimal.NewFromFloat(discount)
-
-	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
-
-	return payMoney
+	payable, _ := service.EpayTopUpPrice(amount, group, tenant)
+	return payable
 }
 
 func getMinTopup() int64 {
@@ -224,21 +201,7 @@ func getMinTopup() int64 {
 }
 
 func getTopUpQuota(amount int64) (int64, error) {
-	if common.QuotaPerUnit <= 0 || math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0) {
-		return 0, errors.New("额度单位配置错误")
-	}
-	quota := decimal.NewFromInt(amount)
-	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
-		storedAmount := quota.Div(quotaPerUnit).Truncate(0)
-		if storedAmount.GreaterThan(decimal.NewFromInt(math.MaxInt64)) {
-			return 0, common.NewMessage("Top-up quota exceeds the range the system can represent")
-		}
-		quota = storedAmount.Mul(quotaPerUnit)
-	} else {
-		quota = quota.Mul(decimal.NewFromFloat(common.QuotaPerUnit))
-	}
-	return validateCreditedQuota(quota)
+	return service.WalletTopUpCreditedQuota(amount)
 }
 
 func getMaxTopUpAmount() int64 {

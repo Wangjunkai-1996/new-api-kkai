@@ -66,27 +66,29 @@ type RefundRebateSummary struct {
 }
 type RefundItemView struct {
 	model.WalletRefundItem
-	RedemptionID   int              `json:"redemption_id,omitempty"`
-	CreditedQuota  int64            `json:"credited_quota,string,omitempty"`
-	Paid           *dto.WalletMoney `json:"paid"`
-	Occupied       *dto.WalletMoney `json:"occupied"`
-	Refund         *dto.WalletMoney `json:"refund"`
-	AllowedActions []string         `json:"allowed_actions"`
+	RedemptionID       int                          `json:"redemption_id,omitempty"`
+	CreditedQuota      int64                        `json:"credited_quota,string,omitempty"`
+	RedemptionEstimate *WalletRefundRedemptionPrice `json:"redemption_estimate,omitempty"`
+	Paid               *dto.WalletMoney             `json:"paid"`
+	Occupied           *dto.WalletMoney             `json:"occupied"`
+	Refund             *dto.WalletMoney             `json:"refund"`
+	AllowedActions     []string                     `json:"allowed_actions"`
 }
 type RefundQuote struct {
-	Digest             string                              `json:"quote_digest"`
-	Token              string                              `json:"quote_token"`
-	ExpiresAt          int64                               `json:"expires_at"`
-	Confirmable        bool                                `json:"confirmable"`
-	Blockers           []RefundBlocker                     `json:"blockers"`
-	ClearQuota         int64                               `json:"clear_quota,string"`
-	WalletBalanceQuota int64                               `json:"wallet_balance_quota,string"`
-	HistoricalOrders   []model.WalletRefundHistoricalOrder `json:"historical_orders,omitempty"`
-	legacyLots         []model.WalletRefundFundingLot
-	CashTotals         []dto.WalletMoney   `json:"cash_totals"`
-	Items              []RefundItemView    `json:"items"`
-	Summary            RefundRebateSummary `json:"rebate_summary"`
-	localDigest        string
+	Digest                   string                              `json:"quote_digest"`
+	Token                    string                              `json:"quote_token"`
+	ExpiresAt                int64                               `json:"expires_at"`
+	Confirmable              bool                                `json:"confirmable"`
+	Blockers                 []RefundBlocker                     `json:"blockers"`
+	ClearQuota               int64                               `json:"clear_quota,string"`
+	WalletBalanceQuota       int64                               `json:"wallet_balance_quota,string"`
+	HistoricalOrders         []model.WalletRefundHistoricalOrder `json:"historical_orders,omitempty"`
+	RedemptionEstimateTotals []dto.WalletMoney                   `json:"redemption_estimate_totals,omitempty"`
+	legacyLots               []model.WalletRefundFundingLot
+	CashTotals               []dto.WalletMoney   `json:"cash_totals"`
+	Items                    []RefundItemView    `json:"items"`
+	Summary                  RefundRebateSummary `json:"rebate_summary"`
+	localDigest              string
 }
 type walletRefundClaims struct {
 	Purpose     string
@@ -134,13 +136,31 @@ func refundTotals(items []RefundItemView, paidOnly bool) []dto.WalletMoney {
 }
 
 func refundItemView(i model.WalletRefundItem) RefundItemView {
-	return RefundItemView{WalletRefundItem: i, Paid: model.WalletRefundMoney(i.PaidMinor, i.Currency, i.Exponent), Occupied: model.WalletRefundMoney(i.OccupiedMinor, i.Currency, i.Exponent), Refund: model.WalletRefundMoney(i.RefundMinor, i.Currency, i.Exponent), AllowedActions: []string{}}
+	view := RefundItemView{WalletRefundItem: i, Paid: model.WalletRefundMoney(i.PaidMinor, i.Currency, i.Exponent), Occupied: model.WalletRefundMoney(i.OccupiedMinor, i.Currency, i.Exponent), Refund: model.WalletRefundMoney(i.RefundMinor, i.Currency, i.Exponent), AllowedActions: []string{}}
+	if i.SourceKind == "redemption" && i.TopUpID == 0 && i.Currency == "CNY" && i.PriceNumerator > 0 && i.PriceDenominator > 0 {
+		view.Paid = nil
+		suffix, _ := strings.CutPrefix(i.TransactionID, "redemption:")
+		view.RedemptionID, _ = strconv.Atoi(suffix)
+		view.CreditedQuota = i.ClearQuota + i.ConsumedQuota
+		product := new(big.Int).Mul(big.NewInt(i.ConsumedQuota), big.NewInt(i.PriceNumerator))
+		usage, remainder := new(big.Int), new(big.Int)
+		usage.QuoRem(product, big.NewInt(i.PriceDenominator), remainder)
+		if remainder.Sign() != 0 {
+			usage.Add(usage, big.NewInt(1))
+		}
+		view.RedemptionEstimate = &WalletRefundRedemptionPrice{
+			OnlinePrice:  *model.WalletRefundMoney(i.PaidMinor, i.Currency, i.Exponent),
+			RegularUsage: dto.WalletMoney{Currency: i.Currency, Exponent: i.Exponent, AmountMinor: usage.String()},
+			Refund:       *view.Refund,
+		}
+	}
+	return view
 }
 
 // All prerequisite wallet facts are read from one primary transaction. Reward HTTP calls follow it.
 func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, error) {
 	var target model.User
-	if err := tx.Select("id", "role", "tenant_id").Where("id = ? AND tenant_id = 0", scope.UserID).First(&target).Error; err != nil {
+	if err := tx.Select("id", "role", "tenant_id", "group", "inviter_id").Where("id = ? AND tenant_id = 0", scope.UserID).First(&target).Error; err != nil {
 		return nil, err
 	}
 	if scope.Role < common.RoleAdminUser || target.Role >= scope.Role && scope.Role != common.RoleRootUser {
@@ -164,6 +184,14 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 			if err != nil {
 				return nil, err
 			}
+		}
+	}
+	verifiedCodes := f.RedemptionIDs
+	prices := walletRefundRedemptionPrices(target.Group, f.Lots, verifiedCodes)
+	for _, lot := range f.Lots {
+		if verifiedCodes[lot.ID] > 0 && lot.AvailableQuota > 0 && prices[lot.ID] == nil {
+			f.Blockers = append(f.Blockers, "FUNDING_EVIDENCE_MISSING")
+			break
 		}
 	}
 	for _, b := range f.Blockers {
@@ -215,6 +243,19 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 				}
 			}
 		}
+		if price := prices[lot.ID]; price != nil && verifiedCodes[lot.ID] > 0 {
+			i.SourceKind, i.Provider = "redemption", model.PaymentProviderRedemption
+			i.TransactionID = "redemption:" + strconv.Itoa(verifiedCodes[lot.ID])
+			i.Currency, i.Exponent = price.Refund.Currency, price.Refund.Exponent
+			i.RefundMinor, i.PaidMinor = price.RefundMinor, price.OnlineMinor
+			i.PriceNumerator, i.PriceDenominator = price.PriceNumerator, price.PriceDenominator
+			if i.RefundMinor > 0 {
+				i.RewardSynced, err = walletRefundRedemptionNoInviterTx(tx, scope.UserID, target.InviterId, lot, verifiedCodes[lot.ID])
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 		q.Items = append(q.Items, refundItemView(i))
 	}
 	sort.Slice(q.Items, func(a, b int) bool {
@@ -229,27 +270,19 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 	})
 	q.CashTotals = refundTotals(q.Items, false)
 	evidenceVersions := make([]int64, 0, len(q.Items))
-	unknownItems := map[int64]*RefundItemView{}
-	for n := range q.Items {
-		item := &q.Items[n]
+	redemptionTotal := new(big.Int)
+	hasRedemption := false
+	for _, item := range q.Items {
 		evidenceVersions = append(evidenceVersions, item.EvidenceThroughID)
-		if item.SourceKind == "unknown" && item.TopUpID == 0 {
-			unknownItems[item.LotID] = item
+		if item.SourceKind == "redemption" && item.RedemptionEstimate != nil {
+			redemptionTotal.Add(redemptionTotal, big.NewInt(item.RefundMinor))
+			hasRedemption = true
 		}
+	}
+	if hasRedemption {
+		q.RedemptionEstimateTotals = []dto.WalletMoney{{Currency: "CNY", Exponent: 2, AmountMinor: redemptionTotal.String()}}
 	}
 	q.localDigest, err = refundDigest([]any{scope.UserID, f.Version, f.Lots, q.Items, q.Blockers, evidenceVersions})
-	// The original lot already binds these display fields into the quote.
-	for _, lot := range f.Lots {
-		item := unknownItems[lot.ID]
-		if item == nil {
-			continue
-		}
-		suffix, ok := strings.CutPrefix(lot.SourceKey, "redemption:")
-		id, parseErr := strconv.Atoi(suffix)
-		if ok && parseErr == nil && id > 0 && strconv.Itoa(id) == suffix {
-			item.RedemptionID, item.CreditedQuota = id, lot.TotalQuota
-		}
-	}
 	return &q, err
 }
 
@@ -262,10 +295,10 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 	prior := map[int]int64{}
 	for n := range q.Items {
 		i := &q.Items[n]
-		if i.RefundMinor <= 0 {
+		if i.RefundMinor <= 0 || i.RewardSynced {
 			continue
 		}
-		r, e := WalletRefundInvitation(ctx, "preview", "", WalletRefundInvitationRequest{UserID: scope.UserID, TopUpID: i.TopUpID})
+		r, e := WalletRefundInvitation(ctx, "preview", "", walletRefundInvitationSource(scope.UserID, i.WalletRefundItem))
 		if e != nil || r.Kind == "review" {
 			q.Blockers = append(q.Blockers, RefundBlocker{Code: "REBATE_UNCERTAIN", TopUpID: i.TopUpID})
 			continue
@@ -299,10 +332,10 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 		}
 	}
 	q.Confirmable = len(q.Blockers) == 0 && len(q.CashTotals) > 0
-	if len(q.Blockers) == 0 && len(q.legacyLots) > 0 && len(q.CashTotals) == 0 {
+	if len(q.Blockers) == 0 && (len(q.legacyLots) > 0 || len(q.RedemptionEstimateTotals) > 0) && len(q.CashTotals) == 0 {
 		// This historical policy accepts only verified CNY originals. A
 		// fully priced zero quote is informative but cannot authorize payment.
-		q.CashTotals = []dto.WalletMoney{*model.WalletRefundMoney(0, q.Items[0].Currency, q.Items[0].Exponent)}
+		q.CashTotals = []dto.WalletMoney{*model.WalletRefundMoney(0, "CNY", 2)}
 	}
 	if !q.Confirmable {
 		q.ClearQuota = 0
@@ -378,7 +411,7 @@ func WalletRefundDetail(db *gorm.DB, userID int, id string) (*RefundDetail, erro
 		var count int64
 		var trades []string
 		for _, i := range d.Items {
-			if i.RefundMinor > 0 {
+			if i.RefundMinor > 0 && i.TopUpID > 0 {
 				trades = append(trades, i.TradeNo)
 			}
 		}

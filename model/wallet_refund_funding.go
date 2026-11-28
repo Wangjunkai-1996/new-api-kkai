@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -52,10 +53,11 @@ type WalletRefundFundingHold struct {
 }
 
 type WalletRefundFundingQuote struct {
-	Quota    int64
-	Version  int64
-	Lots     []WalletRefundFundingLot
-	Blockers []string
+	Quota         int64
+	Version       int64
+	Lots          []WalletRefundFundingLot
+	RedemptionIDs map[int64]int
+	Blockers      []string
 }
 
 // WalletRefundCashMinor floors the refundable cash once after cumulative
@@ -100,6 +102,46 @@ func (lot WalletRefundFundingLot) balanced() bool {
 		left -= v
 	}
 	return left == 0 && lot.TotalQuota > 0
+}
+
+// VerifiedWalletRefundRedemptionsTx matches the original credit to the recorded redeemer, face and time.
+func VerifiedWalletRefundRedemptionsTx(tx *gorm.DB, userID int, lots []WalletRefundFundingLot) (map[int64]int, error) {
+	ids := make([]int, 0)
+	byVoucher := make(map[int]WalletRefundFundingLot)
+	for _, lot := range lots {
+		if lot.UserID != userID || lot.ID <= 0 || (lot.SourceKind != "unknown" && lot.SourceKind != "redemption") || lot.TopUpID != 0 || lot.CompletedAt <= 0 {
+			continue
+		}
+		suffix, ok := strings.CutPrefix(lot.SourceKey, "redemption:")
+		id, err := strconv.Atoi(suffix)
+		if !ok || err != nil || id <= 0 || strconv.Itoa(id) != suffix {
+			continue
+		}
+		if _, repeated := byVoucher[id]; repeated {
+			// Multiple lots claiming the same redemption cannot establish ownership.
+			byVoucher[id] = WalletRefundFundingLot{}
+			continue
+		}
+		byVoucher[id] = lot
+		ids = append(ids, id)
+	}
+	verifiedIDs := make(map[int64]int)
+	for chunk := range slices.Chunk(ids, 200) {
+		var records []Redemption
+		// An administrator may have archived the used code. Its immutable
+		// redemption can still match the credited lot, without reading the key.
+		if err := tx.Unscoped().Select("id", "quota", "redeemed_time").Where("used_user_id = ? AND status = ? AND id IN ?", userID, common.RedemptionCodeStatusUsed, chunk).Find(&records).Error; err != nil {
+			return nil, err
+		}
+		for _, rec := range records {
+			lot := byVoucher[rec.Id]
+			if lot.ID == 0 || lot.TotalQuota != int64(rec.Quota) || lot.CompletedAt != rec.RedeemedTime {
+				continue
+			}
+			verifiedIDs[lot.ID] = rec.Id
+		}
+	}
+	return verifiedIDs, nil
 }
 
 // WalletRefundFundingQuoteTx is called from a primary database transaction.
@@ -160,6 +202,10 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 	if err := q.Where("user_id = ?", userID).Order("CASE WHEN top_up_id > 0 THEN 0 ELSE 1 END, completed_at, top_up_id, id").Find(&out.Lots).Error; err != nil {
 		return nil, err
 	}
+	out.RedemptionIDs, err = VerifiedWalletRefundRedemptionsTx(tx, userID, out.Lots)
+	if err != nil {
+		return nil, err
+	}
 	// Load original sale terms once for batches captured before pricing was tracked.
 	missingTerms := make([]int, 0)
 	for _, lot := range out.Lots {
@@ -198,7 +244,7 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 		if lot.ReservedQuota > 0 {
 			out.Blockers = append(out.Blockers, "BILLING_IN_FLIGHT")
 		}
-		if lot.SourceKind == "unknown" {
+		if (lot.SourceKind == "unknown" || lot.SourceKind == "redemption") && out.RedemptionIDs[lot.ID] == 0 {
 			out.Blockers = append(out.Blockers, "FUNDING_EVIDENCE_MISSING")
 		}
 		// Some batches were captured before refund terms were stored on the
