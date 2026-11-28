@@ -12,6 +12,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import type { User } from '../../types'
 import { RefundCommandForm } from '../refund-command-form'
@@ -111,6 +115,9 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   verify.mockReset()
+  useSystemConfigStore
+    .getState()
+    .setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
   capabilities.newRefundEnabled = true
   useAuthStore.getState().auth.setUser(null)
 })
@@ -144,16 +151,16 @@ it('keeps refund history and the assigned operator settlement controls when new 
 
 it('keeps zero cash wallets intact and disables confirmation', async () => {
   setup(false, true, undefined, {
-    wallet_balance_quota: '50',
+    wallet_balance_quota: '25000000',
     clear_quota: '0',
     items: [
       {
         source_kind: 'topup',
         trade_no: 'used-at-original-rate',
-        clear_quota: '50',
-        consumed_quota: '950',
-        price_numerator: '100',
-        price_denominator: '1',
+        clear_quota: '25000000',
+        consumed_quota: '475000000',
+        price_numerator: '1',
+        price_denominator: '5000',
         paid: money('90000'),
         occupied: money('0'),
         refund: money('0'),
@@ -165,14 +172,17 @@ it('keeps zero cash wallets intact and disables confirmation', async () => {
     'CNY 0.00'
   )
   await userEvent.click(screen.getByText(/used-at-original-rate/))
-  expect(screen.getByText('CNY 900.00')).toBeVisible()
-  expect(screen.getByText('950')).toBeVisible()
+  expect(
+    screen.getByText(/Original payment received · CNY 900.00/)
+  ).toBeVisible()
+  expect(screen.getByText('CNY 950.00')).toBeVisible()
+  expect(screen.getByText('CNY 1.00 per $1 in wallet credit')).toBeVisible()
   expect(
     screen.getByText(
       'Usage priced at the original rate has used up this payment.'
     )
   ).toBeVisible()
-  expect(screen.getByText('Current Balance · 50 Quota units')).toBeVisible()
+  expect(screen.getByText('Wallet credit balance · $50')).toBeVisible()
   await userEvent.type(screen.getByLabelText('Refund reason'), '客服处理')
   expect(
     screen.getByRole('button', { name: 'Confirm wallet refund' })
@@ -184,10 +194,8 @@ it('shows the evidence blockers without settlement controls for a read-only admi
   setup(false, false)
   await screen.findByText(/how much of each payment is left/)
   expect(screen.getByText(/Unverified payment/)).toBeVisible()
-  expect(screen.getByText('Current Balance · 50 Quota units')).toBeVisible()
-  expect(
-    screen.getByText('Wallet credits to freeze · 0 Quota units')
-  ).toBeVisible()
+  expect(screen.getByText('Wallet credit balance · $0.0001')).toBeVisible()
+  expect(screen.getByText('Wallet credits to freeze · $0')).toBeVisible()
   expect(
     screen.queryByRole('button', { name: 'Submit evidence' })
   ).not.toBeInTheDocument()
@@ -225,9 +233,7 @@ it('shows verified historical deposits separately from the refundable balance an
   const rows = screen.getAllByRole('listitem')
   expect(rows).toHaveLength(2)
   expect(within(rows[0]).getByText('CNY 900.00')).toBeVisible()
-  expect(
-    within(rows[0]).getByText('9007199254740993 Quota units')
-  ).toBeVisible()
+  expect(within(rows[0]).getByText('$18,014,398,509.481986')).toBeVisible()
   expect(screen.getAllByText('Missing original price')).toHaveLength(1)
   expect(within(rows[1]).getAllByText('Unverified')).toHaveLength(2)
   expect(
@@ -238,12 +244,10 @@ it('shows verified historical deposits separately from the refundable balance an
       'Usage priced at the original rate has used up this payment.'
     )
   ).toBeNull()
-  expect(screen.getByText('Current Balance · -3 Quota units')).toBeVisible()
-  expect(
-    screen.getByText('Wallet credits to freeze · 0 Quota units')
-  ).toBeVisible()
+  expect(screen.getByText('Wallet credit balance · -$0.000006')).toBeVisible()
+  expect(screen.getByText('Wallet credits to freeze · $0')).toBeVisible()
   expect(screen.getByText('Cash refund').parentElement).toHaveTextContent(
-    'Cash refund · —'
+    'Cash refund · Unverified'
   )
   await userEvent.type(
     screen.getByLabelText('Refund reason'),
@@ -253,6 +257,105 @@ it('shows verified historical deposits separately from the refundable balance an
     screen.getByRole('button', { name: 'Confirm wallet refund' })
   ).toBeDisabled()
   expect(verify).not.toHaveBeenCalled()
+})
+it('explains a code balance without asserting a cash refund or exposing internal units', async () => {
+  setup(false, true, undefined, {
+    wallet_balance_quota: '4656100',
+    cash_totals: [],
+    clear_quota: '0',
+    blockers: [{ code: 'FUNDING_EVIDENCE_MISSING' }],
+    items: [
+      {
+        redemption_id: 765,
+        source_kind: 'unknown',
+        credited_quota: '5000000',
+        clear_quota: '4656100',
+        consumed_quota: '343900',
+      },
+    ],
+  })
+  const summary = await screen.findByText(
+    /Credit from a redemption code · #765/
+  )
+  expect(summary).toBeVisible()
+  expect(summary).toHaveTextContent(
+    'Credits added · $10 · Used wallet credit · $0.6878'
+  )
+  expect(screen.getByText('Wallet credit balance · $9.31')).toBeVisible()
+  expect(screen.getByText(/Check the original purchase order/)).toBeVisible()
+  expect(screen.queryByText(/do not link this balance/)).not.toBeInTheDocument()
+  expect(screen.queryByText('No refundable cash')).not.toBeInTheDocument()
+  expect(
+    screen.getByText('Cash refund', { selector: 'strong' }).parentElement
+  ).toHaveTextContent('Unverified')
+  expect(
+    screen.getByRole('button', { name: 'Confirm wallet refund' })
+  ).toBeDisabled()
+  expect(document.body).not.toHaveTextContent(
+    /4656100|343900|5000000|Quota units|Tokens/
+  )
+  await userEvent.click(summary)
+  expect(screen.getByText('$9.3122')).toBeVisible()
+})
+
+it('uses the configured wallet display while preserving original payment currency and cent rounding', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'CNY',
+      usdExchangeRate: 7,
+    },
+  })
+  setup(true, true, undefined, {
+    wallet_balance_quota: '4937930',
+    clear_quota: '4937930',
+    cash_totals: [money('987')],
+    blockers: [],
+    items: [
+      {
+        source_kind: 'topup',
+        trade_no: 'paid-order',
+        clear_quota: '4937930',
+        consumed_quota: '62070',
+        price_numerator: '1',
+        price_denominator: '5000',
+        paid: money('1000'),
+        occupied: money('0'),
+        refund: money('987'),
+      },
+    ],
+  })
+  expect(
+    await screen.findByText('Wallet credit balance · ¥69.13')
+  ).toBeVisible()
+  const summary = screen.getByText('paid-order', { selector: 'summary' })
+  expect(summary).toHaveTextContent(
+    'Cash refund · CNY 9.87 · Original payment received · CNY 10.00'
+  )
+  await userEvent.click(summary)
+  expect(screen.getByText('CNY 0.13')).toBeVisible()
+  expect(screen.getByText('CNY 1.00 per ¥7 in wallet credit')).toBeVisible()
+  expect(screen.getByText('¥0.86898')).toBeVisible()
+})
+
+it('keeps a generic unknown credit distinct from a verified redemption in token display mode', async () => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'TOKENS',
+      quotaPerUnit: 1000,
+    },
+  })
+  setup(false, true, undefined, {
+    wallet_balance_quota: '83',
+    blockers: [{ code: 'FUNDING_EVIDENCE_MISSING' }],
+    cash_totals: [],
+    items: [{ source_kind: 'unknown', clear_quota: '83' }],
+  })
+  expect(await screen.findByText(/do not link this balance/)).toBeVisible()
+  expect(screen.getByText('Wallet credit balance · $0.083')).toBeVisible()
+  expect(screen.queryByText(/original purchase order/)).not.toBeInTheDocument()
+  expect(screen.queryByText('No refundable cash')).not.toBeInTheDocument()
 })
 it('recovers a lost confirmation with the same key and does not resend cash', async () => {
   verify.mockResolvedValue({ proof_token: 'proof' })

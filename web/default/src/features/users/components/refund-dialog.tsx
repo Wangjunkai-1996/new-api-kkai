@@ -20,8 +20,10 @@ import {
   getServerErrorStatus,
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { isUserDeleted } from '../constants'
+import { refundRegularPrice, refundWalletValue } from '../refund-amounts'
 import {
   confirmRefund,
   listRefunds,
@@ -36,6 +38,9 @@ import {
 import type { User } from '../types'
 import { RefundCommandForm } from './refund-command-form'
 import { useUsers } from './users-provider'
+
+const unlinkedBalance =
+  'The wallet records do not link this balance to a verified payment, gift or balance adjustment.'
 
 const labels: Record<string, string> = {
   preparing: 'Preparing',
@@ -68,16 +73,16 @@ const labels: Record<string, string> = {
   FUNDING_HISTORY_UNVERIFIED:
     'The records do not show how much of each payment is left in this wallet.',
   FUNDING_TERMS_MISSING: 'Missing original price',
-  FUNDING_CHANGE_UNCLASSIFIED: 'Unverified credit source',
+  FUNDING_CHANGE_UNCLASSIFIED: unlinkedBalance,
   FUNDING_CAPTURE_DISABLED: 'Wallet tracking is unavailable',
   FUNDING_CAPTURE_MISSING: 'Wallet tracking is unavailable',
   PENDING_BATCH_WRITES: 'Pending balance updates',
   FUNDING_SOURCES_MISMATCH: 'Wallet balance differs from its sources',
   BILLING_IN_FLIGHT: 'Unsettled usage',
-  FUNDING_EVIDENCE_MISSING: 'Missing source evidence',
+  FUNDING_EVIDENCE_MISSING: unlinkedBalance,
   UNKNOWN_PAYMENT: 'Unverified payment',
   MISSING_BASE_PRICE: 'Missing original price',
-  UNATTRIBUTED_QUOTA: 'Unverified credit source',
+  UNATTRIBUTED_QUOTA: unlinkedBalance,
   OPEN_CHARGE: 'Unsettled usage',
   REFUND_IN_FLIGHT: 'A previous refund is under review',
   REBATE_UNCERTAIN: 'Rebate under review',
@@ -85,9 +90,11 @@ const labels: Record<string, string> = {
 function RefundLine({
   item,
   reconciled = false,
+  amountUnknown = false,
 }: {
   item: RefundItem
   reconciled?: boolean
+  amountUnknown?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const knownGift = [
@@ -107,14 +114,51 @@ function RefundLine({
     item.paid.amount_minor !== '0' &&
     !!item.consumed_quota &&
     item.consumed_quota !== '0'
+  const regularPrice = refundRegularPrice(item, i18n.language)
+  const source = item.redemption_id
+    ? t('Credit from a redemption code')
+    : t(labels[item.source_kind] ?? 'Unverified credit source')
+  const paid = item.paid
+    ? formatPaymentMoney(item.paid, i18n.language)
+    : t('Unverified')
+  let cash = t('Unverified')
+  if (knownGift && !item.refund) cash = t('No refundable cash')
+  else if (!amountUnknown && item.refund) {
+    cash = formatPaymentMoney(item.refund, i18n.language)
+  }
+  const wallet = (value: string | null | undefined) =>
+    refundWalletValue(value, i18n.language)
   return (
     <details className='min-w-0 rounded-md border p-3'>
-      <summary className='cursor-pointer break-all'>
-        {item.trade_no || t('Credit source')} ·{' '}
-        {knownGift && !item.refund
-          ? t('No refundable cash')
-          : formatPaymentMoney(item.refund ?? null, i18n.language)}{' '}
-        · {item.clear_quota} {t('Quota units')}
+      <summary className='cursor-pointer break-words'>
+        {item.trade_no || source}
+        {item.redemption_id && ` · #${item.redemption_id}`}
+        <span className='mt-1 block text-sm'>
+          {t('Cash refund')} · {cash}
+          {(item.paid || item.source_kind === 'topup') && (
+            <>
+              {' '}
+              · {t('Original payment received')} · {paid}
+            </>
+          )}
+        </span>
+        {item.redemption_id && (
+          <span className='mt-1 block text-sm'>
+            {item.credited_quota != null && (
+              <>
+                {t('Credits added')} · {wallet(item.credited_quota)} ·{' '}
+              </>
+            )}
+            {t('Used wallet credit')} · {wallet(item.consumed_quota)}
+          </span>
+        )}
+        {item.redemption_id && (
+          <span className='text-muted-foreground mt-1 block text-sm'>
+            {t(
+              'A redemption was recorded. Check the original purchase order to verify the buyer and the amount paid for the code.'
+            )}
+          </span>
+        )}
         {usedUpPayment && (
           <span className='text-muted-foreground mt-1 block text-sm'>
             {t('Usage priced at the original rate has used up this payment.')}
@@ -123,46 +167,42 @@ function RefundLine({
       </summary>
       <dl className='mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 break-all'>
         {[
+          [t('Source'), source],
           [
-            t('Source'),
-            t(labels[item.source_kind] ?? 'Unverified credit source'),
+            t('Usage at the original price'),
+            regularPrice?.usage ??
+              (item.paid && item.consumed_quota === '0'
+                ? formatPaymentMoney(
+                    { ...item.paid, amount_minor: '0' },
+                    i18n.language
+                  )
+                : undefined),
+          ],
+          [t('Used wallet credit'), wallet(item.consumed_quota)],
+          [t('Remaining wallet credit'), wallet(item.clear_quota)],
+          [
+            t('Original price'),
+            regularPrice &&
+              t('{{amount}} per {{wallet}} in wallet credit', {
+                amount: regularPrice.amount,
+                wallet: regularPrice.wallet,
+              }),
+          ],
+          [
+            t('Reserved cash'),
+            formatPaymentMoney(item.occupied ?? null, i18n.language),
           ],
           [t('Payment provider'), item.provider],
           [t('Transaction ID'), item.transaction_id],
           [t('Merchant account'), item.provider_account],
           [t('Environment'), item.environment],
           [
-            t('Payment received'),
-            formatPaymentMoney(item.paid ?? null, i18n.language),
-          ],
-          [
-            t('Original price'),
-            item.price_numerator &&
-            item.price_numerator !== '0' &&
-            item.price_denominator &&
-            item.price_denominator !== '0' &&
-            item.paid
-              ? t('{{amount}} per {{quota}} quota units', {
-                  amount: formatPaymentMoney(
-                    { ...item.paid, amount_minor: item.price_numerator },
-                    i18n.language
-                  ),
-                  quota: item.price_denominator,
-                })
-              : '—',
-          ],
-          [t('Used quota'), item.consumed_quota],
-          [
-            t('Reserved cash'),
-            formatPaymentMoney(item.occupied ?? null, i18n.language),
-          ],
-          [
             t('Rebate status'),
             item.rebate_kind && t(labels[item.rebate_kind] ?? 'Under review'),
           ],
-          [t('Original rebate'), item.eligible_quota],
-          [t('Rebate to recover'), item.held_quota],
-          [t('Rebate waived'), item.waived_quota],
+          [t('Original rebate'), wallet(item.eligible_quota)],
+          [t('Rebate to recover'), wallet(item.held_quota)],
+          [t('Rebate waived'), wallet(item.waived_quota)],
           [t('Status'), item.state && t(labels[item.state] ?? item.state)],
           [t('Claimed by'), item.claimed_by],
           [t('Evidence reference'), item.evidence_ref],
@@ -184,27 +224,34 @@ function QuoteAmounts({ quote }: { quote: RefundQuote }) {
   const walletBalance =
     quote.wallet_balance_quota ??
     (legacyHistory ? quote.clear_quota : undefined)
+  const blocked = !!quote.blockers?.length
+  const cash = quote.cash_totals
+    ?.map((m) => formatPaymentMoney(m, i18n.language))
+    .join(' / ')
+  const wallet = (value: string | undefined) =>
+    refundWalletValue(value, i18n.language)
   return (
     <div className='space-y-1'>
       <p>
         <strong>{t('Cash refund')}</strong> ·{' '}
-        {quote.cash_totals
-          ?.map((m) => formatPaymentMoney(m, i18n.language))
-          .join(' / ') || '—'}
+        {blocked ? t('Unverified') : cash || t('No refundable cash')}
       </p>
       {walletBalance != null && (
         <p>
-          {t('Current Balance')} · {walletBalance} {t('Quota units')}
+          {t('Wallet credit balance')} ·{' '}
+          {refundWalletValue(walletBalance, i18n.language, true)}
         </p>
       )}
       <p>
         {t('Wallet credits to freeze')} ·{' '}
-        {quote.confirmable ? quote.clear_quota : '0'} {t('Quota units')}
-        {quote.confirmable ? ' → 0' : ''}
+        {wallet(quote.confirmable ? quote.clear_quota : '0')}
+        {quote.confirmable ? ` → ${wallet('0')}` : ''}
       </p>
       <p>
-        {t('Rebate to recover')} · {quote.rebate_summary?.held_quota ?? '—'} ·{' '}
-        {t('Rebate waived')} · {quote.rebate_summary?.waived_quota ?? '—'}
+        {t('Rebate to recover')} ·{' '}
+        {blocked ? t('Unverified') : wallet(quote.rebate_summary?.held_quota)} ·{' '}
+        {t('Rebate waived')} ·{' '}
+        {blocked ? t('Unverified') : wallet(quote.rebate_summary?.waived_quota)}
       </p>
     </div>
   )
@@ -219,6 +266,7 @@ export function RefundDialog({ user }: { user: User }) {
     setOpen,
     triggerRefresh,
   } = useUsers()
+  useSystemConfigStore((state) => state.config.currency)
   const actor = useAuthStore((s) => s.auth.user)
   const sid = useAuthStore((s) => s.auth.session?.sid)
   const userDeleted = isUserDeleted(user)
@@ -306,11 +354,23 @@ export function RefundDialog({ user }: { user: User }) {
       order.blockers ?? [],
     ])
   )
-  const otherBlockers = q?.blockers?.filter(
-    (blocker) =>
+  const unknownSources =
+    q?.items?.filter((item) => item.source_kind === 'unknown') ?? []
+  const redemptionExplainsUnknown =
+    unknownSources.length > 0 &&
+    unknownSources.every((item) => item.redemption_id)
+  const otherBlockers = q?.blockers?.filter((blocker) => {
+    if (
+      blocker.code === 'FUNDING_EVIDENCE_MISSING' &&
+      redemptionExplainsUnknown
+    ) {
+      return false
+    }
+    return (
       !blocker.top_up_id ||
       !historicalBlockers.get(blocker.top_up_id)?.includes(blocker.code)
-  )
+    )
+  })
   const record = detail.data
   const close = () => setOpen(null)
   const failures = [history.error, detail.error, showQuote && quote.error]
@@ -526,7 +586,7 @@ export function RefundDialog({ user }: { user: User }) {
                     {record.cleared_at
                       ? t('Quota originally frozen')
                       : t('Wallet balance has not been cleared')}{' '}
-                    · {record.clear_quota} {t('Quota units')}
+                    · {refundWalletValue(record.clear_quota, i18n.language)}
                   </p>
                   <p>
                     {t('Cash refund')} ·{' '}
@@ -663,6 +723,7 @@ export function RefundDialog({ user }: { user: User }) {
               )}
               {showQuote && !selected && !uncertain && q && (
                 <>
+                  <QuoteAmounts quote={q} />
                   {before && (
                     <details open>
                       <summary>{t('Previous quote')}</summary>
@@ -674,16 +735,21 @@ export function RefundDialog({ user }: { user: User }) {
                             [i.source_kind, i.top_up_id, k].join('-')
                           }
                           item={i}
+                          amountUnknown={before.blockers?.some(
+                            (b) => !b.top_up_id || b.top_up_id === i.top_up_id
+                          )}
                         />
                       ))}
                     </details>
                   )}
-                  <QuoteAmounts quote={q} />
                   {q.items?.map((item, index) => (
                     <RefundLine
                       key={item.item_id || index}
                       item={item}
                       reconciled={!q.blockers?.length}
+                      amountUnknown={q.blockers?.some(
+                        (b) => !b.top_up_id || b.top_up_id === item.top_up_id
+                      )}
                     />
                   ))}
                   {!!q.historical_orders?.length && (
@@ -702,7 +768,7 @@ export function RefundDialog({ user }: { user: User }) {
                               {order.trade_no || order.top_up_id}
                             </p>
                             <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1'>
-                              <dt>{t('Payment received')}</dt>
+                              <dt>{t('Original payment received')}</dt>
                               <dd>
                                 {order.paid
                                   ? formatPaymentMoney(
@@ -714,7 +780,10 @@ export function RefundDialog({ user }: { user: User }) {
                               <dt>{t('Credits added')}</dt>
                               <dd>
                                 {order.credited_quota != null
-                                  ? `${order.credited_quota} ${t('Quota units')}`
+                                  ? refundWalletValue(
+                                      order.credited_quota,
+                                      i18n.language
+                                    )
                                   : t('Unverified')}
                               </dd>
                             </dl>

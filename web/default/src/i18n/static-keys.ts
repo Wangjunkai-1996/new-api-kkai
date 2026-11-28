@@ -95,6 +95,7 @@ export const STATIC_I18N_KEYS = [
   'Pending balance updates',
   'Wallet balance differs from its sources',
   'Missing source evidence',
+  'The wallet records do not link this balance to a verified payment, gift or balance adjustment.',
   'Sign-up reward',
   'Sales orders',
   'Referral rewards',

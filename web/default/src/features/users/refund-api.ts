@@ -17,6 +17,10 @@ const actions = z
 const item = z.object({
   item_id: id.optional(),
   top_up_id: id.nullish(),
+  redemption_id: z
+    .union([z.string().regex(/^[1-9]\d*$/), z.number().int().positive().safe()])
+    .transform(String)
+    .nullish(),
   trade_no: z.string().optional(),
   provider: z.string().optional(),
   transaction_id: z.string().optional(),
@@ -24,6 +28,7 @@ const item = z.object({
   environment: z.string().optional(),
   source_kind: z.string(),
   clear_quota: quota,
+  credited_quota: quota.nullish(),
   consumed_quota: quota.nullish(),
   price_numerator: z.string().nullish(),
   price_denominator: z.string().nullish(),
