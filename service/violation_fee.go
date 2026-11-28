@@ -106,15 +106,40 @@ func calcViolationFeeQuota(amount, groupRatio float64) int {
 	return common.QuotaRound(amount * common.QuotaPerUnit * groupRatio)
 }
 
-// ChargeViolationFeeIfNeeded charges an additional fee after the normal flow finishes (including refund).
-// It uses Grok fee settings as the fee policy.
+// ProtectWalletViolationFee holds a zero-amount receipt. Free requests can
+// still run at zero balance and keep their original billing preferences.
+func ProtectWalletViolationFee(info *relaycommon.RelayInfo) *types.NewAPIError {
+	if !model.WalletRefundTrackingEnabled() || info.UserId <= 0 || info.TenantID != 0 || info.MembershipBillingRequestID != "" || info.BillingSource == BillingSourceSubscription {
+		return nil
+	}
+	if info.RequestId == "" {
+		return types.NewError(model.ErrWalletRefundFunding, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	}
+	key := fmt.Sprintf("violation:%x", common.Sha256Raw([]byte(info.RequestId)))
+	applied, err := model.SetWalletRefundRelayUsage(info.UserId, key, 0, "reserve", false)
+	if err != nil {
+		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	}
+	if applied {
+		info.WalletViolationFeeReceipt = key
+	}
+	return nil
+}
+
+func ReleaseWalletViolationFee(info *relaycommon.RelayInfo) {
+	if info != nil && info.WalletViolationFeeReceipt != "" {
+		if _, err := model.SetWalletRefundRelayUsage(info.UserId, info.WalletViolationFeeReceipt, 0, "release", false); err != nil {
+			common.SysError("wallet violation fee receipt release failed: " + err.Error())
+		}
+	}
+}
+
+// ChargeViolationFeeIfNeeded owns the failed request's funding decision once
+// a fee applies. Preserve the receipt if the atomic settlement must be retried.
 func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, apiErr *types.NewAPIError) bool {
 	if ctx == nil || relayInfo == nil || apiErr == nil {
 		return false
 	}
-	//if relayInfo.IsPlayground {
-	//	return false
-	//}
 	if !shouldChargeViolationFee(ctx, apiErr) {
 		return false
 	}
@@ -148,9 +173,59 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 			return true // Keep the reservation; a database failure is not a refund.
 		}
 	} else {
-		if err := PostConsumeQuota(relayInfo, feeQuota, 0, true); err != nil {
-			logger.LogError(ctx, fmt.Sprintf("failed to charge violation fee: %s", err.Error()))
-			return false
+		receipt := relayInfo.WalletViolationFeeReceipt
+		tokenReserved := 0
+		session, _ := relayInfo.Billing.(*BillingSession)
+		if session != nil {
+			wallet, _ := session.funding.(*WalletFunding)
+			if wallet != nil && wallet.tracked {
+				session.mu.Lock()
+				defer session.mu.Unlock()
+				receipt, tokenReserved = wallet.requestID, session.tokenConsumed
+				if session.refunded {
+					logger.LogError(ctx, "wallet violation fee conflicts with a released request")
+					return true
+				}
+			}
+		}
+		if receipt != "" {
+			if image, ok := relayInfo.Billing.(*imageGenerationBillingSession); ok {
+				image.Refund(ctx)
+				image.mu.Lock()
+				released := image.refunded || image.settled
+				image.mu.Unlock()
+				if !released {
+					logger.LogError(ctx, "image violation fee waiting for generation refund")
+					return true
+				}
+			}
+			tokenID := relayInfo.TokenId
+			if relayInfo.IsPlayground {
+				tokenID = 0
+			}
+			applied, err := model.SettleWalletViolationFee(relayInfo.UserId, receipt, feeQuota, tokenID, tokenReserved, relayInfo.TokenKey)
+			if err != nil {
+				logger.LogError(ctx, "wallet violation fee settlement pending: "+err.Error())
+				return true
+			}
+			if session != nil {
+				session.settled, session.fundingSettled = true, true
+			}
+			if receipt != relayInfo.WalletViolationFeeReceipt {
+				ReleaseWalletViolationFee(relayInfo)
+			}
+			if !applied {
+				return true
+			}
+			checkAndSendQuotaNotify(relayInfo, feeQuota-tokenReserved, tokenReserved)
+		} else {
+			if relayInfo.Billing != nil {
+				relayInfo.Billing.Refund(ctx)
+			}
+			if err := PostConsumeQuota(relayInfo, feeQuota, 0, true); err != nil {
+				logger.LogError(ctx, fmt.Sprintf("failed to charge violation fee: %s", err.Error()))
+				return true
+			}
 		}
 		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, int64(feeQuota))
 		model.UpdateChannelUsedQuota(relayInfo.ChannelId, feeQuota)

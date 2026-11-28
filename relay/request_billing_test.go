@@ -413,3 +413,31 @@ func TestTenantCallerToolActualChargeUsesReservedPrice(t *testing.T) {
 	assert.EqualValues(t, 99_500, user.Quota)
 	assert.EqualValues(t, 500, user.UsedQuota)
 }
+
+func TestWalletRefundFreeRelayCompletesFeeReceipt(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	t.Setenv("KKAI_MEMBERSHIP_ENABLED", "false")
+	user, token := setupTenantRequestBilling(t)
+	require.NoError(t, model.DB.AutoMigrate(model.WalletRefundSchemaModels()...))
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Updates(map[string]any{"tenant_id": 0, "quota": -1}).Error)
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"tenant-text":0}`))
+	quotaSetting := operation_setting.GetQuotaSetting()
+	previous := quotaSetting.EnableFreeModelPreConsume
+	quotaSetting.EnableFreeModelPreConsume = false
+	t.Cleanup(func() { quotaSetting.EnableFreeModelPreConsume = previous })
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key,
+		UserGroup: "default", UsingGroup: "default", OriginModelName: "tenant-text", RequestId: "free-main-wallet",
+		Request: &dto.GeneralOpenAIRequest{}, RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeChatCompletions,
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI}}
+	require.Nil(t, PrepareRequestBilling(ctx, info, nil))
+	require.NotEmpty(t, info.WalletViolationFeeReceipt)
+	assert.Nil(t, info.Billing)
+	require.Nil(t, RefundFailedRequestBilling(ctx, info, nil))
+	var receipt model.WalletRefundUsage
+	require.NoError(t, model.DB.Where("request_id = ?", info.WalletViolationFeeReceipt).Take(&receipt).Error)
+	assert.Equal(t, "release", receipt.State)
+	require.NoError(t, model.DB.First(&user, user.Id).Error)
+	assert.EqualValues(t, -1, user.Quota)
+}

@@ -108,14 +108,25 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, beforePr
 	if info.MembershipRealtime {
 		return nil // Each response.create obtains its own complete authorization.
 	}
-	if priceData.FreeModel && info.MembershipPricing == nil && info.TenantID == 0 {
+	imageGeneration := service.ImageStudioGenerationID(c) > 0
+	if priceData.FreeModel && info.MembershipPricing == nil && info.TenantID == 0 && !imageGeneration {
 		logger.LogInfo(c, common.LogText("model %s is free, skipping pre-consume", info.OriginModelName))
-		if service.ImageStudioGenerationID(c) > 0 {
-			return service.PreConsumeBilling(c, 0, info)
-		}
-		return nil
+		return service.ProtectWalletViolationFee(info)
 	}
-	return service.PreConsumeBilling(c, priceData.QuotaToPreConsume, info)
+	preConsume := priceData.QuotaToPreConsume
+	if priceData.FreeModel && info.MembershipPricing == nil && info.TenantID == 0 {
+		preConsume = 0
+	}
+	if err := service.PreConsumeBilling(c, preConsume, info); err != nil {
+		return err
+	}
+	if imageGeneration {
+		if err := service.ProtectWalletViolationFee(info); err != nil {
+			info.Billing.Refund(c)
+			return err
+		}
+	}
+	return nil
 }
 
 // Use the original JSON because passthrough channels can forward fields the
@@ -284,6 +295,7 @@ func membershipFinalReviewReason(c *gin.Context, info *relaycommon.RelayInfo, ap
 // eligible attempts have ended. A settled BillingSession never refunds again.
 func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIError) *types.NewAPIError {
 	if apiErr == nil {
+		service.ReleaseWalletViolationFee(info)
 		return nil
 	}
 	if info.MembershipRealtime {
@@ -309,14 +321,12 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 		logger.LogWarn(c, fmt.Sprintf("membership billing outcome unknown: request=%s reason=%s", info.MembershipBillingRequestID, reason))
 		return apiErr
 	}
-	if info.MembershipBillingRequestID != "" && service.ChargeViolationFeeIfNeeded(c, info, apiErr) {
+	if info.TenantID == 0 && service.ChargeViolationFeeIfNeeded(c, info, apiErr) {
 		return apiErr
 	}
 	if info.Billing != nil {
 		info.Billing.Refund(c)
 	}
-	if info.TenantID == 0 {
-		service.ChargeViolationFeeIfNeeded(c, info, apiErr)
-	}
+	service.ReleaseWalletViolationFee(info)
 	return apiErr
 }
