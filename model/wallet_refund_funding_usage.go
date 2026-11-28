@@ -187,20 +187,6 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 	return true, bumpRefundWalletVersion(tx, userID)
 }
 
-// Call under the users row lock so opening or reward reversal and a new
-// reservation cannot race. Zero-quota reservations also count.
-func walletRefundUntrackedUsageInFlightTx(tx *gorm.DB, userID int, lock bool) (bool, error) {
-	if lock {
-		tx = lockForUpdate(tx)
-	}
-	var usage WalletRefundUsage
-	err := tx.Select("request_id").Where("user_id = ? AND state = ?", userID, "reserved").Take(&usage).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 func SetWalletRefundUsage(userID int, requestID string, target int64, decision string) (bool, error) {
 	return SetWalletRefundRelayUsage(userID, requestID, target, decision, false)
 }

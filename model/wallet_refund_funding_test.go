@@ -76,6 +76,7 @@ func TestWalletRefundEnrollmentStartsWithNewRegistrations(t *testing.T) {
 func TestWalletRefundFundingTracksReservationsAndUnclassifiedOffsets(t *testing.T) {
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
 	db := setupTopUpFinalizeTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Task{}, &MembershipBillingRecord{}, &KKAIImageGeneration{}, &Midjourney{}))
 	require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
 	require.NoError(t, InstallWalletRefundTrigger(db))
 	user := User{Id: 901, Username: "funding", AffCode: "funding", Quota: 100}
@@ -136,6 +137,7 @@ func TestWalletRefundFundingTracksReservationsAndUnclassifiedOffsets(t *testing.
 func TestWalletRefundOpeningRejectsTamperedPrice(t *testing.T) {
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
 	db := setupWalletFundingSummaryDB(t)
+	require.NoError(t, db.AutoMigrate(&Task{}, &MembershipBillingRecord{}, &KKAIImageGeneration{}, &Midjourney{}))
 	require.NoError(t, db.AutoMigrate(WalletRefundSchemaModels()...))
 	require.NoError(t, InstallWalletRefundTrigger(db))
 	key, priv, err := ed25519.GenerateKey(rand.Reader)

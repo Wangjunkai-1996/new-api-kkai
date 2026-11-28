@@ -106,7 +106,7 @@ func ReconcileWalletRefundOpeningTx(tx *gorm.DB, actorID int, in WalletRefundOpe
 	if in.ExpiresAt <= time.Now().Unix() || user.Quota != in.ExpectedQuota {
 		return ErrWalletRefundFunding
 	}
-	inFlight, err := walletRefundUntrackedUsageInFlightTx(tx, in.UserID, true)
+	inFlight, err := walletRefundBillingInFlightTx(tx, in.UserID)
 	if err != nil {
 		return err
 	}

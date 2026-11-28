@@ -11,6 +11,7 @@ import (
 
 func TestWalletRefundRewardFixesRecoveryAtOriginalAvailableFunds(t *testing.T) {
 	db := setupTopUpFinalizeTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Task{}, &MembershipBillingRecord{}, &KKAIImageGeneration{}, &Midjourney{}))
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
 	require.NoError(t, db.AutoMigrate(&Option{}))
 	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)
@@ -60,6 +61,7 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupTopUpFinalizeTestDB(t)
+			require.NoError(t, db.AutoMigrate(&Task{}, &MembershipBillingRecord{}, &KKAIImageGeneration{}, &Midjourney{}))
 			t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
 			require.NoError(t, db.AutoMigrate(&Option{}))
 			require.NoError(t, db.AutoMigrate(append(WalletRefundSchemaModels(), &KKAIInternalBalanceAdjustment{})...))
@@ -118,6 +120,7 @@ func TestWalletRefundRewardLegacyWallet(t *testing.T) {
 
 func TestWalletRefundRewardWaivesWhenEmptyWalletNeedsReconciliation(t *testing.T) {
 	db := setupTopUpFinalizeTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Task{}, &MembershipBillingRecord{}, &KKAIImageGeneration{}, &Midjourney{}))
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
 	require.NoError(t, db.AutoMigrate(&Option{}))
 	require.NoError(t, db.Create(&Option{Key: WalletRefundEnrollmentOption, Value: "true"}).Error)

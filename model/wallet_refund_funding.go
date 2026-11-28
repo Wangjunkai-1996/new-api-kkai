@@ -103,7 +103,7 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 	}
 	q := tx
 	if lock {
-		q = lockForUpdate(tx)
+		q = lockForUpdate(tx).Session(&gorm.Session{})
 	}
 	var user User
 	if err := q.Select("id", "quota", "tenant_id").Where("id = ? AND tenant_id = 0", userID).First(&user).Error; err != nil {
@@ -143,12 +143,12 @@ func WalletRefundFundingQuoteTx(tx *gorm.DB, userID int, lock bool) (*WalletRefu
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	var inFlight WalletRefundUsage
-	err = q.Select("request_id").Where("user_id = ? AND (state = ? OR unfunded_quota > 0)", userID, "reserved").Take(&inFlight).Error
-	if err == nil {
-		out.Blockers = append(out.Blockers, "BILLING_IN_FLIGHT")
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	inFlight, err := walletRefundBillingInFlightTx(tx, userID)
+	if err != nil {
 		return nil, err
+	}
+	if inFlight {
+		out.Blockers = append(out.Blockers, "BILLING_IN_FLIGHT")
 	}
 	if err := q.Where("user_id = ?", userID).Order("CASE WHEN top_up_id > 0 THEN 0 ELSE 1 END, completed_at, top_up_id, id").Find(&out.Lots).Error; err != nil {
 		return nil, err

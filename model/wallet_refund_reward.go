@@ -54,6 +54,13 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 	}
 	var fundingHolds string
 	if !funding.CanReserveReward() {
+		inFlight, err := walletRefundBillingInFlightTx(tx, userID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if inFlight {
+			return nil, nil, ErrWalletRefundFunding
+		}
 		fundingHolds = walletRefundLegacyRewardFunding
 		// A zero available balance has no funding lots to reserve. The
 		// saved hold records the waiver even if the user later recharges.
@@ -75,18 +82,11 @@ func walletRefundRewardSourcesTx(tx *gorm.DB, userID int, originalID string, sou
 			if !installed {
 				return nil, nil, ErrWalletRefundFunding
 			}
-			inFlight, err := walletRefundUntrackedUsageInFlightTx(tx, userID, lock)
-			if err != nil {
-				return nil, nil, err
-			}
-			if inFlight {
-				return nil, nil, ErrWalletRefundFunding
-			}
 		}
 	}
 	query := tx
 	if lock {
-		query = lockForUpdate(tx)
+		query = lockForUpdate(tx).Session(&gorm.Session{})
 	}
 	var original KKAIInternalBalanceAdjustment
 	if err = query.Where("operation_id = ? AND user_id = ? AND reason = ?", originalID, userID, KKAIBalanceAdjustmentReasonCredit).First(&original).Error; err != nil {

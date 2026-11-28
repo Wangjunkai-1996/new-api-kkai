@@ -67,6 +67,7 @@ func newRefundTestWallet(t *testing.T, consumed, gift int64) refundTestWallet {
 	t.Cleanup(server.Close)
 	t.Setenv("WALLET_REFUND_INVITATIONS_URL", server.URL)
 	db := newOutboxTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Task{}, &model.MembershipBillingRecord{}, &model.KKAIImageGeneration{}, &model.Midjourney{}))
 	old := model.DB
 	model.DB = db
 	t.Cleanup(func() {

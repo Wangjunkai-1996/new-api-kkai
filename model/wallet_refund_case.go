@@ -207,7 +207,7 @@ type WalletRefundInvoiceAmount struct {
 func WalletRefundInvoiceAmounts(tx *gorm.DB, ids []int, lock bool) (map[int]WalletRefundInvoiceAmount, error) {
 	q := tx
 	if lock {
-		q = lockForUpdate(tx)
+		q = lockForUpdate(tx).Session(&gorm.Session{})
 	}
 	var rows []WalletRefundEvidence
 	if err := q.Where("top_up_id IN ?", ids).Order("id").Find(&rows).Error; err != nil {
