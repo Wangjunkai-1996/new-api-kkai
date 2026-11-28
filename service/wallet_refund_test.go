@@ -125,6 +125,50 @@ func (f refundTestWallet) prepare(t *testing.T) string {
 	return id
 }
 
+func TestWalletRefundRedemptionReference(t *testing.T) {
+	sources := []struct{ kind, key string }{
+		{"unknown", "redemption:42"}, {"unknown", "redemption:+12"},
+		{"unknown", "redemption:0"}, {"unknown", "redemption:003"},
+		{"unknown", "redemption:9223372036854775808"}, {"unknown", "redemption:private-code"},
+		{"unknown", "other:15"}, {"signup", "redemption:87"},
+	}
+	f := newRefundTestWallet(t, 1000, int64(len(sources)))
+	require.NoError(t, f.db.Where("source_kind = ?", "signup").Delete(&model.WalletRefundFundingLot{}).Error)
+	for n, source := range sources {
+		lot := model.WalletRefundFundingLot{UserID: f.scope.UserID, SourceKind: source.kind, SourceKey: source.key, TotalQuota: 1, AvailableQuota: 1, CompletedAt: int64(n + 1)}
+		require.NoError(t, f.db.Create(&lot).Error)
+	}
+	scope := f.scope
+	scope.Role = common.RoleCommonUser
+	_, err := WalletAdminRefundQuote(t.Context(), scope)
+	require.ErrorIs(t, err, ErrRefundForbidden)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.Len(t, q.Items, len(sources))
+	assert.Contains(t, q.Blockers, RefundBlocker{Code: "FUNDING_EVIDENCE_MISSING"})
+	assert.False(t, q.Confirmable)
+	assert.Empty(t, q.Token)
+	for n, item := range q.Items {
+		payload, err := common.Marshal(item)
+		require.NoError(t, err)
+		assert.NotContains(t, string(payload), sources[n].key)
+		assert.Equal(t, sources[n].kind, item.SourceKind)
+		assert.Nil(t, item.Paid)
+		assert.Nil(t, item.Refund)
+		if n == 0 {
+			assert.Contains(t, string(payload), `"redemption_id":42`)
+		} else {
+			assert.NotContains(t, string(payload), "redemption_id")
+		}
+	}
+	facts, err := model.WalletRefundFundingQuoteTx(f.db, f.scope.UserID, false)
+	require.NoError(t, err)
+	q.Items[0].RedemptionID = 0
+	previousDigest, err := refundDigest([]any{f.scope.UserID, facts.Version, facts.Lots, q.Items, q.Blockers, make([]int64, len(q.Items))})
+	require.NoError(t, err)
+	assert.Equal(t, previousDigest, q.localDigest)
+}
+
 func TestWalletRefundConfirmReplayWithRefreshedQuote(t *testing.T) {
 	f := newRefundTestWallet(t, 400, 0)
 	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
