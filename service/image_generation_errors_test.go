@@ -29,6 +29,8 @@ func TestImageStudioRateLimitProofRequiresMatchingGatewayResponse(t *testing.T) 
 	}{
 		{"keepalive", endpoint, proof, 200, true},
 		{"http_rejection", endpoint, proof, 429, true},
+		{"full_queue_before_dispatch", endpoint, strings.Replace(proof, `"type":"upstream_error"`, `"type":"rate_limit_error","code":"gateway_queue_full"`, 1), 429, true},
+		{"usage_limit_after_keepalive", endpoint, strings.Replace(proof, "upstream_error", "usage_limit_reached", 1), 200, true},
 		{"other_origin", "https://external.test/v1/images/generations", proof, 429, false},
 		{"different_operation", "http://sub2api-image:8080/v1/chat/completions", proof, 429, false},
 		{"other_wire_status", endpoint, proof, 503, false},

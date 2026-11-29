@@ -182,7 +182,7 @@ func imageGenerationErrorCode(code string) string {
 		return ImageExecutionFailureContentPolicy
 	case "image_provider_error", "image_service_unavailable", "insufficient_balance", "insufficient_quota", "insufficient_funds", "balance_not_enough", "upstream_insufficient_balance", "billing_hard_limit_reached", "billing_not_active", "quota_exceeded", "pre_consume_token_quota_failed", "invalid_api_key", "api_key_invalid", "api_key_expired", "authentication_error", "invalid_authentication", "permission_denied", "permission_error", "access_denied", "channel:no_available_key", "channel:invalid_key", "get_channel_failed", "model_not_found", "do_request_failed", "server_error", "internal_error", "service_unavailable", "overloaded_error", "policy_audit_unavailable", "request_policy_blocked", "session_blocked_by_cyber_policy", "cyber_policy", "key_cooldown", "account_pool_exhausted", "ali_error", "minimax_image_error", "jimeng_error", "zhipu_image_error":
 		return "image_service_unavailable"
-	case "image_rate_limited", "rate_limit_exceeded", "rate_limit_error", "resource_exhausted", "egress_capacity_exhausted", "account_pool_rate_limited", "gateway_concurrency_limit":
+	case "image_rate_limited", "rate_limit_exceeded", "rate_limit_error", "resource_exhausted", "egress_capacity_exhausted", "account_pool_rate_limited", "gateway_concurrency_limit", "gateway_queue_full", "image_rate_limit", "rate_limited", "usage_limit_reached":
 		return "image_rate_limited"
 	case "image_request_timeout", "timeout", "request_timeout", "gateway_timeout", "channel:response_time_exceeded", "image_queue_expired":
 		return "image_request_timeout"
