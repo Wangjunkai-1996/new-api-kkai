@@ -1484,6 +1484,7 @@
     "强制格式化": "Buộc định dạng",
     "强制要求": "Yêu cầu bắt buộc",
     "强变换": "Biến thể thấp",
+    "强度": "Cường độ",
     "当上游通道返回错误中包含这些关键词时（不区分大小写），自动禁用通道": "Khi kênh thượng nguồn trả về lỗi chứa các từ khóa này (không phân biệt chữ hoa chữ thường), tự động vô hiệu hóa kênh",
     "当令牌分组设为 auto 时，系统按列表顺序依次选择可用分组。排在前面的优先级更高。": "When token group is set to auto, the system selects groups in list order. Groups listed first have higher priority.",
     "当前 API 密钥已过期，请在设置中更新。": "Current API key has expired, please update it in settings.",

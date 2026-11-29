@@ -702,6 +702,12 @@ export const getLogsColumns = ({
       },
     },
     {
+      key: COLUMN_KEYS.REASONING_EFFORT,
+      title: t('强度'),
+      dataIndex: 'reasoning_effort',
+      render: (effort) => effort || '—',
+    },
+    {
       key: COLUMN_KEYS.USE_TIME,
       title: t('用时/首字'),
       dataIndex: 'use_time',

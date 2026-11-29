@@ -128,6 +128,7 @@ export function CommonLogMobileCard<TData>(props: {
       : undefined
   const metadata: FieldName[] = ['user', 'channel', 'token', 'group']
   const visibleMetadata = metadata.filter((id) => fields[id].visible)
+  const effortCell = props.cells.get('reasoning_effort')
   const costCell = props.cells.get('quota')
   const contentCell = props.cells.get('content')
   const channelCell = props.cells.get('channel')
@@ -158,6 +159,14 @@ export function CommonLogMobileCard<TData>(props: {
               onInspect={() => setSelectedField('model')}
             />
           </div>
+        )}
+        {displayable && effortCell && (
+          <span className='text-muted-foreground self-center text-xs'>
+            {t('Effort')}{' '}
+            <span className='text-foreground'>
+              {effortCell.getValue<string>()}
+            </span>
+          </span>
         )}
         {fields.cost.visible && costCell && (
           <div className='ml-auto max-w-full min-w-0 self-center [overflow-wrap:anywhere] [&_.inline-flex]:h-auto [&_.inline-flex]:min-h-6 [&_.inline-flex]:max-w-full [&_.inline-flex]:flex-wrap'>

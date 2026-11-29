@@ -26,6 +26,9 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 
+import { DataTableView } from '@/components/data-table/core/data-table-view'
+import { DataTableViewOptions } from '@/components/data-table/toolbar/view-options'
+
 import { usageLogSchema, type UsageLog } from '../../data/schema'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
 import { UsageLogsMobileList } from '../usage-logs-mobile-card'
@@ -52,11 +55,13 @@ const log = usageLogSchema.parse({
     cache_tokens: 300,
     cache_creation_tokens_5m: 200,
     model_ratio: 1,
+    reasoning_effort: 'xhigh',
   }),
 })
 
 function Fixture(props: {
   admin?: boolean
+  desktop?: boolean
   visibility?: VisibilityState
   logs?: UsageLog[]
   loading?: boolean
@@ -68,8 +73,16 @@ function Fixture(props: {
     data: props.logs ?? [log],
     columns,
     getCoreRowModel: getCoreRowModel(),
-    state: { columnVisibility: props.visibility ?? {} },
+    initialState: { columnVisibility: props.visibility ?? {} },
   })
+  if (props.desktop) {
+    return (
+      <>
+        <DataTableViewOptions table={table} />
+        <DataTableView table={table} />
+      </>
+    )
+  }
   return (
     <>
       <button type='button' onClick={() => context.setSensitiveVisible(false)}>
@@ -206,10 +219,37 @@ it('hides sensitive names and disables full-text inspection when privacy is enab
   ).not.toBeInTheDocument()
 })
 
+it('shows recorded effort or a placeholder and hides the column on demand', async () => {
+  const user = userEvent.setup()
+  renderLogs({
+    admin: false,
+    desktop: true,
+    logs: [log, { ...log, id: 2, other: '' }],
+  })
+  const headers = screen.getAllByRole('columnheader')
+  const effort = screen.getByRole('columnheader', { name: /Effort/ })
+  const cells = screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[headers.indexOf(effort)])
+  expect(cells[0]).toHaveTextContent('xhigh')
+  expect(cells[1]).toHaveTextContent('—')
+
+  await user.click(screen.getByRole('button', { name: 'View' }))
+  await user.click(screen.getByRole('menuitemcheckbox', { name: 'Effort' }))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('columnheader', { name: /Effort/ })).toBeNull()
+  expect(screen.queryByText('xhigh')).not.toBeInTheDocument()
+})
+
 it('respects hidden columns and omits admin fields in the self view', () => {
   renderLogs({
     admin: false,
-    visibility: { token_name: false, model_name: false },
+    visibility: {
+      token_name: false,
+      model_name: false,
+      reasoning_effort: false,
+    },
   })
   expect(
     screen.queryByRole('button', {
@@ -217,6 +257,7 @@ it('respects hidden columns and omits admin fields in the self view', () => {
     })
   ).not.toBeInTheDocument()
   expect(screen.queryByText('enterprise-production')).not.toBeInTheDocument()
+  expect(screen.queryByText(/xhigh/)).not.toBeInTheDocument()
 })
 
 it('keeps input, output and cache quantities readable without empty metric cells', () => {
@@ -266,6 +307,7 @@ it.each([false, true])(
 it('retains the user avatar and model badge in the mobile summary', () => {
   renderLogs()
   expect(screen.getByText('P')).toBeVisible()
+  expect(screen.getByText(/xhigh/)).toBeVisible()
   const modelButton = screen.getByRole('button', { name: `Model: ${longName}` })
   expect(modelButton.querySelector('[data-slot="status-badge"]')).not.toBeNull()
 })

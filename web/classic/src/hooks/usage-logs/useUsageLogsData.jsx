@@ -55,6 +55,7 @@ export const useLogsData = () => {
     GROUP: 'group',
     TYPE: 'type',
     MODEL: 'model',
+    REASONING_EFFORT: 'reasoning_effort',
     USE_TIME: 'use_time',
     PROMPT: 'prompt',
     COMPLETION: 'completion',
@@ -119,6 +120,7 @@ export const useLogsData = () => {
       [COLUMN_KEYS.GROUP]: true,
       [COLUMN_KEYS.TYPE]: true,
       [COLUMN_KEYS.MODEL]: true,
+      [COLUMN_KEYS.REASONING_EFFORT]: true,
       [COLUMN_KEYS.USE_TIME]: true,
       [COLUMN_KEYS.PROMPT]: true,
       [COLUMN_KEYS.COMPLETION]: true,
@@ -412,6 +414,10 @@ export const useLogsData = () => {
       logs[i].timestamp2string = timestamp2string(logs[i].created_at);
       logs[i].key = logs[i].id;
       let other = getLogOther(logs[i].other);
+      logs[i].reasoning_effort =
+        typeof other?.reasoning_effort === 'string'
+          ? other.reasoning_effort.trim()
+          : '';
       let expandDataLocal = [];
 
       if (isAdminUser && (logs[i].type === 0 || logs[i].type === 2 || logs[i].type === 6)) {
@@ -522,10 +528,10 @@ export const useLogsData = () => {
             value: content,
           });
         }
-        if (other?.reasoning_effort) {
+        if (logs[i].reasoning_effort) {
           expandDataLocal.push({
             key: t('Reasoning Effort'),
-            value: other.reasoning_effort,
+            value: logs[i].reasoning_effort,
           });
         }
         if (other?.billing_mode === 'tiered_expr' && other?.expr_b64) {

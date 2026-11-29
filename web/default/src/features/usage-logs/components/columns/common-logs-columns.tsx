@@ -720,6 +720,15 @@ export function useCommonLogsColumns(
         meta: { mobileTitle: true },
       },
       {
+        id: 'reasoning_effort',
+        header: t('Effort'),
+        accessorFn: (log) => {
+          const effort = parseLogOther(log.other)?.reasoning_effort
+          return (typeof effort === 'string' && effort.trim()) || '—'
+        },
+        size: 84,
+      },
+      {
         accessorKey: 'is_stream',
         header: t('Stream'),
         cell: ({ row }) => {
