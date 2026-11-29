@@ -21,11 +21,7 @@ import assert from 'node:assert/strict'
 
 import { describe, test } from 'vitest'
 
-import {
-  getGroupLastSignalAt,
-  getGroupSignalEvents,
-  GROUP_SIGNAL_COUNT,
-} from './signal'
+import { getGroupSignalEvents, GROUP_SIGNAL_COUNT } from './signal'
 import type { GroupRecentEvent } from './types'
 
 describe('group signal history', () => {
@@ -45,27 +41,5 @@ describe('group signal history', () => {
     assert.equal(result[0]?.ts, 6)
     assert.equal(result.at(-1)?.ts, 65)
     assert.equal(events[0]?.ts, 65)
-  })
-
-  test('uses the newest event timestamp and falls back to the sample time', () => {
-    assert.equal(
-      getGroupLastSignalAt({
-        recent_events: [
-          { ts: 100, status: 'success' },
-          { ts: 300, status: 'failure' },
-          { ts: 200, status: 'success' },
-        ],
-        sampled_at: 999,
-      }),
-      300
-    )
-    assert.equal(
-      getGroupLastSignalAt({ recent_events: [], sampled_at: 999 }),
-      999
-    )
-    assert.equal(
-      getGroupLastSignalAt({ recent_events: null, sampled_at: 888 }),
-      888
-    )
   })
 })

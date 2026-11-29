@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import type { GroupRecentEvent, GroupStatusEntry } from './types'
+import type { GroupRecentEvent } from './types'
 
 export const GROUP_SIGNAL_COUNT = 60
 
@@ -28,15 +28,4 @@ export function getGroupSignalEvents(
     .filter((event) => event.status === 'success' || event.status === 'failure')
     .sort((left, right) => left.ts - right.ts)
     .slice(-GROUP_SIGNAL_COUNT)
-}
-
-export function getGroupLastSignalAt(
-  group: Pick<GroupStatusEntry, 'recent_events' | 'sampled_at'>
-): number {
-  const lastEventAt = (group.recent_events ?? []).reduce((latest, event) => {
-    if (!Number.isFinite(event.ts) || event.ts <= 0) return latest
-    return Math.max(latest, event.ts)
-  }, 0)
-
-  return lastEventAt || group.sampled_at
 }

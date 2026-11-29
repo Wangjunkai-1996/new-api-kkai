@@ -30,7 +30,6 @@ import {
 
 import type { StatusVariant } from '@/components/status-badge'
 
-import { getGroupLastSignalAt } from './signal'
 import type {
   GroupConfidenceStatus,
   GroupExperienceLabel,
@@ -58,14 +57,14 @@ export const GROUP_STATUS_META: Record<GroupConfidenceStatus, StatusMeta> = {
     icon: AlertTriangle,
     variant: 'warning',
     toneClass: 'text-warning',
-    rank: 1,
+    rank: 2,
   },
   unknown: {
     labelKey: 'Unknown',
     icon: CircleHelp,
     variant: 'neutral',
     toneClass: 'text-muted-foreground',
-    rank: 2,
+    rank: 1,
   },
   stable: {
     labelKey: 'Stable',
@@ -111,40 +110,4 @@ export function getGroupStatusLabel(group: GroupStatusEntry): string {
 export function getGroupStatusMessage(group: GroupStatusEntry): string {
   if (group.stale) return ''
   return group.display_message || group.message
-}
-
-export function sortGroupStatuses(
-  groups: GroupStatusEntry[]
-): GroupStatusEntry[] {
-  return [...groups].sort((left, right) => {
-    const leftHasCurrentData = hasCurrentGroupStatus(left)
-    const rightHasCurrentData = hasCurrentGroupStatus(right)
-    if (leftHasCurrentData !== rightHasCurrentData) {
-      return leftHasCurrentData ? -1 : 1
-    }
-
-    if (leftHasCurrentData) {
-      const rankDiff =
-        getGroupStatusMeta(right).rank - getGroupStatusMeta(left).rank
-      if (rankDiff !== 0) return rankDiff
-
-      const successRateDiff = right.success_rate - left.success_rate
-      if (successRateDiff !== 0) return successRateDiff
-
-      const lastSignalDiff =
-        getGroupLastSignalAt(right) - getGroupLastSignalAt(left)
-      if (lastSignalDiff !== 0) return lastSignalDiff
-    }
-
-    return left.group.localeCompare(right.group)
-  })
-}
-
-function hasCurrentGroupStatus(group: GroupStatusEntry): boolean {
-  return (
-    !group.stale &&
-    group.confidence_status !== 'unknown' &&
-    group.request_count > 0 &&
-    Number.isFinite(group.success_rate)
-  )
 }

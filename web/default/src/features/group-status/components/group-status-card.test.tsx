@@ -21,6 +21,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, test } from 'vitest'
 
+import { indexGroupDirectory } from '../directory'
 import type { GroupStatusEntry } from '../types'
 import { GroupStatusCard } from './group-status-card'
 
@@ -48,7 +49,7 @@ function CardFixture(props: { group: GroupStatusEntry }) {
   const [expanded, setExpanded] = useState(false)
   return (
     <GroupStatusCard
-      group={props.group}
+      row={indexGroupDirectory([props.group], '1h').rows[0]}
       window='1h'
       expanded={expanded}
       onExpandedChange={setExpanded}
@@ -144,11 +145,14 @@ describe('group status card', () => {
       ],
     }
     const view = render(<CardFixture group={group} />)
-    expect(screen.getByText('Unknown')).toBeVisible()
+    expect(screen.getByText('Unstable')).toBeVisible()
+    expect(
+      screen.queryByRole('img', { name: 'Unknown' })
+    ).not.toBeInTheDocument()
     expect(screen.queryByText('Data stale')).not.toBeInTheDocument()
     expect(screen.queryByText('300ms')).not.toBeInTheDocument()
     expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
-      '1h · Last sample100%'
+      'Recent requests (2)50%'
     )
     expect(screen.getByText('Cache hit rate').closest('div')).toHaveTextContent(
       '24h92.84%'
@@ -185,12 +189,16 @@ describe('group status card', () => {
   })
 
   test.each([
-    { statuses: ['failure'], expected: '0%' },
-    { statuses: ['success'], expected: '100%' },
-    { statuses: ['failure', 'success', 'success'], expected: '66.67%' },
+    { statuses: ['failure'], expected: '0%', health: 'Unavailable' },
+    { statuses: ['success'], expected: '100%', health: 'Stable' },
+    {
+      statuses: ['failure', 'success', 'success'],
+      expected: '66.67%',
+      health: 'Unstable',
+    },
   ] as const)(
     'uses the available history when the window has no samples: $expected',
-    ({ statuses, expected }) => {
+    ({ statuses, expected, health }) => {
       render(
         <CardFixture
           group={{
@@ -205,7 +213,10 @@ describe('group status card', () => {
           }}
         />
       )
-      expect(screen.getByText('Unknown')).toBeVisible()
+      expect(screen.getByText(health)).toBeVisible()
+      expect(
+        screen.queryByText('Group status message: stable')
+      ).not.toBeInTheDocument()
       expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
         `Recent requests (${statuses.length})${expected}`
       )
@@ -221,6 +232,7 @@ describe('group status card', () => {
     expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
       '1h—'
     )
+    expect(screen.getByText('No requests yet')).toBeVisible()
     expect(screen.getByText('No history data available')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: /Show details/ }))
     expect(screen.queryByRole('slider')).not.toBeInTheDocument()

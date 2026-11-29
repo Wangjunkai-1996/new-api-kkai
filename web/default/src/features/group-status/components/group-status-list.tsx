@@ -19,11 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useTranslation } from 'react-i18next'
 
-import type { GroupStatusEntry, GroupStatusWindow } from '../types'
+import type { GroupDirectoryRow } from '../directory'
+import type { GroupStatusWindow } from '../types'
 import { GroupStatusCard } from './group-status-card'
 
 export function GroupStatusList(props: {
-  groups: GroupStatusEntry[]
+  rows: readonly GroupDirectoryRow[]
   window: GroupStatusWindow
   expanded: string | null
   onExpand: (group: string | null) => void
@@ -32,14 +33,14 @@ export function GroupStatusList(props: {
   return (
     <>
       <div className='gs-grid'>
-        {props.groups.map((group) => (
+        {props.rows.map((row) => (
           <GroupStatusCard
-            key={group.group}
-            group={group}
+            key={row.group.group}
+            row={row}
             window={props.window}
-            expanded={props.expanded === group.group}
+            expanded={props.expanded === row.group.group}
             onExpandedChange={(open) =>
-              props.onExpand(open ? group.group : null)
+              props.onExpand(open ? row.group.group : null)
             }
           />
         ))}

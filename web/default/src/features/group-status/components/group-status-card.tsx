@@ -18,29 +18,22 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import type { TFunction } from 'i18next'
-import { ChevronDown, Info, Layers3 } from 'lucide-react'
+import { ChevronDown, Clock3, Info, Layers3 } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { resolveApiKeyGroupFamily } from '@/features/keys/lib/api-key-group-family'
 import { formatPercent, formatTimestampToDate } from '@/lib/format'
-import {
-  getUserGroupDescription,
-  getUserGroupDisplayName,
-} from '@/lib/group-display'
+import { getUserGroupDescription } from '@/lib/group-display'
 
-import { formatGroupDuration, formatGroupSuccessRate } from '../format'
+import type { GroupDirectoryRow } from '../directory'
+import { formatGroupDuration } from '../format'
 import { getGroupSignalEvents } from '../signal'
 import {
   getGroupStatusMessage,
-  getGroupStatusMeta,
+  GROUP_STATUS_META,
   GROUP_EXPERIENCE_META,
 } from '../status'
-import type {
-  GroupRecentEvent,
-  GroupStatusEntry,
-  GroupStatusWindow,
-} from '../types'
+import type { GroupRecentEvent, GroupStatusWindow } from '../types'
 import { GroupSignalBars } from './group-signal-bars'
 
 import './cards.css'
@@ -96,7 +89,7 @@ function Percentage(props: { value: string }) {
 }
 
 export function GroupStatusCard(props: {
-  group: GroupStatusEntry
+  row: GroupDirectoryRow
   window: GroupStatusWindow
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
@@ -105,18 +98,20 @@ export function GroupStatusCard(props: {
   const id = useId()
   const [showCacheHelp, setShowCacheHelp] = useState(false)
   const [requestKey, setRequestKey] = useState<string>()
-  const group = props.group
-  const displayName = getUserGroupDisplayName(group.group, group)
+  const { group, label: displayName, family, evidence } = props.row
   const description = getUserGroupDescription(group, displayName)
-  const family = resolveApiKeyGroupFamily({
-    value: group.group,
-    label: displayName,
-  })
-  const status = group.stale ? 'unknown' : group.confidence_status
-  const experience =
-    GROUP_EXPERIENCE_META[group.stale ? 'unknown' : group.experience_label]
+  const status = evidence.status
+  const statusLabel =
+    status === 'unknown'
+      ? t('No requests yet')
+      : t(GROUP_STATUS_META[status].labelKey)
+  const hasExperience = !group.stale && group.experience_label !== 'unknown'
+  const experience = GROUP_EXPERIENCE_META[group.experience_label]
   const ExperienceIcon = experience.icon
-  const messageKey = getGroupStatusMessage(group)
+  const messageKey =
+    evidence.source === 'window' && status === group.confidence_status
+      ? getGroupStatusMessage(group)
+      : ''
   const message = messageKey && t(messageKey)
   const rate = group.cache_stats?.request_hit_rate
   const hasCacheRate =
@@ -130,13 +125,15 @@ export function GroupStatusCard(props: {
     [group.recent_events, t]
   )
   const successful = requests.filter((item) => item.status === 'success').length
-  let successRate = formatGroupSuccessRate(group)
+  const successRate =
+    evidence.successRate == null ? '—' : formatPercent(evidence.successRate)
   let ratePeriod: string = props.window === 'now' ? '5m' : props.window
   let sampledAt: string | undefined
-  if (successRate === '-' && requests.length > 0) {
-    successRate = formatPercent((100 * successful) / requests.length)
-    ratePeriod = t('Recent requests ({{total}})', { total: requests.length })
-  } else if (group.stale && successRate !== '-') {
+  if (evidence.source === 'recent') {
+    ratePeriod = t('Recent requests ({{total}})', {
+      total: evidence.sampleCount,
+    })
+  } else if (evidence.source === 'last-sample') {
     ratePeriod = `${ratePeriod} · ${t('Last sample')}`
     if (group.sampled_at > 0) {
       sampledAt = formatTimestampToDate(group.sampled_at)
@@ -159,10 +156,10 @@ export function GroupStatusCard(props: {
       <div className='gs-card-main'>
         <header className='gs-card-header'>
           <span className='gs-avatar' aria-hidden='true'>
-            {family.kind === 'other' || family.kind === 'mixed' ? (
+            {family === 'Other' || family === 'Multiple providers' ? (
               <Layers3 size={15} />
             ) : (
-              (monograms[family.name] ?? family.name[0])
+              (monograms[family] ?? family[0])
             )}
           </span>
           <div className='min-w-0 flex-1'>
@@ -172,20 +169,24 @@ export function GroupStatusCard(props: {
             </p>
           </div>
           <span className='gs-status-pill' title={message || undefined}>
-            {t(getGroupStatusMeta(group).labelKey)}
+            {statusLabel}
           </span>
         </header>
 
         <dl className='gs-card-speed'>
           <div>
             <dt>
-              <span
-                role='img'
-                aria-label={t(experience.labelKey)}
-                title={t(experience.labelKey)}
-              >
-                <ExperienceIcon aria-hidden='true' size={12} />
-              </span>
+              {hasExperience ? (
+                <span
+                  role='img'
+                  aria-label={t(experience.labelKey)}
+                  title={t(experience.labelKey)}
+                >
+                  <ExperienceIcon aria-hidden='true' size={12} />
+                </span>
+              ) : (
+                <Clock3 aria-hidden='true' size={12} />
+              )}
               {t('TTFT')}
             </dt>
             <dd>

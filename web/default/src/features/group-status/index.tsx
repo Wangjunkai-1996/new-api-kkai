@@ -57,8 +57,8 @@ function GroupDirectory() {
   const searchRef = useRef<HTMLInputElement>(null)
   const query = useQuery(groupStatusQueryOptions(window))
   const directory = useMemo(
-    () => indexGroupDirectory(query.data?.groups ?? []),
-    [query.data?.groups]
+    () => indexGroupDirectory(query.data?.groups ?? [], window),
+    [query.data?.groups, window]
   )
   const matches = useMemo(
     () =>
@@ -70,7 +70,10 @@ function GroupDirectory() {
       ),
     [directory, filters]
   )
-  if (expanded !== null && !matches.some((group) => group.group === expanded)) {
+  if (
+    expanded !== null &&
+    !matches.some((row) => row.group.group === expanded)
+  ) {
     setExpanded(null)
   }
 
@@ -168,7 +171,7 @@ function GroupDirectory() {
           )}
           {matches.length > 0 && (
             <GroupStatusList
-              groups={matches}
+              rows={matches}
               window={window}
               expanded={expanded}
               onExpand={setExpanded}

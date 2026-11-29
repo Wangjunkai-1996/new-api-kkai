@@ -23,14 +23,26 @@ import {
 } from '@/features/keys/lib/api-key-group-family'
 import { getUserGroupDisplayName } from '@/lib/group-display'
 
-import { sortGroupStatuses } from './status'
+import { getGroupHealthEvidence } from './health-evidence'
+import { GROUP_STATUS_META } from './status'
 import type {
   GroupStatusCounts,
   GroupStatusEntry,
   GroupStatusFilter,
+  GroupStatusWindow,
 } from './types'
 
-export function indexGroupDirectory(groups: GroupStatusEntry[]) {
+const priorityFamilies = ['OpenAI', 'Claude', 'Gemini']
+const naturalNameOrder = new Intl.Collator(undefined, { numeric: true })
+
+export type GroupDirectoryRow = ReturnType<
+  typeof indexGroupDirectory
+>['rows'][number]
+
+export function indexGroupDirectory(
+  groups: GroupStatusEntry[],
+  window: GroupStatusWindow
+) {
   const counts: GroupStatusCounts = {
     all: groups.length,
     healthy: 0,
@@ -38,10 +50,15 @@ export function indexGroupDirectory(groups: GroupStatusEntry[]) {
     unknown: 0,
   }
   const families = new Set<string>()
-  const rows = sortGroupStatuses(groups).map((group) => {
+  const rows = groups.map((group) => {
     const label = getUserGroupDisplayName(group.group, group)
     const family = resolveApiKeyGroupFamily({ value: group.group, label }).name
-    const status = group.stale ? 'unknown' : group.confidence_status
+    const evidence = getGroupHealthEvidence(group, window)
+    const status = evidence.status
+    const familyIndex = priorityFamilies.indexOf(family)
+    const familyRank = familyIndex < 0 ? priorityFamilies.length : familyIndex
+    let tier = familyIndex < 0 ? 1 : 0
+    if (status === 'unavailable') tier = 2
     let bucket: 'healthy' | 'attention' | 'unknown' = 'healthy'
     if (status === 'unknown') bucket = 'unknown'
     if (status === 'unstable' || status === 'unavailable') bucket = 'attention'
@@ -50,8 +67,17 @@ export function indexGroupDirectory(groups: GroupStatusEntry[]) {
     const search = normalizeApiKeyGroupSearch(
       [label, group.group, group.desc].join(' ')
     )
-    return { group, family, status, bucket, search }
+    return { group, label, family, evidence, tier, familyRank, bucket, search }
   })
+  rows.sort(
+    (left, right) =>
+      left.tier - right.tier ||
+      GROUP_STATUS_META[right.evidence.status].rank -
+        GROUP_STATUS_META[left.evidence.status].rank ||
+      left.familyRank - right.familyRank ||
+      naturalNameOrder.compare(left.label, right.label) ||
+      left.group.group.localeCompare(right.group.group)
+  )
   return { counts, families: [...families].sort(), rows }
 }
 
@@ -62,12 +88,12 @@ export function filterGroupDirectory(
   family: string
 ) {
   const terms = normalizeApiKeyGroupSearch(query).split(' ').filter(Boolean)
-  return directory.rows
-    .filter(
-      (row) =>
-        (status === 'all' || status === row.status || status === row.bucket) &&
-        (family === 'all' || family === row.family) &&
-        terms.every((term) => row.search.includes(term))
-    )
-    .map((row) => row.group)
+  return directory.rows.filter(
+    (row) =>
+      (status === 'all' ||
+        status === row.evidence.status ||
+        status === row.bucket) &&
+      (family === 'all' || family === row.family) &&
+      terms.every((term) => row.search.includes(term))
+  )
 }

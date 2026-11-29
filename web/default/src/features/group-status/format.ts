@@ -21,7 +21,9 @@ import { formatNumber, formatPercent } from '@/lib/format'
 
 import type { GroupStatusEntry } from './types'
 
-export function formatGroupSuccessRate(group: GroupStatusEntry): string {
+export function getGroupWindowSuccessRate(
+  group: GroupStatusEntry
+): number | null {
   if (
     !Number.isFinite(group.request_count) ||
     group.request_count <= 0 ||
@@ -29,9 +31,13 @@ export function formatGroupSuccessRate(group: GroupStatusEntry): string {
     group.success_rate < 0 ||
     group.success_rate > 100
   ) {
-    return '-'
+    return null
   }
-  return formatPercent(group.success_rate)
+  return group.success_rate
+}
+
+export function formatGroupSuccessRate(group: GroupStatusEntry): string {
+  return formatPercent(getGroupWindowSuccessRate(group))
 }
 
 export function formatGroupDuration(value: number): string {

@@ -103,7 +103,7 @@ export function GroupStatusToolbar({ searchRef, ...props }: ToolbarProps) {
     ['all', t('Visible groups')],
     ['healthy', t('Operating normally')],
     ['attention', t('Needs attention')],
-    ['unknown', t('Unknown')],
+    ['unknown', t('No requests yet')],
   ] as const
   const searchLabel = t('Search group names, IDs or descriptions')
   const filtered =
@@ -249,7 +249,9 @@ export function GroupStatusToolbar({ searchRef, ...props }: ToolbarProps) {
                 <optgroup label={t('Detailed status')}>
                   {STATUSES.map((status) => (
                     <option key={status} value={status}>
-                      {t(GROUP_STATUS_META[status].labelKey)}
+                      {status === 'unknown'
+                        ? t('No requests yet')
+                        : t(GROUP_STATUS_META[status].labelKey)}
                     </option>
                   ))}
                 </optgroup>
