@@ -11,11 +11,6 @@
   --gs-fail: light-dark(#c95050, #ed6f6d);
   --gs-nosig: light-dark(#c8ccc9, #5c605d);
   --gs-mint: light-dark(#177348, #86e6b8);
-  --gs-hero-base: light-dark(#f3f3f0, #222222);
-  --gs-hero-light: light-dark(#f8f8f5, #30302f);
-  --gs-hero-text: var(--gs-ink);
-  --gs-hero-secondary: var(--gs-muted);
-  --gs-hero-divider: var(--gs-hair);
   container-type: inline-size;
   color-scheme: light;
   min-height: 0;
@@ -33,17 +28,16 @@
   outline-offset: 2px;
 }
 .gs-directory {
-  padding: 17px;
+  padding: clamp(16px, 1.6cqw, 28px);
 }
 .gs-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   align-items: stretch;
-  gap: 9px;
+  gap: 16px;
 }
 .gs-footer,
 .gs-legend,
-.gs-pages,
 .gs-legend span {
   display: flex;
   align-items: center;
@@ -78,24 +72,11 @@
   height: 3px;
   background: var(--gs-nosig);
 }
-.gs-pages button {
-  color: var(--gs-ink);
-  background: var(--gs-paper);
-  border-color: var(--gs-hair);
-}
 @container (max-width: 580px) {
   .gs-directory {
-    padding: 12px;
+    padding: 14px;
   }
-}
-@container (max-width: 479px) {
   .gs-grid {
-    gap: 8px;
-  }
-}
-@media (pointer: coarse) {
-  .gs-pages button {
-    min-width: 44px;
-    min-height: 44px;
+    gap: 12px;
   }
 }

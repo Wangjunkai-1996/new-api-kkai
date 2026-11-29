@@ -21,31 +21,13 @@ import { useTranslation } from 'react-i18next'
 
 import { formatTimestamp } from '@/lib/format'
 
-import indexCard from '../assets/index-card.webp'
-import type { GroupStatusCounts, GroupStatusResult } from '../types'
-
-import './header.css'
+import type { GroupStatusResult } from '../types'
 
 export function GroupStatusSummary(props: {
   result?: GroupStatusResult
-  counts: GroupStatusCounts
   isError: boolean
 }) {
   const { t } = useTranslation()
-  let tone = 'unknown'
-  let overall = t('Group health overview')
-  if (props.counts.attention > 0) {
-    tone = 'attention'
-    overall = t('Groups needing attention: {{total}}', {
-      total: props.counts.attention,
-    })
-  } else if (props.counts.healthy > 0) {
-    tone = 'healthy'
-    overall = t('Groups are healthy')
-  } else if (props.counts.unknown > 0) {
-    overall = t('Group status unknown')
-  }
-
   const result = props.result
   let source = t('Live sampling')
   if (!result) source = props.isError ? t('Loading failed') : t('Loading...')
@@ -57,36 +39,19 @@ export function GroupStatusSummary(props: {
 
   const updated = formatTimestamp(result?.generated_at ?? 0)
   return (
-    <header className='gs-hero' aria-label={t('Status summary')}>
-      <img
-        className='gs-hero-art'
-        src={indexCard}
-        width={926}
-        height={724}
-        alt=''
-      />
-      <div className='gs-hero-copy'>
-        <p className='gs-hero-kicker'>
-          <i aria-hidden='true' data-tone={tone} />
-          {t('Console')} <span aria-hidden='true'>/</span>{' '}
-          <span>{overall}</span>
-        </p>
-        <h1>{t('Group Status')}</h1>
-        <p className='gs-hero-snapshot'>
-          <strong title={result?.data_source}>{source}</strong>
-          {result && updated !== '-' && (
-            <>
-              <span aria-hidden='true'>·</span>
-              <time
-                dateTime={new Date(result.generated_at * 1000).toISOString()}
-                title={updated}
-              >
-                {t('Updated {{time}}', { time: updated.slice(-8) })}
-              </time>
-            </>
-          )}
-        </p>
-      </div>
-    </header>
+    <p className='gs-snapshot'>
+      <strong title={result?.data_source}>{source}</strong>
+      {result && updated !== '-' && (
+        <>
+          <span aria-hidden='true'>·</span>
+          <time
+            dateTime={new Date(result.generated_at * 1000).toISOString()}
+            title={updated}
+          >
+            {t('Updated {{time}}', { time: updated.slice(-8) })}
+          </time>
+        </>
+      )}
+    </p>
   )
 }

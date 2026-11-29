@@ -83,7 +83,16 @@ describe('group status card', () => {
   })
 
   test('preserves a zero multiplier and zero success rate with observed traffic', () => {
-    render(<CardFixture group={{ ...BASE_GROUP, ratio: 0, success_rate: 0 }} />)
+    render(
+      <CardFixture
+        group={{
+          ...BASE_GROUP,
+          ratio: 0,
+          success_rate: 0,
+          recent_events: [{ ts: 1, status: 'success' }],
+        }}
+      />
+    )
     expect(screen.getByText('0×')).toBeVisible()
     expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
       '1h0%'
@@ -139,7 +148,7 @@ describe('group status card', () => {
     expect(screen.queryByText('Data stale')).not.toBeInTheDocument()
     expect(screen.queryByText('300ms')).not.toBeInTheDocument()
     expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
-      '1h—'
+      '1h · Last sample100%'
     )
     expect(screen.getByText('Cache hit rate').closest('div')).toHaveTextContent(
       '24h92.84%'
@@ -174,6 +183,34 @@ describe('group status card', () => {
       expect.stringContaining('Success')
     )
   })
+
+  test.each([
+    { statuses: ['failure'], expected: '0%' },
+    { statuses: ['success'], expected: '100%' },
+    { statuses: ['failure', 'success', 'success'], expected: '66.67%' },
+  ] as const)(
+    'uses the available history when the window has no samples: $expected',
+    ({ statuses, expected }) => {
+      render(
+        <CardFixture
+          group={{
+            ...BASE_GROUP,
+            confidence_status: 'unknown',
+            request_count: 0,
+            success_rate: 0,
+            recent_events: statuses.map((status, index) => ({
+              ts: index + 1,
+              status,
+            })),
+          }}
+        />
+      )
+      expect(screen.getByText('Unknown')).toBeVisible()
+      expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
+        `Recent requests (${statuses.length})${expected}`
+      )
+    }
+  )
 
   test('shows no history and no fabricated zero success rate for an unsampled group', () => {
     render(

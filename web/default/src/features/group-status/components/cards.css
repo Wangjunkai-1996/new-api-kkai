@@ -12,8 +12,10 @@
   border-radius: 12px;
   background: var(--gs-paper);
   color: var(--gs-ink);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.45;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 308px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -42,7 +44,7 @@
 
 .gs-card-main {
   flex: 1;
-  padding: 12px 12px 10px;
+  padding: 17px 18px 14px;
 }
 .gs-card-header,
 .gs-status-pill,
@@ -54,21 +56,21 @@
   gap: 4px;
 }
 .gs-card-header {
-  min-height: 33px;
-  gap: 6px;
+  min-height: 40px;
+  gap: 9px;
 }
 .gs-avatar {
   display: grid;
   flex: none;
-  width: 27px;
-  height: 27px;
+  width: 34px;
+  height: 34px;
   place-items: center;
   border: 1px solid light-dark(#cfdfd1, #385044);
   border-radius: 6px;
   color: var(--gs-mint);
   background: light-dark(#e8efe9, #2c3631);
   font:
-    600 15px/1 Georgia,
+    600 18px/1 Georgia,
     serif;
 }
 
@@ -80,7 +82,7 @@
 
 .gs-card-header h3 {
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: 17px;
   line-height: 1.3;
   font-weight: 600;
 }
@@ -91,7 +93,8 @@
 .gs-status-pill {
   flex: none;
   border-radius: 99px;
-  padding: 2px 6px;
+  padding: 3px 8px;
+  font-size: 12px;
   background: var(--status-bg);
   color: var(--pill-ink);
   font-weight: 550;
@@ -108,7 +111,7 @@
 .gs-card-speed {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 11px 0 8px;
+  margin: 14px 0 10px;
   border: 1px solid var(--gs-hair);
   border-radius: 7px;
   background: light-dark(#fafaf9, #292929);
@@ -116,7 +119,7 @@
 
 .gs-card-speed > div {
   min-width: 0;
-  padding: 5px 8px;
+  padding: 7px 10px;
 }
 .gs-card-speed > div + div {
   border-inline-start: 1px solid var(--gs-hair);
@@ -128,12 +131,12 @@
 }
 .gs-card-speed dd {
   margin-top: 1px;
-  font-size: 15px;
+  font-size: 19px;
   line-height: 1.25;
   font-weight: 600;
 }
 .gs-card-rates {
-  margin: 8px 0 9px;
+  margin: 10px 0 12px;
 }
 .gs-card-rates > div,
 .gs-trace-heading,
@@ -153,12 +156,12 @@
 }
 .gs-period {
   font:
-    10px/1.15 ui-monospace,
+    11px/1.25 ui-monospace,
     monospace;
 }
 .gs-success-rate {
   color: var(--status-ink);
-  font-size: 27px;
+  font-size: 32px;
   font-weight: 620;
   line-height: 1;
   letter-spacing: -0.055em;
@@ -170,11 +173,11 @@
   letter-spacing: 0;
 }
 .gs-cache-rate {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
 }
 .gs-cache-rate small {
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .gs-cache-help {
@@ -205,17 +208,17 @@
 }
 
 .gs-trace-heading {
-  padding-top: 7px;
-  margin-bottom: 5px;
+  padding-top: 9px;
+  margin-bottom: 6px;
   border-top: 1px solid var(--gs-fine);
   color: var(--gs-muted);
 }
 .gs-trace-heading span:last-child {
-  font-size: 10px;
+  font-size: 12px;
   text-align: end;
 }
 .gs-trace {
-  height: 18px;
+  height: 22px;
   display: grid;
   grid-template-columns: repeat(60, minmax(0, 1fr));
   gap: 1px;
@@ -247,7 +250,7 @@
 }
 .gs-empty-trace {
   display: grid;
-  min-height: 18px;
+  min-height: 22px;
   place-items: center;
   background: var(--gs-wash);
   border-radius: 4px;
@@ -256,8 +259,8 @@
 
 .gs-card-footer {
   align-items: center;
-  padding-inline: 12px;
-  min-height: 27px;
+  padding-inline: 18px;
+  min-height: 36px;
   border-top: 1px solid var(--gs-fine);
   color: var(--gs-muted);
 }
@@ -269,7 +272,7 @@
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
-  min-height: 27px;
+  min-height: 36px;
   font-weight: 550;
   color: var(--gs-ink);
   cursor: pointer;
@@ -287,7 +290,7 @@
   transform: rotate(180deg);
 }
 .gs-request-details {
-  padding: 10px 12px;
+  padding: 12px 18px;
   border-top: 1px solid var(--gs-hair);
   overflow-wrap: anywhere;
 }
@@ -312,6 +315,6 @@
 }
 @media (pointer: coarse) {
   .gs-card-footer button {
-    min-height: 40px;
+    min-height: 44px;
   }
 }

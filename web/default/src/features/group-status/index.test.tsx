@@ -64,12 +64,12 @@ function snapshot(size: number): GroupStatusResult {
   }
 }
 
-test('filters a private snapshot locally, keeps full summary counts and clamps the last page after a refresh', async () => {
+test('shows every match in one list, preserves full summary counts and retains data on a failed refresh', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   const key = groupStatusQueryOptions('now').queryKey
-  const data = snapshot(13)
+  const data = snapshot(29)
   client.setQueryData(key, data)
   const request = vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
   const view = render(
@@ -77,10 +77,13 @@ test('filters a private snapshot locally, keeps full summary counts and clamps t
       <GroupStatusPage />
     </QueryClientProvider>
   )
-  const next = screen.getByRole('button', { name: 'Next page' })
-  expect(screen.getAllByRole('article')).toHaveLength(12)
-  fireEvent.click(next)
-  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(
+    screen.getByRole('heading', { level: 1, name: /My groups/ })
+  ).toBeInTheDocument()
+  expect(screen.getAllByRole('article')).toHaveLength(29)
+  expect(
+    screen.queryByRole('button', { name: 'Next page' })
+  ).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Needs attention/ }))
   fireEvent.change(
     screen.getByRole('combobox', { name: 'Filter by model family' }),
@@ -95,20 +98,17 @@ test('filters a private snapshot locally, keeps full summary counts and clamps t
   expect(screen.getAllByRole('article')).toHaveLength(1)
   expect(
     screen.getByRole('button', { name: /Visible groups/ })
-  ).toHaveTextContent('13')
+  ).toHaveTextContent('29')
   fireEvent.change(input, { target: { value: 'missing' } })
   expect(screen.getByText('No matching groups')).toBeVisible()
   fireEvent.click(screen.getAllByRole('button', { name: 'Reset filters' })[0])
   expect(input).toHaveFocus()
-  expect(screen.getAllByRole('article')).toHaveLength(12)
+  expect(screen.getAllByRole('article')).toHaveLength(29)
   expect(request).not.toHaveBeenCalled()
-  fireEvent.click(next)
   act(() => {
-    client.setQueryData(key, snapshot(12))
+    client.setQueryData(key, snapshot(20))
   })
-  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(12))
-  expect(next).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(20))
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   const alert = await screen.findByRole('alert')
   expect(
@@ -116,7 +116,7 @@ test('filters a private snapshot locally, keeps full summary counts and clamps t
       'Refresh failed. Showing the latest available data.'
     )
   ).toBeVisible()
-  expect(screen.getAllByRole('article')).toHaveLength(12)
+  expect(screen.getAllByRole('article')).toHaveLength(20)
   view.unmount()
   client.clear()
 })

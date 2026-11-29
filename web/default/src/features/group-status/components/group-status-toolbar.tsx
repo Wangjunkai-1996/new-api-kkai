@@ -29,10 +29,16 @@ import { GROUP_STATUS_META } from '../status'
 import type {
   GroupStatusCounts,
   GroupStatusFilter,
+  GroupStatusResult,
   GroupStatusWindow,
 } from '../types'
+import { GroupStatusSummary } from './group-status-summary'
+
+import './header.css'
 
 type ToolbarProps = {
+  result?: GroupStatusResult
+  isError: boolean
   window: GroupStatusWindow
   onWindowChange: (value: GroupStatusWindow) => void
   isFetching: boolean
@@ -108,9 +114,12 @@ export function GroupStatusToolbar({ searchRef, ...props }: ToolbarProps) {
   return (
     <>
       <div className='gs-directory-heading'>
-        <h2>
-          {t('My groups')} {props.showFilters && <span>{props.matched}</span>}
-        </h2>
+        <div className='gs-directory-title'>
+          <h1>
+            {t('My groups')} {props.showFilters && <span>{props.matched}</span>}
+          </h1>
+          <GroupStatusSummary result={props.result} isError={props.isError} />
+        </div>
         <div className='gs-window-actions'>
           <div
             className='gs-window-buttons'

@@ -30,12 +30,8 @@ import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { groupStatusQueryOptions } from './api'
-import {
-  GROUPS_PER_PAGE,
-  GroupStatusList,
-} from './components/group-status-list'
+import { GroupStatusList } from './components/group-status-list'
 import { GroupStatusSkeleton } from './components/group-status-skeleton'
-import { GroupStatusSummary } from './components/group-status-summary'
 import { GroupStatusToolbar } from './components/group-status-toolbar'
 import { filterGroupDirectory, indexGroupDirectory } from './directory'
 import type { GroupStatusFilter, GroupStatusWindow } from './types'
@@ -57,7 +53,6 @@ function GroupDirectory() {
     status: GroupStatusFilter
     family: string
   }>({ query: '', status: 'all', family: 'all' })
-  const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const query = useQuery(groupStatusQueryOptions(window))
@@ -75,20 +70,12 @@ function GroupDirectory() {
       ),
     [directory, filters]
   )
-  const currentPage = Math.min(
-    page,
-    Math.max(1, Math.ceil(matches.length / GROUPS_PER_PAGE))
-  )
-  const offset = (currentPage - 1) * GROUPS_PER_PAGE
-  const visible = matches.slice(offset, offset + GROUPS_PER_PAGE)
-  if (page !== currentPage) setPage(currentPage)
-  if (expanded !== null && !visible.some((group) => group.group === expanded)) {
+  if (expanded !== null && !matches.some((group) => group.group === expanded)) {
     setExpanded(null)
   }
 
   function changeFilters(update: Partial<typeof filters>) {
     setFilters({ ...filters, ...update })
-    setPage(1)
     setExpanded(null)
   }
   function resetFilters() {
@@ -102,17 +89,13 @@ function GroupDirectory() {
   return (
     <Main>
       <div className='gs-page'>
-        <GroupStatusSummary
-          counts={directory.counts}
-          result={query.data}
-          isError={query.isError}
-        />
         <section className='gs-directory'>
           <GroupStatusToolbar
             window={window}
+            result={query.data}
+            isError={query.isError}
             onWindowChange={(next) => {
               setWindow(next)
-              setPage(1)
               setExpanded(null)
             }}
             isFetching={query.isFetching}
@@ -183,18 +166,12 @@ function GroupDirectory() {
               bordered
             />
           )}
-          {visible.length > 0 && (
+          {matches.length > 0 && (
             <GroupStatusList
-              groups={visible}
+              groups={matches}
               window={window}
-              page={currentPage}
-              total={matches.length}
               expanded={expanded}
               onExpand={setExpanded}
-              onPage={(next) => {
-                setPage(next)
-                setExpanded(null)
-              }}
             />
           )}
         </section>

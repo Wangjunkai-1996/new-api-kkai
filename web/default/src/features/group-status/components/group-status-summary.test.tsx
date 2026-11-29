@@ -32,18 +32,6 @@ const result: GroupStatusResult = {
   redis_available: true,
   groups: [],
 }
-const counts = { all: 4, healthy: 2, attention: 1, unknown: 1 }
-
-test.each([
-  [counts, 'Groups needing attention: 1'],
-  [{ ...counts, healthy: 3, attention: 0 }, 'Groups are healthy'],
-  [{ all: 4, healthy: 0, attention: 0, unknown: 4 }, 'Group status unknown'],
-  [{ all: 0, healthy: 0, attention: 0, unknown: 0 }, 'Group health overview'],
-])('summarizes visible groups from the current window', (counts, label) => {
-  render(<GroupStatusSummary result={result} counts={counts} isError={false} />)
-  expect(screen.getByText(label)).toBeInTheDocument()
-})
-
 test.each([
   ['none', false, 'Awaiting traffic'],
   ['local', false, 'Fallback mode · local sampling'],
@@ -56,7 +44,6 @@ test.each([
     render(
       <GroupStatusSummary
         result={{ ...result, data_source: source, redis_available: available }}
-        counts={counts}
         isError
       />
     )
@@ -66,12 +53,7 @@ test.each([
 )
 
 test('shows the first load failure without a synthetic update time', () => {
-  render(
-    <GroupStatusSummary
-      counts={{ all: 0, healthy: 0, attention: 0, unknown: 0 }}
-      isError
-    />
-  )
+  render(<GroupStatusSummary isError />)
   expect(screen.getByText('Loading failed')).toBeInTheDocument()
   expect(screen.queryByText(/^Updated /)).not.toBeInTheDocument()
 })

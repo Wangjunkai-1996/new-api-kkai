@@ -17,27 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-
-import { Button } from '@/components/ui/button'
 
 import type { GroupStatusEntry, GroupStatusWindow } from '../types'
 import { GroupStatusCard } from './group-status-card'
 
-export const GROUPS_PER_PAGE = 12
-
 export function GroupStatusList(props: {
   groups: GroupStatusEntry[]
   window: GroupStatusWindow
-  page: number
-  total: number
   expanded: string | null
   onExpand: (group: string | null) => void
-  onPage: (page: number) => void
 }) {
   const { t } = useTranslation()
-  const offset = (props.page - 1) * GROUPS_PER_PAGE
   return (
     <>
       <div className='gs-grid'>
@@ -71,33 +62,6 @@ export function GroupStatusList(props: {
             <i className='gs-empty-mark' />
             {t('No records')}
           </span>
-        </div>
-        <div className='gs-pages'>
-          <span aria-live='polite'>
-            {t('{{start}}–{{end}} of {{total}}', {
-              start: offset + 1,
-              end: offset + props.groups.length,
-              total: props.total,
-            })}
-          </span>
-          <Button
-            variant='outline'
-            size='icon-xs'
-            aria-label={t('Previous page')}
-            disabled={props.page === 1}
-            onClick={() => props.onPage(props.page - 1)}
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            variant='outline'
-            size='icon-xs'
-            aria-label={t('Next page')}
-            disabled={offset + props.groups.length >= props.total}
-            onClick={() => props.onPage(props.page + 1)}
-          >
-            <ChevronRight />
-          </Button>
         </div>
       </footer>
     </>

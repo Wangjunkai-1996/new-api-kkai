@@ -130,6 +130,18 @@ export function GroupStatusCard(props: {
     [group.recent_events, t]
   )
   const successful = requests.filter((item) => item.status === 'success').length
+  let successRate = formatGroupSuccessRate(group)
+  let ratePeriod: string = props.window === 'now' ? '5m' : props.window
+  let sampledAt: string | undefined
+  if (successRate === '-' && requests.length > 0) {
+    successRate = formatPercent((100 * successful) / requests.length)
+    ratePeriod = t('Recent requests ({{total}})', { total: requests.length })
+  } else if (group.stale && successRate !== '-') {
+    ratePeriod = `${ratePeriod} · ${t('Last sample')}`
+    if (group.sampled_at > 0) {
+      sampledAt = formatTimestampToDate(group.sampled_at)
+    }
+  }
   const summary = t(
     '{{successful}} successful and {{failed}} failed requests',
     { successful, failed: requests.length - successful }
@@ -192,12 +204,12 @@ export function GroupStatusCard(props: {
           <div>
             <dt>
               {t('Success rate')}{' '}
-              <span className='gs-period'>
-                {props.window === 'now' ? '5m' : props.window}
+              <span className='gs-period' title={sampledAt}>
+                {ratePeriod}
               </span>
             </dt>
             <dd className='gs-success-rate'>
-              <Percentage value={formatGroupSuccessRate(group)} />
+              <Percentage value={successRate} />
             </dd>
           </div>
           <div>
