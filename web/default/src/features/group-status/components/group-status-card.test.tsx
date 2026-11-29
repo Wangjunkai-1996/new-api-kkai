@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, test } from 'vitest'
 
 import type { GroupStatusEntry } from '../types'
@@ -43,10 +44,22 @@ const BASE_GROUP: GroupStatusEntry = {
   recent_events: [],
 }
 
+function CardFixture(props: { group: GroupStatusEntry }) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <GroupStatusCard
+      group={props.group}
+      window='1h'
+      expanded={expanded}
+      onExpandedChange={setExpanded}
+    />
+  )
+}
+
 describe('group status card', () => {
-  test('renders the configured display name and keeps the description', () => {
+  test('shows the configured name, full description and canonical key in details', () => {
     render(
-      <GroupStatusCard
+      <CardFixture
         group={{
           ...BASE_GROUP,
           display_name: 'Customer plan',
@@ -54,42 +67,27 @@ describe('group status card', () => {
         }}
       />
     )
-
-    expect(screen.getByText('Customer plan')).toBeInTheDocument()
-    expect(screen.getByText('Low-cost model pool')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Customer plan' })).toBeVisible()
+    expect(screen.getByText('Low-cost model pool')).toBeVisible()
     expect(screen.queryByText('test-group')).not.toBeInTheDocument()
     expect(screen.queryByText('Multiplier')).not.toBeInTheDocument()
+    const details = screen.getByRole('button', {
+      name: 'Show details for Customer plan',
+    })
+    details.focus()
+    fireEvent.click(details)
+    expect(screen.getByText('test-group')).toBeVisible()
+    fireEvent.click(details)
+    expect(screen.queryByText('test-group')).not.toBeInTheDocument()
+    expect(details).toHaveFocus()
   })
 
-  test('preserves a configured zero multiplier', () => {
-    render(<GroupStatusCard group={{ ...BASE_GROUP, ratio: 0 }} />)
-
-    expect(screen.getByText('x0')).toBeInTheDocument()
-  })
-
-  test('shows the group multiplier and recent cache hit rate when available', () => {
-    render(
-      <GroupStatusCard
-        group={{
-          ...BASE_GROUP,
-          ratio: 0.75,
-          cache_stats: {
-            status: 'ok',
-            sample_count: 128,
-            request_hit_rate: 92.84,
-          },
-        }}
-      />
+  test('preserves a zero multiplier and zero success rate with observed traffic', () => {
+    render(<CardFixture group={{ ...BASE_GROUP, ratio: 0, success_rate: 0 }} />)
+    expect(screen.getByText('0×')).toBeVisible()
+    expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
+      '1h0%'
     )
-
-    expect(screen.getByText('Multiplier')).toBeInTheDocument()
-    expect(screen.getByText('x0.75')).toBeInTheDocument()
-    expect(screen.getByText('Request cache hit rate (24h)')).toHaveAttribute(
-      'title',
-      'A request counts as a hit when more than 30% of its input tokens come from cache. Counts successful text requests with reported usage that meet the model’s minimum input length for caching, if known. Non-streaming requests must also have cached input.'
-    )
-    expect(screen.getByText('92.84%')).toBeInTheDocument()
-    expect(screen.queryByText('Samples: 128')).not.toBeInTheDocument()
   })
 
   test.each([
@@ -97,43 +95,97 @@ describe('group status card', () => {
     { status: 'unavailable' as const, request_hit_rate: 87 },
     { status: 'ok' as const, request_hit_rate: 0 },
     { status: 'ok' as const, request_hit_rate: null },
-  ])('hides cache hit rate without a positive valid sample: %o', (cache) => {
+    undefined,
+  ])('keeps the 24-hour cache row and explains missing data: %o', (cache) => {
     render(
-      <GroupStatusCard
+      <CardFixture
         group={{
           ...BASE_GROUP,
-          cache_stats: { sample_count: 0, ...cache },
+          cache_stats: cache && { sample_count: 0, ...cache },
         }}
       />
     )
-
-    expect(screen.queryByText('Request cache hit rate (24h)')).not.toBeInTheDocument()
+    expect(screen.getByText('Cache hit rate').closest('div')).toHaveTextContent(
+      '24h—'
+    )
+    const help = screen.getByRole('button', {
+      name: 'About the 24-hour request cache hit rate',
+    })
+    fireEvent.click(help)
+    expect(help).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.getByText(
+        /No cache hit rate is available for this period.+more than 30%/
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /Show details/ })
+    ).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('keeps stale health neutral while retaining valid 24-hour cache stats', () => {
-    render(
-      <GroupStatusCard
+  test('keeps independent cache and individual request history when health is stale', () => {
+    const group: GroupStatusEntry = {
+      ...BASE_GROUP,
+      stale: true,
+      display_message: 'Data stale',
+      cache_stats: { status: 'ok', sample_count: 10, request_hit_rate: 92.84 },
+      recent_events: [
+        { ts: 60, status: 'success', latency_ms: 3000 },
+        { ts: 59, status: 'failure', latency_ms: 450 },
+      ],
+    }
+    const view = render(<CardFixture group={group} />)
+    expect(screen.getByText('Unknown')).toBeVisible()
+    expect(screen.queryByText('Data stale')).not.toBeInTheDocument()
+    expect(screen.queryByText('300ms')).not.toBeInTheDocument()
+    expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
+      '1h—'
+    )
+    expect(screen.getByText('Cache hit rate').closest('div')).toHaveTextContent(
+      '24h92.84%'
+    )
+
+    const failed = screen.getByTitle(/Failure · TTFT: — · Response Time: 450ms/)
+    fireEvent.click(failed)
+    const slider = screen.getByRole('slider', {
+      name: 'Inspect individual requests',
+    })
+    expect(slider).toHaveAttribute('aria-valuetext', failed.title)
+    expect(screen.getByText('1 successful and 1 failed requests')).toBeVisible()
+    fireEvent.change(slider, { target: { value: '1' } })
+    expect(slider).toHaveAttribute(
+      'aria-valuetext',
+      expect.stringContaining('Success · TTFT: — · Response Time: 3s')
+    )
+    view.rerender(
+      <CardFixture
         group={{
-          ...BASE_GROUP,
-          stale: true,
-          display_message: 'Data stale',
-          cache_stats: {
-            status: 'ok',
-            sample_count: 10,
-            request_hit_rate: 90,
-          },
+          ...group,
+          recent_events: [
+            { ts: 61, status: 'failure' },
+            ...(group.recent_events ?? []),
+          ],
         }}
       />
     )
+    expect(slider).toHaveValue('1')
+    expect(slider).toHaveAttribute(
+      'aria-valuetext',
+      expect.stringContaining('Success')
+    )
+  })
 
-    expect(screen.getByText('Unknown')).toBeInTheDocument()
-    expect(screen.queryByText('Stale')).not.toBeInTheDocument()
-    expect(screen.queryByText('Data stale')).not.toBeInTheDocument()
-    expect(screen.queryByText('100%')).not.toBeInTheDocument()
-    expect(screen.queryByText('300ms')).not.toBeInTheDocument()
-    expect(screen.getByText('Request cache hit rate (24h)')).toBeInTheDocument()
-    expect(screen.getByText('90%')).toBeInTheDocument()
-    expect(screen.getByText('Last 60 requests')).toBeInTheDocument()
-    expect(screen.queryByText(/ago$/)).not.toBeInTheDocument()
+  test('shows no history and no fabricated zero success rate for an unsampled group', () => {
+    render(
+      <CardFixture
+        group={{ ...BASE_GROUP, request_count: 0, recent_events: null }}
+      />
+    )
+    expect(screen.getByText('Success rate').closest('div')).toHaveTextContent(
+      '1h—'
+    )
+    expect(screen.getByText('No history data available')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /Show details/ }))
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument()
   })
 })

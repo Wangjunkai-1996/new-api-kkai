@@ -19,82 +19,45 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useTranslation } from 'react-i18next'
 
-import { formatTimestampToDate } from '@/lib/format'
-import { cn } from '@/lib/utils'
-
-import { formatGroupDuration } from '../format'
-import { getGroupSignalEvents, GROUP_SIGNAL_COUNT } from '../signal'
+import { GROUP_SIGNAL_COUNT } from '../signal'
 import type { GroupRecentEvent } from '../types'
 
-const SIGNAL_PLACEHOLDER_KEYS = Array.from(
-  { length: GROUP_SIGNAL_COUNT },
-  (_, index) => `signal-placeholder-${index}`
-)
+const slots = Array.from({ length: GROUP_SIGNAL_COUNT }, (_, slot) => slot)
 
-export function GroupSignalBars(props: { events: GroupRecentEvent[] | null }) {
+export function GroupSignalBars(props: {
+  requests: { key: string; label: string; status: GroupRecentEvent['status'] }[]
+  summary: string
+  onSelect: (key: string) => void
+}) {
   const { t } = useTranslation()
-  const events = getGroupSignalEvents(props.events)
-
-  if (events.length === 0) {
-    return (
-      <div
-        className='bg-muted/10 text-muted-foreground flex h-10 items-center justify-center rounded-md border border-dashed px-2 text-xs'
-        role='img'
-        aria-label={t('No history data available')}
-      >
-        {t('No history data available')}
-      </div>
-    )
-  }
-
-  const successful = events.filter((event) => event.status === 'success').length
-  const occurrences = new Map<string, number>()
-  const keyedEvents = events.map((event) => {
-    const baseKey = `${event.ts}-${event.status}-${event.ttft_ms ?? 0}-${event.latency_ms ?? 0}`
-    const occurrence = (occurrences.get(baseKey) ?? 0) + 1
-    occurrences.set(baseKey, occurrence)
-    return { event, key: `${baseKey}-${occurrence}` }
-  })
-
   return (
-    <div
-      className='grid h-10 grid-cols-[repeat(60,minmax(0,1fr))] items-end gap-[2px]'
-      role='img'
-      aria-label={t(
-        '{{successful}} successful and {{failed}} failed requests',
-        {
-          successful,
-          failed: events.length - successful,
-        }
+    <>
+      <div className='gs-trace-heading'>
+        <span>{t('Last 60 requests')}</span>
+        <span>{t('Older → newer')}</span>
+      </div>
+      {props.requests.length ? (
+        <div className='gs-trace' role='img' aria-label={props.summary}>
+          {slots.map((slot) => {
+            const request =
+              props.requests[slot - GROUP_SIGNAL_COUNT + props.requests.length]
+            if (!request) return <i key={slot} aria-hidden='true' />
+            // The detail slider is the single keyboard entry for the same events.
+            return (
+              <button
+                type='button'
+                key={slot}
+                tabIndex={-1}
+                title={request.label}
+                data-result={request.status}
+                onClick={() => props.onSelect(request.key)}
+              />
+            )
+          })}
+        </div>
+      ) : (
+        <p className='gs-empty-trace'>{t('No history data available')}</p>
       )}
-    >
-      {SIGNAL_PLACEHOLDER_KEYS.slice(0, GROUP_SIGNAL_COUNT - events.length).map(
-        (key) => (
-          <span
-            key={key}
-            className='bg-muted-foreground/15 h-1.5 rounded-[2px]'
-            aria-hidden='true'
-          />
-        )
-      )}
-      {keyedEvents.map((item) => (
-        <span
-          key={item.key}
-          className={cn(
-            'rounded-[2px]',
-            item.event.status === 'success'
-              ? 'h-8 bg-success/80'
-              : 'h-5 bg-destructive'
-          )}
-          title={[
-            formatTimestampToDate(item.event.ts),
-            t(item.event.status === 'success' ? 'Success' : 'Failure'),
-            `${t('TTFT')}: ${formatGroupDuration(item.event.ttft_ms ?? 0)}`,
-            `${t('Latency')}: ${formatGroupDuration(item.event.latency_ms ?? 0)}`,
-          ].join(' · ')}
-          aria-hidden='true'
-        />
-      ))}
-    </div>
+    </>
   )
 }

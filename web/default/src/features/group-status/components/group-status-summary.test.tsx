@@ -17,69 +17,61 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 
-import type { GroupStatusEntry, GroupStatusResult } from '../types'
+import type { GroupStatusResult } from '../types'
 import { GroupStatusSummary } from './group-status-summary'
 
-const BASE_GROUP: GroupStatusEntry = {
-  group: 'test-group',
-  desc: '',
-  status: 'operational',
-  confidence: 'high',
-  message: '',
-  confidence_status: 'stable',
-  experience_label: 'normal',
-  display_message: '',
-  request_count: 20,
-  success_rate: 100,
-  avg_latency_ms: 800,
-  avg_ttft_ms: 300,
-  updated_at: 0,
-  sampled_at: 0,
-  stale: false,
-  data_source: 'redis',
-  recent_events: [],
+const result: GroupStatusResult = {
+  generated_at: 1747000000,
+  window: 'now',
+  window_minutes: 5,
+  window_hours: 0,
+  data_source: 'redis+local',
+  redis_available: true,
+  groups: [],
 }
+const counts = { all: 4, healthy: 2, attention: 1, unknown: 1 }
 
 test.each([
-  {
-    name: 'all groups have expired data',
-    groups: [
-      { ...BASE_GROUP, stale: true, confidence_status: 'unavailable' as const },
-    ],
-    expected: 'Unknown',
-  },
-  {
-    name: 'a current healthy group remains',
-    groups: [
-      { ...BASE_GROUP, stale: true, confidence_status: 'unavailable' as const },
-      BASE_GROUP,
-    ],
-    expected: 'Healthy',
-  },
-  {
-    name: 'a current unhealthy group remains',
-    groups: [
-      { ...BASE_GROUP, stale: true },
-      { ...BASE_GROUP, confidence_status: 'unstable' as const },
-    ],
-    expected: 'Attention',
-  },
-])('summarizes $name as $expected', ({ groups, expected }) => {
-  const result: GroupStatusResult = {
-    generated_at: 0,
-    window: 'now',
-    window_minutes: 0,
-    window_hours: 0,
-    data_source: 'redis',
-    redis_available: true,
-    groups,
+  [counts, 'Groups needing attention: 1'],
+  [{ ...counts, healthy: 3, attention: 0 }, 'Groups are healthy'],
+  [{ all: 4, healthy: 0, attention: 0, unknown: 4 }, 'Group status unknown'],
+  [{ all: 0, healthy: 0, attention: 0, unknown: 0 }, 'Group health overview'],
+])('summarizes visible groups from the current window', (counts, label) => {
+  render(<GroupStatusSummary result={result} counts={counts} isError={false} />)
+  expect(screen.getByText(label)).toBeInTheDocument()
+})
+
+test.each([
+  ['none', false, 'Awaiting traffic'],
+  ['local', false, 'Fallback mode · local sampling'],
+  ['database+local', false, 'Fallback mode · local sampling'],
+  ['database+redis+local', true, 'Database + live sampling'],
+  ['redis+local', true, 'Live sampling'],
+])(
+  'reflects the source and its precedence for %s',
+  (source, available, label) => {
+    render(
+      <GroupStatusSummary
+        result={{ ...result, data_source: source, redis_available: available }}
+        counts={counts}
+        isError
+      />
+    )
+    expect(screen.getByText(label)).toHaveAttribute('title', source)
+    expect(screen.getByText(/^Updated /)).toBeInTheDocument()
   }
+)
 
-  render(<GroupStatusSummary groups={groups} result={result} />)
-
-  const summary = screen.getByRole('region', { name: 'Status summary' })
-  expect(within(summary).getByText(expected)).toBeInTheDocument()
+test('shows the first load failure without a synthetic update time', () => {
+  render(
+    <GroupStatusSummary
+      counts={{ all: 0, healthy: 0, attention: 0, unknown: 0 }}
+      isError
+    />
+  )
+  expect(screen.getByText('Loading failed')).toBeInTheDocument()
+  expect(screen.queryByText(/^Updated /)).not.toBeInTheDocument()
 })

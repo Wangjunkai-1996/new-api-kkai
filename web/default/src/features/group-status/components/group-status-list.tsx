@@ -17,15 +17,89 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import type { GroupStatusEntry } from '../types'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
+import { Button } from '@/components/ui/button'
+
+import type { GroupStatusEntry, GroupStatusWindow } from '../types'
 import { GroupStatusCard } from './group-status-card'
 
-export function GroupStatusList(props: { groups: GroupStatusEntry[] }) {
+export const GROUPS_PER_PAGE = 12
+
+export function GroupStatusList(props: {
+  groups: GroupStatusEntry[]
+  window: GroupStatusWindow
+  page: number
+  total: number
+  expanded: string | null
+  onExpand: (group: string | null) => void
+  onPage: (page: number) => void
+}) {
+  const { t } = useTranslation()
+  const offset = (props.page - 1) * GROUPS_PER_PAGE
   return (
-    <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-3'>
-      {props.groups.map((group) => (
-        <GroupStatusCard key={group.group} group={group} />
-      ))}
-    </div>
+    <>
+      <div className='gs-grid'>
+        {props.groups.map((group) => (
+          <GroupStatusCard
+            key={group.group}
+            group={group}
+            window={props.window}
+            expanded={props.expanded === group.group}
+            onExpandedChange={(open) =>
+              props.onExpand(open ? group.group : null)
+            }
+          />
+        ))}
+      </div>
+      <footer className='gs-footer'>
+        <div
+          className='gs-legend'
+          role='group'
+          aria-label={t('Request history legend')}
+        >
+          <span>
+            <i className='gs-success-mark' />
+            {t('Success')}
+          </span>
+          <span>
+            <i className='gs-failure-mark' />
+            {t('Failed')}
+          </span>
+          <span>
+            <i className='gs-empty-mark' />
+            {t('No records')}
+          </span>
+        </div>
+        <div className='gs-pages'>
+          <span aria-live='polite'>
+            {t('{{start}}–{{end}} of {{total}}', {
+              start: offset + 1,
+              end: offset + props.groups.length,
+              total: props.total,
+            })}
+          </span>
+          <Button
+            variant='outline'
+            size='icon-xs'
+            aria-label={t('Previous page')}
+            disabled={props.page === 1}
+            onClick={() => props.onPage(props.page - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            variant='outline'
+            size='icon-xs'
+            aria-label={t('Next page')}
+            disabled={offset + props.groups.length >= props.total}
+            onClick={() => props.onPage(props.page + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      </footer>
+    </>
   )
 }

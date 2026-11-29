@@ -89,3 +89,13 @@ export type GroupStatusResponse = {
   message?: string
   data?: GroupStatusResult
 }
+
+export type GroupStatusFilter =
+  | GroupConfidenceStatus
+  | 'all'
+  | 'healthy'
+  | 'attention'
+export type GroupStatusCounts = Record<
+  'all' | 'healthy' | 'attention' | 'unknown',
+  number
+>

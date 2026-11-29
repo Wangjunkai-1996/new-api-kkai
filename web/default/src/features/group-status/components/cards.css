@@ -1,0 +1,317 @@
+.gs-card {
+  --status-ink: var(--gs-mint);
+  --status-bg: light-dark(#e5f3e9, #2c3631);
+  --status-border: light-dark(#d7dfda, #33423a);
+  --status-dot: var(--gs-signal);
+  --pill-ink: var(--status-ink);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--status-border);
+  border-radius: 12px;
+  background: var(--gs-paper);
+  color: var(--gs-ink);
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.gs-card[data-status='unstable'] {
+  --status-ink: light-dark(#a46622, #eab57c);
+  --status-bg: light-dark(#fdf0d9, #3d3120);
+  --pill-ink: light-dark(#855317, #f1c17c);
+  --status-border: light-dark(#e6d7bf, #504537);
+  --status-dot: currentColor;
+}
+
+.gs-card[data-status='unavailable'] {
+  --status-ink: var(--gs-fail);
+  --status-bg: light-dark(#fbeae7, #452c2b);
+  --pill-ink: light-dark(#a0423b, #f3b0a8);
+  --status-border: light-dark(#e6cac6, #523d3c);
+  --status-dot: currentColor;
+}
+
+.gs-card[data-status='unknown'] {
+  --status-ink: var(--gs-muted);
+  --status-bg: var(--gs-wash);
+  --status-border: var(--gs-hair);
+  --status-dot: currentColor;
+}
+
+.gs-card-main {
+  flex: 1;
+  padding: 12px 12px 10px;
+}
+.gs-card-header,
+.gs-status-pill,
+.gs-card-speed dt,
+.gs-card-rates dt,
+.gs-card-footer button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gs-card-header {
+  min-height: 33px;
+  gap: 6px;
+}
+.gs-avatar {
+  display: grid;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid light-dark(#cfdfd1, #385044);
+  border-radius: 6px;
+  color: var(--gs-mint);
+  background: light-dark(#e8efe9, #2c3631);
+  font:
+    600 15px/1 Georgia,
+    serif;
+}
+
+.gs-card:is([data-status='unavailable'], [data-status='unknown']) .gs-avatar {
+  border-color: var(--gs-hair);
+  color: var(--status-ink);
+  background: var(--gs-wash);
+}
+
+.gs-card-header h3 {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.gs-card-header p {
+  margin-top: 2px;
+  color: var(--gs-muted);
+}
+.gs-status-pill {
+  flex: none;
+  border-radius: 99px;
+  padding: 2px 6px;
+  background: var(--status-bg);
+  color: var(--pill-ink);
+  font-weight: 550;
+}
+
+.gs-status-pill::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--status-dot);
+  border-radius: 50%;
+}
+.gs-card-speed {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 11px 0 8px;
+  border: 1px solid var(--gs-hair);
+  border-radius: 7px;
+  background: light-dark(#fafaf9, #292929);
+}
+
+.gs-card-speed > div {
+  min-width: 0;
+  padding: 5px 8px;
+}
+.gs-card-speed > div + div {
+  border-inline-start: 1px solid var(--gs-hair);
+}
+.gs-card-speed dt,
+.gs-card-rates dt {
+  color: var(--gs-muted);
+  overflow-wrap: anywhere;
+}
+.gs-card-speed dd {
+  margin-top: 1px;
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.gs-card-rates {
+  margin: 8px 0 9px;
+}
+.gs-card-rates > div,
+.gs-trace-heading,
+.gs-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.gs-card-rates > div + div {
+  margin-top: 4px;
+}
+.gs-card-rates dt {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.gs-period {
+  font:
+    10px/1.15 ui-monospace,
+    monospace;
+}
+.gs-success-rate {
+  color: var(--status-ink);
+  font-size: 27px;
+  font-weight: 620;
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+.gs-success-rate small {
+  margin-inline-start: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.gs-cache-rate {
+  font-size: 13px;
+  font-weight: 600;
+}
+.gs-cache-rate small {
+  font-size: 10px;
+}
+
+.gs-cache-help {
+  position: relative;
+  padding: 2px;
+  color: var(--gs-muted);
+  cursor: pointer;
+}
+.gs-cache-help::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.gs-card :is(input, button):focus-visible {
+  outline: 2px solid var(--gs-accent);
+  outline-offset: 2px;
+}
+
+.gs-cache-note,
+.gs-request-details {
+  background: var(--gs-wash);
+  color: var(--gs-muted);
+}
+.gs-cache-note {
+  margin-bottom: 9px;
+  padding: 8px;
+  border-radius: 6px;
+}
+
+.gs-trace-heading {
+  padding-top: 7px;
+  margin-bottom: 5px;
+  border-top: 1px solid var(--gs-fine);
+  color: var(--gs-muted);
+}
+.gs-trace-heading span:last-child {
+  font-size: 10px;
+  text-align: end;
+}
+.gs-trace {
+  height: 18px;
+  display: grid;
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  gap: 1px;
+  align-items: end;
+}
+.gs-trace i,
+.gs-trace button::after {
+  border-radius: 1px;
+}
+.gs-trace i {
+  height: 22%;
+  background: var(--gs-nosig);
+}
+.gs-trace button {
+  display: flex;
+  height: 100%;
+  align-items: end;
+  cursor: pointer;
+}
+.gs-trace button::after {
+  content: '';
+  width: 100%;
+  height: 100%;
+  background: var(--gs-signal);
+}
+.gs-trace button[data-result='failure']::after {
+  height: 60%;
+  background: var(--gs-fail);
+}
+.gs-empty-trace {
+  display: grid;
+  min-height: 18px;
+  place-items: center;
+  background: var(--gs-wash);
+  border-radius: 4px;
+  color: var(--gs-muted);
+}
+
+.gs-card-footer {
+  align-items: center;
+  padding-inline: 12px;
+  min-height: 27px;
+  border-top: 1px solid var(--gs-fine);
+  color: var(--gs-muted);
+}
+.gs-card-footer > span {
+  overflow-wrap: anywhere;
+}
+.gs-card-footer button {
+  flex: none;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-height: 27px;
+  font-weight: 550;
+  color: var(--gs-ink);
+  cursor: pointer;
+}
+.gs-ratio {
+  color: var(--gs-muted);
+  font-weight: 400;
+}
+.gs-ratio b {
+  color: var(--gs-ink);
+  font-size: 12px;
+  font-weight: 550;
+}
+.gs-card-footer button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.gs-request-details {
+  padding: 10px 12px;
+  border-top: 1px solid var(--gs-hair);
+  overflow-wrap: anywhere;
+}
+.gs-request-details code {
+  color: var(--gs-ink);
+}
+.gs-inspector {
+  margin-top: 8px;
+  border-top: 1px solid var(--gs-hair);
+  padding-top: 7px;
+}
+.gs-inspector input {
+  display: block;
+  width: 100%;
+  margin-block: 5px;
+  accent-color: var(--gs-accent);
+}
+.gs-inspector output {
+  display: block;
+  color: var(--gs-ink);
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  .gs-card-footer button {
+    min-height: 40px;
+  }
+}

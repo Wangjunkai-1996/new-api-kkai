@@ -18,144 +18,187 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, RefreshCw, Signal } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { AlertTriangle, RefreshCw, SearchX, Signal } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
-import { SectionPageLayout } from '@/components/layout'
+import { Main } from '@/components/layout/components/main'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ButtonGroup } from '@/components/ui/button-group'
-import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { groupStatusQueryOptions } from './api'
-import { GroupStatusList } from './components/group-status-list'
+import {
+  GROUPS_PER_PAGE,
+  GroupStatusList,
+} from './components/group-status-list'
 import { GroupStatusSkeleton } from './components/group-status-skeleton'
 import { GroupStatusSummary } from './components/group-status-summary'
-import { sortGroupStatuses } from './status'
-import type {
-  GroupStatusEntry,
-  GroupStatusResult,
-  GroupStatusWindow,
-} from './types'
+import { GroupStatusToolbar } from './components/group-status-toolbar'
+import { filterGroupDirectory, indexGroupDirectory } from './directory'
+import type { GroupStatusFilter, GroupStatusWindow } from './types'
 
-const WINDOW_OPTIONS: { value: GroupStatusWindow; labelKey: string }[] = [
-  { value: 'now', labelKey: 'Now' },
-  { value: '15m', labelKey: '15m' },
-  { value: '1h', labelKey: '1h' },
-  { value: '6h', labelKey: '6h' },
-  { value: '24h', labelKey: '24h' },
-]
+import './page.css'
 
 export function GroupStatusPage() {
+  const identity = useAuthStore(({ auth }) =>
+    [auth.user?.id, auth.session?.sid].join('/')
+  )
+  return <GroupDirectory key={identity} />
+}
+
+function GroupDirectory() {
   const { t } = useTranslation()
   const [window, setWindow] = useState<GroupStatusWindow>('now')
+  const [filters, setFilters] = useState<{
+    query: string
+    status: GroupStatusFilter
+    family: string
+  }>({ query: '', status: 'all', family: 'all' })
+  const [page, setPage] = useState(1)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const query = useQuery(groupStatusQueryOptions(window))
-  const groups = useMemo(
-    () => sortGroupStatuses(query.data?.groups ?? []),
+  const directory = useMemo(
+    () => indexGroupDirectory(query.data?.groups ?? []),
     [query.data?.groups]
   )
+  const matches = useMemo(
+    () =>
+      filterGroupDirectory(
+        directory,
+        filters.query,
+        filters.status,
+        filters.family
+      ),
+    [directory, filters]
+  )
+  const currentPage = Math.min(
+    page,
+    Math.max(1, Math.ceil(matches.length / GROUPS_PER_PAGE))
+  )
+  const offset = (currentPage - 1) * GROUPS_PER_PAGE
+  const visible = matches.slice(offset, offset + GROUPS_PER_PAGE)
+  if (page !== currentPage) setPage(currentPage)
+  if (expanded !== null && !visible.some((group) => group.group === expanded)) {
+    setExpanded(null)
+  }
+
+  function changeFilters(update: Partial<typeof filters>) {
+    setFilters({ ...filters, ...update })
+    setPage(1)
+    setExpanded(null)
+  }
+  function resetFilters() {
+    changeFilters({ query: '', status: 'all', family: 'all' })
+    searchRef.current?.focus()
+  }
+  function refresh() {
+    void query.refetch()
+  }
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Group Status')}</SectionPageLayout.Title>
-      <SectionPageLayout.Actions>
-        <ButtonGroup aria-label={t('Status window')}>
-          {WINDOW_OPTIONS.map((option) => (
-            <Button
-              key={option.value}
-              type='button'
-              size='sm'
-              variant={window === option.value ? 'default' : 'outline'}
-              aria-pressed={window === option.value}
-              onClick={() => setWindow(option.value)}
-            >
-              {t(option.labelKey)}
-            </Button>
-          ))}
-        </ButtonGroup>
-        <Button
-          type='button'
-          size='icon-sm'
-          variant='outline'
-          disabled={query.isFetching}
-          aria-label={t('Refresh')}
-          title={t('Refresh')}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCw className={cn(query.isFetching && 'animate-spin')} />
-        </Button>
-      </SectionPageLayout.Actions>
-      <SectionPageLayout.Content>
-        <div className='space-y-4'>
+    <Main>
+      <div className='gs-page'>
+        <GroupStatusSummary
+          counts={directory.counts}
+          result={query.data}
+          isError={query.isError}
+        />
+        <section className='gs-directory'>
+          <GroupStatusToolbar
+            window={window}
+            onWindowChange={(next) => {
+              setWindow(next)
+              setPage(1)
+              setExpanded(null)
+            }}
+            isFetching={query.isFetching}
+            onRefresh={refresh}
+            counts={directory.counts}
+            matched={matches.length}
+            showFilters={directory.counts.all > 0}
+            query={filters.query}
+            onQueryChange={(value) => changeFilters({ query: value })}
+            status={filters.status}
+            onStatusChange={(value) => changeFilters({ status: value })}
+            family={filters.family}
+            families={directory.families}
+            onFamilyChange={(value) => changeFilters({ family: value })}
+            onReset={resetFilters}
+            searchRef={searchRef}
+          />
           {query.isError && query.data && (
-            <Alert variant='destructive'>
+            <Alert variant='destructive' className='mb-3'>
               <AlertTriangle aria-hidden='true' />
               <AlertDescription>
                 {t('Refresh failed. Showing the latest available data.')}
               </AlertDescription>
               <AlertAction>
                 <Button
-                  type='button'
                   variant='ghost'
                   size='icon-xs'
                   aria-label={t('Retry')}
-                  title={t('Retry')}
-                  onClick={() => void query.refetch()}
+                  disabled={query.isFetching}
+                  onClick={refresh}
                 >
                   <RefreshCw />
                 </Button>
               </AlertAction>
             </Alert>
           )}
-          <GroupStatusContent
-            isLoading={query.isLoading && !query.data}
-            error={query.error}
-            result={query.data}
-            groups={groups}
-            onRetry={() => void query.refetch()}
-          />
-        </div>
-      </SectionPageLayout.Content>
-    </SectionPageLayout>
-  )
-}
-
-function GroupStatusContent(props: {
-  isLoading: boolean
-  error: Error | null
-  result?: GroupStatusResult
-  groups: GroupStatusEntry[]
-  onRetry: () => void
-}) {
-  const { t } = useTranslation()
-
-  if (props.isLoading) return <GroupStatusSkeleton />
-  if (props.error && !props.result) {
-    return (
-      <ErrorState
-        title={t('Failed to load group status')}
-        description={props.error.message}
-        onRetry={props.onRetry}
-      />
-    )
-  }
-  if (!props.result || props.groups.length === 0) {
-    return (
-      <EmptyState
-        icon={Signal}
-        title={t('No groups available')}
-        description={t('No usable groups are currently assigned.')}
-        bordered
-      />
-    )
-  }
-  return (
-    <>
-      <GroupStatusSummary groups={props.groups} result={props.result} />
-      <GroupStatusList groups={props.groups} />
-    </>
+          {query.isPending && (
+            <div role='status'>
+              <span className='sr-only'>{t('Loading group status…')}</span>
+              <GroupStatusSkeleton />
+            </div>
+          )}
+          {query.isError && !query.data && (
+            <ErrorState
+              title={t('Failed to load group status')}
+              description={query.error.message}
+              onRetry={refresh}
+            />
+          )}
+          {query.data && directory.counts.all === 0 && (
+            <EmptyState
+              icon={Signal}
+              title={t('No groups available')}
+              description={t('No usable groups are currently assigned.')}
+              bordered
+            />
+          )}
+          {directory.counts.all > 0 && matches.length === 0 && (
+            <EmptyState
+              icon={SearchX}
+              title={t('No matching groups')}
+              description={t('Try changing your search or filters.')}
+              action={
+                <Button variant='outline' onClick={resetFilters}>
+                  {t('Reset filters')}
+                </Button>
+              }
+              bordered
+            />
+          )}
+          {visible.length > 0 && (
+            <GroupStatusList
+              groups={visible}
+              window={window}
+              page={currentPage}
+              total={matches.length}
+              expanded={expanded}
+              onExpand={setExpanded}
+              onPage={(next) => {
+                setPage(next)
+                setExpanded(null)
+              }}
+            />
+          )}
+        </section>
+      </div>
+    </Main>
   )
 }

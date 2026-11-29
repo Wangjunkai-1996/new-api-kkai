@@ -1,0 +1,101 @@
+.gs-page {
+  --gs-canvas: light-dark(#f5f5f4, #1e1e1e);
+  --gs-paper: light-dark(#fff, #282828);
+  --gs-ink: light-dark(#252525, #f3f3f3);
+  --gs-muted: light-dark(#5d605e, #b7b7b7);
+  --gs-fine: light-dark(#e7e7e5, #393939);
+  --gs-hair: light-dark(#d9dad8, #3e3e3e);
+  --gs-wash: light-dark(#f1f2f0, #2d2d2d);
+  --gs-accent: light-dark(#2768a3, #87b4ea);
+  --gs-signal: light-dark(#39875e, #4b9b71);
+  --gs-fail: light-dark(#c95050, #ed6f6d);
+  --gs-nosig: light-dark(#c8ccc9, #5c605d);
+  --gs-mint: light-dark(#177348, #86e6b8);
+  --gs-hero-base: light-dark(#f3f3f0, #222222);
+  --gs-hero-light: light-dark(#f8f8f5, #30302f);
+  --gs-hero-text: var(--gs-ink);
+  --gs-hero-secondary: var(--gs-muted);
+  --gs-hero-divider: var(--gs-hair);
+  container-type: inline-size;
+  color-scheme: light;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--gs-canvas);
+  color: var(--gs-ink);
+  font-variant-numeric: tabular-nums;
+}
+.dark .gs-page {
+  color-scheme: dark;
+}
+.gs-page :is(button, select, input):focus-visible {
+  outline: 2px solid var(--gs-accent);
+  outline-offset: 2px;
+}
+.gs-directory {
+  padding: 17px;
+}
+.gs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  align-items: stretch;
+  gap: 9px;
+}
+.gs-footer,
+.gs-legend,
+.gs-pages,
+.gs-legend span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gs-footer {
+  justify-content: space-between;
+  padding: 12px 2px 0;
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-legend span {
+  gap: 4px;
+}
+.gs-legend i {
+  display: inline-block;
+  border-radius: 1px;
+}
+.gs-success-mark {
+  width: 3px;
+  height: 11px;
+  background: var(--gs-signal);
+}
+.gs-failure-mark {
+  width: 3px;
+  height: 7px;
+  background: var(--gs-fail);
+}
+.gs-empty-mark {
+  width: 5px;
+  height: 3px;
+  background: var(--gs-nosig);
+}
+.gs-pages button {
+  color: var(--gs-ink);
+  background: var(--gs-paper);
+  border-color: var(--gs-hair);
+}
+@container (max-width: 580px) {
+  .gs-directory {
+    padding: 12px;
+  }
+}
+@container (max-width: 479px) {
+  .gs-grid {
+    gap: 8px;
+  }
+}
+@media (pointer: coarse) {
+  .gs-pages button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
