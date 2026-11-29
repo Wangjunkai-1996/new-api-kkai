@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1"><title>分组状态 · 炭黑定稿</title><style>body{margin:0}button,input,select{font:inherit}</style></head><body>
+<main id="group-status-preview" data-theme="dark" lang="zh-CN" aria-label="分组状态设计预览">
+  <div class="ks-preview-tools" role="group" aria-label="设计稿主题"><label class="demo-scenario">场景 <select id="ks-scenario" aria-label="预览场景"><option value="ready">正常</option><option value="loading">首屏加载</option><option value="error">首屏失败</option><option value="refresh-error">刷新失败</option><option value="fallback">降级</option><option value="empty">未分配</option></select></label><span>外观</span><button type="button" data-look="dark" aria-pressed="true">深色</button><button type="button" data-look="light" aria-pressed="false">浅色</button></div>
+  <header class="ks-hero">
+    <div class="ks-image-wrap" aria-hidden="true"><img alt="" src="assets/index-card.webp"></div>
+    <div class="ks-hero-copy">
+      <div class="ks-kicker"><span class="ks-lamp" id="ks-lamp"></span>控制台<span class="ks-slash">/</span><span id="ks-overall">分组运行概览</span></div>
+      <h1>分组状态</h1>
+      <p class="ks-snapshot"><span id="ks-source">实时采样</span><span class="ks-sep" id="ks-separator">·</span><span id="ks-updated">更新于 <time id="ks-time">—</time></span><span class="ks-demo">示例数据</span></p>
+
+    </div>
+
+  </header>
+  <section class="ks-directory" aria-label="分组卡片">
+    <div class="ks-dir-head">
+      <h2>我的分组 <span id="ks-count">24</span></h2>
+      <div class="ks-dir-actions"><div class="ks-presets" role="group" aria-label="统计窗口"><button type="button" data-window="now" aria-pressed="true">当前</button><button type="button" data-window="15m" aria-pressed="false">15 分钟</button><button type="button" data-window="1h" aria-pressed="false">1 小时</button><button type="button" data-window="6h" aria-pressed="false">6 小时</button><button type="button" data-window="24h" aria-pressed="false">24 小时</button></div><label class="ks-window ks-select"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3 lucide-clock-3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6h4"></path></svg>
+        <select id="ks-window" aria-label="统计窗口">
+          <option value="now">实时 · 近 5 分钟</option><option value="15m">近 15 分钟</option><option value="1h">近 1 小时</option><option value="6h">近 6 小时</option><option value="24h">近 24 小时</option>
+        </select><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+      </label><button class="ks-refresh" id="ks-refresh" type="button" aria-label="刷新分组状态" title="刷新分组状态"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button></div>
+    </div>
+      <div class="ks-stats" aria-label="按分组状态快速筛选">
+        <button type="button" data-status="all"><b>24</b><span>可见分组</span></button>
+        <button type="button" data-status="healthy"><b>19</b><span><i class="ks-dot ok"></i>运行正常</span></button>
+        <button type="button" data-status="attention"><b>3</b><span><i class="ks-dot warn"></i>需关注</span></button>
+        <button type="button" data-status="unknown"><b>2</b><span><i class="ks-dot off"></i>未知</span></button>
+      </div>
+    <div id="ks-warning" role="alert" hidden><span>刷新失败，当前显示上次成功获取的分组状态。</span><button type="button" data-action="retry">重试</button></div>
+    <div id="ks-page-state" role="status" hidden>
+      <strong id="ks-state-title"></strong><span id="ks-state-note"></span><button type="button" data-action="retry" id="ks-page-retry" hidden>重新加载</button>
+      <div id="ks-skeleton" aria-hidden="true" hidden><i></i><i></i><i></i></div>
+    </div>
+    <div class="ks-toolbar" id="ks-toolbar">
+      <div class="ks-search"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg><input id="ks-query" type="text" placeholder="搜索分组名称、标识或描述" aria-label="搜索分组名称、标识或描述" autocomplete="off"><kbd id="ks-shortcut">/</kbd><button id="ks-clear" type="button" aria-label="清空搜索词" hidden>×</button></div>
+      <label class="ks-select"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-filter" aria-hidden="true"><path d="M2 5h20"></path><path d="M6 12h12"></path><path d="M9 19h6"></path></svg><select id="ks-status" aria-label="状态筛选">
+        <option value="all">全部状态</option><optgroup label="状态概览"><option value="healthy">运行正常</option><option value="attention">需关注</option></optgroup><optgroup label="具体状态"><option value="excellent">优秀</option><option value="smooth">顺畅</option><option value="stable">稳定</option><option value="unstable">不稳定</option><option value="unavailable">不可用</option><option value="unknown">未知</option></optgroup>
+      </select><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></label>
+      <label class="ks-select"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layers2 lucide-layers-2" aria-hidden="true"><path d="M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z"></path><path d="m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845"></path></svg><select id="ks-family" aria-label="模型系列筛选"></select><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></label>
+    </div>
+    <div id="ks-match" hidden><span id="ks-match-label" aria-live="polite"></span><button type="button" class="ks-reset" data-action="reset">重置条件</button></div>
+    <div class="ks-list" id="ks-list">
+      <div id="ks-rows"></div>
+      <div id="ks-empty" hidden><span class="ks-empty-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search-x" aria-hidden="true"><path d="m13.5 8.5-5 5"></path><path d="m8.5 8.5 5 5"></path><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></span><strong>没有匹配的分组</strong><span>试试其他关键词，或重置筛选条件。</span><button type="button" class="ks-reset" data-action="reset">重置条件</button></div>
+      <div class="ks-foot">
+        <div class="ks-legend" aria-label="请求记录图例"><span><i class="yes"></i>成功</span><span><i class="no"></i>失败</span><span><i class="none"></i>无记录</span></div>
+        <div class="ks-pages"><span id="ks-range" aria-live="polite"></span><button type="button" id="ks-prev" aria-label="上一页">‹</button><button type="button" id="ks-next" aria-label="下一页">›</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+<style>
+#group-status-preview{
+  color-scheme:light dark;--paper:light-dark(#fff,#171f20);--canvas:light-dark(#f6f8f7,#111819);--ink:light-dark(#182624,#e5eeea);--muted:light-dark(#5b6b65,#afc0b8);--hair:light-dark(#dce4df,#33423e);--fine:light-dark(#e9eeeb,#2b3835);--wash:light-dark(#f2f6f3,#1e2c28);--accent:light-dark(#0d6553,#83ddbe);--signal:light-dark(#429c81,#65bc9d);--fail:light-dark(#cf665b,#e78d83);--nosig:light-dark(#d9e1dc,#44534d);
+  container-type:inline-size;isolation:isolate;background:var(--canvas);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.45;letter-spacing:0;-webkit-font-smoothing:antialiased;border-radius:18px;overflow:clip;font-variant-numeric:tabular-nums
+}
+#group-status-preview *,#group-status-preview *:before,#group-status-preview *:after{box-sizing:border-box}
+#group-status-preview [hidden]{display:none!important}
+#group-status-preview :is(h1,h2,p,figure){margin:0}
+#group-status-preview :is(button,select,input){font:inherit;color:inherit;line-height:inherit;margin:0}
+#group-status-preview button,#group-status-preview select{cursor:pointer}
+#group-status-preview button:focus-visible,#group-status-preview select:focus-visible,#group-status-preview input:focus-visible{outline:2px solid #249e81;outline-offset:2px}
+#group-status-preview .ks-hero{position:relative;display:flex;align-items:center;justify-content:space-between;isolation:isolate;overflow:hidden;padding:26px 36px 23px;background:radial-gradient(ellipse at 89% 38%,#205445 0%,transparent 55%),linear-gradient(110deg,#102e2a,#11392f 69%,#123a31);color:#effcf5}
+.ks-hero:before{position:absolute;content:"";inset:0;z-index:-1;opacity:.33;background-image:radial-gradient(#79a999 0.7px,transparent .9px);background-size:9px 9px;mask-image:linear-gradient(90deg,transparent 18%,#000 85%)}
+.ks-hero-copy{position:relative;z-index:1;min-width:0}
+.ks-kicker,.ks-snapshot,.ks-stats,.ks-stats button span,.ks-art figcaption,.ks-dir-head,.ks-select,.ks-search,.ks-toolbar,#ks-match,.ks-foot,.ks-legend,.ks-legend span,.ks-pages,.ks-name,.ks-pill,.ks-detail-meta{display:flex;align-items:center}
+.ks-kicker{gap:10px;font-size:11px;font-weight:550;color:#b6cec3;letter-spacing:.08em}
+.ks-lamp{width:7px;height:7px;background:#9ce8bd;border-radius:50%;box-shadow:0 0 0 4px #99edc216}
+.ks-slash{opacity:.5}
+#group-status-preview h1{font-size:clamp(29px,4.4cqw,42px);font-weight:650;letter-spacing:-.06em;line-height:1.22;margin:13px 0 6px}
+.ks-snapshot{gap:8px;color:#bdd3c6;font-size:12px;flex-wrap:wrap}.ks-sep{opacity:.65}.ks-snapshot time,.ks-code,.ks-number,.ks-trace-value,.ks-pages{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+.ks-demo{font-size:10px;border:1px solid #b4dcc640;border-radius:4px;padding:0 5px;color:#d1e6d9}
+.ks-stats{margin-top:24px;align-items:stretch}
+#group-status-preview .ks-stats button{display:flex;flex-direction:column;gap:4px;align-items:flex-start;padding:0 22px;background:none;border:0;border-left:1px solid #c3e3d32e;text-align:left;border-radius:0;color:#f3fbf4}
+#group-status-preview .ks-stats button:first-child{border:0;padding-left:0}
+.ks-stats button b{font-family:Inter,"Helvetica Neue",Arial,sans-serif;font-weight:510;font-size:29px;line-height:1;letter-spacing:-.055em}
+.ks-stats button span{font-size:11px;gap:6px;color:#ccded2;white-space:nowrap}
+.ks-stats button:hover span,.ks-stats button[aria-pressed=true]:not(:first-child) span{text-decoration:underline;text-underline-offset:4px}
+.ks-dot{display:inline-block;width:6px;height:6px;border-radius:50%}.ks-dot.ok{background:#88d4ad}.ks-dot.warn{background:#efbb6a}.ks-dot.off{background:#9faea9}
+.ks-art{align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center;width:37%;max-width:335px;position:relative;padding:0 1.5%}
+#ks-map{display:block;width:100%;height:153px;overflow:visible;filter:drop-shadow(0 8px 10px #09251e66)}
+.ks-art figcaption{justify-content:center;gap:7px;font-size:10px;color:#c0d7c9;letter-spacing:.055em;margin-top:0}
+.ks-art figcaption i{width:8px;height:8px;transform:rotate(-30deg) skewX(30deg) scaleY(.7);border:1px solid currentColor}
+.ks-directory{padding:25px 28px 24px}
+.ks-dir-head{justify-content:space-between;gap:12px;margin:0 1px 15px}
+.ks-dir-actions{display:flex;gap:5px;align-items:center}
+#group-status-preview .ks-refresh{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--hair);border-radius:8px;color:var(--muted);background:var(--paper)}
+.ks-refresh svg{width:15px;height:15px}.ks-refresh[disabled]{opacity:.5}.ks-refresh[aria-busy=true] svg{transform:rotate(150deg);transition:transform .38s}
+#ks-lamp[data-tone=attention]{background:#efbb6a;box-shadow:0 0 0 4px #efbb6a16}#ks-lamp[data-tone=unknown]{background:#a0b3ab;box-shadow:none}
+#ks-warning{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid light-dark(#efd3a8,#746246);background:light-dark(#fff7e9,#382f21);color:light-dark(#7d511c,#f2ca8c);font-size:12px;border-radius:9px;padding:9px 12px;margin-bottom:12px}
+#ks-warning button,#ks-page-retry{color:inherit;font-weight:600;background:transparent;border:0;padding:5px 8px}
+#ks-page-state{display:grid;justify-items:center;gap:5px;align-content:center;text-align:center;min-height:210px;padding:24px 12px;border:1px dashed var(--hair);border-radius:12px;background:var(--paper);color:var(--muted);font-size:13px}
+#ks-state-title{color:var(--ink);font-weight:600;font-size:16px}
+#ks-page-retry{border:1px solid var(--hair);border-radius:7px;margin-top:7px;color:var(--accent)}
+#ks-skeleton{display:flex;gap:8px;width:min(85%,420px);margin-top:8px}#ks-skeleton i{height:35px;flex:1;border-radius:8px;background:var(--wash)}
+@media(pointer:coarse){#group-status-preview :is(.ks-refresh,#ks-page-retry,#ks-warning button){min-width:44px;min-height:44px}}
+@media(prefers-reduced-motion:reduce){.ks-refresh[aria-busy=true] svg{transition:none}}
+#group-status-preview h2{font-size:21px;line-height:1.25;letter-spacing:-.045em;font-weight:650;display:flex;align-items:center;gap:9px}
+#ks-count{font-size:12px;letter-spacing:0;padding:2px 7px;border:1px solid var(--hair);border-radius:6px;background:var(--paper);font-weight:550;color:var(--muted)}
+.ks-toolbar{gap:8px;flex-wrap:wrap;margin-bottom:15px}
+.ks-search,.ks-select{min-height:38px;background:var(--paper);border:1px solid var(--hair);border-radius:8px;box-shadow:0 1px 2px #19332706;color:var(--muted)}
+.ks-search{flex:1;min-width:170px;position:relative;gap:9px;padding:0 10px 0 12px}
+.ks-search:focus-within,.ks-select:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 15%,transparent)}
+.ks-search input{min-width:0;width:100%;align-self:stretch;background:none;border:0;color:var(--ink);font-size:13px!important;padding:8px 0}
+.ks-search input:focus-visible,.ks-select select:focus-visible{outline:0!important}
+.ks-search input::placeholder{color:var(--muted);opacity:1}
+.ks-search kbd{font:12px monospace;color:var(--muted);border:1px solid var(--hair);border-radius:4px;padding:0 5px;background:var(--canvas)}
+.ks-select{position:relative;gap:7px;padding:0 11px;flex-shrink:0}
+.ks-select select{appearance:none;position:relative;z-index:1;border:0;background:none;padding:8px 30px 8px 32px;margin:0 -11px!important;max-width:none;font-size:13px!important;outline:none}
+.ks-select option,.ks-select optgroup{background:var(--paper);color:var(--ink)}
+.ks-select>svg:first-child{position:absolute;left:11px;pointer-events:none}.ks-select>svg:last-child{position:absolute;right:9px;width:13px;pointer-events:none}
+.ks-select:has(select[data-active=true]){color:var(--accent);border-color:color-mix(in srgb,var(--accent) 42%,var(--hair));background:var(--wash)}
+#group-status-preview .ks-window{border:0;background:none;box-shadow:none;padding-right:8px}
+.ks-window select{font-size:12px!important}.ks-toolbar svg,.ks-select svg,.ks-search svg{width:16px;height:16px;flex-shrink:0;stroke-width:1.75}
+#ks-match{justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin:-3px 1px 10px}
+#group-status-preview .ks-reset{border:0;background:none;color:var(--accent);font-size:12px;font-weight:550;padding:4px 2px}
+#ks-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px;align-items:start}
+.ks-record{border:1px solid var(--hair);border-radius:14px;background:radial-gradient(ellipse at 105% -10%,var(--corner,transparent) 0,transparent 56%),var(--paper);box-shadow:0 2px 5px #17332906;overflow:hidden}
+.ks-record[data-tone=unstable]{--corner:light-dark(#fff4df,#302b20)}.ks-record[data-tone=unavailable]{--corner:light-dark(#fff0ed,#302424)}
+.ks-record:has(button:hover),.ks-record:focus-within{border-color:color-mix(in srgb,var(--accent) 46%,var(--hair))}
+.ks-card-main{padding:17px 16px 13px}
+.ks-card-head,.ks-metrics,.ks-trace-label,.ks-card-foot,.ks-disclose{display:flex;align-items:center}
+.ks-card-head,.ks-trace-label,.ks-card-foot{justify-content:space-between;gap:7px}
+.ks-metrics{margin:18px 0 12px;align-items:stretch;gap:0}
+.ks-metric{display:flex;flex:1;flex-direction:column;justify-content:flex-start;gap:4px;min-width:0}
+.ks-metric+.ks-metric{padding-left:12px;border-left:1px solid var(--fine)}
+.ks-metric>span,.ks-trace-label{color:var(--muted);font-size:11px}
+.ks-metric>span{display:flex;align-items:center;gap:3px;min-height:17px;flex-wrap:wrap}
+.ks-metric b{font-family:Inter,"Helvetica Neue",Arial,sans-serif;font-weight:550;letter-spacing:-.055em;font-size:28px;line-height:1.06;white-space:nowrap}
+.ks-metric b small{font-size:.46em;margin-left:3px;font-weight:500;color:var(--muted);letter-spacing:0}
+.ks-metric.primary b{font-size:31px;letter-spacing:-.06em;line-height:1}
+.ks-metric.cache b{color:var(--accent)}
+.ks-period{font:10px/1.15 "SFMono-Regular",Consolas,monospace;color:var(--muted);font-style:normal;letter-spacing:0}
+.ks-speed{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px;padding:7px 0;margin-bottom:8px;border-top:1px solid var(--fine);border-bottom:1px solid var(--fine);font-size:11px;color:var(--muted)}
+.ks-speed>span{display:inline-flex;align-items:center;gap:3px}.ks-speed b{font-weight:550;color:var(--ink);font-size:12px}.ks-speed small{font-weight:400;font-size:10px;margin-left:1px}
+.ks-exp{font:13px/1 Arial;color:var(--accent)}
+.ks-card-sub{font-size:11px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#group-status-preview .ks-cache-help{padding:0 2px;border:0;background:transparent;color:var(--muted);font:12px/1 Arial}
+.ks-info-text{margin:0 0 9px!important;padding:8px;border-radius:6px;font-size:11px;color:var(--muted);background:var(--wash)}
+.ks-status-note{color:var(--muted);font-size:10.5px;min-width:0}.ks-card-foot .ks-disclose{flex-shrink:0}.ks-card-foot .ks-disclose .ks-ratio{color:var(--muted);font-weight:400}
+.ks-empty-trace{color:var(--muted);font-size:11px;display:grid;place-items:center;background:var(--wash);border-radius:4px;height:17px}
+.ks-inspect{display:block;margin-top:8px;padding-top:7px;border-top:1px solid var(--hair)}
+.ks-inspect input{display:block;width:100%;accent-color:var(--accent);margin:5px 0!important}
+.ks-inspect output{display:block;line-height:1.5;color:var(--ink)}
+.ks-trace-label{margin-bottom:5px}.ks-trace-label span:last-child{font-size:10px;letter-spacing:.025em}
+.ks-card-foot{border-top:1px solid var(--fine);min-height:34px;background:color-mix(in srgb,var(--wash) 46%,transparent);padding:0 16px;font-size:11px;color:var(--muted)}
+.ks-card-foot span b{font-family:Inter,Arial,sans-serif;letter-spacing:0;font-weight:550;color:var(--ink);font-size:12px}
+#group-status-preview .ks-disclose{min-height:32px;border:0;gap:7px;background:transparent;color:var(--accent);font-size:11px;font-weight:550;padding:0 3px}
+#group-status-preview #ks-clear{width:24px;border:0;background:none;color:var(--muted);font-size:19px;padding:0;flex-shrink:0}
+.ks-name{gap:10px;min-width:0}.ks-avatar{flex-shrink:0;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;font:600 18px/1 Georgia,serif;letter-spacing:-.08em;background:var(--avbg);color:var(--avfg);box-shadow:inset 0 0 0 1px #536b6414}
+.ks-id{display:flex;flex-direction:column;min-width:0;gap:2px}.ks-id strong{font-size:15px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}.ks-code{font-size:10.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.ks-pill{width:max-content;gap:5px;padding:3px 8px;font-size:11px;border-radius:99px;font-weight:550;color:var(--tag-ink);background:var(--tag-bg);white-space:nowrap}
+.ks-pill i{height:6px;width:6px;background:currentColor;border-radius:100%}
+.ks-pill.healthy{--tag-ink:light-dark(#216c51,#8fdeb8);--tag-bg:light-dark(#e8f4ed,#233d32)}
+.ks-pill.unstable{--tag-ink:light-dark(#855317,#f1c17c);--tag-bg:light-dark(#fdf0d9,#3d3120)}
+.ks-pill.unavailable{--tag-ink:light-dark(#a0423b,#f3b0a8);--tag-bg:light-dark(#fbeae7,#452c2b)}
+.ks-pill.unknown{--tag-ink:var(--muted);--tag-bg:var(--wash)}
+.ks-trace{height:17px;display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:1px;align-items:end;min-width:0}.ks-trace i,.ks-legend i{border-radius:1px}
+.ks-trace .yes,.ks-legend .yes{height:100%;background:var(--signal)}.ks-trace .no,.ks-legend .no{height:60%;background:var(--fail)}.ks-trace .none,.ks-legend .none{height:22%;background:var(--nosig)}
+.ks-chevron{display:inline-block;width:6px;height:6px;border-right:1.3px solid currentColor;border-bottom:1.3px solid currentColor;transform:rotate(45deg);margin-top:-3px}
+[aria-expanded=true] .ks-chevron{transform:rotate(225deg);margin-top:3px}
+.ks-details{padding:12px 18px 14px;background:var(--wash);border-top:1px solid var(--fine);color:var(--muted);font-size:12px}
+.ks-details p{color:var(--ink);font-weight:500}.ks-detail-meta{gap:8px 20px;flex-wrap:wrap;margin-top:7px}.ks-detail-meta b{font-weight:550;color:var(--ink);margin-left:4px}
+.ks-foot{justify-content:space-between;gap:12px;padding:12px 2px 0;color:var(--muted);font-size:11px}
+.ks-legend,.ks-pages{gap:8px}.ks-legend span{gap:4px}.ks-legend i.yes{width:3px;height:11px}.ks-legend i.no{width:3px;height:7px}.ks-legend i.none{width:5px;height:3px}.ks-pages>span{margin-right:4px}
+#group-status-preview .ks-pages button{display:grid;place-content:center;width:27px;height:26px;border:1px solid var(--hair);border-radius:5px;background:var(--paper);font:18px Arial;color:var(--ink)}
+#group-status-preview .ks-pages button:disabled{opacity:.34;cursor:default}
+#ks-empty{display:grid;justify-items:center;gap:6px;padding:36px 12px 30px;color:var(--muted);text-align:center;font-size:12px}
+#ks-empty strong{color:var(--ink);font-size:15px}.ks-empty-icon{color:var(--accent);margin:2px 0}
+@container(max-width:900px){.ks-directory{padding:22px 20px 19px}}
+@container(max-width:660px){.ks-directory{padding:18px 12px}.ks-card-main{padding:14px 12px 12px}.ks-card-foot{padding-inline:12px}.ks-card-head{gap:4px}.ks-name{gap:6px}.ks-avatar{width:29px;height:29px}.ks-art{width:30%}#group-status-preview .ks-stats button{padding:0 15px}}
+@container(max-width:560px){
+  #group-status-preview .ks-hero{padding:21px 17px 18px}.ks-hero-copy{width:100%}.ks-art{position:absolute;right:8px;top:5px;width:32%;padding:0;opacity:.9}#ks-map{height:84px}.ks-art figcaption{display:none}
+  #group-status-preview h1{font-size:31px;margin:10px 0 5px}.ks-kicker{font-size:11px}.ks-snapshot{gap:5px;font-size:11px}.ks-demo{font-size:10px}
+  .ks-stats{margin-top:18px;justify-content:flex-start}#group-status-preview .ks-stats button{padding:0 12px;min-height:44px}.ks-stats button b{font-size:24px}.ks-stats button span{font-size:11px}
+  .ks-directory{padding:18px 12px 14px}.ks-dir-head{margin-bottom:9px}#group-status-preview h2{font-size:19px}.ks-window select{font-size:12px!important}
+  .ks-toolbar{gap:7px;margin-bottom:13px}.ks-search{flex-basis:100%;min-height:40px}.ks-search input{font-size:16px!important}.ks-search kbd{display:none}.ks-toolbar>.ks-select{flex:1}.ks-toolbar select{width:calc(100% + 22px)}.ks-select{min-height:36px}
+  #ks-rows{gap:10px}.ks-card-main{padding:16px}.ks-name{gap:9px}.ks-avatar{width:34px;height:34px}.ks-metric.primary b{font-size:33px}.ks-metric b{font-size:19px}.ks-metrics{margin:17px 0 14px}.ks-card-foot{padding-inline:16px}
+  .ks-foot{padding:9px 2px 0}.ks-pages{gap:5px}
+}
+@media(pointer:coarse){#group-status-preview .ks-select,#group-status-preview .ks-search,#group-status-preview .ks-pages button,#group-status-preview .ks-disclose{min-height:44px}#group-status-preview .ks-pages button,#group-status-preview .ks-disclose{min-width:44px}.ks-select select{align-self:stretch}}
+@container(max-width:560px){#group-status-preview h2{white-space:nowrap}.ks-metric.cache b{font-size:29px}}
+@container(max-width:370px){.ks-dir-head{gap:4px}.ks-dir-actions{gap:2px}.ks-window>svg:first-child{display:none}.ks-window select{padding-left:2px;padding-right:23px}#group-status-preview h2{gap:5px;font-size:17px}}
+
+#group-status-preview[data-theme=dark]{color-scheme:dark}
+#group-status-preview[data-theme=light]{color-scheme:light}
+#group-status-preview{--hero-base:light-dark(#e7ece2,#18241f);--hero-light:light-dark(#f3f3e7,#34463b);--hero-text:light-dark(#1a2b22,#f1f5e9);--hero-secondary:light-dark(#435848,#bdd0bf);--hero-divider:light-dark(#c6d0c1,#536357)}
+.ks-preview-tools{display:flex;align-items:center;justify-content:flex-end;gap:3px;padding:6px 9px;font-size:11px;color:var(--muted);background:var(--canvas)}.ks-preview-tools span{margin-right:4px}
+#group-status-preview .ks-preview-tools button{font-size:11px;padding:3px 10px;border:1px solid transparent;background:none;border-radius:5px;color:var(--muted)}
+#group-status-preview .ks-preview-tools button[aria-pressed=true]{border-color:var(--hair);background:var(--paper);color:var(--ink)}
+#group-status-preview .ks-hero{min-height:224px;padding:23px 33px 21px;display:flex;align-items:center;background:radial-gradient(ellipse at 76% -5%,var(--hero-light) 0%,var(--hero-base) 70%);color:var(--hero-text);border-block:1px solid var(--hair);border-bottom-color:var(--hero-divider)}
+.ks-hero:before{content:none}
+.ks-image-wrap{position:absolute;inset:0 3% 0 auto;display:flex;align-items:center;justify-content:center;width:47%;pointer-events:none}
+.ks-image-wrap img{width:100%;height:100%;object-fit:contain;padding:11px 0 10px;filter:drop-shadow(9px 12px 9px light-dark(#53664542,#020e0a65))}
+#group-status-preview h1{font-size:clamp(33px,5.1cqw,52px);font-weight:650;letter-spacing:-.05em;margin-top:13px;margin-bottom:7px}
+#group-status-preview .ks-kicker,#group-status-preview .ks-snapshot,#group-status-preview .ks-demo{color:var(--hero-secondary)}
+#group-status-preview .ks-demo{border-color:var(--hero-divider)}
+#group-status-preview .ks-stats button{border-color:var(--hero-divider);color:var(--hero-text)}
+#group-status-preview .ks-stats button span{color:var(--hero-secondary)}
+#group-status-preview .ks-stats{margin-top:22px}
+#group-status-preview .ks-dot.ok{background:light-dark(#478263,#89ceaf)}
+#group-status-preview .ks-dot.warn{background:light-dark(#a76c36,#edb579)}
+#group-status-preview .ks-dot.off{background:light-dark(#6a766e,#9aa79b)}
+@container(max-width:660px){#group-status-preview .ks-hero{min-height:195px;padding:19px 22px}.ks-image-wrap{width:39%;right:2%}}
+@container(max-width:560px){#group-status-preview .ks-hero{min-height:171px;padding:16px}.ks-image-wrap{inset:4px 10px auto auto;width:34%;height:92px}.ks-image-wrap img{padding:3px;filter:drop-shadow(3px 6px 5px #10201733)}#group-status-preview h1{font-size:33px;margin:8px 0 5px}#group-status-preview .ks-stats{margin-top:17px}}
+@media(pointer:coarse){#group-status-preview .ks-preview-tools button{min-height:40px;min-width:44px}}
+
+#group-status-preview{
+  --canvas:light-dark(#f3f3f7,#121420);--paper:light-dark(#ffffff,#1b1e2b);
+  --ink:light-dark(#22283d,#f0f0f7);--muted:light-dark(#5c6171,#b0b3c3);
+  --fine:light-dark(#e9e8f0,#303345);--hair:light-dark(#d9d9e4,#393c50);
+  --wash:light-dark(#f2f2f8,#242737);--accent:light-dark(#4b5894,#adb6f0);
+  --signal:light-dark(#208553,#55c88b);--fail:light-dark(#c84e4f,#ee8383);--nosig:light-dark(#c5c7cb,#62656c);
+  --hero-base:light-dark(#e7e8f0,#191c2e);--hero-light:light-dark(#f3f1f7,#383d5e);
+  --hero-text:light-dark(#212943,#f3f3fb);--hero-secondary:light-dark(#515b74,#bfc3d9);--hero-divider:light-dark(#c7c9da,#4b506b)
+}
+#group-status-preview .ks-preview-tools{background:var(--canvas)}
+#group-status-preview .ks-hero{min-height:166px;padding:15px 26px}
+#group-status-preview h1{font-size:clamp(31px,4.1cqw,43px);line-height:1.12;margin:8px 0 5px}
+#group-status-preview .ks-stats{margin-top:13px}
+#group-status-preview .ks-stats button{padding-inline:16px;gap:3px}#group-status-preview .ks-stats button:first-child{padding-left:0}
+.ks-stats button b{font-size:23px}.ks-stats button span{font-size:11px}
+.ks-image-wrap{width:38%;right:8%}.ks-image-wrap img{padding:6px 0;filter:drop-shadow(5px 9px 6px #10132930)}
+#group-status-preview .ks-directory{padding:16px}
+.ks-dir-head{margin-bottom:9px}.ks-toolbar{margin-bottom:10px}
+#ks-rows{gap:9px;align-items:stretch}
+.ks-record{border-radius:10px;display:flex;flex-direction:column;box-shadow:none}.ks-card-main{flex:1;padding:10px 11px 9px}.ks-record[data-tone=unstable]{--corner:light-dark(#fff4e5,#352e26)}.ks-record[data-tone=unavailable]{--corner:light-dark(#fff1ee,#372a30)}
+.ks-card-head{gap:3px}.ks-name{gap:6px}.ks-avatar{width:25px;height:25px;font-size:15px;border-radius:6px}.ks-id{gap:0}.ks-id strong{font-size:13px;line-height:1.3}.ks-card-sub{font-size:11px}
+.ks-pill{font-size:11px;padding:2px 6px;gap:3px}.ks-pill.healthy{--tag-bg:var(--wash);--tag-ink:var(--muted)}.ks-pill.healthy i{background:light-dark(#368063,#79caaa)}
+.ks-metrics{margin:10px 0 6px}.ks-metric{gap:2px}.ks-metric+.ks-metric{padding-left:9px}.ks-metric.primary b,.ks-metric.cache b{font-size:25px;line-height:1.06}.ks-metric>span{min-height:16px}.ks-metric.cache b{color:var(--accent)}
+.ks-speed{padding:4px 0;margin-bottom:5px;gap:4px}.ks-speed .ks-exp{color:var(--muted)}.ks-speed b{font-size:11px}.ks-trace{height:12px}.ks-trace-label{margin-bottom:3px}
+.ks-card-foot{padding:0 10px;min-height:27px}.ks-status-note{font-size:11px}
+#group-status-preview .ks-disclose{min-height:27px;font-size:11px;gap:4px}
+#group-status-preview :is(button,select,input):focus-visible{outline-color:var(--accent)}
+
+
+
+@container(max-width:479px){
+  #ks-rows{gap:8px}#group-status-preview .ks-directory{padding:12px}
+  #group-status-preview .ks-hero{min-height:150px;padding:13px 15px}.ks-image-wrap{width:33%;right:2%;top:2px;height:83px}
+  #group-status-preview .ks-stats button{padding-inline:10px}.ks-stats button b{font-size:21px}
+  .ks-card-main{padding:11px 13px 9px}.ks-metric.primary b,.ks-metric.cache b{font-size:26px}.ks-avatar{width:27px;height:27px}.ks-card-foot{padding-inline:13px}
+}
+@media(pointer:coarse){#group-status-preview .ks-disclose{min-height:40px}}
+
+#group-status-preview{
+ --canvas:light-dark(#f5f5f4,#1e1e1e);--paper:light-dark(#fff,#282828);--ink:light-dark(#252525,#f3f3f3);
+ --muted:light-dark(#5d605e,#b7b7b7);--fine:light-dark(#e7e7e5,#393939);--hair:light-dark(#d9dad8,#3e3e3e);
+ --wash:light-dark(#f1f2f0,#2d2d2d);--accent:light-dark(#2768a3,#87b4ea);--signal:light-dark(#39875e,#4b9b71);
+ --fail:light-dark(#c95050,#ed6f6d);--nosig:light-dark(#c8ccc9,#5c605d);--mint:light-dark(#177348,#86e6b8);
+ --hero-base:light-dark(#f3f3f0,#222222);--hero-light:light-dark(#f8f8f5,#30302f);
+ --hero-text:var(--ink);--hero-secondary:var(--muted);--hero-divider:var(--hair);
+}
+#group-status-preview .ks-preview-tools{padding:4px 15px;background:var(--canvas)}
+#group-status-preview .ks-hero{padding:20px 25px;min-height:132px;background:linear-gradient(104deg,var(--hero-base) 0%,var(--hero-base) 43%,var(--hero-light));border-block:1px solid var(--hair)}
+#group-status-preview h1{font-size:clamp(30px,4cqw,43px);letter-spacing:-.045em;margin:6px 0 8px}
+#group-status-preview .ks-image-wrap{inset:0 6% 0 auto;width:29%;height:100%}
+#group-status-preview .ks-image-wrap img{padding:3px 0;filter:drop-shadow(3px 6px 5px #0003)}
+#group-status-preview #ks-source{font-weight:550;color:var(--mint)}
+#group-status-preview .ks-directory{padding:17px}
+#group-status-preview .ks-dir-head{margin-bottom:8px}
+#group-status-preview h2{font-size:19px}
+#group-status-preview .ks-presets{display:flex;border:1px solid var(--hair);border-radius:9px;overflow:hidden;background:var(--paper)}
+#group-status-preview .ks-presets button{min-height:29px;background:none;border:0;border-right:1px solid var(--hair);padding:4px 10px;color:var(--muted);font-size:12px}
+#group-status-preview .ks-presets button:last-child{border-right:0}
+#group-status-preview .ks-presets button[aria-pressed=true]{background:#346fae;color:white}
+#group-status-preview .ks-window{display:none}
+#group-status-preview .ks-stats{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 9px}
+#group-status-preview .ks-stats button,#group-status-preview .ks-stats button:first-child{flex-flow:row-reverse nowrap;align-items:center;gap:5px;color:var(--ink);padding:4px 8px;min-height:28px;border:1px solid transparent;border-radius:6px}
+#group-status-preview .ks-stats button b{font-size:12px;letter-spacing:0;font-weight:600}.ks-stats button span{font-size:12px!important}
+#group-status-preview .ks-stats button[aria-pressed=true]{background:var(--paper);border-color:var(--hair)}
+#group-status-preview .ks-stats button:hover{background:var(--wash)}
+#group-status-preview .ks-dot.ok{background:var(--signal)}#group-status-preview .ks-dot.warn{background:#d99a42}#group-status-preview .ks-dot.off{background:#939794}
+#group-status-preview .ks-card-main{padding:12px 12px 10px}
+.ks-record,.ks-record[data-tone=unstable],.ks-record[data-tone=unavailable]{background:var(--paper);border-color:var(--hair);border-radius:12px}
+.ks-record[data-tone=excellent],.ks-record[data-tone=smooth],.ks-record[data-tone=stable]{border-color:light-dark(#d7dfda,#33423a)}
+.ks-record[data-tone=unstable]{border-color:light-dark(#e6d7bf,#504537)}.ks-record[data-tone=unavailable]{border-color:light-dark(#e6cac6,#523d3c)}
+.ks-id strong{font-size:14px}.ks-id{gap:2px}.ks-card-head{min-height:33px;align-items:center}
+.ks-avatar{width:27px;height:27px;background:light-dark(#e8efe9,#2c3631);color:light-dark(#27734d,#86e6b8);border:1px solid light-dark(#cfdfd1,#385044)}
+[data-tone=unavailable] .ks-avatar{color:var(--fail);background:var(--wash);border-color:var(--hair)}[data-tone=unknown] .ks-avatar{color:var(--muted);background:var(--wash);border-color:var(--hair)}
+.ks-pill.healthy{--tag-ink:var(--mint);--tag-bg:light-dark(#e5f3e9,#2c3631)}.ks-pill.healthy i{background:var(--signal)}
+.ks-speed{border:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;margin:11px 0 8px;overflow:hidden;border:1px solid var(--hair);border-radius:7px;background:light-dark(#fafaf9,#292929)}
+.ks-speed>span{display:block;padding:5px 8px;font-size:11px}.ks-speed>span+span{border-left:1px solid var(--hair)}
+.ks-speed b{display:block;font-size:15px;font-weight:600;margin-top:1px;color:var(--ink);line-height:1.25}
+.ks-speed .ks-exp{font-style:normal;margin-right:3px;font-size:11px}
+.ks-metrics{display:block;margin:8px 0 9px}.ks-metric{flex-direction:row;align-items:baseline;justify-content:space-between;gap:4px}
+.ks-metric+.ks-metric{border:0;padding:0;margin-top:4px}
+.ks-metric.primary b{font-size:27px;color:var(--mint);font-weight:620}.ks-metric.primary b small{color:inherit}
+[data-tone=unstable] .ks-metric.primary b{color:light-dark(#a46622,#eab57c)}[data-tone=unavailable] .ks-metric.primary b{color:var(--fail)}[data-tone=unknown] .ks-metric.primary b{color:var(--muted)}
+.ks-metric.cache b{font-size:13px;letter-spacing:0;color:var(--ink);font-weight:600}.ks-metric.cache b small{color:inherit;font-size:10px}
+.ks-trace-label{padding-top:7px;border-top:1px solid var(--fine);margin-bottom:5px}.ks-trace{height:18px}
+#group-status-preview .ks-card-foot{background:transparent;padding-inline:12px}
+#group-status-preview .ks-disclose{color:var(--ink)}
+@container(max-width:580px){#group-status-preview .ks-window{display:flex}#group-status-preview .ks-presets{display:none}#group-status-preview .ks-hero{min-height:123px;padding:14px 17px}#group-status-preview .ks-image-wrap{width:28%;right:4%}#group-status-preview .ks-directory{padding:12px}#group-status-preview .ks-stats{gap:2px}#group-status-preview .ks-stats button{gap:4px;padding-inline:5px}}
+.demo-scenario{margin-right:8px}.demo-scenario select{background:var(--paper);color:var(--ink);border:1px solid var(--hair);border-radius:4px;font-size:11px!important}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('group-status-preview');
+  const get = id => root.querySelector('#ks-' + id);
+  const familyStyle = {
+    OpenAI: ['G','#e7e9f1','#404e77'], Claude: ['C','#f9e9df','#915231'],
+    Gemini: ['✦','#e8eafa','#50578a'], DeepSeek: ['D','#e3eff9','#3c6589'],
+    Qwen: ['Q','#ece6f7','#72529b'], Kimi: ['K','#e9edf2','#3b5269'],
+    GLM: ['Z','#e7eff4','#446a7e'], '自动路由': ['A','#e8e8ed','#565869'],
+  };
+  // Each tuple describes a fictional public group, its recent window and its longer baseline.
+  const fixtures = [
+    ['GPT 企业 Fast','gpt-enterprise-fast','OpenAI','企业对话与低延迟交互',99.96,99.93,328,1.5,78],
+    ['Claude · Cursor','claude-cursor','Claude','面向 Cursor 的代码补全与编辑',76.25,98.6,1480,1.2,64],
+    ['Gemini Pro','gemini-pro','Gemini','多模态理解与长上下文对话',99.58,99.8,546,1,42],
+    ['DeepSeek 官方','deepseek-official','DeepSeek','通用对话与推理任务',98.75,99.2,610,0.8,59],
+    ['Qwen 推理专线','qwen-reasoning','Qwen','长链路推理与数学任务',42.5,96.2,2260,1.3,0],
+    ['GPT 标准','gpt-standard','OpenAI','日常对话与工具调用',99.94,99.9,430,1,67],
+    ['Claude 企业','claude-enterprise','Claude','企业长文本与代码审阅',99.97,99.96,523,1.8,69],
+    ['Gemini Flash','gemini-flash','Gemini','快速多模态响应',99.3,99.65,251,0.7,35],
+    ['DeepSeek 推理','deepseek-reasoner','DeepSeek','深度推理与代码分析',99.2,99.33,857,1.2,57],
+    ['Kimi 长文本','kimi-long','Kimi','超长文档问答',99.93,99.8,415,1,48],
+    ['GLM 快速','glm-fast','GLM','即时问答与分类',99.65,99.7,295,0.6,33],
+    ['自动分组','auto','自动路由','自动选择成员分组',99.5,99.65,435,1,50],
+    ['GPT Codex','gpt-codex','OpenAI','代码代理及编程任务',99.95,99.96,392,1.4,72],
+    ['Claude 标准','claude-standard','Claude','日常写作与分析',99.48,99.55,640,1,58],
+    ['Gemini 图像','gemini-image','Gemini','图像理解与生成',null,99.22,0,1.5,37],
+    ['Qwen 对话','qwen-chat','Qwen','中文对话与知识问答',99.38,99.41,486,0.7,38],
+    ['Kimi 推理','kimi-reasoning','Kimi','复杂推理与数据分析',99.21,99.45,805,1.3,45],
+    ['GLM 官方','glm-official','GLM','智谱通用模型',98.62,99.02,572,1,31],
+    ['GPT 长上下文','gpt-long','OpenAI','长文档理解与摘要',99.92,99.94,653,1.35,62],
+    ['Claude 低延迟','claude-fast','Claude','实时短文本交互',73.6,97.2,1260,1.25,62],
+    ['Gemini 企业','gemini-enterprise','Gemini','企业多模态场景',99.94,99.92,505,1.6,51],
+    ['DeepSeek 轻量','deepseek-lite','DeepSeek','低成本批量任务',98.82,99.15,466,0.5,34],
+    ['Qwen Coder','qwen-coder','Qwen','代码补全与审阅',null,null,0,0.9,0],
+    ['GLM 推理','glm-reasoning','GLM','推理与工具调用',99.08,99.18,745,1.1,47]
+  ];
+  const groups = fixtures.map(([name,key,family,desc,live,baseline,ttft,ratio,cache],index) => {
+    const eventCount = key === 'qwen-coder' ? 0 : (live === null ? 18 : 60);
+    const failures = Math.round(eventCount * (100 - (live ?? baseline ?? 100)) / 100);
+    const events = Array.from({length:60}, (_,i) => {
+      if(i < 60-eventCount) return 'none';
+      return (i*37+index*11)%60 < failures ? 'no' : 'yes';
+    });
+    return {name,key,family,desc,live,baseline,ttft,ratio,cache,events,index};
+  });
+  const labels = {excellent:'优秀',smooth:'顺畅',stable:'稳定',unstable:'不稳定',unavailable:'不可用',unknown:'未知'};
+  const windows = {now:0,'15m':0.4,'1h':0.75,'6h':0.93,'24h':1};
+  const pageSize = 12;
+  const selectFamily = get('family');
+  selectFamily.add(new Option('全部系列','all'));
+  Object.keys(familyStyle).forEach(f => selectFamily.add(new Option(f,f)));
+  const initial = {query:'', status:'all', family:'all', window:'now', page:0, expanded:''};
+  const pageStates = {
+    loading:['正在加载分组状态','正在获取所选时间窗口的数据。'],
+    error:['分组状态加载失败','暂时无法获取分组状态，请重试。'],
+    empty:['尚未分配分组','此账户目前没有可查看的分组。']
+  };
+  let currentMode = 'ready';
+  let refreshing = 0;
+  const previewStarted=Date.now();
+  const sampleEpoch=(new Date(previewStarted)).setUTCHours(6,32,8,0);
+  const timeFormat = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
+  function stamp() {
+    const now = new Date(sampleEpoch+Date.now()-previewStarted);
+    get('time').textContent = timeFormat.format(now);
+    get('time').dateTime = now.toISOString();
+  }
+  let state = {...initial};
+  const normalize = s => s.normalize('NFKC').trim().toLowerCase().replace(/\s*[‐‑‒–—−-]\s*/gu,'-').replace(/\s+/gu,' ');
+  function bucket(status) {
+    if(status==='unknown') return 'unknown';
+    if(status==='unstable'||status==='unavailable') return 'attention';
+    return 'healthy';
+  }
+  function metrics(g) {
+    const weight = windows[state.window];
+    let rate = g.live;
+    if(rate===null) rate = weight >= 0.75 ? g.baseline : null;
+    else rate = Math.round((rate*(1-weight) + g.baseline*weight)*100)/100;
+    let status = 'unknown';
+    if(rate!==null) {
+      if(rate >= 99.9) status='excellent';
+      else if(rate >= 99) status='smooth';
+      else if(rate >= (weight ? 95 : 80)) status='stable';
+      else if(rate >= (weight ? 80 : 50)) status='unstable';
+      else status='unavailable';
+    }
+    const ttft = rate===null ? 0 : Math.round((g.ttft||684)*(1-weight*0.16));
+    return {...g,rate,status,bucket:bucket(status),ttft,latency:Math.round(ttft*(3.7 + g.index%3))};
+  }
+  function timeValue(ms,markup=false) {
+    if(!ms) return '—';
+    const number = ms < 1000 ? ms : (ms/1000).toFixed(2);
+    const unit = ms < 1000 ? 'ms' : 's';
+    return markup ? number + '<small>'+unit+'</small>' : number+' '+unit;
+  }
+  const cacheDefinition='统计近 24 小时符合条件的成功文本请求。缓存输入超过输入 token 的 30% 计为命中。模型有已知缓存门槛时，输入需达到门槛。非流式请求还需包含缓存输入。';
+  const windowShort={now:'5m','15m':'15m','1h':'1h','6h':'6h','24h':'24h'};
+  const eventSelection = new Map();
+  const openHelp = new Set();
+  function describeEvent(g,i) {
+    const base=14*3600+32*60+8;
+    const age=(59-i)*(4+g.index%5)+g.index+(g.live===null?23*60:0);
+    const seconds=base-age;
+    const stamp=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':');
+    const raw=groups[g.index].ttft || 684;
+    const t=Math.round(raw*(0.82+(i%11)*0.035));
+    const failed=g.events[i]==='no';
+    return stamp+' · '+(failed?'失败':'成功')+' · 首字 '+timeValue(failed?0:t)+' · 耗时 '+timeValue(Math.round(t*(3+i%3)));
+  }
+  function card(g) {
+    const [monogram,bg,fg] = familyStyle[g.family];
+    const pill = g.bucket === 'healthy' ? 'healthy' : g.status;
+    const good = g.events.filter(x=>x==='yes').length;
+    const bad = g.events.filter(x=>x==='no').length;
+    const total=good+bad;
+    const summary = total ? '最近 '+total+' 次请求，成功 '+good+' 次，失败 '+bad+' 次' : '暂无历史请求';
+    const expanded = state.expanded===g.key;
+    const rate = g.rate===null?'—':g.rate.toFixed(2)+'<small>%</small>';
+    const cache = g.cache>0 ? g.cache+'<small>%</small>' : '—';
+    const explanation = (g.cache>0?'':'暂无可展示的有效命中率。')+cacheDefinition;
+    const messages={excellent:'服务表现优秀',smooth:'请求响应顺畅',stable:'服务运行正常',unstable:'近期请求存在波动',unavailable:'服务当前不可用',unknown:g.key==='gemini-image'?'状态数据已过期':'正在等待更多请求数据'};
+    if(state.window==='now') {messages.stable='实时请求运行正常';messages.unavailable='实时请求失败率过高';}
+    const message=messages[g.status];
+    const exp=g.ttft===0 ? ['◇','未知'] : g.ttft<2000 ? ['ϟ','极速'] : g.ttft<=5000 ? ['≈','顺畅'] : ['◷','普通'];
+    const at=eventSelection.get(g.key)??59;
+    const trace=total ? '<div class="ks-trace" role="img" aria-label="'+summary+'">'+g.events.map((e,i)=>e==='none' ? '<i class="none"></i>' : '<i class="'+e+'" data-group="'+g.key+'" data-event="'+i+'" title="'+describeEvent(g,i)+'"></i>').join('')+'</div>' : '<div class="ks-empty-trace">暂无历史请求</div>';
+    return '<article class="ks-record" data-tone="'+g.status+'" aria-label="'+g.name+'"><div class="ks-card-main">'+
+      '<div class="ks-card-head"><div class="ks-name"><span class="ks-avatar" aria-hidden="true" style="--avbg:'+bg+';--avfg:'+fg+'">'+monogram+'</span><span class="ks-id"><strong>'+g.name+'</strong><span class="ks-card-sub" title="'+g.desc+'">'+g.desc+'</span></span></div>'+
+      '<span class="ks-pill '+pill+'" title="'+message+'"><i></i>'+labels[g.status]+'</span></div>'+
+      '<div class="ks-speed"><span><i class="ks-exp" title="首字响应体验 · '+exp[1]+'" aria-label="首字响应体验 '+exp[1]+'">'+exp[0]+'</i>首字延迟 <b>'+timeValue(g.ttft,true)+'</b></span><span>响应耗时 <b>'+timeValue(g.latency,true)+'</b></span></div>'+
+      '<div class="ks-metrics"><div class="ks-metric primary"><span>成功率 <em class="ks-period">'+windowShort[state.window]+'</em></span><b>'+rate+'</b></div>'+
+      '<div class="ks-metric cache"><span>缓存命中率 <em class="ks-period">24h</em><button class="ks-cache-help" type="button" data-cache="'+g.key+'" aria-label="24 小时请求缓存命中率统计说明" aria-expanded="'+openHelp.has(g.key)+'" aria-controls="ks-cache-'+g.key+'">ⓘ</button></span><b>'+cache+'</b></div></div>'+
+      '<p class="ks-info-text" id="ks-cache-'+g.key+'" '+(openHelp.has(g.key)?'':'hidden')+'>'+explanation+'</p>'+
+      '<div class="ks-trace-label"><span>最近 60 次请求</span><span>旧 → 新</span></div>'+trace+'</div>'+
+      '<div class="ks-card-foot"><span class="ks-status-note">'+message+'</span><button type="button" class="ks-disclose" data-key="'+g.key+'" aria-expanded="'+expanded+'" aria-label="'+(expanded?'收起':'查看')+g.name+'详情" aria-controls="ks-detail-'+g.key+'"><span class="ks-ratio">倍率 <b>'+g.ratio+'×</b></span> · '+(expanded?'收起':'详情')+'<i class="ks-chevron" aria-hidden="true"></i></button></div>'+
+      '<div class="ks-details" id="ks-detail-'+g.key+'" '+(expanded?'':'hidden')+'><p>'+g.desc+'</p><span class="ks-code">'+g.key+'</span>'+
+      (total?'<label class="ks-inspect">请求明细 · '+good+' 次成功 / '+bad+' 次失败<input type="range" min="'+(60-total)+'" max="59" value="'+at+'" data-inspect="'+g.key+'" aria-label="逐次查看请求"><output>'+describeEvent(g,at)+'</output></label>':'')+'</div></article>';
+  }
+  function render() {
+    const data = groups.map(metrics);
+    const placeholder = pageStates[currentMode];
+    for(const id of ['toolbar','list','count']) get(id).hidden=!!placeholder;
+    root.querySelector('.ks-stats').hidden=!!placeholder;
+    get('page-state').hidden=!placeholder;
+    get('warning').hidden=currentMode!=='refresh-error';
+    get('scenario').value=currentMode;
+    get('window').value=state.window;
+    for(const button of root.querySelectorAll('[data-window]')) button.setAttribute('aria-pressed',String(button.dataset.window===state.window));
+    get('refresh').disabled=!!refreshing||currentMode==='loading';
+    get('refresh').setAttribute('aria-busy',String(!!refreshing||currentMode==='loading'));
+    const attention=data.filter(g=>g.bucket==='attention').length;
+    const health=attention?'attention':data.some(g=>g.bucket==='healthy')?'healthy':'unknown';
+    get('overall').textContent=placeholder?'分组运行概览':attention ? attention+' 个分组需关注' : health==='healthy'?'分组运行正常':'分组状态未知';
+    get('lamp').dataset.tone=placeholder?'unknown':health;
+    const noResult=!!placeholder && currentMode!=='empty';
+    for(const id of ['updated','separator']) get(id).hidden=noResult;
+    get('source').textContent=({loading:'正在获取数据',error:'数据获取失败',empty:'等待流量',fallback:'降级模式 · 本地采样'})[currentMode] || (state.window==='now'?'实时采样':'数据库 + 实时采样');
+    get('source').title=({empty:'none',fallback:'local',loading:'正在获取数据',error:'暂无数据源'})[currentMode] || (state.window==='now'?'redis+local':'database+redis+local');
+    if(placeholder) {
+      get('state-title').textContent=placeholder[0];get('state-note').textContent=placeholder[1];
+      get('page-retry').hidden=currentMode!=='error';
+      get('skeleton').hidden=currentMode!=='loading';
+      get('match').hidden=true;
+      return;
+    }
+    const query = normalize(state.query).split(' ').filter(Boolean);
+    const filtered = data.filter(g => {
+      const searchable = normalize([g.name,g.key,g.desc].join(' '));
+      return (state.status==='all'||g.status===state.status||g.bucket===state.status) &&
+        (state.family==='all'||g.family===state.family) && query.every(word=>searchable.includes(word));
+    }).sort((left,right)=>{
+      const ranks={excellent:5,smooth:4,stable:3,unstable:1,unavailable:0,unknown:-1};
+      const byStatus=ranks[right.status]-ranks[left.status];
+      if(byStatus) return byStatus;
+      if(left.status!=='unknown') {
+        const byRate=right.rate-left.rate;
+        if(byRate) return byRate;
+        // In the fixtures the latest signal is newer for lower fixture indices.
+        if(left.index!==right.index) return left.index-right.index;
+      }
+      return left.key.localeCompare(right.key);
+    });
+    for(const btn of root.querySelectorAll('[data-status]')) {
+      const status=btn.dataset.status;
+      btn.querySelector('b').textContent=status==='all'?data.length:data.filter(g=>g.bucket===status).length;
+      btn.setAttribute('aria-pressed',String(state.status===status));
+    }
+    for(const id of ['status','family','window']) get(id).value=state[id];
+    for(const id of ['status','family']) get(id).dataset.active=String(state[id]!=='all');
+    if(get('query').value!==state.query) get('query').value=state.query;
+    get('count').textContent=filtered.length;
+    get('clear').hidden=!state.query; get('shortcut').hidden=!!state.query;
+    const hasFilter=query.length>0||state.status!=='all'||state.family!=='all';
+    get('match').hidden=!hasFilter;
+    get('match-label').textContent='匹配 '+filtered.length+' / '+data.length+' 个分组';
+    get('empty').hidden=filtered.length>0;
+    state.page=Math.max(0,Math.min(state.page,Math.ceil(filtered.length/pageSize)-1));
+    const start=state.page*pageSize, end=Math.min(start+pageSize,filtered.length);
+    get('rows').innerHTML=filtered.slice(start,end).map(card).join('');
+    get('range').textContent=filtered.length ? (start+1)+'–'+end+' / '+filtered.length : '0 / 0';
+    get('prev').disabled=start===0; get('next').disabled=end>=filtered.length;
+
+  }
+  function filter(field,value) {
+    Object.assign(state,{[field]:value,page:0,expanded:''});
+    if(field==='window' && !pageStates[currentMode] && currentMode!=='refresh-error') stamp();
+    render();
+  }
+  function refresh() {
+    if(refreshing || currentMode==='loading') return;
+    const recover=currentMode==='error'||currentMode==='refresh-error';
+    if(currentMode==='error') currentMode='loading';
+    refreshing=window.setTimeout(()=>{
+      refreshing=0;
+      if(recover) currentMode='ready';
+      stamp();
+      // Updating the timestamp alone preserves keyboard focus and open card details.
+      if(recover) render();
+      get('refresh').disabled=false;
+      get('refresh').setAttribute('aria-busy','false');
+    },450);
+    if(currentMode==='loading') render();
+    get('refresh').disabled=true;
+    get('refresh').setAttribute('aria-busy','true');
+  }
+  get('query').addEventListener('input',e=>filter('query',e.target.value));
+  for(const id of ['family','status','window']) get(id).addEventListener('change',e=>filter(id,e.target.value));
+  root.addEventListener('click',e=>{
+    const button=e.target.closest('button');
+    if(!button) return;
+    if(button.dataset.window) return filter('window',button.dataset.window);
+    if(button.dataset.look){
+      root.dataset.theme=button.dataset.look;
+      for(const choice of root.querySelectorAll('[data-look]')) choice.setAttribute('aria-pressed',String(choice===button));
+      return;
+    }
+    if(button===get('refresh')||button.dataset.action==='retry') return refresh();
+    if(button===get('clear')) {filter('query','');get('query').focus();return;}
+    if(button.dataset.status) return filter('status',button.dataset.status);
+    if(button.dataset.action==='reset') {
+      state={...initial,window:state.window};render();get('query').focus();return;
+    }
+    if(button.dataset.key) {
+      const key=button.dataset.key;
+      state.expanded=state.expanded===key?'':key;
+      render();root.querySelector('[data-key="'+key+'"]').focus({preventScroll:true});return;
+    }
+    if(button===get('prev')||button===get('next')) {
+      state.page+=button===get('prev')?-1:1;state.expanded='';render();
+    }
+  });
+  root.addEventListener('input',e=>{
+    const key=e.target.dataset.inspect;
+    if(!key) return;
+    const at=Number(e.target.value), group=groups.find(g=>g.key===key);
+    eventSelection.set(key,at);
+    e.target.nextElementSibling.textContent=describeEvent(group,at);
+  });
+  root.addEventListener('click',e=>{
+    const help=e.target.closest('[data-cache]');
+    if(help) {
+      const key=help.dataset.cache;
+      if(openHelp.has(key)) openHelp.delete(key); else openHelp.add(key);
+      help.setAttribute('aria-expanded',String(openHelp.has(key)));get('cache-'+key).hidden=!openHelp.has(key);
+    }
+    const event=e.target.closest('[data-event]');
+    if(event) {state.expanded=event.dataset.group;eventSelection.set(state.expanded,Number(event.dataset.event));render();}
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.metaKey||e.ctrlKey||e.altKey||e.isComposing) return;
+    if(e.key==='/' && !e.target.closest('input,textarea,select,[contenteditable=true]')) {
+      e.preventDefault();get('query').focus();
+    } else if(e.key==='Escape' && e.target===get('query')) filter('query','');
+  });
+  stamp();render();
+  const polling=window.setInterval(()=>{
+    if(!root.isConnected) {window.clearInterval(polling);return;}
+    if(!document.hidden && state.window==='now' && (currentMode==='ready'||currentMode==='fallback')) refresh();
+  },15000);
+  get('scenario').addEventListener('change',e=>{
+    window.clearTimeout(refreshing);refreshing=0;currentMode=e.target.value;render();
+  });
+})();
+</script>
+
+<!-- Lucide icons
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+—-
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+</body></html>
