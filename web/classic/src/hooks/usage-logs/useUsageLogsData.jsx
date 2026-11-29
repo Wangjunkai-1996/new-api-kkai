@@ -42,6 +42,7 @@ import {
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
 import ParamOverrideEntry from '../../components/table/usage-logs/components/ParamOverrideEntry';
+import ReasoningEffortTag from '../../components/table/usage-logs/components/ReasoningEffortTag';
 
 export const useLogsData = () => {
   const { t } = useTranslation();
@@ -531,7 +532,7 @@ export const useLogsData = () => {
         if (logs[i].reasoning_effort) {
           expandDataLocal.push({
             key: t('Reasoning Effort'),
-            value: logs[i].reasoning_effort,
+            value: <ReasoningEffortTag effort={logs[i].reasoning_effort} />,
           });
         }
         if (other?.billing_mode === 'tiered_expr' && other?.expr_b64) {

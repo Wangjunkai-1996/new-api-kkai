@@ -78,6 +78,7 @@ import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
 import { ModelBadge } from '../model-badge'
+import { ReasoningEffortBadge } from '../reasoning-effort-badge'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
 
@@ -722,10 +723,10 @@ export function useCommonLogsColumns(
       {
         id: 'reasoning_effort',
         header: t('Effort'),
-        accessorFn: (log) => {
-          const effort = parseLogOther(log.other)?.reasoning_effort
-          return (typeof effort === 'string' && effort.trim()) || '—'
-        },
+        accessorFn: (log) => parseLogOther(log.other)?.reasoning_effort,
+        cell: ({ getValue }) => (
+          <ReasoningEffortBadge effort={getValue<string>()} />
+        ),
         size: 84,
       },
       {

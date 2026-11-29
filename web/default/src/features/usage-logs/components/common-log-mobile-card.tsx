@@ -161,11 +161,12 @@ export function CommonLogMobileCard<TData>(props: {
           </div>
         )}
         {displayable && effortCell && (
-          <span className='text-muted-foreground self-center text-xs'>
-            {t('Effort')}{' '}
-            <span className='text-foreground'>
-              {effortCell.getValue<string>()}
-            </span>
+          <span className='text-muted-foreground inline-flex min-w-0 items-center gap-1.5 self-center text-xs'>
+            {t('Effort')}
+            {flexRender(
+              effortCell.column.columnDef.cell,
+              effortCell.getContext()
+            )}
           </span>
         )}
         {fields.cost.visible && costCell && (

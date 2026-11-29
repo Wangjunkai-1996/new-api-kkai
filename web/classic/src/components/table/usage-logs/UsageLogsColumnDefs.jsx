@@ -37,6 +37,7 @@ import {
 } from '../../../helpers';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { CircleAlert, Route, Sparkles } from 'lucide-react';
+import ReasoningEffortTag from './components/ReasoningEffortTag';
 
 const colors = [
   'amber',
@@ -705,7 +706,7 @@ export const getLogsColumns = ({
       key: COLUMN_KEYS.REASONING_EFFORT,
       title: t('强度'),
       dataIndex: 'reasoning_effort',
-      render: (effort) => effort || '—',
+      render: (effort) => <ReasoningEffortTag effort={effort} />,
     },
     {
       key: COLUMN_KEYS.USE_TIME,
