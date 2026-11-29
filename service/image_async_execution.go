@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	ImageExecutionFailureContentPolicy = "upstream_content_policy"
-	ImageExecutionFailureProviderError = "image_provider_error"
+	ImageExecutionFailureContentPolicy     = "upstream_content_policy"
+	ImageExecutionFailureProviderError     = "image_provider_error"
+	ImageExecutionFailureRateLimitRejected = "image_rate_limit_rejected"
 )
 
 // AdoptImageExecution never rewinds a dispatch. A new owner may finish durable
@@ -93,8 +94,10 @@ func MarkImageExecutionUnknown(ctx context.Context, db *gorm.DB, generationID in
 func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, failureCode string) error {
 	var completed model.KKAIImageGeneration
 	var mutation *model.ImageGenerationBillingMutation
+	var unresolvedEvidence bool
 	err := model.MembershipTransactionWithDB(ctx, db, func(tx *gorm.DB) error {
 		mutation = nil
+		unresolvedEvidence = false
 		if err := model.LockImageStudioCapacityTx(tx); err != nil {
 			return err
 		}
@@ -133,9 +136,13 @@ func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64
 				status = model.ImageGenerationStatusPartial
 			}
 		} else {
-			if failureCode == "" {
+			// A trusted rejection cannot erase contradictory delivery or accounting
+			// evidence. Recovery may still settle it before the existing deadline.
+			hasEvidence := ready > 0 || staging > 0 || !errors.Is(accountingErr, gorm.ErrRecordNotFound)
+			if failureCode == "" || (failureCode == ImageExecutionFailureRateLimitRejected && hasEvidence) {
 				return model.ErrImageAccountingNotReady
 			}
+			unresolvedEvidence = failureCode == "upstream_outcome_unknown" && hasEvidence
 			if err := DiscardSubmittingImageGenerationAssets(ctx, tx, generationID); err != nil {
 				return err
 			}
@@ -148,6 +155,8 @@ func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64
 				stage, message = "upstream", "image request was rejected by the provider content policy; reserved quota was refunded"
 			} else if failureCode == ImageExecutionFailureProviderError {
 				stage, code, message = "upstream", imageGenerationErrorCode(failureCode), "image provider rejected the request; reserved quota was refunded"
+			} else if failureCode == ImageExecutionFailureRateLimitRejected {
+				stage, code, message = "upstream", "image_rate_limited", "image provider rate limited the request"
 			} else if execution.State == model.ImageGenerationExecutionDispatching || execution.State == model.ImageGenerationExecutionUnknown || execution.State == model.ImageGenerationExecutionResultReady {
 				status, stage, message = model.ImageGenerationStatusUnknown, "reconcile", "image provider outcome could not be recovered; reserved quota was refunded"
 			}
@@ -169,6 +178,9 @@ func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64
 	})
 	if err == nil {
 		model.MembershipBillingAfterCommit(mutation.MembershipRecord)
+		if unresolvedEvidence {
+			logger.LogWarn(ctx, "event=image_async_recovery_evidence_conflict generation_id=%d request_id=%q", completed.ID, completed.RequestID)
+		}
 		logger.LogInfo(ctx, fmt.Sprintf("event=image_async_completed generation_id=%d request_id=%q elapsed_ms=%d output_count=%d status=%s code=%s", completed.ID, completed.RequestID, time.Since(time.Unix(completed.CreatedAt, 0)).Milliseconds(), completed.SucceededCount, completed.Status, completed.ErrorCode))
 	}
 	return err

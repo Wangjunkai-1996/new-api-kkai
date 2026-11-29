@@ -22,6 +22,8 @@ import { afterAll, beforeEach, describe, test } from 'vitest'
 
 import type { ImageComposerValues } from '@/features/image-studio/types'
 import {
+  acknowledgeImageStudioSubmission,
+  clearFinishedImageStudioSubmissions,
   clearImageStudioSubmissionKey,
   getOrCreateImageStudioSubmissionKey,
   listPendingImageStudioSubmissions,
@@ -135,6 +137,34 @@ describe('Image Studio draft user isolation', () => {
       getOrCreateImageStudioSubmissionKey(22, firstFingerprint),
       firstKey
     )
+  })
+
+  test('keeps a checking task across reloads and discards only the matching receipt when it finishes', () => {
+    const fingerprint = 'a'.repeat(64)
+    const key = getOrCreateImageStudioSubmissionKey(11, fingerprint)
+    assert.ok(key)
+    acknowledgeImageStudioSubmission(11, fingerprint, key, {
+      id: 91,
+      status: 'submitting',
+    })
+    clearFinishedImageStudioSubmissions(11, [
+      { id: 91, status: 'submitting' },
+      { id: 92, status: 'failed' },
+    ])
+    assert.equal(
+      listPendingImageStudioSubmissions(11, true)[0].generationId,
+      91
+    )
+    assert.equal(listPendingImageStudioSubmissions(11).length, 0)
+    clearFinishedImageStudioSubmissions(11, [{ id: 91, status: 'failed' }])
+    const next = getOrCreateImageStudioSubmissionKey(11, fingerprint)
+    assert.ok(next)
+    assert.notEqual(next, key)
+    acknowledgeImageStudioSubmission(11, fingerprint, key, {
+      id: 91,
+      status: 'failed',
+    })
+    assert.equal(getOrCreateImageStudioSubmissionKey(11, fingerprint), next)
   })
 
   test('retains unresolved submission receipts beyond upload expiry without storing request contents', () => {

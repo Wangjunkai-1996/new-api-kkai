@@ -175,7 +175,7 @@ func newImageAsyncWorkerFixture(t *testing.T, state string) (*gorm.DB, model.KKA
 }
 
 func TestImageAsyncWorkerPreservesRecoveryBudgetAndRefundsUnknownAfterDeadline(t *testing.T) {
-	db, generation, event, ctx := newImageAsyncWorkerFixture(t, model.ImageGenerationExecutionUnknown)
+	db, generation, event, ctx := newImageAsyncWorkerFixture(t, model.ImageGenerationExecutionDispatching)
 	require.NoError(t, db.Model(&event).Updates(map[string]any{"attempts": 11}).Error)
 	panicNext := false
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("image-recovery-db-failure", func(tx *gorm.DB) {
@@ -206,6 +206,10 @@ func TestImageAsyncWorkerPreservesRecoveryBudgetAndRefundsUnknownAfterDeadline(t
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Deferred)
 	// An unusable accounting record cannot strand the reservation indefinitely.
+	view, err := service.GetImageGenerationView(ctx, db, generation.UserID, generation.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.ImageGenerationStatusSubmitting, view.Status)
+	assert.Equal(t, model.ImageGenerationExecutionUnknown, view.ExecutionState)
 	require.NoError(t, db.Create(&model.KKAIOutboxEvent{EventKey: "image-accounting:" + strconv.FormatInt(generation.ID, 10), Topic: model.KKAIOutboxTopicImageAccounting, AggregateID: strconv.FormatInt(generation.ID, 10), Payload: "{}", Status: model.KKAIOutboxStatusPending}).Error)
 	require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("recovery_deadline_at", time.Now().Add(-time.Second).Unix()).Error)
 	require.NoError(t, db.Model(&event).Update("available_at", time.Now().Unix()).Error)

@@ -32,7 +32,7 @@ describe('image generation user messages', () => {
     ],
     [
       'image_rate_limited',
-      'The image service is busy. Please try again later.',
+      'The image service rate-limited this request. No image was delivered.',
     ],
     [
       'image_request_timeout',

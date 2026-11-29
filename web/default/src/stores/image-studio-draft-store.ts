@@ -19,11 +19,15 @@ For commercial licensing, please contact support@quantumnous.com
 import { create } from 'zustand'
 
 import { imageComposerSchema } from '@/features/image-studio/schemas'
-import type { ImageComposerValues } from '@/features/image-studio/types'
+import type {
+  ImageComposerValues,
+  ImageGeneration,
+} from '@/features/image-studio/types'
 
 type PendingImageStudioSubmission = {
   idempotencyKey: string
   expiresAt: number
+  generationId?: number
   submittedAt?: number
 }
 
@@ -65,6 +69,10 @@ const readPendingSubmission = (
     return {
       idempotencyKey: record.idempotencyKey,
       expiresAt: record.expiresAt,
+      ...(Number.isSafeInteger(record.generationId) &&
+      Number(record.generationId) > 0
+        ? { generationId: Number(record.generationId) }
+        : {}),
       submittedAt:
         typeof record.submittedAt === 'number' ? record.submittedAt : undefined,
     }
@@ -118,7 +126,8 @@ export const getOrCreateImageStudioSubmissionKey = (
 
 export const clearImageStudioSubmissionKey = (
   userId: number,
-  requestFingerprint: string
+  requestFingerprint: string,
+  expectedKey?: string
 ): void => {
   if (
     userId <= 0 ||
@@ -128,16 +137,22 @@ export const clearImageStudioSubmissionKey = (
     return
   }
   try {
-    window.localStorage.removeItem(
-      pendingSubmissionStorageKey(userId, requestFingerprint)
-    )
+    const key = pendingSubmissionStorageKey(userId, requestFingerprint)
+    if (
+      expectedKey &&
+      readPendingSubmission(key, Date.now())?.idempotencyKey !== expectedKey
+    ) {
+      return
+    }
+    window.localStorage.removeItem(key)
   } catch {
     // A stale receipt is safer than losing recovery for an uncertain request.
   }
 }
 
 export const listPendingImageStudioSubmissions = (
-  userId: number
+  userId: number,
+  includeAccepted = false
 ): Array<PendingImageStudioSubmission & { requestFingerprint: string }> => {
   if (userId <= 0 || typeof window === 'undefined') return []
   const pending: Array<
@@ -154,7 +169,9 @@ export const listPendingImageStudioSubmissions = (
       const requestFingerprint = key.slice(prefix.length)
       if (!requestFingerprintPattern.test(requestFingerprint)) continue
       const receipt = readPendingSubmission(key, Date.now())
-      if (receipt?.submittedAt) pending.push({ ...receipt, requestFingerprint })
+      if (receipt?.submittedAt && (includeAccepted || !receipt.generationId)) {
+        pending.push({ ...receipt, requestFingerprint })
+      }
     }
   } catch {
     // A storage failure must not create a new submission key.
@@ -166,7 +183,8 @@ export const listPendingImageStudioSubmissions = (
 
 export const markImageStudioSubmissionStarted = (
   userId: number,
-  requestFingerprint: string
+  requestFingerprint: string,
+  accepted?: { idempotencyKey: string; generationId: number }
 ): boolean => {
   if (
     userId <= 0 ||
@@ -178,17 +196,65 @@ export const markImageStudioSubmissionStarted = (
   try {
     const key = pendingSubmissionStorageKey(userId, requestFingerprint)
     const receipt = readPendingSubmission(key, Date.now())
-    if (!receipt) return false
+    if (
+      !receipt ||
+      (accepted && receipt.idempotencyKey !== accepted.idempotencyKey)
+    ) {
+      return false
+    }
     window.localStorage.setItem(
       key,
       JSON.stringify({
         ...receipt,
+        ...(accepted && { generationId: accepted.generationId }),
         submittedAt: receipt.submittedAt ?? Date.now(),
       })
     )
     return true
   } catch {
     return false
+  }
+}
+
+// Only unresolved accepted tasks need a durable link from their input fingerprint.
+export const acknowledgeImageStudioSubmission = (
+  userId: number,
+  fingerprint: string,
+  idempotencyKey: string,
+  generation: Pick<ImageGeneration, 'id' | 'status'>
+): void => {
+  if (generation.status === 'submitting' || generation.status === 'unknown') {
+    markImageStudioSubmissionStarted(userId, fingerprint, {
+      idempotencyKey,
+      generationId: generation.id,
+    })
+  } else {
+    clearImageStudioSubmissionKey(userId, fingerprint, idempotencyKey)
+  }
+}
+
+// Retire acknowledged tasks once history observes their final status. The
+// unresolved submission receipt must survive even when it is older than its TTL.
+export const clearFinishedImageStudioSubmissions = (
+  userId: number,
+  generations: ReadonlyArray<Pick<ImageGeneration, 'id' | 'status'>>
+): void => {
+  const finished = new Set(
+    generations
+      .filter(
+        (task) => task.status !== 'submitting' && task.status !== 'unknown'
+      )
+      .map((task) => task.id)
+  )
+  if (!finished.size) return
+  for (const receipt of listPendingImageStudioSubmissions(userId, true)) {
+    if (receipt.generationId && finished.has(receipt.generationId)) {
+      clearImageStudioSubmissionKey(
+        userId,
+        receipt.requestFingerprint,
+        receipt.idempotencyKey
+      )
+    }
   }
 }
 

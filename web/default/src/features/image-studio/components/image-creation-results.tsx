@@ -53,6 +53,7 @@ import {
 import { isImageGenerationCheckingOutcome } from '../image-domain'
 import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageAsset, ImageGeneration } from '../types'
+import { ImageGenerationNotice } from './image-generation-notice'
 
 export type ImageCreationResultsProps = {
   generation?: ImageGeneration
@@ -381,9 +382,7 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
   )
   if (checkingOutcome) {
     stateTitle = t('imageStudio.status.confirming')
-    stateDescription = t(
-      'This request returned an unclear result. The system is checking for saved output. Please do not submit it again.'
-    )
+    stateDescription = ''
   } else if (pending) {
     stateTitle = t('Creating your next image')
     stateDescription = t(
@@ -409,9 +408,7 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
     }
   } else if (unknown) {
     stateTitle = t('imageStudio.status.unknown')
-    stateDescription = t(
-      'The generation result could not be confirmed. Please contact support before submitting again.'
-    )
+    stateDescription = ''
   } else if (hasFailure) {
     stateTitle = t('No available result from this creation')
     stateDescription = errorKey
@@ -538,7 +535,13 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
               </span>
             )}
             <strong>{stateTitle}</strong>
-            {stateDescription && <span>{stateDescription}</span>}
+            {generation && (checkingOutcome || hasFailure) ? (
+              <span>
+                <ImageGenerationNotice generation={generation} />
+              </span>
+            ) : (
+              stateDescription && <span>{stateDescription}</span>
+            )}
             {previewUnavailable && !pending && !hasFailure && (
               <Button
                 className='image-create-button'
@@ -646,7 +649,7 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
           )}
         </div>
       )}
-      {generation && !pending && !checkingOutcome && (
+      {generation && !pending && !checkingOutcome && !hasFailure && (
         <div
           className={cn('image-create-task-feedback', !!errorKey && 'is-error')}
           role='status'

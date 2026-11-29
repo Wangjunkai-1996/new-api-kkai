@@ -49,6 +49,8 @@ type ImageAssetView struct {
 }
 
 type ImageGenerationView struct {
+	RecoveryDeadlineAt   int64            `json:"recovery_deadline_at,omitempty"`
+	BillingOutcome       string           `json:"billing_outcome,omitempty"`
 	ID                   int64            `json:"id"`
 	ModelProfileID       int64            `json:"model_profile_id"`
 	SampleID             *int64           `json:"sample_id,omitempty"`
@@ -152,7 +154,7 @@ func GetImageGenerationView(
 		Order("position ASC, id ASC").Find(&assets).Error; err != nil {
 		return nil, fmt.Errorf("list image generation assets: %w", err)
 	}
-	executionStates, err := imageGenerationExecutionStates(ctx, db, []int64{generation.ID})
+	executionStates, err := imageGenerationExecutionStates(ctx, db, []int64{generation.ID}, []model.KKAIImageGeneration{*generation})
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +237,7 @@ func ListImageGenerations(
 			assetsByGeneration[*asset.GenerationID] = append(assetsByGeneration[*asset.GenerationID], asset)
 		}
 	}
-	executionStates, err := imageGenerationExecutionStates(ctx, db, ids)
+	executionStates, err := imageGenerationExecutionStates(ctx, db, ids, generations)
 	if err != nil {
 		return nil, err
 	}
@@ -252,23 +254,38 @@ func ListImageGenerations(
 	return page, nil
 }
 
-func imageGenerationExecutionStates(ctx context.Context, db *gorm.DB, generationIDs []int64) (map[int64]string, error) {
-	states := make(map[int64]string)
+type imageExecutionView struct {
+	GenerationID       int64
+	State              string
+	RecoveryDeadlineAt int64
+	Payload            string
+}
+
+func imageGenerationExecutionStates(ctx context.Context, db *gorm.DB, generationIDs []int64, generations []model.KKAIImageGeneration) (map[int64]imageExecutionView, error) {
+	states := make(map[int64]imageExecutionView)
 	if db == nil || len(generationIDs) == 0 || !db.Migrator().HasTable(&model.KKAIImageExecution{}) {
 		return states, nil
 	}
-	var executions []struct {
-		GenerationID int64
-		State        string
+	var refunded []int64
+	for _, generation := range generations {
+		if generation.BillingState == model.ImageGenerationBillingStateRefunded {
+			refunded = append(refunded, generation.ID)
+		}
 	}
-	if err := db.WithContext(ctx).Model(&model.KKAIImageExecution{}).
-		Select("generation_id", "state").Where("generation_id IN ?", generationIDs).Find(&executions).Error; err != nil {
+	query := db.WithContext(ctx).Model(&model.KKAIImageExecution{}).Where("generation_id IN ?", generationIDs)
+	const columns = "generation_id, state, recovery_deadline_at"
+	query = query.Select(columns)
+	if len(refunded) > 0 {
+		// Only refunded rows need the immutable acceptance snapshot. Keep prompts
+		// and inputs out of the usual polling and successful-library queries.
+		query = query.Select(columns+", CASE WHEN generation_id IN ? THEN payload ELSE '' END AS payload", refunded)
+	}
+	var executions []imageExecutionView
+	if err := query.Find(&executions).Error; err != nil {
 		return nil, fmt.Errorf("list image generation execution states: %w", err)
 	}
 	for _, execution := range executions {
-		if execution.State == model.ImageGenerationExecutionUnknown {
-			states[execution.GenerationID] = execution.State
-		}
+		states[execution.GenerationID] = execution
 	}
 	return states, nil
 }
@@ -421,7 +438,7 @@ func discardImageGenerationAssets(
 func buildImageGenerationView(
 	generation model.KKAIImageGeneration,
 	assets []model.KKAIImageAsset,
-	executionState string,
+	execution imageExecutionView,
 ) (ImageGenerationView, error) {
 	quota, err := common.HistoricalCreditQuota("kkai_image_generations", generation.ID, generation.FinalQuota)
 	if err != nil {
@@ -436,8 +453,22 @@ func buildImageGenerationView(
 	if status == model.ImageGenerationStatusRecovering {
 		status = model.ImageGenerationStatusSubmitting
 	}
-	if status != model.ImageGenerationStatusSubmitting || generation.BillingState != model.ImageGenerationBillingStateProcessing || executionState != model.ImageGenerationExecutionUnknown {
-		executionState = ""
+	checking := status == model.ImageGenerationStatusSubmitting && generation.BillingState == model.ImageGenerationBillingStateProcessing && execution.State == model.ImageGenerationExecutionUnknown
+	var executionState, billingOutcome string
+	var recoveryDeadline int64
+	if checking {
+		executionState, recoveryDeadline = execution.State, execution.RecoveryDeadlineAt
+	}
+	if validImageGenerationTerminalStatus(status) && generation.BillingState == model.ImageGenerationBillingStateRefunded {
+		// Historical refunds have no reservation snapshot. A committed release
+		// proves zero final charge, even when the prior hold amount is unknown.
+		billingOutcome = "no_charge"
+		var receipt struct {
+			ReservedQuota int `json:"reserved_quota"`
+		}
+		if execution.Payload != "" && common.UnmarshalJsonStr(execution.Payload, &receipt) == nil && receipt.ReservedQuota > 0 {
+			billingOutcome = "refunded"
+		}
 	}
 	deliverable := generation.BillingState == model.ImageGenerationBillingStateSettled &&
 		(generation.Status == model.ImageGenerationStatusSucceeded || generation.Status == model.ImageGenerationStatusPartial)
@@ -458,11 +489,14 @@ func buildImageGenerationView(
 		assetViews = append(assetViews, view)
 	}
 	errorCode, errorMessage := imageGenerationPublicError(generation.Status, generation.ErrorCode)
+	if checking && imageGenerationErrorCode(generation.ErrorCode) == "image_rate_limited" {
+		errorCode, errorMessage = "image_rate_limited", "The image service reported a rate limit. We are checking for saved output."
+	}
 	return ImageGenerationView{
 		ID: generation.ID, ModelProfileID: generation.ModelProfileID, SampleID: generation.SampleID,
 		SpecificationVersion: generation.SpecificationVersion, Model: generation.Model,
 		Prompt: generation.Prompt, Parameters: parameters, RequestID: generation.RequestID,
-		Status: status, ExecutionState: executionState, RequestedCount: generation.RequestedCount,
+		Status: status, ExecutionState: executionState, RecoveryDeadlineAt: recoveryDeadline, BillingOutcome: billingOutcome, RequestedCount: generation.RequestedCount,
 		SucceededCount: generation.SucceededCount, FinalQuota: quota,
 		FailureStage: generation.FailureStage, ErrorCode: errorCode,
 		ErrorMessage: errorMessage, StartedAt: generation.StartedAt,

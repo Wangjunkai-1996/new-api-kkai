@@ -136,6 +136,8 @@ export type ImageGeneration = {
   request_id: string
   status: ImageGenerationStatus
   execution_state?: string
+  recovery_deadline_at?: number
+  billing_outcome?: string
   requested_count: number
   succeeded_count: number
   final_quota: number

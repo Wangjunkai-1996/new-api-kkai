@@ -166,6 +166,8 @@ export const imageGenerationSchema = z.object({
     'unknown',
   ]),
   execution_state: z.string().optional(),
+  recovery_deadline_at: z.number().int().nonnegative().optional(),
+  billing_outcome: z.string().optional(),
   requested_count: z.number().int().nonnegative(),
   succeeded_count: z.number().int().nonnegative(),
   final_quota: z.number().int().nonnegative(),

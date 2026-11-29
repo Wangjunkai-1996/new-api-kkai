@@ -60,6 +60,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useAuthStore } from '@/stores/auth-store'
 import {
+  acknowledgeImageStudioSubmission,
   clearImageStudioSubmissionKey,
   getOrCreateImageStudioSubmissionKey,
   listPendingImageStudioSubmissions,
@@ -67,7 +68,7 @@ import {
   useImageStudioDraftStore,
 } from '@/stores/image-studio-draft-store'
 
-import { lookupImageSubmission } from '../api'
+import { getImageGeneration, lookupImageSubmission } from '../api'
 import { useImageComposerSchema } from '../hooks/use-image-composer-schema'
 import { useImageDirectReferences } from '../hooks/use-image-direct-references'
 import { useImageEditReferences } from '../hooks/use-image-edit-references'
@@ -78,6 +79,7 @@ import {
   buildImageComposerValues,
   imageRequestFingerprint,
   imageSubmissionFingerprint,
+  isImageGenerationCheckingOutcome,
   isImageSubmissionReceiptExpired,
   resolveImageGenerationStatus,
 } from '../image-domain'
@@ -87,6 +89,7 @@ import {
   isImageQuoteStaleResponse,
   getImageProfileMaxReferenceImages,
 } from '../image-edit-domain'
+import { getImageGenerationErrorKey } from '../image-generation-error'
 import {
   getImageOutputCount,
   getImageOutputParameter,
@@ -1083,7 +1086,7 @@ export function ImageComposer(props: {
       )
       return
     }
-    const idempotencyKey = getOrCreateImageStudioSubmissionKey(
+    let idempotencyKey = getOrCreateImageStudioSubmissionKey(
       userId,
       requestFingerprint
     )
@@ -1096,11 +1099,65 @@ export function ImageComposer(props: {
       return
     }
     let sentSubmission = false
-    const existing = listPendingImageStudioSubmissions(userId).find(
+    let existing = listPendingImageStudioSubmissions(userId, true).find(
       (receipt) => receipt.idempotencyKey === idempotencyKey
     )
     try {
       let generation: ImageGeneration | undefined
+      if (existing?.generationId) {
+        setCheckingSubmission(true)
+        // A 202 acknowledges the task before the worker knows its outcome.
+        // Re-read it before treating a second click as a new creation.
+        let previous: ImageGeneration | undefined
+        try {
+          previous = await getImageGeneration(existing.generationId)
+        } catch (error) {
+          if (
+            !isAxiosError(error) ||
+            ![404, 410].includes(error.response?.status ?? 0)
+          ) {
+            throw error
+          }
+        }
+        if (
+          previous &&
+          (isImageGenerationCheckingOutcome(previous) ||
+            previous.status === 'unknown')
+        ) {
+          if (!mountedRef.current || activeUserRef.current !== userId) return
+          props.onSubmitted(previous)
+          const previousKey = existing.idempotencyKey
+          toast.info(t('Opened your previous task. No new request was sent.'), {
+            action: {
+              label: t('Allow a separate creation'),
+              onClick: () =>
+                clearImageStudioSubmissionKey(
+                  userId,
+                  requestFingerprint,
+                  previousKey
+                ),
+            },
+          })
+          return
+        }
+        clearImageStudioSubmissionKey(
+          userId,
+          requestFingerprint,
+          existing.idempotencyKey
+        )
+        existing = undefined
+        idempotencyKey = getOrCreateImageStudioSubmissionKey(
+          userId,
+          requestFingerprint
+        )
+        if (!idempotencyKey) {
+          throw new Error(
+            t(
+              'Unable to save the submission receipt. Allow browser storage and try again.'
+            )
+          )
+        }
+      }
       if (existing) {
         setCheckingSubmission(true)
         const result = await lookupImageSubmission(idempotencyKey)
@@ -1143,6 +1200,7 @@ export function ImageComposer(props: {
           )
           return
         }
+        if (!mountedRef.current || activeUserRef.current !== userId) return
         if (!markImageStudioSubmissionStarted(userId, requestFingerprint)) {
           toast.error(
             t(
@@ -1170,15 +1228,24 @@ export function ImageComposer(props: {
           })
         }
       }
-      if (generation.status !== 'unknown') {
-        clearImageStudioSubmissionKey(userId, requestFingerprint)
-      }
+      acknowledgeImageStudioSubmission(
+        userId,
+        requestFingerprint,
+        idempotencyKey,
+        generation
+      )
       const resolution = resolveImageGenerationStatus(generation.status)
-      if (resolution.outcome === 'failure') {
+      if (
+        generation.status === 'unknown' ||
+        isImageGenerationCheckingOutcome(generation)
+      ) {
+        toast.info(t('Check submitted task'))
+      } else if (resolution.outcome === 'failure') {
         toast.error(
-          mode === 'edit'
-            ? t('imageStudio.editFailed')
-            : t('imageStudio.generationFailed')
+          t(
+            getImageGenerationErrorKey(generation) ??
+              'imageStudio.generationFailed'
+          )
         )
       } else if (resolution.outcome === 'pending') {
         toast.info(t('imageStudio.submissionProcessing'))
@@ -1207,6 +1274,41 @@ export function ImageComposer(props: {
       }
     } catch (error) {
       const status = isAxiosError(error) ? error.response?.status : undefined
+      if (status === 429 && idempotencyKey) {
+        if (!sentSubmission) {
+          toast.error(
+            t('Status could not be refreshed. Please check again later.')
+          )
+          return
+        }
+        // An intermediary can send a bare 429 after acceptance. Retain the key
+        // until the lookup identifies the task or the user explicitly retries.
+        const result = await lookupImageSubmission(idempotencyKey).catch(
+          () => undefined
+        )
+        if (!mountedRef.current || activeUserRef.current !== userId) return
+        if (result?.state === 'found' && result.generation) {
+          const task = result.generation
+          acknowledgeImageStudioSubmission(
+            userId,
+            requestFingerprint,
+            idempotencyKey,
+            task
+          )
+          props.onSubmitted(task)
+        } else if (result?.state === 'not_found') {
+          toast.error(
+            t('Submissions are rate-limited. Please try again later.')
+          )
+        } else {
+          toast.info(
+            t(
+              'Submission was rate-limited. Check your previous submission before trying again.'
+            )
+          )
+        }
+        return
+      }
       if (
         sentSubmission &&
         !existing &&
@@ -1216,11 +1318,19 @@ export function ImageComposer(props: {
         status !== 408 &&
         status !== 409
       ) {
-        clearImageStudioSubmissionKey(userId, requestFingerprint)
+        clearImageStudioSubmissionKey(
+          userId,
+          requestFingerprint,
+          idempotencyKey ?? undefined
+        )
       }
       if (sentSubmission && isImageQuoteStaleResponse(error)) {
         if (!existing) {
-          clearImageStudioSubmissionKey(userId, requestFingerprint)
+          clearImageStudioSubmissionKey(
+            userId,
+            requestFingerprint,
+            idempotencyKey ?? undefined
+          )
         }
         setStaleQuoteToken(quote.quote_token)
         toast.error(t('imageStudio.quoteChanged'))

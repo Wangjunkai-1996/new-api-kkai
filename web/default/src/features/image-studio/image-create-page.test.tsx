@@ -385,6 +385,25 @@ describe('creation workbench continuity', () => {
     }
   )
 
+  test('retains the accepted task when its status query is rate-limited', async () => {
+    window.localStorage.setItem(
+      'image-studio-selection:user:1',
+      JSON.stringify({ version: 1, selectedId: 1 })
+    )
+    const task = generation(1, 'submitting')
+    queryClient.setQueryData(imageGenerationQueryOptions(1, 1).queryKey, task)
+    mocks.getGenerations.mockResolvedValue({ items: [task] })
+    mocks.getGeneration.mockRejectedValue({ response: { status: 429 } })
+    render(<Workbench />)
+    expect(
+      await screen.findByText(
+        'Status could not be refreshed. Please check again later.'
+      )
+    ).toBeVisible()
+    expect(screen.getByText('Creation 1: submitting')).toBeVisible()
+    expect(mocks.submit).not.toHaveBeenCalled()
+  })
+
   test('a late history response preserves a new submission and supersedes an older task cache', async () => {
     window.localStorage.setItem(
       'image-studio-selection:user:1',

@@ -29,11 +29,12 @@ type ImageAsyncSubmissionRequest struct {
 }
 
 type ImageExecutionPayload struct {
-	Version    int                             `json:"version"`
-	Submission NormalizedImageStudioSubmission `json:"submission"`
-	Quote      ImageStudioQuoteClaims          `json:"quote"`
-	AssetIDs   []int64                         `json:"asset_ids"`
-	ClientIP   string                          `json:"client_ip"`
+	ReservedQuota int                             `json:"reserved_quota"`
+	Version       int                             `json:"version"`
+	Submission    NormalizedImageStudioSubmission `json:"submission"`
+	Quote         ImageStudioQuoteClaims          `json:"quote"`
+	AssetIDs      []int64                         `json:"asset_ids"`
+	ClientIP      string                          `json:"client_ip"`
 }
 
 func (request ImageAsyncSubmissionRequest) IdentityHash() (string, error) {
@@ -212,7 +213,7 @@ func AcceptAsyncImageSubmission(ctx context.Context, db *gorm.DB, request ImageA
 				return err
 			}
 		}
-		payload := ImageExecutionPayload{Version: 1, Submission: *normalized, Quote: quote, AssetIDs: request.AssetIDs, ClientIP: clientIP}
+		payload := ImageExecutionPayload{Version: 1, ReservedQuota: generation.ReservedQuota, Submission: *normalized, Quote: quote, AssetIDs: request.AssetIDs, ClientIP: clientIP}
 		payload.Submission.QuoteToken = ""
 		encoded, err := common.Marshal(payload)
 		if err != nil {

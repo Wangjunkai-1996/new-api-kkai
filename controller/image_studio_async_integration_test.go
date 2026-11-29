@@ -93,6 +93,7 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 	t.Setenv("VIDEO_STUDIO_R2_SECRET_ACCESS_KEY_FILE", "")
 	const providerDiagnostic = "抱歉，刚才图片生成服务出现错误，这次没能成功生成 BLG 夺冠海报。目前无法提供成品图片。"
 	const providerFailureBody = `{"error":{"type":"upstream_error","code":"image_provider_error","message":"` + providerDiagnostic + ` api_key:test-provider-secret {{upstream_url}}/v1/images/generations?key=test-query-secret"}}`
+	const rejectedRateLimit = `{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"private-provider-diagnostic","metadata":{"kkai_image_outcome":"rejected","private":"private-outcome-metadata"}}}`
 	for _, tc := range []struct {
 		name             string
 		status           int
@@ -122,6 +123,10 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 		{"provider_quota_is_not_user_quota", http.StatusBadRequest, `{"error":{"type":"invalid_request_error","code":"insufficient_quota","message":"private-provider-diagnostic https://advert.example top up upstream"}}`, false, "", "image_service_unavailable", 1},
 		{"provider_impersonates_user_quota", http.StatusForbidden, `{"error":{"type":"invalid_request_error","code":"insufficient_user_quota","message":"private-provider-diagnostic"}}`, false, "", "image_service_unavailable", 1},
 		{"provider_rate_limit", http.StatusTooManyRequests, `{"error":{"type":"invalid_request_error","code":"rate_limit_exceeded","message":"private-provider-diagnostic"}}`, false, "", "image_rate_limited", 1},
+		{"trusted_rate_limit_rejection", http.StatusTooManyRequests, rejectedRateLimit, true, "", "image_rate_limited", 1},
+		{"trusted_rate_limit_after_keepalive", http.StatusOK, rejectedRateLimit, true, "", "image_rate_limited", 1},
+		{"trusted_ambiguous_rate_limit", http.StatusTooManyRequests, `{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"private-provider-diagnostic"}}`, false, "", "image_rate_limited", 1},
+		{"untrusted_rate_limit_rejection", http.StatusTooManyRequests, rejectedRateLimit, false, "", "image_rate_limited", 1},
 		{"provider_reference_rejected", http.StatusBadRequest, `{"error":{"type":"invalid_request_error","code":"invalid_image_format","message":"private-provider-diagnostic"}}`, false, "", "image_reference_invalid", 1},
 		{"archive_all_outputs_failed", http.StatusOK, `{"data":[{"b64_json":"bm90LWFuLWltYWdl"}]}`, false, "", "image_result_unavailable", 0},
 	} {
@@ -152,6 +157,9 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 			}))
 			t.Cleanup(upstream.Close)
 			upstreamURL = strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1)
+			if strings.HasPrefix(tc.name, "trusted_") {
+				t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", upstreamURL)
+			}
 			require.NoError(t, db.Model(&model.Channel{}).Where("1 = 1").Updates(map[string]any{"base_url": upstreamURL, "status_code_mapping": tc.mapping}).Error)
 			generation, err := service.AcceptAsyncImageSubmission(context.Background(), db, request, normalized, "policy-test", "policy-request", "127.0.0.1")
 			require.NoError(t, err)
@@ -206,6 +214,10 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 			var logs []model.Log
 			require.NoError(t, db.Where("type = ?", model.LogTypeError).Find(&logs).Error)
 			require.Len(t, logs, tc.errorLogs)
+			if tc.body == rejectedRateLimit {
+				assert.NotContains(t, logs[0].Content, "private-outcome-metadata")
+				assert.NotContains(t, logs[0].Other, "private-outcome-metadata")
+			}
 			if strings.Contains(tc.body, providerDiagnostic) && tc.errorLogs > 0 {
 				require.Len(t, logs, 1)
 				assert.Equal(t, "status_code=502, image provider request failed", logs[0].Content)

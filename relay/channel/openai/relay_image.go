@@ -62,6 +62,9 @@ func OpenaiImageHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 			return nil, policyErr
 		}
 		if oaiError.Type != "" {
+			if _, _, studio := service.ImageExecutionFenceFromContext(c.Request.Context()); studio {
+				return nil, service.ImageStudioGatewayError(c.Request.Context(), resp, responseBody, *oaiError)
+			}
 			return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 		}
 	}
@@ -333,6 +336,9 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 			return nil, policyErr
 		}
 		if oaiError.Type != "" {
+			if _, _, studio := service.ImageExecutionFenceFromContext(c.Request.Context()); studio {
+				return nil, service.ImageStudioGatewayError(c.Request.Context(), resp, responseBody, *oaiError)
+			}
 			return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 		}
 	}

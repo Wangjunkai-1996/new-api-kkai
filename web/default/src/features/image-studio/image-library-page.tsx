@@ -53,6 +53,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toIntlLocale } from '@/i18n/languages'
+import { getServerErrorStatus } from '@/lib/server-error-message'
 import { signedStudioMediaUrl, useStudioMediaUrls } from '@/lib/studio-media'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -535,7 +536,11 @@ function ImageLibraryContent(props: {
               )}
               <EmptyTitle>{t('imageStudio.libraryFailed')}</EmptyTitle>
               <EmptyDescription>
-                {t('imageStudio.libraryFailedDescription')}
+                {getServerErrorStatus(query.error) === 429
+                  ? t(
+                      'Status could not be refreshed. Please check again later.'
+                    )
+                  : t('imageStudio.libraryFailedDescription')}
               </EmptyDescription>
             </EmptyHeader>
             <Button variant='outline' onClick={() => void query.refetch()}>
@@ -634,6 +639,7 @@ function ImageLibraryContent(props: {
       <ImageGenerationDetails
         generation={detailsGeneration}
         refreshing={detailsQuery.isFetching}
+        refreshRateLimited={getServerErrorStatus(detailsQuery.error) === 429}
         onClose={() => setDetailsTarget(null)}
         onRegenerate={regenerate}
         onDelete={(generation) => {

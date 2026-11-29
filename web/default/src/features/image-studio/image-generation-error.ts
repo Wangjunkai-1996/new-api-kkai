@@ -37,7 +37,7 @@ export function getImageGenerationErrorKey(
     case 'image_service_unavailable':
       return 'Image generation is temporarily unavailable. Try another model or try again later.'
     case 'image_rate_limited':
-      return 'The image service is busy. Please try again later.'
+      return 'The image service rate-limited this request. No image was delivered.'
     case 'image_request_timeout':
     case 'image_queue_expired':
       return 'Image generation timed out. Please try again later.'

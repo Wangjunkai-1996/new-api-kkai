@@ -189,6 +189,9 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 		// General format error (OpenAI, Anthropic, Gemini, etc.)
 		oaiError := errResponse.TryToOpenAIError()
 		if oaiError != nil {
+			if _, _, studio := ImageExecutionFenceFromContext(ctx); studio && policyEvidence == "" {
+				return ImageStudioGatewayError(ctx, resp, responseBody, *oaiError)
+			}
 			newApiErr = types.WithOpenAIError(
 				*oaiError,
 				resp.StatusCode,

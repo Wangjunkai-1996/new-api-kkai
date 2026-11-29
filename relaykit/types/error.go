@@ -95,18 +95,19 @@ const (
 )
 
 type NewAPIError struct {
-	Err                error
-	RelayError         any
-	skipRetry          bool
-	recordErrorLog     *bool
-	errorType          ErrorType
-	errorCode          ErrorCode
-	StatusCode         int
-	Metadata           json.RawMessage
-	RetryAfter         string
-	originalStatusCode int
-	originalErrorCode  ErrorCode
-	policyEvidence     string
+	Err                    error
+	RelayError             any
+	skipRetry              bool
+	recordErrorLog         *bool
+	errorType              ErrorType
+	errorCode              ErrorCode
+	StatusCode             int
+	Metadata               json.RawMessage
+	RetryAfter             string
+	ImageRateLimitRejected bool `json:"-"`
+	originalStatusCode     int
+	originalErrorCode      ErrorCode
+	policyEvidence         string
 }
 
 // Unwrap enables errors.Is / errors.As to work with NewAPIError by exposing the underlying error.

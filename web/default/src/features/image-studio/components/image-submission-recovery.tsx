@@ -24,7 +24,7 @@ import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
-  clearImageStudioSubmissionKey,
+  acknowledgeImageStudioSubmission,
   listPendingImageStudioSubmissions,
 } from '@/stores/image-studio-draft-store'
 
@@ -44,6 +44,7 @@ export function ImageSubmissionRecovery(props: {
     mutationFn: (idempotencyKey: string) =>
       lookupImageSubmission(idempotencyKey),
     retry: false,
+    meta: { errorToast: false },
   })
   if (receipts.length === 0) return null
 
@@ -51,17 +52,17 @@ export function ImageSubmissionRecovery(props: {
     try {
       const result = await recovery.mutateAsync(receipt.idempotencyKey)
       if (result.state === 'found' && result.generation) {
-        if (result.generation.status !== 'unknown') {
-          clearImageStudioSubmissionKey(
-            props.userId,
-            receipt.requestFingerprint
+        acknowledgeImageStudioSubmission(
+          props.userId,
+          receipt.requestFingerprint,
+          receipt.idempotencyKey,
+          result.generation
+        )
+        setReceipts((current) =>
+          current.filter(
+            (item) => item.idempotencyKey !== receipt.idempotencyKey
           )
-          setReceipts((current) =>
-            current.filter(
-              (item) => item.idempotencyKey !== receipt.idempotencyKey
-            )
-          )
-        }
+        )
         props.onRecovered(result.generation)
         return
       }

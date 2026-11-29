@@ -71,7 +71,9 @@ const mocks = vi.hoisted(() => ({
     progress: { phase: 'uploading', progress: 0 },
     retry: vi.fn(),
   },
+  getGeneration: vi.fn(),
   pendingSubmissions: [] as Array<{
+    generationId?: number
     idempotencyKey: string
     requestFingerprint: string
     expiresAt: number
@@ -169,6 +171,7 @@ vi.mock('../queries', () => ({
 }))
 
 vi.mock('../api', () => ({
+  getImageGeneration: (...args: unknown[]) => mocks.getGeneration(...args),
   lookupImageSubmission: (...args: unknown[]) => mocks.lookup(...args),
 }))
 vi.mock('../hooks/use-image-direct-references', () => ({
@@ -183,6 +186,7 @@ vi.mock('../hooks/use-image-references', () => ({
 }))
 
 vi.mock('@/stores/image-studio-draft-store', () => ({
+  acknowledgeImageStudioSubmission: vi.fn(),
   clearImageStudioSubmissionKey: vi.fn(),
   listPendingImageStudioSubmissions: () => mocks.pendingSubmissions,
   markImageStudioSubmissionStarted: vi.fn(() => true),
@@ -1139,6 +1143,92 @@ describe('image composer', () => {
         expect(onSubmitted).toHaveBeenCalledWith(generation)
       } else {
         expect(onSubmitted).not.toHaveBeenCalled()
+      }
+    }
+  )
+
+  test.each(['checking', 'failed'] as const)(
+    'checks a matching accepted task before a %s submission',
+    async (state) => {
+      mocks.pendingSubmissions = [
+        {
+          idempotencyKey: 'submission-key',
+          requestFingerprint: 'a'.repeat(64),
+          expiresAt: Date.now() + 60_000,
+          submittedAt: 1,
+          generationId: 91,
+        },
+      ]
+      const previous = previousGeneration()
+      const checking = {
+        ...previous,
+        status: 'submitting' as const,
+        execution_state: 'unknown',
+      }
+      mocks.getGeneration.mockResolvedValue(
+        state === 'checking' ? checking : { ...previous, status: 'failed' }
+      )
+      mocks.generationMutation.mutateAsync.mockResolvedValue({
+        ...previous,
+        id: 92,
+      })
+      const onSubmitted = vi.fn()
+      render(<ImageComposer tokenGate={tokenGate} onSubmitted={onSubmitted} />)
+      fireEvent.change(await screen.findByLabelText('Prompt'), {
+        target: { value: 'Find previous accepted task' },
+      })
+      const generate = screen.getByRole('button', { name: 'Generate 1 image' })
+      await waitFor(() => expect(generate).toBeEnabled())
+      await userEvent.click(generate)
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledOnce())
+      expect(mocks.getGeneration).toHaveBeenCalledExactlyOnceWith(91)
+      if (state === 'checking') {
+        expect(onSubmitted).toHaveBeenCalledWith(checking)
+        expect(mocks.generationMutation.mutateAsync).not.toHaveBeenCalled()
+      } else {
+        expect(mocks.generationMutation.mutateAsync).toHaveBeenCalledOnce()
+      }
+    }
+  )
+
+  test.each(['found', 'not_found', 'pending'] as const)(
+    'recovers a %s receipt on a bare submission 429',
+    async (state) => {
+      const error = vi.spyOn(toast, 'error')
+      const info = vi.spyOn(toast, 'info')
+      mocks.generationMutation.mutateAsync.mockRejectedValue({
+        isAxiosError: true,
+        response: { status: 429 },
+      })
+      mocks.lookup.mockResolvedValue({
+        state,
+        generation: previousGeneration(),
+      })
+      const onSubmitted = vi.fn()
+      render(<ImageComposer tokenGate={tokenGate} onSubmitted={onSubmitted} />)
+      fireEvent.change(await screen.findByLabelText('Prompt'), {
+        target: { value: 'Rate limited submission' },
+      })
+      const generate = screen.getByRole('button', { name: 'Generate 1 image' })
+      await waitFor(() => expect(generate).toBeEnabled())
+      await userEvent.click(generate)
+      await waitFor(() =>
+        expect(mocks.lookup).toHaveBeenCalledExactlyOnceWith('submission-key')
+      )
+      expect(mocks.generationMutation.mutateAsync).toHaveBeenCalledOnce()
+      if (state === 'found') {
+        expect(onSubmitted).toHaveBeenCalledWith(previousGeneration())
+      } else {
+        expect(clearImageStudioSubmissionKey).not.toHaveBeenCalled()
+        if (state === 'not_found') {
+          expect(error).toHaveBeenCalledWith(
+            'Submissions are rate-limited. Please try again later.'
+          )
+        } else {
+          expect(info).toHaveBeenCalledWith(
+            'Submission was rate-limited. Check your previous submission before trying again.'
+          )
+        }
       }
     }
   )

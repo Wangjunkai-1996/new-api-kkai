@@ -27,6 +27,7 @@ import {
 
 import { privateUserQueryKey } from '@/lib/private-query-cache'
 import { useAuthStore } from '@/stores/auth-store'
+import { clearFinishedImageStudioSubmissions } from '@/stores/image-studio-draft-store'
 
 import {
   createImageEdit,
@@ -184,6 +185,7 @@ export const useCreateAsyncImageGeneration = () => {
   const queryClient = useQueryClient()
   const userId = useImageStudioUserId()
   return useMutation({
+    meta: { errorToast: false },
     mutationFn: (input: {
       request: CreateAsyncImageRequest
       idempotencyKey: string
@@ -201,6 +203,7 @@ export const useCreateImageGeneration = () => {
   const queryClient = useQueryClient()
   const userId = useImageStudioUserId()
   return useMutation({
+    meta: { errorToast: false },
     mutationFn: (input: {
       request: CreateImageRequest
       idempotencyKey: string
@@ -217,6 +220,7 @@ export const useCreateImageEdit = () => {
   const queryClient = useQueryClient()
   const userId = useImageStudioUserId()
   return useMutation({
+    meta: { errorToast: false },
     mutationFn: (input: {
       request: CreateImageEditRequest
       images: readonly File[]
@@ -235,6 +239,7 @@ export const useImageGenerations = (
 ) => {
   const userId = useImageStudioUserId()
   return useInfiniteQuery({
+    meta: { errorToast: false },
     queryKey: imageStudioQueryKeys.generations(userId, filters),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
@@ -261,13 +266,18 @@ export const useImageGenerations = (
 export const useRecentImageGenerations = () => {
   const userId = useImageStudioUserId()
   return useQuery({
+    meta: { errorToast: false },
     queryKey: privateUserQueryKey(
       userId,
       'image-studio',
       'generations',
       'recent'
     ),
-    queryFn: () => getImageGenerations({}),
+    queryFn: async () => {
+      const page = await getImageGenerations({})
+      clearFinishedImageStudioSubmissions(userId, page.items)
+      return page
+    },
     enabled: userId > 0,
     staleTime: 0,
     refetchInterval: (query) =>
@@ -287,6 +297,7 @@ export const imageGenerationQueryOptions = (
   id: number | undefined
 ) =>
   queryOptions({
+    meta: { errorToast: false },
     queryKey: privateUserQueryKey(userId, 'image-studio', 'generation', id),
     queryFn: ({ signal }) => getImageGeneration(id ?? 0, signal),
     enabled: userId > 0 && Boolean(id),

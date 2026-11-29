@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { getServerErrorStatus } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 import {
   readImageStudioSelection,
@@ -412,10 +413,14 @@ function ImageCreationWorkbench(props: {
                 {t('Preparing your settings...')}
               </p>
             )}
-            {recentQuery.isError && (
+            {recentQuery.isError && !selectedQuery?.isError && (
               <Alert variant='destructive'>
                 <AlertDescription>
-                  {t('imageStudio.libraryFailed')}
+                  {getServerErrorStatus(recentQuery.error) === 429
+                    ? t(
+                        'Status could not be refreshed. Please check again later.'
+                      )
+                    : t('imageStudio.libraryFailed')}
                   <Button
                     variant='ghost'
                     onClick={() => void recentQuery.refetch()}
@@ -428,9 +433,13 @@ function ImageCreationWorkbench(props: {
             {selectedQuery?.isError && !selectionUnavailable && (
               <Alert variant='destructive'>
                 <AlertDescription>
-                  {t(
-                    'Unable to refresh this generation. Your images have been kept.'
-                  )}
+                  {getServerErrorStatus(selectedQuery.error) === 429
+                    ? t(
+                        'Status could not be refreshed. Please check again later.'
+                      )
+                    : t(
+                        'Unable to refresh this generation. Your images have been kept.'
+                      )}
                   <Button
                     variant='ghost'
                     onClick={() => void selectedQuery.refetch()}

@@ -91,6 +91,11 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 		if execution.RecoveryDeadlineAt <= time.Now().Unix() {
 			return service.CompleteImageExecution(ctx, model.DB, id, fence, "upstream_outcome_unknown")
 		}
+		if execution.State == model.ImageGenerationExecutionDispatching {
+			if err := service.MarkImageExecutionUnknown(ctx, model.DB, id, fence, execution.UpstreamRequestID, ""); err != nil {
+				return err
+			}
+		}
 		return service.DeferKKAIOutboxUntil(time.Now().Add(15*time.Second), model.ErrImageAccountingNotReady)
 	}
 	if execution.ExecutionDeadlineAt == 0 || execution.ExecutionDeadlineAt <= time.Now().Unix() {
@@ -129,6 +134,12 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 	default:
 		if failureCode == service.ImageExecutionFailureProviderError {
 			return service.CompleteImageExecution(ctx, model.DB, id, fence, failureCode)
+		}
+		if service.IsDefinitiveImageRateLimit(err) {
+			completeErr := service.CompleteImageExecution(ctx, model.DB, id, fence, service.ImageExecutionFailureRateLimitRejected)
+			if !errors.Is(completeErr, model.ErrImageAccountingNotReady) {
+				return completeErr
+			}
 		}
 		if err := service.MarkImageExecutionUnknown(ctx, model.DB, id, fence, stored.UpstreamRequestID, failureCode); err != nil {
 			return err

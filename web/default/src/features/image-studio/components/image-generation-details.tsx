@@ -44,26 +44,15 @@ import {
   useSystemConfigStore,
 } from '@/stores/system-config-store'
 
-import { getImageGenerationErrorKey } from '../image-generation-error'
 import { isImageGenerationCheckingOutcome } from '../image-domain'
+import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageGeneration } from '../types'
-
-const unknownCauseKeys = new Map([
-  [
-    'image_service_unavailable',
-    'The image service is temporarily unavailable.',
-  ],
-  ['image_rate_limited', 'The image service is busy.'],
-  ['image_request_timeout', 'The image request timed out.'],
-  [
-    'image_result_unavailable',
-    'The image results could not be delivered. Please contact support.',
-  ],
-])
+import { ImageGenerationNotice } from './image-generation-notice'
 
 export function ImageGenerationDetails(props: {
   generation: ImageGeneration | null
   refreshing: boolean
+  refreshRateLimited?: boolean
   onClose: () => void
   onRegenerate: (generation: ImageGeneration) => void
   onDelete: (generation: ImageGeneration) => void
@@ -86,10 +75,6 @@ export function ImageGenerationDetails(props: {
     statusLabel = t(`imageStudio.status.${generation.status}`)
     if (checkingOutcome) statusLabel = t('imageStudio.status.confirming')
   }
-  const unknownCauseKey =
-    generation?.status === 'unknown'
-      ? unknownCauseKeys.get(generation.error_code ?? '')
-      : undefined
   const readyAssets =
     generation?.assets
       .filter((asset) => asset.state === 'ready' && asset.content_url)
@@ -199,24 +184,30 @@ export function ImageGenerationDetails(props: {
                     })}
                   </span>
                 </div>
-                {errorKey && (
-                  <Alert variant='destructive'>
-                    <AlertTitle>{t('Failure reason')}</AlertTitle>
+                {(errorKey || checkingOutcome) && (
+                  <Alert
+                    variant={
+                      checkingOutcome || generation.status === 'unknown'
+                        ? 'default'
+                        : 'destructive'
+                    }
+                  >
+                    <AlertTitle>
+                      {checkingOutcome || generation.status === 'unknown'
+                        ? statusLabel
+                        : t('Failure reason')}
+                    </AlertTitle>
                     <AlertDescription className='text-xs break-words'>
-                      <p>{t(errorKey)}</p>
-                      {unknownCauseKey && <p>{t(unknownCauseKey)}</p>}
+                      <ImageGenerationNotice generation={generation} />
                     </AlertDescription>
                   </Alert>
                 )}
-                {checkingOutcome && (
-                  <Alert>
-                    <AlertTitle>{t('imageStudio.status.confirming')}</AlertTitle>
-                    <AlertDescription className='text-xs'>
-                      {t(
-                        'This request returned an unclear result. The system is checking for saved output. Please do not submit it again.'
-                      )}
-                    </AlertDescription>
-                  </Alert>
+                {props.refreshRateLimited && (
+                  <p role='status'>
+                    {t(
+                      'Status could not be refreshed. Please check again later.'
+                    )}
+                  </p>
                 )}
                 <section className='space-y-2'>
                   <h3 className='text-xs font-medium'>{t('Prompt')}</h3>

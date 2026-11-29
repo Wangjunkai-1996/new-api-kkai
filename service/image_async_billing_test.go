@@ -88,6 +88,13 @@ func TestImageAsyncPolicyCompletionPreservesResultAndFence(t *testing.T) {
 		{name: "provider_error_with_count_mismatch_refunds", failureCode: ImageExecutionFailureProviderError, requested: 2, ready: 1, accounted: 2, wantStatus: model.ImageGenerationStatusFailed},
 		{name: "provider_error_without_accounting_refunds", failureCode: ImageExecutionFailureProviderError, ready: 1, wantStatus: model.ImageGenerationStatusFailed},
 		{name: "provider_error_old_worker_cannot_refund", failureCode: ImageExecutionFailureProviderError, staleFence: true},
+		{name: "rate_limit_rejection_refunds", failureCode: ImageExecutionFailureRateLimitRejected, wantStatus: model.ImageGenerationStatusFailed},
+		{name: "rate_limit_rejection_preserves_partial", failureCode: ImageExecutionFailureRateLimitRejected, requested: 2, ready: 1, accounted: 1, wantStatus: model.ImageGenerationStatusPartial},
+		{name: "rate_limit_rejection_with_orphaned_result", failureCode: ImageExecutionFailureRateLimitRejected, ready: 1, wantStatus: model.ImageGenerationStatusSubmitting},
+		{name: "rate_limit_rejection_with_staging", failureCode: ImageExecutionFailureRateLimitRejected, staging: 1, wantStatus: model.ImageGenerationStatusSubmitting},
+		{name: "rate_limit_rejection_with_accounting_only", failureCode: ImageExecutionFailureRateLimitRejected, accounted: 1, wantStatus: model.ImageGenerationStatusSubmitting},
+		{name: "rate_limit_rejection_with_mismatched_count", failureCode: ImageExecutionFailureRateLimitRejected, requested: 2, ready: 1, accounted: 2, wantStatus: model.ImageGenerationStatusSubmitting},
+		{name: "rate_limit_rejection_old_worker_cannot_refund", failureCode: ImageExecutionFailureRateLimitRejected, staleFence: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := newImageAccountingRecoveryTestDB(t)
@@ -118,6 +125,18 @@ func TestImageAsyncPolicyCompletionPreservesResultAndFence(t *testing.T) {
 				assert.EqualValues(t, 700, user.Quota)
 				return
 			}
+			if tc.wantStatus == model.ImageGenerationStatusSubmitting {
+				require.ErrorIs(t, err, model.ErrImageAccountingNotReady)
+				require.NoError(t, db.First(&generation, generation.ID).Error)
+				require.NoError(t, db.First(&user, generation.UserID).Error)
+				assert.Equal(t, tc.wantStatus, generation.Status)
+				assert.Equal(t, 300, generation.ReservedQuota)
+				assert.EqualValues(t, 700, user.Quota)
+				var count int64
+				require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("generation_id = ? AND deleted_at = 0", generation.ID).Count(&count).Error)
+				assert.EqualValues(t, tc.ready+tc.staging, count)
+				return
+			}
 			require.NoError(t, err)
 			require.NoError(t, db.First(&generation, generation.ID).Error)
 			require.NoError(t, db.First(&user, generation.UserID).Error)
@@ -129,6 +148,9 @@ func TestImageAsyncPolicyCompletionPreservesResultAndFence(t *testing.T) {
 			} else {
 				assert.Equal(t, model.ImageGenerationStatusFailed, generation.Status)
 				assert.Equal(t, "upstream", generation.FailureStage)
+				if tc.failureCode == ImageExecutionFailureRateLimitRejected {
+					assert.Equal(t, "image_rate_limited", generation.ErrorCode)
+				}
 				assert.Equal(t, model.ImageGenerationBillingStateRefunded, generation.BillingState)
 				assert.EqualValues(t, 1000, user.Quota)
 			}
@@ -162,6 +184,59 @@ func TestImageAsyncDefinitiveProviderErrorRefundsImmediately(t *testing.T) {
 	var execution model.KKAIImageExecution
 	require.NoError(t, db.First(&execution, "generation_id = ?", generation.ID).Error)
 	assert.Equal(t, model.ImageGenerationExecutionDone, execution.State)
+}
+
+func TestImageRateLimitRefundUsesOriginalFundingAtomically(t *testing.T) {
+	if model.MembershipEnabled() {
+		t.Skip("legacy fixture runs with membership disabled")
+	}
+	for _, tc := range []struct {
+		source string
+		quota  int
+	}{
+		{model.TaskBillingSourceSubscription, 300},
+		{model.TaskBillingSourceWallet, 0},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			db := newImageAccountingRecoveryTestDB(t)
+			require.NoError(t, db.AutoMigrate(&model.KKAIImageGenerationReference{}, &model.SubscriptionPlan{}, &model.UserSubscription{}))
+			user := model.User{Id: 79, Username: "rate-limit-funding", Quota: 1000}
+			require.NoError(t, db.Create(&user).Error)
+			plan := model.SubscriptionPlan{Title: "Image plan", TotalAmount: 1000, QuotaResetPeriod: model.SubscriptionResetNever}
+			require.NoError(t, db.Create(&plan).Error)
+			sub := model.UserSubscription{UserId: user.Id, PlanId: plan.Id, AmountTotal: 1000, AmountUsed: 50, StartTime: time.Now().Add(-time.Hour).Unix(), EndTime: time.Now().Add(time.Hour).Unix(), Status: "active"}
+			require.NoError(t, db.Create(&sub).Error)
+			ctx := context.Background()
+			generation := seedRecoverableImageGeneration(t, db, user.Id, 1)
+			_, err := model.ReserveImageGenerationBilling(ctx, db, generation.ID, tc.source, tc.quota)
+			require.NoError(t, err)
+			fence := imageExecutionFenceFixture(t, db, generation)
+			require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("state", model.ImageGenerationExecutionDispatching).Error)
+			writeFailure := errors.New("completion write failed")
+			require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:fail-execution-done", func(tx *gorm.DB) {
+				if tx.Statement.Table == "kkai_image_executions" {
+					tx.AddError(writeFailure)
+				}
+			}))
+			require.ErrorIs(t, CompleteImageExecution(ctx, db, generation.ID, fence, ImageExecutionFailureRateLimitRejected), writeFailure)
+			require.NoError(t, db.First(&generation, generation.ID).Error)
+			assert.Equal(t, model.ImageGenerationStatusSubmitting, generation.Status)
+			assert.Equal(t, tc.quota, generation.ReservedQuota)
+			require.NoError(t, db.First(&sub, sub.Id).Error)
+			assert.EqualValues(t, 50+tc.quota, sub.AmountUsed)
+
+			require.NoError(t, db.Callback().Update().Remove("test:fail-execution-done"))
+			require.NoError(t, CompleteImageExecution(ctx, db, generation.ID, fence, ImageExecutionFailureRateLimitRejected))
+			require.NoError(t, db.First(&generation, generation.ID).Error)
+			assert.Equal(t, model.ImageGenerationStatusFailed, generation.Status)
+			assert.Equal(t, model.ImageGenerationBillingStateRefunded, generation.BillingState)
+			assert.Zero(t, generation.FinalQuota)
+			require.NoError(t, db.First(&sub, sub.Id).Error)
+			assert.EqualValues(t, 50, sub.AmountUsed)
+			require.NoError(t, db.First(&user, user.Id).Error)
+			assert.EqualValues(t, 1000, user.Quota)
+		})
+	}
 }
 
 func TestImageAsyncUnknownErrorClassificationPreservesBillingAndFence(t *testing.T) {

@@ -124,9 +124,12 @@ func TestMembershipImageAsyncRecoveryUsesOriginalSourceAndFence(t *testing.T) {
 		name             string
 		memberQuota      int64
 		wallet, reserved int
+		rejected         bool
 	}{
-		{"membership", 1000, 0, 150},
-		{"wallet", 100, 1000, 300},
+		{"membership", 1000, 0, 150, false},
+		{"wallet", 100, 1000, 300, false},
+		{"rate_limited_membership", 1000, 0, 150, true},
+		{"rate_limited_wallet", 100, 1000, 300, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, request, normalized, account := membershipImageAsyncAcceptanceFixture(t, tc.memberQuota, tc.wallet)
@@ -150,7 +153,7 @@ func TestMembershipImageAsyncRecoveryUsesOriginalSourceAndFence(t *testing.T) {
 			assert.Equal(t, tc.reserved, info.FinalPreConsumedQuota)
 			assert.Equal(t, tc.reserved, info.Billing.GetPreConsumedQuota())
 			ratio := 1.0
-			if tc.name == "membership" {
+			if generation.BillingSource == model.MembershipSource {
 				ratio = 0.5
 			}
 			assert.Equal(t, ratio, info.ImagePricingSnapshot.GroupRatio)
@@ -160,18 +163,27 @@ func TestMembershipImageAsyncRecoveryUsesOriginalSourceAndFence(t *testing.T) {
 			record, err := model.GetMembershipBillingRecord(info.MembershipBillingRequestID)
 			require.NoError(t, err)
 			assert.Equal(t, "reserved", record.State)
-			// A dispatched request is never re-sent. Without any durable delivered
-			// output, Image Studio releases the original funding after its deadline.
-			require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Updates(map[string]any{"state": model.ImageGenerationExecutionUnknown, "payload": "invalid-on-purpose", "recovery_deadline_at": now - 1}).Error)
-			require.NoError(t, db.Model(&event).Updates(map[string]any{"locked_by": "", "locked_at": 0}).Error)
-			processor := service.NewKKAIOutboxProcessor(db, "member-recovery")
-			require.NoError(t, processor.Register(service.ImageGenerateTopic, runImageGenerationEvent))
 			ctx := service.WithImageWorkerLease(context.Background(), leader)
-			batch, err := processor.ProcessBatch(ctx, 1)
-			require.NoError(t, err)
-			require.Equal(t, 1, batch.Delivered)
-			require.NoError(t, db.First(generation, generation.ID).Error)
-			assert.Equal(t, model.ImageGenerationStatusUnknown, generation.Status)
+			if tc.rejected {
+				fence.LockedBy = "claim-2"
+				require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("state", model.ImageGenerationExecutionDispatching).Error)
+				_, _, err := service.AdoptImageExecution(ctx, db, generation.ID, fence)
+				require.NoError(t, err)
+				require.NoError(t, service.CompleteImageExecution(ctx, db, generation.ID, fence, service.ImageExecutionFailureRateLimitRejected))
+				require.NoError(t, db.First(generation, generation.ID).Error)
+				assert.Equal(t, model.ImageGenerationStatusFailed, generation.Status)
+				assert.Equal(t, "image_rate_limited", generation.ErrorCode)
+			} else {
+				require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Updates(map[string]any{"state": model.ImageGenerationExecutionUnknown, "payload": "invalid-on-purpose", "recovery_deadline_at": now - 1}).Error)
+				require.NoError(t, db.Model(&event).Updates(map[string]any{"locked_by": "", "locked_at": 0}).Error)
+				processor := service.NewKKAIOutboxProcessor(db, "member-recovery")
+				require.NoError(t, processor.Register(service.ImageGenerateTopic, runImageGenerationEvent))
+				batch, err := processor.ProcessBatch(ctx, 1)
+				require.NoError(t, err)
+				require.Equal(t, 1, batch.Delivered)
+				require.NoError(t, db.First(generation, generation.ID).Error)
+				assert.Equal(t, model.ImageGenerationStatusUnknown, generation.Status)
+			}
 			assert.Equal(t, model.ImageGenerationBillingStateRefunded, generation.BillingState)
 			record, err = model.GetMembershipBillingRecord(info.MembershipBillingRequestID)
 			require.NoError(t, err)

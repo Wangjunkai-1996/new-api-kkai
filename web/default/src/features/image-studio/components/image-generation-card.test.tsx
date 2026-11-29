@@ -199,7 +199,7 @@ describe('image generation batch details', () => {
       'image_service_unavailable',
       'The image service is temporarily unavailable.',
     ],
-    ['image_rate_limited', 'The image service is busy.'],
+    ['image_rate_limited', 'The image service rate-limited this request.'],
     ['image_request_timeout', 'The image request timed out.'],
   ])(
     'shows a safe %s cause without encouraging an uncertain request to be resent',

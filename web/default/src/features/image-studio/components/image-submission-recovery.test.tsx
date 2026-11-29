@@ -96,7 +96,7 @@ describe('submission recovery after leaving the page', () => {
     expect(onRecovered).not.toHaveBeenCalled()
   })
 
-  test('keeps lookup available after a found task remains unknown', async () => {
+  test('binds the observed unknown task to the same request fingerprint after reload', async () => {
     const generation = { id: 9, status: 'unknown' } as ImageGeneration
     vi.mocked(lookupImageSubmission).mockResolvedValue({
       state: 'found',
@@ -105,10 +105,13 @@ describe('submission recovery after leaving the page', () => {
     const { onRecovered } = renderRecovery()
     await userEvent.click(screen.getByRole('button'))
     await waitFor(() => expect(onRecovered).toHaveBeenCalledWith(generation))
-    expect(listPendingImageStudioSubmissions(userId)).toHaveLength(1)
-    expect(screen.getByRole('button')).toBeEnabled()
-    await userEvent.click(screen.getByRole('button'))
-    await waitFor(() => expect(lookupImageSubmission).toHaveBeenCalledTimes(2))
+    expect(listPendingImageStudioSubmissions(userId, true)).toEqual([
+      expect.objectContaining({
+        generationId: 9,
+        requestFingerprint: fingerprint,
+      }),
+    ])
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   test('preserves the receipt when lookup fails and only clears it after confirmed acceptance', async () => {

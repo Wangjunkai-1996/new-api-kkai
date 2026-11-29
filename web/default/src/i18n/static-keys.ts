@@ -555,7 +555,7 @@ export const STATIC_I18N_KEYS = [
   'The image request timed out.',
   'The image results could not be delivered. Please contact support.',
   'The image service is busy.',
-  'The image service is busy. Please try again later.',
+  'The image service rate-limited this request. No image was delivered.',
   'The image service is temporarily unavailable.',
   'The image settings are not supported. Adjust the settings and try again.',
   'This generation was blocked by a content safety check. The check may apply to the prompt, reference image, or generated result.',

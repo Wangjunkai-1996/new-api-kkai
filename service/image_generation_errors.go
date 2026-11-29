@@ -1,15 +1,74 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
+
+// ImageStudioGatewayError extracts the terminal signal only from a complete
+// error-only response on the configured internal image gateway. It is never
+// inferred from the outward HTTP mapping or from a provider's error text.
+func ImageStudioGatewayError(ctx context.Context, resp *http.Response, body []byte, oai types.OpenAIError) *types.NewAPIError {
+	oai.Metadata = nil // upstream metadata is never part of a studio diagnostic
+	apiErr := types.WithOpenAIError(oai, resp.StatusCode, types.ErrOptionWithOriginalStatusCode(resp.StatusCode))
+	if _, _, ok := ImageExecutionFenceFromContext(ctx); !ok {
+		return apiErr
+	}
+	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK ||
+		resp.Request == nil || resp.Request.URL == nil || resp.Request.Response != nil ||
+		resp.Request.Method != http.MethodPost || resp.Request.URL.User != nil {
+		return apiErr
+	}
+	u := resp.Request.URL
+	trusted := common.GetEnvOrDefaultString("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", "http://sub2api-image:8080")
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Scheme+"://"+u.Host != trusted ||
+		(u.Path != "/v1/images/generations" && u.Path != "/v1/images/edits") ||
+		len(body) > 64<<10 || !bytes.Contains(body, []byte(`"kkai_image_outcome"`)) {
+		return apiErr
+	}
+	// Only the gateway's error envelope can carry proof. A response with a
+	// sibling output (including a partial result) must stay recoverable.
+	var envelope map[string]json.RawMessage
+	var detail struct {
+		Type     string `json:"type"`
+		Code     string `json:"code"`
+		Message  string `json:"message"`
+		Metadata struct {
+			Outcome string `json:"kkai_image_outcome"`
+			Reason  string `json:"kkai_image_reason"`
+		} `json:"metadata"`
+	}
+	if common.Unmarshal(body, &envelope) != nil || len(envelope) != 1 ||
+		common.Unmarshal(envelope["error"], &detail) != nil || detail.Metadata.Outcome != "rejected" ||
+		detail.Type == "" || strings.TrimSpace(detail.Message) == "" {
+		return apiErr
+	}
+	// Sub2's admission and final rate-limit encoders have explicit types or
+	// codes. A generic error whose only evidence is HTTP 429 stays uncertain.
+	if detail.Metadata.Reason != "" && detail.Metadata.Reason != "rate_limit" {
+		return apiErr
+	}
+	code, kind := imageGenerationErrorCode(detail.Code), imageGenerationErrorCode(detail.Type)
+	if code == "image_rate_limited" || detail.Code == "" && (kind == "image_rate_limited" ||
+		detail.Type == "upstream_error" && detail.Metadata.Reason == "rate_limit") {
+		apiErr.ImageRateLimitRejected = true
+	}
+	return apiErr
+}
+
+func IsDefinitiveImageRateLimit(err error) bool {
+	var apiErr *types.NewAPIError
+	return errors.As(err, &apiErr) && apiErr.ImageRateLimitRejected
+}
 
 // ClassifyImageGenerationError uses structured diagnostics only. Provider text
 // can contain credentials, advertisements, or misleading account instructions.
@@ -31,6 +90,9 @@ func ClassifyImageGenerationError(err error) string {
 	}
 	if !hasAPIError {
 		return ""
+	}
+	if IsDefinitiveImageRateLimit(err) {
+		return "image_rate_limited"
 	}
 	if IsDefinitiveImageProviderError(err) {
 		return ImageExecutionFailureProviderError
@@ -120,7 +182,7 @@ func imageGenerationErrorCode(code string) string {
 		return ImageExecutionFailureContentPolicy
 	case "image_provider_error", "image_service_unavailable", "insufficient_balance", "insufficient_quota", "insufficient_funds", "balance_not_enough", "upstream_insufficient_balance", "billing_hard_limit_reached", "billing_not_active", "quota_exceeded", "pre_consume_token_quota_failed", "invalid_api_key", "api_key_invalid", "api_key_expired", "authentication_error", "invalid_authentication", "permission_denied", "permission_error", "access_denied", "channel:no_available_key", "channel:invalid_key", "get_channel_failed", "model_not_found", "do_request_failed", "server_error", "internal_error", "service_unavailable", "overloaded_error", "policy_audit_unavailable", "request_policy_blocked", "session_blocked_by_cyber_policy", "cyber_policy", "key_cooldown", "account_pool_exhausted", "ali_error", "minimax_image_error", "jimeng_error", "zhipu_image_error":
 		return "image_service_unavailable"
-	case "image_rate_limited", "rate_limit_exceeded", "rate_limit_error", "resource_exhausted", "egress_capacity_exhausted", "account_pool_rate_limited":
+	case "image_rate_limited", "rate_limit_exceeded", "rate_limit_error", "resource_exhausted", "egress_capacity_exhausted", "account_pool_rate_limited", "gateway_concurrency_limit":
 		return "image_rate_limited"
 	case "image_request_timeout", "timeout", "request_timeout", "gateway_timeout", "channel:response_time_exceeded", "image_queue_expired":
 		return "image_request_timeout"

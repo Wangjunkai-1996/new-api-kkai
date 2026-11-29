@@ -340,6 +340,42 @@ describe('creation workbench results', () => {
     }
   )
 
+  test('keeps a rate-limited task open past its estimated check and reports a refund only on confirmation', () => {
+    const item = generation({
+      status: 'submitting',
+      execution_state: 'unknown',
+      error_code: 'image_rate_limited',
+      recovery_deadline_at: 12345,
+      assets: [],
+      succeeded_count: 0,
+      final_quota: 0,
+    })
+    const { rerender } = render(<ImageCreationResults {...propsFor(item)} />)
+    expect(
+      screen.getByText('The image service rate-limited this request.')
+    ).toBeVisible()
+    expect(screen.getByText(/Scheduled result check/)).toBeVisible()
+    expect(
+      screen.queryByText('Your reserved quota has been refunded.')
+    ).not.toBeInTheDocument()
+    rerender(
+      <ImageCreationResults
+        {...propsFor({
+          ...item,
+          status: 'unknown',
+          billing_outcome: 'refunded',
+        })}
+      />
+    )
+    expect(
+      screen.getByText('The image service rate-limited this request.')
+    ).toBeVisible()
+    expect(
+      screen.getByText('Your reserved quota has been refunded.')
+    ).toBeVisible()
+    expect(screen.queryByText(/Scheduled result check/)).not.toBeInTheDocument()
+  })
+
   test('shows an uncertain dispatch as checking and never offers a retry', async () => {
     const item = generation({
       status: 'submitting',

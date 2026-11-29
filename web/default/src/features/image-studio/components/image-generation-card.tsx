@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { isImageGenerationCheckingOutcome } from '../image-domain'
 import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageGeneration } from '../types'
+import { ImageGenerationNotice } from './image-generation-notice'
 
 export function ImageGenerationCard(props: {
   generation: ImageGeneration
@@ -165,9 +166,9 @@ export function ImageGenerationCard(props: {
                   ? t('Preparing preview')
                   : statusLabel}
               </span>
-              {errorKey && (
-                <span className='text-muted-foreground line-clamp-2 text-xs'>
-                  {t(errorKey)}
+              {(errorKey || checkingOutcome) && (
+                <span className='text-muted-foreground text-xs'>
+                  <ImageGenerationNotice generation={props.generation} />
                 </span>
               )}
             </motion.button>

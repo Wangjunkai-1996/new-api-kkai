@@ -50,12 +50,13 @@ func TestImageGenerationViewExposesUnknownExecutionStateWhileSubmitting(t *testi
 		"status":        model.ImageGenerationStatusSubmitting,
 		"billing_state": model.ImageGenerationBillingStateProcessing,
 		"finished_at":   0,
+		"error_code":    "image_rate_limited",
 	}).Error)
 	require.NoError(t, db.AutoMigrate(&model.KKAIImageExecution{}))
 	require.NoError(t, db.Create(&model.KKAIImageExecution{
 		GenerationID: generation.ID,
 		State:        model.ImageGenerationExecutionUnknown,
-		Payload:      "{}",
+		Payload:      `{"reserved_quota":75}`, RecoveryDeadlineAt: 1234567,
 	}).Error)
 	view, err := GetImageGenerationView(context.Background(), db, 7, generation.ID)
 	require.NoError(t, err)
@@ -65,6 +66,20 @@ func TestImageGenerationViewExposesUnknownExecutionStateWhileSubmitting(t *testi
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	assert.Equal(t, model.ImageGenerationExecutionUnknown, page.Items[0].ExecutionState)
+	assert.EqualValues(t, 1234567, page.Items[0].RecoveryDeadlineAt)
+	assert.Equal(t, "image_rate_limited", page.Items[0].ErrorCode)
+	assert.Empty(t, page.Items[0].BillingOutcome)
+	require.NoError(t, db.Model(&generation).Updates(map[string]any{"status": model.ImageGenerationStatusUnknown, "billing_state": model.ImageGenerationBillingStateRefunded}).Error)
+	for _, tc := range []struct{ payload, want string }{
+		{`{"reserved_quota":75}`, "refunded"}, {`{"reserved_quota":0}`, "no_charge"}, {`{}`, "no_charge"},
+	} {
+		require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("payload", tc.payload).Error)
+		final, err := GetImageGenerationView(context.Background(), db, 7, generation.ID)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, final.BillingOutcome)
+		assert.Zero(t, final.RecoveryDeadlineAt)
+	}
+
 }
 
 func TestListImageGenerationsFiltersByPromptModelAndRequestID(t *testing.T) {

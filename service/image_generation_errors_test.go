@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/model"
@@ -14,6 +16,37 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestImageStudioRateLimitProofRequiresMatchingGatewayResponse(t *testing.T) {
+	const endpoint = "http://sub2api-image:8080/v1/images/generations"
+	const proof = `{"error":{"type":"upstream_error","message":"busy","metadata":{"kkai_image_outcome":"rejected","kkai_image_reason":"rate_limit","extra":"private-value"}}}`
+	ctx := WithImageExecutionFence(context.Background(), 1, model.ImageExecutionFence{})
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", "http://sub2api-image:8080")
+	for _, tc := range []struct {
+		name, target, body string
+		status             int
+		want               bool
+	}{
+		{"keepalive", endpoint, proof, 200, true},
+		{"http_rejection", endpoint, proof, 429, true},
+		{"other_origin", "https://external.test/v1/images/generations", proof, 429, false},
+		{"different_operation", "http://sub2api-image:8080/v1/chat/completions", proof, 429, false},
+		{"other_wire_status", endpoint, proof, 503, false},
+		{"generic_without_reason", endpoint, strings.Replace(proof, "rate_limit", "unknown", 1), 200, false},
+		{"contradictory_code", endpoint, strings.Replace(proof, `"message"`, `"code":"invalid_api_key","message"`, 1), 429, false},
+		{"partial_response", endpoint, strings.Replace(proof, `{"error"`, `{"data":[{"url":"image"}],"error"`, 1), 429, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{Request: httptest.NewRequest(http.MethodPost, tc.target, nil), StatusCode: tc.status}
+			err := ImageStudioGatewayError(ctx, resp, []byte(tc.body), types.OpenAIError{Type: "upstream_error", Message: "busy", Metadata: []byte(`{"extra":"private-value"}`)})
+			assert.Equal(t, tc.want, IsDefinitiveImageRateLimit(err))
+			assert.NotContains(t, err.Error(), "private-value")
+			if tc.want {
+				assert.Equal(t, "image_rate_limited", ClassifyImageGenerationError(err))
+			}
+		})
+	}
+}
 
 func TestClassifyImageGenerationErrorUsesStructuredDiagnostics(t *testing.T) {
 	providerError := func(code, errorType string, status int, opts ...types.NewAPIErrorOptions) error {
