@@ -318,6 +318,7 @@ export async function quoteWalletPayment(
       refund_terms: z
         .object({
           version: z.string().min(1),
+          fee_rate_bps: z.number().int().min(0).max(10000).optional(),
           price_numerator: z.string().regex(/^\d+$/),
           price_denominator: z.string().regex(/^[1-9]\d*$/),
           currency: z.string().regex(/^[A-Z]{3}$/),

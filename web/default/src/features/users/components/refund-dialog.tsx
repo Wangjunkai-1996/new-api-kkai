@@ -13,6 +13,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { formatPaymentMoney } from '@/features/wallet/lib/payment-flow'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { hasPermission } from '@/lib/admin-permissions'
 import { getCurrentHost } from '@/lib/host-scope'
 import {
@@ -31,10 +32,16 @@ import {
   quoteRefund,
   refundReasonDigest,
   validRefundReason,
+  type RefundCase,
   type RefundItem,
   type RefundListFilter,
   type RefundQuote,
 } from '../refund-api'
+import {
+  customerRefundExplanation,
+  isGiftCredit,
+  refundCashRows,
+} from '../refund-explanation'
 import type { User } from '../types'
 import { RefundCommandForm } from './refund-command-form'
 import { useUsers } from './users-provider'
@@ -91,21 +98,17 @@ function RefundLine({
   item,
   reconciled = false,
   amountUnknown = false,
+  feeRate,
+  historical,
 }: {
   item: RefundItem
   reconciled?: boolean
   amountUnknown?: boolean
+  feeRate?: number
+  historical?: boolean
 }) {
   const { t, i18n } = useTranslation()
-  const knownGift = [
-    'checkin',
-    'signup',
-    'signup_invited',
-    'invitation',
-    'invitation_reward',
-    'gift',
-    'gift_redemption',
-  ].includes(item.source_kind)
+  const knownGift = isGiftCredit(item)
   const usedUpPayment =
     reconciled &&
     item.refund?.amount_minor === '0' &&
@@ -129,6 +132,18 @@ function RefundLine({
   else if (!amountUnknown && item.refund) {
     cash = formatPaymentMoney(item.refund, i18n.language)
   }
+  const cashRows = refundCashRows(
+    t,
+    i18n.language,
+    {
+      fee_rate_bps: feeRate,
+      gross_totals: item.gross_refund && [item.gross_refund],
+      fee_totals: item.fee && [item.fee],
+      cash_totals: item.refund && [item.refund],
+    },
+    historical
+  )
+  const cashLabel = cashRows.at(-1)?.[0] ?? t('Cash refund')
   const wallet = (value: string | null | undefined) =>
     refundWalletValue(value, i18n.language)
   return (
@@ -138,8 +153,10 @@ function RefundLine({
         {item.redemption_id && ` · #${item.redemption_id}`}
         {estimate ? (
           <span className='mt-1 block text-sm'>
-            {t('Cash refund')} ·{' '}
-            {formatPaymentMoney(estimate.refund, i18n.language)}
+            {cashLabel} ·{' '}
+            {amountUnknown
+              ? t('Unverified')
+              : formatPaymentMoney(estimate.refund, i18n.language)}
             <span className='block'>
               {t('Price for the same online top-up')} ·{' '}
               {formatPaymentMoney(estimate.online_price, i18n.language)}
@@ -150,9 +167,15 @@ function RefundLine({
           </span>
         ) : (
           <span className='mt-1 block text-sm'>
-            {t('Cash refund')} · {cash}
+            {cashLabel} · {cash}
           </span>
         )}
+        {!amountUnknown &&
+          cashRows.slice(0, -1).map(([label, amount]) => (
+            <span key={label} className='mt-1 block text-sm'>
+              {label} · {amount}
+            </span>
+          ))}
         {!redemption && (item.paid || item.source_kind === 'topup') && (
           <span className='mt-1 block text-sm'>
             {t('Original payment received')} · {paid}
@@ -176,6 +199,11 @@ function RefundLine({
         {usedUpPayment && (
           <span className='text-muted-foreground mt-1 block text-sm'>
             {t('Usage priced at the original rate has used up this payment.')}
+          </span>
+        )}
+        {item.state === 'unknown' && (
+          <span className='mt-1 block text-sm' role='status'>
+            {t('Payment is being verified. Do not pay again.')}
           </span>
         )}
       </summary>
@@ -209,7 +237,7 @@ function RefundLine({
                     }),
                 ],
                 [
-                  t('Reserved cash'),
+                  t('Prior refunds, fees and chargebacks'),
                   formatPaymentMoney(item.occupied ?? null, i18n.language),
                 ],
                 [t('Payment provider'), item.provider],
@@ -239,6 +267,31 @@ function RefundLine({
     </details>
   )
 }
+function CopyRefundExplanation({
+  refund,
+  disabled = false,
+}: {
+  refund: RefundCase | RefundQuote
+  disabled?: boolean
+}) {
+  const { t, i18n } = useTranslation()
+  const { copyToClipboard } = useCopyToClipboard()
+  return (
+    <Button
+      type='button'
+      variant='outline'
+      size='sm'
+      disabled={disabled}
+      onClick={() =>
+        void copyToClipboard(
+          customerRefundExplanation(t, i18n.language, refund, labels)
+        )
+      }
+    >
+      {t('Copy refund explanation')}
+    </Button>
+  )
+}
 function QuoteAmounts({ quote }: { quote: RefundQuote }) {
   const { t, i18n } = useTranslation()
   const legacyHistory = quote.blockers?.some(
@@ -248,17 +301,17 @@ function QuoteAmounts({ quote }: { quote: RefundQuote }) {
     quote.wallet_balance_quota ??
     (legacyHistory ? quote.clear_quota : undefined)
   const blocked = !!quote.blockers?.length
-  const cash = quote.cash_totals
-    ?.map((m) => formatPaymentMoney(m, i18n.language))
-    .join(' / ')
+  const cash = refundCashRows(t, i18n.language, quote)
   const wallet = (value: string | undefined) =>
     refundWalletValue(value, i18n.language)
   return (
     <div className='space-y-1'>
-      <p>
-        <strong>{t('Cash refund')}</strong> ·{' '}
-        {blocked ? t('Unverified') : cash || t('No refundable cash')}
-      </p>
+      {cash.map(([label, value], index) => (
+        <p key={label}>
+          {index === cash.length - 1 ? <strong>{label}</strong> : label} ·{' '}
+          {blocked ? t('Unverified') : value}
+        </p>
+      ))}
       {walletBalance != null && (
         <p>
           {t('Wallet credit balance')} ·{' '}
@@ -402,7 +455,7 @@ export function RefundDialog({ user }: { user: User }) {
   )
   const expired = q ? q.expires_at <= deadline : true
   useEffect(() => {
-    if (!q?.confirmable || !q.expires_at) return
+    if (!q?.expires_at) return
     const timer = window.setTimeout(
       () => setDeadline(q.expires_at),
       Math.max(0, q.expires_at * 1000 - Date.now())
@@ -611,12 +664,13 @@ export function RefundDialog({ user }: { user: User }) {
                       : t('Wallet balance has not been cleared')}{' '}
                     · {refundWalletValue(record.clear_quota, i18n.language)}
                   </p>
-                  <p>
-                    {t('Cash refund')} ·{' '}
-                    {record.cash_totals
-                      ?.map((m) => formatPaymentMoney(m, i18n.language))
-                      .join(' / ') || '—'}
-                  </p>
+                  {refundCashRows(t, i18n.language, record, true).map(
+                    ([label, value]) => (
+                      <p key={label}>
+                        {label} · {value}
+                      </p>
+                    )
+                  )}
                   <p>
                     {t('Refunded')} ·{' '}
                     {record.paid_totals
@@ -636,13 +690,24 @@ export function RefundDialog({ user }: { user: User }) {
                       ? t(labels[record.invoice_state] ?? 'Under review')
                       : '—'}
                   </p>
+                  <CopyRefundExplanation
+                    refund={record}
+                    disabled={detail.isFetching || !!detail.error}
+                  />
                   {record.items?.map((item, index) => (
                     <div key={item.item_id || index} className='space-y-2'>
-                      <RefundLine item={item} />
-                      {canSettle && (
+                      <RefundLine
+                        item={item}
+                        feeRate={record.fee_rate_bps}
+                        historical
+                      />
+                      {(canSettle ||
+                        (canManage &&
+                          item.allowed_actions.includes('mark-paid'))) && (
                         <RefundCommandForm
                           userId={user.id}
                           record={record}
+                          canSettle={canSettle}
                           item={item}
                           onDone={refreshCase}
                         />
@@ -747,6 +812,15 @@ export function RefundDialog({ user }: { user: User }) {
               {showQuote && !selected && !uncertain && q && (
                 <>
                   <QuoteAmounts quote={q} />
+                  <CopyRefundExplanation
+                    refund={q}
+                    disabled={
+                      !!q.blockers?.length ||
+                      expired ||
+                      quote.isFetching ||
+                      !!quote.error
+                    }
+                  />
                   {before && (
                     <details open>
                       <summary>{t('Previous quote')}</summary>
@@ -758,6 +832,7 @@ export function RefundDialog({ user }: { user: User }) {
                             [i.source_kind, i.top_up_id, k].join('-')
                           }
                           item={i}
+                          feeRate={before.fee_rate_bps}
                           amountUnknown={before.blockers?.some(
                             (b) => !b.top_up_id || b.top_up_id === i.top_up_id
                           )}
@@ -769,6 +844,7 @@ export function RefundDialog({ user }: { user: User }) {
                     <RefundLine
                       key={item.item_id || index}
                       item={item}
+                      feeRate={q.fee_rate_bps}
                       reconciled={!q.blockers?.length}
                       amountUnknown={q.blockers?.some(
                         (b) => !b.top_up_id || b.top_up_id === item.top_up_id
@@ -872,15 +948,7 @@ export function RefundDialog({ user }: { user: User }) {
                   )}
                   {canManage && q.confirmable && (
                     <p className='text-muted-foreground text-sm'>
-                      {q.items?.some(
-                        (item) => item.source_kind === 'redemption'
-                      )
-                        ? t(
-                            'Once the credits are frozen, finance transfers redemption refunds offline and records each transfer receipt.'
-                          )
-                        : t(
-                            'After confirmation, the displayed credits are frozen once checks pass. Finance issues the refunds through the original payment channels and verifies the receipts.'
-                          )}
+                      {t('Confirmation freezes the displayed wallet credits.')}
                     </p>
                   )}
                   {canManage && (

@@ -493,6 +493,7 @@ func TestWalletRefundTermsUseOriginalUnitAndCurrency(t *testing.T) {
 	assert.Equal(t, "29", terms.PriceNumerator)
 	assert.Equal(t, "20000", terms.PriceDenominator)
 	assert.Equal(t, model.WalletRefundTermsVersion, terms.Version)
+	assert.Equal(t, 300, terms.FeeRateBPS)
 	q.Input.PaymentProvider = model.PaymentProviderStripe
 	q.Currency = "JPY"
 	q.ExpectedMinor = 120

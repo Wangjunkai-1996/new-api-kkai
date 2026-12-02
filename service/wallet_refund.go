@@ -64,6 +64,13 @@ type RefundRebateSummary struct {
 	Held     int64 `json:"held_quota,string"`
 	Waived   int64 `json:"waived_quota,string"`
 }
+
+type RefundFeeSummary struct {
+	FeeRateBPS  int               `json:"fee_rate_bps,omitempty"`
+	GrossTotals []dto.WalletMoney `json:"gross_totals,omitempty"`
+	FeeTotals   []dto.WalletMoney `json:"fee_totals,omitempty"`
+}
+
 type RefundItemView struct {
 	model.WalletRefundItem
 	RedemptionID       int                          `json:"redemption_id,omitempty"`
@@ -73,8 +80,12 @@ type RefundItemView struct {
 	Occupied           *dto.WalletMoney             `json:"occupied"`
 	Refund             *dto.WalletMoney             `json:"refund"`
 	AllowedActions     []string                     `json:"allowed_actions"`
+	GrossRefund        *dto.WalletMoney             `json:"gross_refund,omitempty"`
+	Fee                *dto.WalletMoney             `json:"fee,omitempty"`
+	feeMinor           int64
 }
 type RefundQuote struct {
+	RefundFeeSummary
 	Digest                   string                              `json:"quote_digest"`
 	Token                    string                              `json:"quote_token"`
 	ExpiresAt                int64                               `json:"expires_at"`
@@ -106,33 +117,63 @@ func refundDigest(value any) (string, error) {
 	return hex.EncodeToString(v[:]), nil
 }
 
-func refundTotals(items []RefundItemView, paidOnly bool) []dto.WalletMoney {
+func refundTotals(items []RefundItemView, paidOnly bool) (net, gross, fees []dto.WalletMoney) {
 	type key struct {
 		currency string
 		exponent int
 	}
-	sums := make(map[key]*big.Int)
+	type amounts struct {
+		net, fee big.Int
+		withFee  bool
+	}
+	sums := make(map[key]*amounts)
+	var keys []key
 	for _, i := range items {
 		if i.RefundMinor <= 0 || paidOnly && i.State != "refunded" {
 			continue
 		}
 		k := key{i.Currency, i.Exponent}
 		if sums[k] == nil {
-			sums[k] = new(big.Int)
+			sums[k] = &amounts{}
+			keys = append(keys, k)
 		}
-		sums[k].Add(sums[k], big.NewInt(i.RefundMinor))
-	}
-	out := make([]dto.WalletMoney, 0, len(sums))
-	for k, v := range sums {
-		out = append(out, dto.WalletMoney{Currency: k.currency, Exponent: k.exponent, AmountMinor: v.String()})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Currency == out[j].Currency {
-			return out[i].Exponent < out[j].Exponent
+		v := sums[k]
+		v.net.Add(&v.net, big.NewInt(i.RefundMinor))
+		if i.Fee != nil {
+			v.withFee = true
+			v.fee.Add(&v.fee, big.NewInt(i.feeMinor))
 		}
-		return out[i].Currency < out[j].Currency
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].currency == keys[j].currency {
+			return keys[i].exponent < keys[j].exponent
+		}
+		return keys[i].currency < keys[j].currency
 	})
-	return out
+	net = make([]dto.WalletMoney, 0, len(keys))
+	for _, k := range keys {
+		v := sums[k]
+		m := dto.WalletMoney{Currency: k.currency, Exponent: k.exponent, AmountMinor: v.net.String()}
+		net = append(net, m)
+		if v.withFee {
+			m.AmountMinor = new(big.Int).Add(&v.net, &v.fee).String()
+			gross = append(gross, m)
+			m.AmountMinor = v.fee.String()
+			fees = append(fees, m)
+		}
+	}
+	return net, gross, fees
+}
+
+func (v *RefundItemView) setRefundFee(gross int64) {
+	v.feeMinor = model.WalletRefundFeeMinor(gross)
+	v.RefundMinor = gross - v.feeMinor
+	v.GrossRefund = model.WalletRefundMoney(gross, v.Currency, v.Exponent)
+	v.Fee = model.WalletRefundMoney(v.feeMinor, v.Currency, v.Exponent)
+	v.Refund = model.WalletRefundMoney(v.RefundMinor, v.Currency, v.Exponent)
+	if v.RedemptionEstimate != nil {
+		v.RedemptionEstimate.Refund = *v.Refund
+	}
 }
 
 func refundItemView(i model.WalletRefundItem) RefundItemView {
@@ -268,22 +309,28 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 		}
 		return i.LotID < j.LotID
 	})
-	q.CashTotals = refundTotals(q.Items, false)
 	evidenceVersions := make([]int64, 0, len(q.Items))
-	redemptionTotal := new(big.Int)
-	hasRedemption := false
 	for _, item := range q.Items {
 		evidenceVersions = append(evidenceVersions, item.EvidenceThroughID)
-		if item.SourceKind == "redemption" && item.RedemptionEstimate != nil {
-			redemptionTotal.Add(redemptionTotal, big.NewInt(item.RefundMinor))
-			hasRedemption = true
-		}
 	}
-	if hasRedemption {
-		q.RedemptionEstimateTotals = []dto.WalletMoney{{Currency: "CNY", Exponent: 2, AmountMinor: redemptionTotal.String()}}
-	}
+	// Keep the worker's funding-facts digest byte-compatible across releases.
+	// The separate confirmation digest also binds all payout fees and amounts.
 	q.localDigest, err = refundDigest([]any{scope.UserID, f.Version, f.Lots, q.Items, q.Blockers, evidenceVersions})
-	return &q, err
+	if err != nil {
+		return nil, err
+	}
+	// Prior fees occupy cash independently of real channel transfers. Bind
+	// their deduction into the signed payout after the old worker's digest.
+	for n, item := range q.Items {
+		fee := payments[item.TopUpID].SettledFeeMinor
+		if fee == 0 {
+			continue
+		}
+		item.OccupiedMinor += fee
+		item.RefundMinor = max(0, item.RefundMinor-fee)
+		q.Items[n] = refundItemView(item.WalletRefundItem)
+	}
+	return &q, nil
 }
 
 func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuote, error) {
@@ -292,9 +339,18 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 	if err != nil {
 		return nil, err
 	}
+	q.FeeRateBPS = model.WalletRefundFeeBPS
 	prior := map[int]int64{}
+	var redemptionTotal *big.Int
 	for n := range q.Items {
 		i := &q.Items[n]
+		i.setRefundFee(i.RefundMinor)
+		if i.RedemptionEstimate != nil {
+			if redemptionTotal == nil {
+				redemptionTotal = new(big.Int)
+			}
+			redemptionTotal.Add(redemptionTotal, big.NewInt(i.RefundMinor))
+		}
 		if i.RefundMinor <= 0 || i.RewardSynced {
 			continue
 		}
@@ -331,6 +387,10 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 			q.Summary.Waived += eligible - held
 		}
 	}
+	q.CashTotals, q.GrossTotals, q.FeeTotals = refundTotals(q.Items, false)
+	if redemptionTotal != nil {
+		q.RedemptionEstimateTotals = []dto.WalletMoney{{Currency: "CNY", Exponent: 2, AmountMinor: redemptionTotal.String()}}
+	}
 	q.Confirmable = len(q.Blockers) == 0 && len(q.CashTotals) > 0
 	if len(q.Blockers) == 0 && (len(q.legacyLots) > 0 || len(q.RedemptionEstimateTotals) > 0) && len(q.CashTotals) == 0 {
 		// This historical policy accepts only verified CNY originals. A
@@ -341,9 +401,9 @@ func WalletAdminRefundQuote(ctx context.Context, scope RefundScope) (*RefundQuot
 		q.ClearQuota = 0
 	}
 	// Private binding fields are included even though they are not exposed by the DTO.
-	binding := []any{q.localDigest, q.Summary}
+	binding := []any{q.localDigest, q.Summary, q.FeeRateBPS}
 	for _, i := range q.Items {
-		binding = append(binding, []any{i.TopUpID, i.BeneficiaryID, i.RewardVersion, i.OriginalOperationID, i.RewardID, i.RewardSourceQuota, i.RebateKind, i.HeldQuota})
+		binding = append(binding, []any{i.TopUpID, i.BeneficiaryID, i.RewardVersion, i.OriginalOperationID, i.RewardID, i.RewardSourceQuota, i.RebateKind, i.HeldQuota, i.GrossRefund, i.Fee, i.Refund})
 	}
 	q.Digest, err = refundDigest(binding)
 	if err != nil {
@@ -365,6 +425,7 @@ func RefundTokenDigest(token string, scope RefundScope, checkExpiry bool) (strin
 }
 
 type RefundDetail struct {
+	RefundFeeSummary
 	model.WalletRefundCase
 	Items          []RefundItemView  `json:"items"`
 	CashTotals     []dto.WalletMoney `json:"cash_totals"`
@@ -390,8 +451,18 @@ func WalletRefundDetail(db *gorm.DB, userID int, id string) (*RefundDetail, erro
 	if d.State == "preparing" && !d.CancelRequested {
 		d.AllowedActions = []string{"cancel-prepare"}
 	}
+	if strings.HasPrefix(d.ID, model.WalletRefundFeeCasePrefix) {
+		d.FeeRateBPS = model.WalletRefundFeeBPS
+	}
 	for _, i := range items {
 		v := refundItemView(i)
+		if d.FeeRateBPS > 0 && i.Currency != "" {
+			gross, err := i.SnapshotGross()
+			if err != nil {
+				return nil, err
+			}
+			v.setRefundFee(gross)
+		}
 		if d.State == "processing" {
 			switch i.State {
 			case "pending":
@@ -405,8 +476,8 @@ func WalletRefundDetail(db *gorm.DB, userID int, id string) (*RefundDetail, erro
 		}
 		d.Items = append(d.Items, v)
 	}
-	d.CashTotals = refundTotals(d.Items, false)
-	d.PaidTotals = refundTotals(d.Items, true)
+	d.CashTotals, d.GrossTotals, d.FeeTotals = refundTotals(d.Items, false)
+	d.PaidTotals, _, _ = refundTotals(d.Items, true)
 	if d.ClearedAt != nil && db.Migrator().HasTable(&model.InvoiceRequestItem{}) {
 		var count int64
 		var trades []string

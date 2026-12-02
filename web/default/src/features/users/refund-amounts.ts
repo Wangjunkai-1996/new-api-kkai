@@ -72,8 +72,9 @@ export function refundWalletValue(
 }
 
 export function refundRegularPrice(item: RefundItem, language: string) {
+  const priceCurrency = item.paid ?? item.redemption_estimate?.online_price
   if (
-    !item.paid ||
+    !priceCurrency ||
     !item.price_numerator ||
     !item.price_denominator ||
     !/^[1-9]\d*$/.test(item.price_numerator) ||
@@ -90,7 +91,7 @@ export function refundRegularPrice(item: RefundItem, language: string) {
     : 1n
   const multiplier = unit % denominator === 0n ? unit / denominator : 1n
   const amount = formatPaymentMoney(
-    { ...item.paid, amount_minor: String(numerator * multiplier) },
+    { ...priceCurrency, amount_minor: String(numerator * multiplier) },
     language
   )
   const wallet = refundWalletValue(String(denominator * multiplier), language)
@@ -100,7 +101,7 @@ export function refundRegularPrice(item: RefundItem, language: string) {
       ? null
       : formatPaymentMoney(
           {
-            ...item.paid,
+            ...priceCurrency,
             amount_minor: String(
               (BigInt(item.consumed_quota) * numerator + denominator - 1n) /
                 denominator

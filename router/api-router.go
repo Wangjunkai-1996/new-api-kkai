@@ -180,6 +180,7 @@ func SetApiRouter(router *gin.Engine) {
 				manage := refunds.Group("", middleware.RequirePermission(authz.WalletRefundManage))
 				manage.POST("", middleware.UserCriticalRateLimit("refund-confirm"), controller.WalletRefundConfirm)
 				manage.POST("/:refund_id/cancel-prepare", controller.WalletRefundMutation("cancel-prepare"))
+				manage.POST("/:refund_id/items/:item_id/mark-paid", controller.WalletRefundMutation("mark-paid"))
 				settle := refunds.Group("", middleware.RequirePermission(authz.WalletRefundSettle))
 				settle.POST("/evidence", controller.WalletRefundMutation("evidence"))
 				for _, action := range []string{"claim", "receipt", "cancel"} {

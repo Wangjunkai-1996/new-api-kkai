@@ -93,12 +93,22 @@ func writeRefundDetail(c *gin.Context, s service.RefundScope, id string, status 
 		walletRefundError(c, e)
 		return
 	}
-	if !authz.Can(s.ActorID, s.Role, authz.WalletRefundManage) {
+	canManage := authz.Can(s.ActorID, s.Role, authz.WalletRefundManage)
+	if !canManage {
 		d.AllowedActions = []string{}
 	}
-	if !authz.Can(s.ActorID, s.Role, authz.WalletRefundSettle) {
-		for n := range d.Items {
-			d.Items[n].AllowedActions = []string{}
+	canSettle := authz.Can(s.ActorID, s.Role, authz.WalletRefundSettle)
+	for n := range d.Items {
+		item := &d.Items[n]
+		if !canSettle {
+			item.AllowedActions = []string{}
+		} else if d.FeeRateBPS != 0 && item.State == "pending" && d.ActorID != s.ActorID {
+			// A second operator must explicitly take over before touching this payout.
+			item.ClaimedBy = d.ActorID
+			item.AllowedActions = []string{"claim"}
+		}
+		if canManage && d.ActorID == s.ActorID && d.State == "processing" && item.CanRegisterPayout(s.ActorID) {
+			item.AllowedActions = append(item.AllowedActions, "mark-paid")
 		}
 	}
 	if status == 201 && d.State == "preparing" {

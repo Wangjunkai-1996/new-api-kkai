@@ -45,7 +45,7 @@ func AcceptWalletRefund(ctx context.Context, scope RefundScope, key, token, reas
 	if e != nil {
 		return "", e
 	}
-	id = "wr_" + id
+	id = model.WalletRefundFeeCasePrefix + id
 	c := model.WalletRefundCase{ID: id, UserID: scope.UserID, ActiveUser: &scope.UserID, ActorID: scope.ActorID, Reason: reason, QuoteDigest: digest, LocalDigest: q.localDigest, State: "preparing", Version: 1, ClearQuota: q.ClearQuota, CreatedAt: common.GetTimestamp()}
 	db := model.DB.WithContext(ctx)
 	hash := refundConfirmHash(digest, reason)

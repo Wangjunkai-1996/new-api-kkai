@@ -44,6 +44,30 @@ func refundRef(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= limit && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
+func recordAdminWalletPayout(tx *gorm.DB, scope RefundScope, item model.WalletRefundItem, source string, in RefundActionInput) error {
+	if in.ProviderRefundID != "" {
+		if source != "" {
+			return recordRedemptionPayout(tx, scope, item, source, in)
+		}
+		return persistRefundEvidence(tx, scope, item, in, "refunded", true)
+	}
+	// This is an administrator's report. Keep its local audit identity separate
+	// from a channel's refund reference, which was not supplied.
+	event := model.WalletPaymentReceiptKey("wallet-admin-payout", "", "", item.ID)
+	kind := "redemption_paid"
+	if source == "" {
+		if err := verifyRefundCapacity(tx, item, ""); err != nil {
+			return err
+		}
+		source, kind = event, "refunded"
+	}
+	return tx.Create(&model.WalletRefundEvidence{
+		UserID: scope.UserID, TopUpID: item.TopUpID, ActorID: scope.ActorID,
+		EventKey: event, ExternalKey: source, Kind: kind, Currency: item.Currency, AmountMinor: item.RefundMinor,
+		EvidenceRef: in.EvidenceRef, ObservedAt: in.ObservedAt, CreatedAt: in.ObservedAt,
+	}).Error
+}
+
 // The redeemed record serializes offline payouts for its owner. The frozen
 // funding lot binds this case item to the same credit and remaining balance.
 func lockRedemptionPayout(tx *gorm.DB, userID int, item model.WalletRefundItem) (string, error) {
@@ -54,8 +78,7 @@ func lockRedemptionPayout(tx *gorm.DB, userID int, item model.WalletRefundItem) 
 		item.Currency != "CNY" || item.Exponent != 2 || item.RefundMinor <= 0 || item.PriceNumerator <= 0 || item.PriceDenominator <= 0 {
 		return "", model.ErrWalletRefundEvidence
 	}
-	due, err := model.WalletRefundCashMinor(item.PaidMinor, item.ConsumedQuota, item.PriceNumerator, item.PriceDenominator, item.OccupiedMinor)
-	if err != nil || due != item.RefundMinor {
+	if _, err := item.SnapshotGross(); err != nil {
 		return "", model.ErrWalletRefundEvidence
 	}
 	hold := tx.Model(&model.WalletRefundFundingHold{}).Select("lot_id").
@@ -123,6 +146,12 @@ func persistRefundEvidence(tx *gorm.DB, scope RefundScope, item model.WalletRefu
 		if old.UserID != scope.UserID || old.TopUpID != item.TopUpID || old.Currency != in.Currency || old.AmountMinor != minor {
 			return model.ErrWalletRefundEvidence
 		}
+		if old.Kind == "admin_payout_link" {
+			if !exact && kind == "external_refund" {
+				return nil
+			}
+			return model.ErrWalletRefundEvidence
+		}
 		if old.Kind == kind {
 			if exact || old.EvidenceRef != in.EvidenceRef {
 				return model.ErrWalletRefundConflict
@@ -140,6 +169,35 @@ func persistRefundEvidence(tx *gorm.DB, scope RefundScope, item model.WalletRefu
 		}
 		if old.Kind != "in_flight" || old.ObservedAt > in.ObservedAt {
 			return model.ErrWalletRefundEvidence
+		}
+	}
+	// A later channel statement can describe the same payout that the
+	// administrator registered without a reference. Link the statement to
+	// the local registration before treating another equal amount as new.
+	if !exact && (kind == "external_refund" || kind == "in_flight") {
+		local := tx.Table("wallet_refund_evidences AS registration").
+			Where("registration.user_id = ? AND registration.top_up_id = ? AND registration.kind = ? AND registration.provider_refund_id = ''", scope.UserID, item.TopUpID, "refunded").
+			Where("registration.currency = ? AND registration.amount_minor = ?", item.Currency, minor).
+			Where("NOT EXISTS (SELECT 1 FROM wallet_refund_evidences link WHERE link.kind = ? AND link.evidence_ref = registration.evidence_ref)", "admin_payout_link")
+		linkRequested := strings.HasPrefix(in.EvidenceRef, "admin-payout:")
+		if linkRequested {
+			local = local.Where("registration.evidence_ref = ?", in.EvidenceRef)
+		}
+		var payout model.WalletRefundEvidence
+		if err := local.Limit(1).Find(&payout).Error; err != nil {
+			return err
+		}
+		if payout.ID != 0 || linkRequested {
+			if payout.ID == 0 || !linkRequested || kind != "external_refund" {
+				return model.ErrWalletRefundEvidence
+			}
+			return tx.Create(&model.WalletRefundEvidence{
+				UserID: scope.UserID, TopUpID: item.TopUpID, ActorID: scope.ActorID,
+				EventKey:    model.WalletPaymentReceiptKey("wallet-admin-payout-link", "", "", payout.ExternalKey),
+				ExternalKey: external, Kind: "admin_payout_link", Currency: item.Currency, AmountMinor: minor,
+				ProviderRefundID: in.ProviderRefundID, EvidenceRef: in.EvidenceRef, Reason: in.Reason,
+				ObservedAt: in.ObservedAt, CreatedAt: common.GetTimestamp(),
+			}).Error
 		}
 	}
 	if exact {
@@ -162,8 +220,19 @@ func verifyRefundCapacity(tx *gorm.DB, item model.WalletRefundItem, replacing st
 	if err != nil {
 		return err
 	}
-	available, err := model.WalletRefundCashMinor(item.PaidMinor, item.ConsumedQuota, item.PriceNumerator, item.PriceDenominator, occupied)
-	if err != nil || unresolved || available < item.RefundMinor {
+	fees, err := model.WalletRefundSettledFees(tx, []int{item.TopUpID})
+	if err != nil {
+		return err
+	}
+	if fees[item.TopUpID] > item.PaidMinor-occupied {
+		return model.ErrWalletRefundEvidence
+	}
+	available, err := model.WalletRefundCashMinor(item.PaidMinor, item.ConsumedQuota, item.PriceNumerator, item.PriceDenominator, occupied+fees[item.TopUpID])
+	if err != nil || unresolved {
+		return model.ErrWalletRefundEvidence
+	}
+	gross, err := item.SnapshotGross()
+	if err != nil || available < gross {
 		return model.ErrWalletRefundEvidence
 	}
 	return nil
@@ -219,6 +288,10 @@ func checkRefundAuthority(tx *gorm.DB, scope RefundScope, permission authz.Permi
 }
 
 func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key string, in RefundActionInput) (string, error) {
+	if action == "mark-paid" && (in != (RefundActionInput{ExpectedVersion: in.ExpectedVersion, ProviderRefundID: in.ProviderRefundID}) ||
+		in.ProviderRefundID != "" && !refundRef(in.ProviderRefundID, 191)) {
+		return "", ErrRefundInvalid
+	}
 	if action == "evidence" {
 		switch in.Kind {
 		case "historical_payment":
@@ -262,7 +335,7 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 			}
 		}
 		permission := authz.WalletRefundSettle
-		if action == "cancel-prepare" {
+		if action == "cancel-prepare" || action == "mark-paid" {
 			permission = authz.WalletRefundManage
 		}
 		if err := checkRefundAuthority(tx, scope, permission); err != nil {
@@ -317,6 +390,17 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 				if i.Version != in.ExpectedVersion || i.RefundMinor <= 0 || i.State == "cancelled" || i.State == "refunded" {
 					return model.ErrWalletRefundConflict
 				}
+				if scope.ActorID != c.ActorID && action == "mark-paid" {
+					return ErrRefundForbidden
+				}
+				if scope.ActorID != c.ActorID && i.State == "pending" && strings.HasPrefix(c.ID, model.WalletRefundFeeCasePrefix) {
+					if action != "claim" || in.Reason == "" || !refundRef(in.EvidenceRef, 255) {
+						return ErrRefundForbidden
+					}
+					// Taking over a payout assigned to the initiator requires
+					// reconciling its outcome, even if they never opened the form.
+					i.State = "claimed"
+				}
 				var redemptionSource string
 				if i.SourceKind == "redemption" {
 					var err error
@@ -328,6 +412,25 @@ func RefundAction(db *gorm.DB, scope RefundScope, caseID, itemID, action, key st
 					return err
 				}
 				switch action {
+				case "mark-paid":
+					if !i.CanRegisterPayout(scope.ActorID) {
+						return model.ErrWalletRefundConflict
+					}
+					in.ObservedAt, in.ObservedState = common.GetTimestamp(), "succeeded"
+					in.EvidenceRef = "admin-payout:" + i.ID
+					in.Currency, in.AmountMinor, in.TransactionID = i.Currency, strconv.FormatInt(i.RefundMinor, 10), i.TransactionID
+					if i.ClaimedBy == 0 {
+						i.ClaimedBy, i.ClaimedAt = scope.ActorID, in.ObservedAt
+					}
+					if err := recordAdminWalletPayout(tx, scope, i, redemptionSource, in); err != nil {
+						if !errors.Is(err, model.ErrWalletRefundEvidence) && !errors.Is(err, model.ErrWalletRefundConflict) {
+							return err
+						}
+						i.State, i.LastUncertainAt = "unknown", in.ObservedAt
+					} else {
+						i.State = "refunded"
+					}
+					i.EvidenceRef = in.EvidenceRef
 				case "claim":
 					if i.State != "pending" && (i.State != "claimed" && i.State != "unknown" || !refundRef(in.EvidenceRef, 255) || in.Reason == "") {
 						return model.ErrWalletRefundConflict

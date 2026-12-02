@@ -12,12 +12,12 @@ import (
 )
 
 func TestWalletRefundRedemptionOfflineSettlement(t *testing.T) {
-	f := newRefundTestWallet(t, 1000, 30)
+	f := newRefundTestWallet(t, 1000, 40)
 	require.NoError(t, f.db.AutoMigrate(&model.Redemption{}))
 	require.NoError(t, f.db.Where("source_kind = ?", "signup").Delete(&model.WalletRefundFundingLot{}).Error)
 	c := model.WalletRefundCase{ID: "offline-case", UserID: f.scope.UserID, ActorID: f.scope.ActorID, ActiveUser: &f.scope.UserID, State: "processing", Version: 1}
 	require.NoError(t, f.db.Create(&c).Error)
-	items := make([]model.WalletRefundItem, 3)
+	items := make([]model.WalletRefundItem, 4)
 	for n := range items {
 		id := n + 51
 		source := fmt.Sprintf("redemption:%d", id)
@@ -65,10 +65,12 @@ func TestWalletRefundRedemptionOfflineSettlement(t *testing.T) {
 	require.NoError(t, err)
 	_, err = RefundAction(f.db, f.scope, c.ID, third.ID, "cancel", "no-transfer", RefundActionInput{ExpectedVersion: 1, Reason: "cancelled before payout", EvidenceRef: "bank-check"})
 	require.NoError(t, err)
+	_, err = RefundAction(f.db, f.scope, c.ID, items[3].ID, "mark-paid", "registered-transfer", RefundActionInput{ExpectedVersion: 1})
+	require.NoError(t, err)
 	assert.EqualValues(t, 10, f.quota(t))
 	var evidence []model.WalletRefundEvidence
 	require.NoError(t, f.db.Order("id").Find(&evidence).Error)
-	require.Len(t, evidence, 2)
+	require.Len(t, evidence, 3)
 	for _, e := range evidence {
 		assert.Equal(t, "redemption_paid", e.Kind)
 		assert.Equal(t, c.UserID, e.UserID)
@@ -78,9 +80,11 @@ func TestWalletRefundRedemptionOfflineSettlement(t *testing.T) {
 	assert.NotEqual(t, evidence[0].ExternalKey, evidence[1].ExternalKey)
 	assert.Equal(t, "transfer-128", evidence[0].ProviderRefundID)
 	assert.Equal(t, "transfer-129", evidence[1].ProviderRefundID)
+	assert.Empty(t, evidence[2].ProviderRefundID)
+	assert.Equal(t, "admin-payout:"+items[3].ID, evidence[2].EvidenceRef)
 	require.NoError(t, f.db.First(&c, "id = ?", c.ID).Error)
 	assert.Equal(t, "partially_refunded", c.State)
 	var paid int64
 	require.NoError(t, f.db.Model(&model.WalletRefundActivity{}).Where("kind = ?", "refund_paid").Count(&paid).Error)
-	assert.EqualValues(t, 2, paid)
+	assert.EqualValues(t, 3, paid)
 }

@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import * as clipboard from '@/lib/copy-to-clipboard'
 import { useAuthStore } from '@/stores/auth-store'
 import {
   DEFAULT_CURRENCY_CONFIG,
@@ -43,7 +44,8 @@ function setup(
   confirmable = true,
   canSettle = true,
   items?: unknown[],
-  quoteFields?: Record<string, unknown>
+  quoteFields?: Record<string, unknown>,
+  detailFields?: Record<string, unknown>
 ) {
   useAuthStore.getState().auth.setUser({
     id: 1,
@@ -64,6 +66,7 @@ function setup(
     cash_totals: [money('50000')],
     paid_totals: [],
     allowed_actions: [],
+    ...detailFields,
   }
   const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
     if (url === '/api/user/2/refunds/r-1234') return ok(detail)
@@ -293,7 +296,9 @@ it('confirms redeemed wallet credit at online rates without an original payment'
     'Credits added · $10 · Used wallet credit · $0.6878'
   )
   expect(screen.getByText('Wallet credit balance · $9.31')).toBeVisible()
-  expect(screen.getByText(/transfers redemption refunds offline/)).toBeVisible()
+  expect(
+    screen.getByText(/Confirmation freezes the displayed wallet credits/)
+  ).toBeVisible()
   expect(screen.queryByText(/do not link this balance/)).not.toBeInTheDocument()
   expect(screen.queryByText('No refundable cash')).not.toBeInTheDocument()
   expect(
@@ -456,7 +461,9 @@ it('recovers a lost confirmation with the same key and does not resend cash', as
   verify.mockResolvedValue({ proof_token: 'proof' })
   const { get, post } = setup()
   await screen.findByText(/CNY 500\.00/)
-  expect(screen.getByText(/Finance issues the refunds/)).toBeVisible()
+  expect(
+    screen.getByText(/Confirmation freezes the displayed wallet credits/)
+  ).toBeVisible()
   await userEvent.type(screen.getByLabelText('Refund reason'), '客服处理')
   await userEvent.click(
     screen.getByRole('button', { name: 'Confirm wallet refund' })
@@ -652,5 +659,130 @@ it('matches the original transaction without accepting a manually stated payment
       },
       expect.anything()
     )
+  )
+})
+
+it('copies an itemized customer quote with original currency, usage, fee and net amounts', async () => {
+  const copy = vi.spyOn(clipboard, 'copyToClipboard').mockResolvedValue(true)
+  const usd = (minor: string) => ({ ...money(minor), currency: 'USD' })
+  setup(true, true, undefined, {
+    gross_totals: [money('89534'), usd('100')],
+    fee_totals: [money('2686'), usd('3')],
+    cash_totals: [money('86848'), usd('97')],
+    fee_rate_bps: 300,
+    items: [
+      {
+        source_kind: 'topup',
+        trade_no: 'purchase-A',
+        clear_quota: '497672549',
+        price_numerator: '1',
+        price_denominator: '5000',
+        consumed_quota: '2327451',
+        paid: money('90000'),
+        occupied: money('0'),
+        gross_refund: money('89534'),
+        fee: money('2686'),
+        refund: money('86848'),
+        provider_account: 'merchant-secret',
+        evidence_ref: 'private-evidence',
+      },
+      {
+        source_kind: 'topup',
+        trade_no: 'purchase-B',
+        clear_quota: '500000',
+        consumed_quota: '0',
+        paid: usd('110'),
+        occupied: usd('10'),
+        gross_refund: usd('100'),
+        fee: usd('3'),
+        refund: usd('97'),
+      },
+      { source_kind: 'gift', clear_quota: '2500000' },
+    ],
+  })
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Copy refund explanation' })
+  )
+  const explanation = copy.mock.calls[0][0]
+  for (const fragment of [
+    'Hello, your estimated refund is CNY 868.48 / USD 0.97.',
+    'This is a refund estimate.',
+    'CNY 895.34 − CNY 26.86 = CNY 868.48',
+    'Refund after fees · CNY 868.48 / USD 0.97',
+    'Order number · purchase-A',
+    'Original payment received · CNY 900.00',
+    'Original price · CNY 1.00 per $1 in wallet credit',
+    'Used wallet credit · $4.654902',
+    'Usage at the regular price · CNY 4.66',
+    'Refund before fees · CNY 895.34',
+    'Refund fee (3%) · CNY 26.86',
+    'Order number · purchase-B',
+    'Prior refunds, fees and chargebacks · USD 0.10',
+    'Gift credits have no cash refund value.',
+  ]) {
+    expect(explanation).toContain(fragment)
+  }
+  expect(explanation).not.toMatch(
+    /merchant-secret|private-evidence|Rebate|客服处理/
+  )
+})
+
+it('copies the recorded payout separately and registers a manually sent payment with one click', async () => {
+  const copy = vi.spyOn(clipboard, 'copyToClipboard').mockResolvedValue(true)
+  const { post } = setup(
+    true,
+    true,
+    [
+      {
+        item_id: 'i-2',
+        source_kind: 'redemption',
+        redemption_id: 7,
+        state: 'pending',
+        version: 4,
+        clear_quota: '4656100',
+        consumed_quota: '343900',
+        redemption_estimate: {
+          online_price: money('1000'),
+          regular_usage: money('69'),
+          refund: money('903'),
+        },
+        gross_refund: money('931'),
+        fee: money('28'),
+        refund: money('903'),
+        allowed_actions: ['claim', 'receipt', 'mark-paid', 'cancel'],
+      },
+    ],
+    undefined,
+    {
+      gross_totals: [money('931')],
+      fee_totals: [money('28')],
+      fee_rate_bps: 300,
+      cash_totals: [money('903')],
+      paid_totals: [],
+    }
+  )
+  post.mockResolvedValue(ok({}))
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Copy refund explanation' })
+  )
+  const explanation = copy.mock.calls[0][0]
+  expect(explanation).toContain('Status · Processing')
+  expect(explanation).toContain('Originally quoted refund · CNY 9.03')
+  expect(explanation).toContain('Refunded · None')
+  expect(explanation).toContain('Credit from a redemption code · #7')
+  expect(explanation).toContain('Price for the same online top-up · CNY 10.00')
+  expect(explanation).not.toMatch(/Original payment received|客服处理|verify/i)
+  expect(
+    screen.queryByRole('button', { name: 'Claim payment' })
+  ).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Refunded' }))
+  expect(post).toHaveBeenCalledWith(
+    '/api/user/2/refunds/r-1234/items/i-2/mark-paid',
+    { expected_version: 4 },
+    expect.objectContaining({
+      headers: expect.objectContaining({
+        'Idempotency-Key': expect.any(String),
+      }),
+    })
   )
 })

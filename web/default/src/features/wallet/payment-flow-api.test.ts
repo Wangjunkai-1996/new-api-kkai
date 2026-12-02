@@ -109,6 +109,25 @@ it('bounds wallet restore reads so a stalled recovery leaves the page retryable'
     timeout.mockRestore()
   }
 })
+it('preserves the quoted refund fee for display before payment', async () => {
+  const terms = {
+    version: 'wallet-refund-v2',
+    currency: 'CNY',
+    currency_exponent: 2,
+    price_numerator: '1',
+    price_denominator: '5000',
+    fee_rate_bps: 300,
+  }
+  api.request.mockResolvedValue({
+    data: { success: true, data: { ...paymentQuote(), refund_terms: terms } },
+  })
+  const quote = await quoteWalletPayment({
+    payment_provider: 'epay',
+    payment_method: 'alipay',
+    amount: '10',
+  })
+  expect(quote.refund_terms).toEqual(terms)
+})
 it('does not allow an unknown legacy pricing snapshot to confirm a new quote', async () => {
   api.request.mockResolvedValue({
     data: {

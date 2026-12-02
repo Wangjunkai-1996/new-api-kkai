@@ -233,6 +233,7 @@ type WalletRefundQuotePayment struct {
 	TradeNo           string
 	Receipt           WalletPaymentReceipt
 	OccupiedMinor     int64
+	SettledFeeMinor   int64
 	InFlight          bool
 	EvidenceThroughID int64
 }
@@ -261,6 +262,10 @@ func WalletRefundQuotePaymentsTx(tx *gorm.DB, userID int, ids []int, lock bool) 
 		for _, e := range rows {
 			histories[e.TopUpID] = append(histories[e.TopUpID], e)
 		}
+		settledFees, err := WalletRefundSettledFees(tx, part)
+		if err != nil {
+			return nil, err
+		}
 		for _, o := range orders {
 			pay := WalletRefundQuotePayment{TradeNo: o.TradeNo, Receipt: receipts[o.Id]}
 			if history := histories[o.Id]; len(history) > 0 && pay.Receipt.TopUpID != nil {
@@ -269,6 +274,12 @@ func WalletRefundQuotePaymentsTx(tx *gorm.DB, userID int, ids []int, lock bool) 
 					return nil, err
 				}
 				pay.EvidenceThroughID = history[len(history)-1].ID
+			}
+			if fee := settledFees[o.Id]; fee > 0 && pay.Receipt.TopUpID != nil {
+				if fee > pay.Receipt.AmountMinor-pay.OccupiedMinor {
+					return nil, ErrWalletRefundEvidence
+				}
+				pay.SettledFeeMinor = fee
 			}
 			out[o.Id] = pay
 		}

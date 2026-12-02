@@ -648,7 +648,7 @@ func walletRefundTerms(q *walletQuoteClaims, exponent int, group string) *dto.Wa
 	if price.Sign() <= 0 || !price.Num().IsInt64() || !price.Denom().IsInt64() {
 		return nil
 	}
-	return &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, PriceNumerator: price.Num().String(), PriceDenominator: price.Denom().String(), Currency: q.Currency, CurrencyExponent: exponent}
+	return &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, FeeRateBPS: model.WalletRefundFeeBPS, PriceNumerator: price.Num().String(), PriceDenominator: price.Denom().String(), Currency: q.Currency, CurrencyExponent: exponent}
 }
 func walletQuoteResponse(q *walletQuoteClaims, token string) dto.WalletQuote {
 	money := &dto.WalletMoney{AmountMinor: strconv.FormatInt(q.ExpectedMinor, 10), Currency: q.Currency, Exponent: q.Exponent}
@@ -769,9 +769,20 @@ func CreateWalletTopUpOrder(c *gin.Context) {
 	}
 	// Preserve terms only when they were present in the signed purchase quote.
 	// Old slots may issue a quote without the optional terms during rollout.
-	if quote.RefundTerms != nil && (fresh.RefundTerms == nil || *fresh.RefundTerms != *quote.RefundTerms) {
-		walletError(c, 409, "QUOTE_STALE", nil)
-		return
+	if quote.RefundTerms != nil {
+		if fresh.RefundTerms == nil {
+			walletError(c, 409, "QUOTE_STALE", nil)
+			return
+		}
+		expected := *fresh.RefundTerms
+		// Quotes signed by the previous slot carry only the regular price.
+		if quote.RefundTerms.FeeRateBPS == 0 {
+			expected.FeeRateBPS = 0
+		}
+		if expected != *quote.RefundTerms {
+			walletError(c, 409, "QUOTE_STALE", nil)
+			return
+		}
 	}
 	walletCreate(c, &quote, gateway, keyHash, revision)
 }

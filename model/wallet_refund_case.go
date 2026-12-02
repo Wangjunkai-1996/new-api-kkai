@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/dto"
 	"gorm.io/gorm"
@@ -11,6 +12,22 @@ import (
 
 var ErrWalletRefundConflict = errors.New("refund state changed")
 var ErrWalletRefundEvidence = errors.New("refund evidence does not match payment")
+
+// WalletRefundFeeBPS is the immutable rate for the second wallet refund policy.
+const WalletRefundFeeBPS = 300
+
+// WalletRefundFeeCasePrefix distinguishes fee-bearing cases from wr_ cases
+// accepted before this policy. Both use the same persistent schema.
+const WalletRefundFeeCasePrefix = "wr2_"
+
+// WalletRefundFeeMinor rounds the fee half up per payout in the original
+// currency's minor unit. Split the product to avoid int64 overflow.
+func WalletRefundFeeMinor(gross int64) int64 {
+	if gross <= 0 {
+		return 0
+	}
+	return gross/10000*WalletRefundFeeBPS + (gross%10000*WalletRefundFeeBPS+5000)/10000
+}
 
 type WalletRefundCase struct {
 	ID              string `gorm:"primaryKey;type:varchar(48)" json:"refund_id"`
@@ -66,6 +83,58 @@ type WalletRefundItem struct {
 	HeldQuota           int64  `json:"held_quota,string"`
 	WaivedQuota         int64  `json:"waived_quota,string"`
 	RewardSynced        bool   `json:"reward_synced"`
+}
+
+// CanRegisterPayout limits the initiator's one-click action to an unambiguous
+// payment. Handoffs and uncertain attempts use the receipt reconciliation flow.
+func (item WalletRefundItem) CanRegisterPayout(actorID int) bool {
+	return item.RefundMinor > 0 && item.LastUncertainAt == 0 &&
+		(item.State == "pending" && item.ClaimedBy == 0 || item.State == "claimed" && item.ClaimedBy == actorID)
+}
+
+// The persisted original cash, usage price and prior occupancy fix the gross
+// amount at approval. Check it against the actual payout stored on the item.
+func (item WalletRefundItem) SnapshotGross() (int64, error) {
+	gross, err := WalletRefundCashMinor(item.PaidMinor, item.ConsumedQuota, item.PriceNumerator, item.PriceDenominator, item.OccupiedMinor)
+	if err != nil {
+		return 0, err
+	}
+	net := gross
+	if strings.HasPrefix(item.CaseID, WalletRefundFeeCasePrefix) {
+		net -= WalletRefundFeeMinor(gross)
+	}
+	if net != item.RefundMinor {
+		return 0, ErrWalletRefundEvidence
+	}
+	return gross, nil
+}
+
+// WalletRefundSettledFees totals fees retained on earlier successful payouts.
+// Channel evidence and invoicing count only the cash actually transferred.
+// Callers supply one batch of the original payments they are reading.
+func WalletRefundSettledFees(tx *gorm.DB, topUpIDs []int) (map[int]int64, error) {
+	var paid []WalletRefundItem
+	err := tx.Select("case_id", "top_up_id", "paid_minor", "occupied_minor", "refund_minor", "consumed_quota", "price_numerator", "price_denominator").
+		Where("top_up_id IN ? AND state = ?", topUpIDs, "refunded").Find(&paid).Error
+	if err != nil {
+		return nil, err
+	}
+	fees := make(map[int]int64)
+	for _, item := range paid {
+		if !strings.HasPrefix(item.CaseID, WalletRefundFeeCasePrefix) {
+			continue
+		}
+		gross, err := item.SnapshotGross()
+		if err != nil {
+			return nil, err
+		}
+		fee := gross - item.RefundMinor
+		if fee > math.MaxInt64-fees[item.TopUpID] {
+			return nil, ErrWalletRefundEvidence
+		}
+		fees[item.TopUpID] += fee
+	}
+	return fees, nil
 }
 
 type WalletRefundCommand struct {

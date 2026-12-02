@@ -125,6 +125,121 @@ func (f refundTestWallet) prepare(t *testing.T) string {
 	return id
 }
 
+func TestWalletRefundFeeQuoteAndHistory(t *testing.T) {
+	f := newRefundTestWallet(t, 1, 0)
+	// CNY 900.00 originally received, CNY 4.66 of regular-price usage.
+	require.NoError(t, f.db.Model(&model.WalletRefundFundingLot{}).Where("top_up_id = ?", 1).Update("price_numerator", 466).Error)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.Len(t, q.Items, 1)
+	require.Len(t, q.GrossTotals, 1)
+	require.Len(t, q.FeeTotals, 1)
+	require.Len(t, q.CashTotals, 1)
+	assert.Equal(t, 300, q.FeeRateBPS)
+	assert.Equal(t, "89534", q.GrossTotals[0].AmountMinor)
+	assert.Equal(t, "2686", q.FeeTotals[0].AmountMinor)
+	assert.Equal(t, "86848", q.CashTotals[0].AmountMinor)
+	id, err := AcceptWalletRefund(t.Context(), f.scope, "fee-quote", q.Token, "balance payout")
+	require.NoError(t, err)
+	d, err := WalletRefundDetail(f.db, f.scope.UserID, id)
+	require.NoError(t, err)
+	require.Len(t, d.Items, 1)
+	assert.Equal(t, q.RefundFeeSummary, d.RefundFeeSummary)
+	assert.Equal(t, "89534", d.Items[0].GrossRefund.AmountMinor)
+	assert.Equal(t, "2686", d.Items[0].Fee.AmountMinor)
+	assert.Equal(t, "86848", d.Items[0].Refund.AmountMinor)
+	f.work(t, id, "", "prepare")
+	item := d.Items[0]
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "claim", "claim", RefundActionInput{ExpectedVersion: 1})
+	require.NoError(t, err)
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "gross", RefundActionInput{
+		ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "89534", TransactionID: item.TransactionID, ProviderRefundID: "wrong-amount", ObservedAt: common.GetTimestamp(), EvidenceRef: "channel-statement",
+	})
+	require.NoError(t, err)
+	d, err = WalletRefundDetail(f.db, f.scope.UserID, id)
+	require.NoError(t, err)
+	assert.Equal(t, "unknown", d.Items[0].State)
+	assert.Empty(t, d.PaidTotals)
+}
+
+func TestWalletRefundReleasedHoldCannotRepaySettledFee(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	var lot model.WalletRefundFundingLot
+	require.NoError(t, f.db.Where("top_up_id = ?", 1).First(&lot).Error)
+	// A separate invitation rebate refund has already held part of this source.
+	require.NoError(t, f.db.Transaction(func(tx *gorm.DB) error {
+		return model.HoldWalletRefundFundsTx(tx, f.scope.UserID, "other-rebate", lot.ID, 10)
+	}))
+	id := f.prepare(t)
+	f.work(t, id, "", "prepare")
+	d, err := WalletRefundDetail(f.db, f.scope.UserID, id)
+	require.NoError(t, err)
+	require.Len(t, d.Items, 1)
+	item := d.Items[0]
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "claim", "claim", RefundActionInput{ExpectedVersion: item.Version})
+	require.NoError(t, err)
+	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "paid", RefundActionInput{
+		ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "48500", TransactionID: item.TransactionID, ProviderRefundID: "refunded", ObservedAt: common.GetTimestamp(), EvidenceRef: "statement",
+	})
+	require.NoError(t, err)
+	require.NoError(t, f.db.Transaction(func(tx *gorm.DB) error {
+		return model.FinishWalletRefundRewardFundsTx(tx, f.scope.UserID, "other-rebate", false)
+	}))
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.Len(t, q.Items, 1)
+	assert.EqualValues(t, 10, q.WalletBalanceQuota)
+	assert.False(t, q.Confirmable)
+	assert.Equal(t, "50000", q.Items[0].Occupied.AmountMinor)
+	assert.Equal(t, "0", q.Items[0].Refund.AmountMinor)
+	invoice, err := model.WalletRefundInvoiceAmounts(f.db, []int{item.TopUpID}, false)
+	require.NoError(t, err)
+	assert.EqualValues(t, 48500, invoice[item.TopUpID].Minor)
+}
+
+func TestWalletRefundPriorPolicyPreparingCase(t *testing.T) {
+	f := newRefundTestWallet(t, 400, 0)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.Len(t, q.Items, 1)
+	item := q.Items[0].WalletRefundItem
+	// A pre-upgrade token was bound to the funding facts and invitation. It
+	// cannot confirm a new case after the payout policy changes.
+	oldDigest, err := refundDigest([]any{q.localDigest, q.Summary, []any{item.TopUpID, item.BeneficiaryID, item.RewardVersion, item.OriginalOperationID, item.RewardID, item.RewardSourceQuota, item.RebateKind, item.HeldQuota}})
+	require.NoError(t, err)
+	token, err := SignWalletQuote(walletRefundClaims{"admin-wallet-refund-v1", f.scope.ActorID, f.scope.UserID, oldDigest, q.ExpiresAt})
+	require.NoError(t, err)
+	_, err = AcceptWalletRefund(t.Context(), f.scope, "expired-policy", token, "balance payout")
+	require.ErrorIs(t, err, ErrRefundStale)
+
+	// A case already accepted by that binary must still freeze and settle for
+	// the original 500.00. Its payout was snapshotted without a fee.
+	c := model.WalletRefundCase{ID: "wr_previously_accepted", UserID: f.scope.UserID, ActiveUser: &f.scope.UserID, ActorID: f.scope.ActorID, State: "preparing", Version: 1, LocalDigest: q.localDigest, QuoteDigest: oldDigest, ClearQuota: 600}
+	item.CaseID, item.ID = c.ID, c.ID+"_1"
+	item.State, item.Version, item.RefundMinor = "pending", 1, 50000
+	require.NoError(t, f.db.Create(&c).Error)
+	require.NoError(t, f.db.Create(&item).Error)
+	require.NoError(t, enqueueRefund(t.Context(), f.db, c.ID, "", "prepare"))
+	f.work(t, c.ID, "", "prepare")
+	d, err := WalletRefundDetail(f.db, c.UserID, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, "processing", d.State)
+	assert.Zero(t, d.FeeRateBPS)
+	assert.Nil(t, d.Items[0].Fee)
+	assert.Equal(t, "50000", d.Items[0].Refund.AmountMinor)
+	_, err = RefundAction(f.db, f.scope, c.ID, item.ID, "claim", "claim", RefundActionInput{ExpectedVersion: 1})
+	require.NoError(t, err)
+	_, err = RefundAction(f.db, f.scope, c.ID, item.ID, "receipt", "paid", RefundActionInput{
+		ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "50000", TransactionID: item.TransactionID, ProviderRefundID: "prior-refund", ObservedAt: common.GetTimestamp(), EvidenceRef: "statement",
+	})
+	require.NoError(t, err)
+	d, err = WalletRefundDetail(f.db, c.UserID, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "refunded", d.State)
+	require.Len(t, d.PaidTotals, 1)
+	assert.Equal(t, "50000", d.PaidTotals[0].AmountMinor)
+}
+
 func TestWalletRefundRedemptionReference(t *testing.T) {
 	sources := []struct{ kind, key string }{
 		{"unknown", "redemption:42"}, {"unknown", "redemption:+12"},
@@ -270,7 +385,7 @@ func TestWalletRefundHistoricalPaymentRequiresOriginalReceipt(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, q.Confirmable, "%v", q.Blockers)
 	require.Len(t, q.CashTotals, 1)
-	assert.Equal(t, "50000", q.CashTotals[0].AmountMinor)
+	assert.Equal(t, "48500", q.CashTotals[0].AmountMinor)
 
 	// A newly disputed original invalidates the earlier confirmation token.
 	require.NoError(t, f.db.Model(&receipt).Update("status", "review_required").Error)
@@ -338,8 +453,8 @@ func TestWalletRefundWaitsForAmbiguousTaskBilling(t *testing.T) {
 		finalQuota int64
 		cash       string
 	}{
-		{"late success", model.TaskStatusSuccess, 475, "37500"},
-		{"late failure", model.TaskStatusFailure, 600, "50000"},
+		{"late success", model.TaskStatusSuccess, 475, "36375"},
+		{"late failure", model.TaskStatusFailure, 600, "48500"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRefundTestWallet(t, 400, 0)
@@ -473,7 +588,7 @@ func TestWalletRefundSettlementPreservesNewDeposits(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "processing", d.State)
 	require.Len(t, d.CashTotals, 1)
-	assert.Equal(t, "50000", d.CashTotals[0].AmountMinor)
+	assert.Equal(t, "48500", d.CashTotals[0].AmountMinor)
 	require.Len(t, d.Items, 2)
 	var item RefundItemView
 	for _, i := range d.Items {
@@ -485,7 +600,7 @@ func TestWalletRefundSettlementPreservesNewDeposits(t *testing.T) {
 	require.NoError(t, model.CreditWalletGift(2, 100, "test", "after-clearance"))
 	_, err = RefundAction(f.db, f.scope, id, item.ID, "claim", "claim-1", RefundActionInput{ExpectedVersion: item.Version})
 	require.NoError(t, err)
-	in := RefundActionInput{ExpectedVersion: item.Version + 1, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "50000", TransactionID: "txn-1", ProviderRefundID: "channel-refund-1", ObservedAt: common.GetTimestamp(), EvidenceRef: "cash-statement-1"}
+	in := RefundActionInput{ExpectedVersion: item.Version + 1, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "48500", TransactionID: "txn-1", ProviderRefundID: "channel-refund-1", ObservedAt: common.GetTimestamp(), EvidenceRef: "cash-statement-1"}
 	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "receipt-1", in)
 	require.NoError(t, err)
 	_, err = RefundAction(f.db, f.scope, id, item.ID, "receipt", "receipt-1", in)
@@ -496,11 +611,11 @@ func TestWalletRefundSettlementPreservesNewDeposits(t *testing.T) {
 	assert.Equal(t, "refunded", d.State)
 	assert.Equal(t, "complete", d.RebateSync)
 	require.Len(t, d.PaidTotals, 1)
-	assert.Equal(t, "50000", d.PaidTotals[0].AmountMinor)
+	assert.Equal(t, "48500", d.PaidTotals[0].AmountMinor)
 	assert.EqualValues(t, 100, f.quota(t))
 	net, err := model.WalletRefundInvoiceAmounts(f.db, []int{1}, false)
 	require.NoError(t, err)
-	assert.Equal(t, model.WalletRefundInvoiceAmount{Minor: 50000}, net[1])
+	assert.Equal(t, model.WalletRefundInvoiceAmount{Minor: 48500}, net[1])
 }
 func TestWalletRefundZeroAndCancellation(t *testing.T) {
 	t.Run("zero retains balance", func(t *testing.T) {
@@ -545,7 +660,7 @@ func TestWalletRefundLateChargebackBlocksPayout(t *testing.T) {
 	fact := RefundActionInput{TopUpID: 1, Kind: "chargeback", Reason: "银行通知", EvidenceRef: "bank-return", TransactionID: "txn-1", ProviderRefundID: "return-1", Currency: "CNY", AmountMinor: "100", ObservedAt: common.GetTimestamp()}
 	_, e = RefundAction(f.db, f.scope, "", "", "evidence", "fact", fact)
 	require.NoError(t, e)
-	in := RefundActionInput{ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "50000", TransactionID: "txn-1", ProviderRefundID: "refund-2", ObservedAt: common.GetTimestamp(), EvidenceRef: "review"}
+	in := RefundActionInput{ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "48500", TransactionID: "txn-1", ProviderRefundID: "refund-2", ObservedAt: common.GetTimestamp(), EvidenceRef: "review"}
 	_, e = RefundAction(f.db, f.scope, id, i.ID, "receipt", "receipt", in)
 	require.NoError(t, e)
 	d, e = WalletRefundDetail(f.db, 2, id)
@@ -568,7 +683,7 @@ func TestWalletRefundUnusedPaymentWithoutBasePrice(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, q.Confirmable, "%v", q.Blockers)
 	require.Len(t, q.CashTotals, 1)
-	assert.Equal(t, "80000", q.CashTotals[0].AmountMinor)
+	assert.Equal(t, "77600", q.CashTotals[0].AmountMinor)
 	id, err := AcceptWalletRefund(t.Context(), f.scope, "confirm", q.Token, "余额退款")
 	require.NoError(t, err)
 	f.work(t, id, "", "prepare")
@@ -581,7 +696,7 @@ func TestWalletRefundUnusedPaymentWithoutBasePrice(t *testing.T) {
 	fact.Kind, fact.EvidenceRef, fact.ProviderRefundID, fact.AmountMinor = "chargeback", "statement-2", "new-chargeback", "100"
 	_, err = RefundAction(f.db, f.scope, "", "", "evidence", "late", fact)
 	require.NoError(t, err)
-	in := RefundActionInput{ExpectedVersion: i.Version + 1, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "80000", TransactionID: "txn-1", ProviderRefundID: "new-refund", ObservedAt: common.GetTimestamp(), EvidenceRef: "channel-check"}
+	in := RefundActionInput{ExpectedVersion: i.Version + 1, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "77600", TransactionID: "txn-1", ProviderRefundID: "new-refund", ObservedAt: common.GetTimestamp(), EvidenceRef: "channel-check"}
 	_, err = RefundAction(f.db, f.scope, id, i.ID, "receipt", "receipt", in)
 	require.NoError(t, err)
 	d, err = WalletRefundDetail(f.db, f.scope.UserID, id)
@@ -646,7 +761,7 @@ func TestWalletRefundPaymentCheckPreservesOpenAdjustment(t *testing.T) {
 	q, err = WalletAdminRefundQuote(context.Background(), f.scope)
 	require.NoError(t, err)
 	require.True(t, q.Confirmable)
-	assert.Equal(t, "50000", q.CashTotals[0].AmountMinor)
+	assert.Equal(t, "48500", q.CashTotals[0].AmountMinor)
 }
 
 func TestWalletRefundPartialSettlementRestoresOnlyCancelledSources(t *testing.T) {
@@ -680,7 +795,7 @@ func TestWalletRefundPartialSettlementRestoresOnlyCancelledSources(t *testing.T)
 	require.NoError(t, model.CreditWalletGift(2, 100, "test", "new-deposit"))
 	_, err = RefundAction(f.db, f.scope, id, paid.ID, "claim", "claim", RefundActionInput{ExpectedVersion: 1})
 	require.NoError(t, err)
-	in := RefundActionInput{ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "50000", TransactionID: "txn-1", ProviderRefundID: "channel-1", ObservedAt: common.GetTimestamp(), EvidenceRef: "refund-report"}
+	in := RefundActionInput{ExpectedVersion: 2, ObservedState: "succeeded", Currency: "CNY", AmountMinor: "48500", TransactionID: "txn-1", ProviderRefundID: "channel-1", ObservedAt: common.GetTimestamp(), EvidenceRef: "refund-report"}
 	// The independent bank statement can arrive ahead of the operator's
 	// matching receipt. Both observations refer to a single external payment.
 	fact := in
@@ -708,6 +823,6 @@ func TestWalletRefundPartialSettlementRestoresOnlyCancelledSources(t *testing.T)
 	assert.EqualValues(t, 310, f.quota(t))
 	net, err := model.WalletRefundInvoiceAmounts(f.db, []int{1, 2}, false)
 	require.NoError(t, err)
-	assert.Equal(t, model.WalletRefundInvoiceAmount{Minor: 50000}, net[1])
+	assert.Equal(t, model.WalletRefundInvoiceAmount{Minor: 48500}, net[1])
 	assert.Equal(t, model.WalletRefundInvoiceAmount{}, net[2])
 }

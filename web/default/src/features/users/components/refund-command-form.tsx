@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { refundAction, type RefundCase, type RefundItem } from '../refund-api'
 
 const titles: Record<string, string> = {
+  'mark-paid': 'Refunded',
   claim: 'Claim payment',
   receipt: 'Verify receipt',
   cancel: 'Cancel unpaid item',
@@ -21,6 +22,7 @@ export function RefundCommandForm({
   userId,
   record,
   item,
+  canSettle = true,
   topUpID,
   historicalPayment,
   tradeNo,
@@ -29,6 +31,7 @@ export function RefundCommandForm({
   userId: number
   record?: RefundCase
   item?: RefundItem
+  canSettle?: boolean
   historicalPayment?: boolean
   tradeNo?: string
   topUpID?: string
@@ -50,9 +53,13 @@ export function RefundCommandForm({
   if (topUpID) {
     available = [historicalPayment ? 'historical_payment' : 'evidence']
   } else if (item) {
+    const canMarkPaid = item.allowed_actions.includes('mark-paid')
     available = item.allowed_actions.filter(
       (action) =>
-        ['claim', 'receipt', 'cancel'].includes(action) &&
+        (action === 'mark-paid' ||
+          (canSettle &&
+            (action === 'cancel' ||
+              (!canMarkPaid && ['claim', 'receipt'].includes(action))))) &&
         (action === 'claim' ||
           !Number(item.claimed_by) ||
           item.claimed_by === String(actorId)) &&
@@ -62,10 +69,11 @@ export function RefundCommandForm({
   const cancellingClaim =
     action === 'cancel' &&
     (item?.state === 'claimed' || !!Number(item?.claimed_by))
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
+  const submit = async (
+    action: string,
+    fields: Record<string, FormDataEntryValue>
+  ) => {
     if (inFlight.current || !available.includes(action)) return
-    const fields = Object.fromEntries(new FormData(e.currentTarget))
     const payload: Record<string, unknown> = { ...fields }
     let path = 'evidence'
     if (topUpID) {
@@ -148,13 +156,24 @@ export function RefundCommandForm({
   )
   return (
     <div className='space-y-2'>
+      {available.includes('mark-paid') && (
+        <p className='text-muted-foreground text-sm'>
+          {t(
+            'After you send the refund, select “Refunded” on the corresponding order to record the payment.'
+          )}
+        </p>
+      )}
       <div className='flex flex-wrap gap-2'>
         {available.map((a) => (
           <Button
             key={a}
             disabled={busy}
-            variant='outline'
+            variant={a === 'mark-paid' ? 'default' : 'outline'}
             onClick={() => {
+              if (a === 'mark-paid') {
+                void submit(a, {})
+                return
+              }
               setObservedState('unknown')
               setAction(a)
               setError('')
@@ -168,7 +187,13 @@ export function RefundCommandForm({
       {action && available.includes(action) && (
         <form
           key={action}
-          onSubmit={submit}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit(
+              action,
+              Object.fromEntries(new FormData(event.currentTarget))
+            )
+          }}
           className='grid gap-2 rounded-md border p-3 sm:grid-cols-2'
         >
           <strong className='sm:col-span-2'>

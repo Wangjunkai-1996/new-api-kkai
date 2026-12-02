@@ -122,6 +122,7 @@ export interface PaymentQuoteRequest {
 export interface PaymentQuote extends PaymentPricing {
   refund_terms?: {
     version: string
+    fee_rate_bps?: number
     price_numerator: string
     price_denominator: string
     currency: string

@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
+import { toIntlLocale } from '@/i18n/languages'
+
 import { formatPaymentMoney } from '../lib/payment-flow'
 import type { PaymentQuote } from '../payment-flow-types'
 
@@ -25,6 +27,18 @@ export function RefundTerms({
         quota: terms.price_denominator,
       })}{' '}
       · {t('Terms version')} {terms.version}
+      {!!terms.fee_rate_bps && (
+        <span className='mt-1 block'>
+          {t(
+            'A fee of {{rate}}% is deducted from the refundable amount for each order.',
+            {
+              rate: new Intl.NumberFormat(toIntlLocale(i18n.language)).format(
+                terms.fee_rate_bps / 100
+              ),
+            }
+          )}
+        </span>
+      )}
     </p>
   )
 }

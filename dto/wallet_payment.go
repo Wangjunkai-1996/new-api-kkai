@@ -90,6 +90,7 @@ type WalletQuoteRequest struct {
 // currency's minor units. Amounts are rational integers to avoid rounding each use.
 type WalletRefundTerms struct {
 	Version          string `json:"version"`
+	FeeRateBPS       int    `json:"fee_rate_bps,omitempty"`
 	PriceNumerator   string `json:"price_numerator"`
 	PriceDenominator string `json:"price_denominator"`
 	Currency         string `json:"currency"`

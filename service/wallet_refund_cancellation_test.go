@@ -18,10 +18,10 @@ func TestWalletRefundCancellationAfterChannelAdjustment(t *testing.T) {
 		wantBlocked   bool
 		wantQuote     string
 	}{
-		{name: "unclaimed after chargeback", kind: "chargeback", wantQuote: "49900"},
-		{name: "claimed after chargeback", kind: "chargeback", claimFirst: true, wantQuote: "49900"},
+		{name: "unclaimed after chargeback", kind: "chargeback", wantQuote: "48403"},
+		{name: "claimed after chargeback", kind: "chargeback", claimFirst: true, wantQuote: "48403"},
 		{name: "unresolved adjustment", kind: "in_flight", claimFirst: true, wantBlocked: true},
-		{name: "resolved failed adjustment", kind: "in_flight", claimFirst: true, resolveFailed: true, wantQuote: "50000"},
+		{name: "resolved failed adjustment", kind: "in_flight", claimFirst: true, resolveFailed: true, wantQuote: "48500"},
 		{name: "possible payout already paid", kind: "external_refund", claimFirst: true, wantBlocked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

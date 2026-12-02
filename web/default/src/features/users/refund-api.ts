@@ -10,6 +10,11 @@ const amount = z.object({
   amount_minor: quota,
   exponent: z.number().int().min(0).max(6),
 })
+const feeFields = {
+  fee_rate_bps: z.number().int().min(0).max(10000).optional(),
+  gross_totals: z.array(amount).nullish(),
+  fee_totals: z.array(amount).nullish(),
+}
 const actions = z
   .array(z.string())
   .nullish()
@@ -41,6 +46,8 @@ const item = z.object({
   price_denominator: z.string().nullish(),
   paid: amount.nullish(),
   occupied: amount.nullish(),
+  gross_refund: amount.nullish(),
+  fee: amount.nullish(),
   refund: amount.nullish(),
   rebate_kind: z.string().nullish(),
   eligible_quota: quota.nullish(),
@@ -79,6 +86,7 @@ const quoteSchema = z.object({
     )
     .nullish(),
   cash_totals: z.array(amount).nullable(),
+  ...feeFields,
   redemption_estimate_totals: z.array(amount).nullish(),
   blockers: z
     .array(
@@ -103,6 +111,7 @@ const record = z.object({
   clear_quota: quota,
   items: z.array(item).nullish(),
   cash_totals: z.array(amount).nullish(),
+  ...feeFields,
   paid_totals: z.array(amount).nullish(),
   rebate_sync: z.string().nullish(),
   invoice_state: z.string().nullish(),

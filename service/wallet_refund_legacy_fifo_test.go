@@ -80,7 +80,7 @@ func TestWalletRefundLegacyFIFOBooksOnlyAvailableLots(t *testing.T) {
 	assert.EqualValues(t, 3*unit, q.Items[1].ConsumedQuota)
 	assert.EqualValues(t, 7*unit, q.Items[1].ClearQuota)
 	require.Len(t, q.CashTotals, 1)
-	assert.Equal(t, "600", q.CashTotals[0].AmountMinor)
+	assert.Equal(t, "582", q.CashTotals[0].AmountMinor)
 	requireUnbookedLegacyWallet(t, f)
 
 	const reason = "客户请求按原单退款"
@@ -97,7 +97,7 @@ func TestWalletRefundLegacyFIFOBooksOnlyAvailableLots(t *testing.T) {
 	require.Len(t, detail.Items, 1)
 	item := detail.Items[0]
 	assert.Equal(t, "fifo-order-3", item.TradeNo)
-	assert.EqualValues(t, 600, item.RefundMinor)
+	assert.EqualValues(t, 582, item.RefundMinor)
 	require.Positive(t, item.LotID)
 	var lot model.WalletRefundFundingLot
 	require.NoError(t, f.db.First(&lot, item.LotID).Error)
@@ -172,5 +172,5 @@ func TestWalletRefundLegacyFIFOTrackedLotUsesConfirmedRegularPrice(t *testing.T)
 	require.NoError(t, err)
 	require.True(t, q.Confirmable, "%v", q.Blockers)
 	require.Len(t, q.CashTotals, 1)
-	assert.Equal(t, "600", q.CashTotals[0].AmountMinor)
+	assert.Equal(t, "582", q.CashTotals[0].AmountMinor)
 }

@@ -16,6 +16,15 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestWalletRefundFeeMinor(t *testing.T) {
+	for _, tc := range []struct{ gross, fee int64 }{
+		{0, 0}, {1, 0}, {16, 0}, {17, 1}, {50, 2}, {89534, 2686},
+		{math.MaxInt64, 276701161105643274},
+	} {
+		assert.Equal(t, tc.fee, WalletRefundFeeMinor(tc.gross), "gross %d", tc.gross)
+	}
+}
+
 func TestWalletRefundCashMinor(t *testing.T) {
 	for _, tc := range []struct{ paid, used, n, d, occupied, want int64 }{{900, 400, 1, 1, 0, 500}, {900, 950, 1, 1, 0, 0}, {100, 25, 1, 2, 0, 87}, {100, 0, 1, 1, 40, 60}, {math.MaxInt64, math.MaxInt64 - 1, math.MaxInt64, math.MaxInt64, 0, 1}} {
 		got, err := WalletRefundCashMinor(tc.paid, tc.used, tc.n, tc.d, tc.occupied)
