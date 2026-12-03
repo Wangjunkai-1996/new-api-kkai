@@ -87,6 +87,7 @@ import {
 import { buildQuotaAuditOperation } from '../../lib/quota-audit-operation'
 import {
   getLogTypeConfig,
+  getTaskLogRefund,
   isPerCallBilling,
   isPerSecondBilling,
   isTimingLogType,
@@ -546,7 +547,8 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const groupDisplayNames = useGroupDisplayNames()
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
   const other = parseLogOther(props.log.other)
-  const typeConfig = getLogTypeConfig(props.log.type)
+  const taskRefund = getTaskLogRefund(props.log)
+  const typeConfig = taskRefund ?? getLogTypeConfig(props.log.type)
 
   const isViolation = isViolationFeeLog(other)
   const isRefund = props.log.type === 6
@@ -1024,6 +1026,26 @@ export function DetailsDialog(props: DetailsDialogProps) {
           </DetailSection>
         )}
 
+        {taskRefund && (
+          <DetailSection label={t('Refund Details')}>
+            <DetailRow
+              label={t('Reserved quota')}
+              value={formatLogQuota(props.log.quota)}
+              mono
+            />
+            <DetailRow
+              label={t('Refund')}
+              value={formatLogQuota(taskRefund.refundedQuota)}
+              mono
+            />
+            <DetailRow
+              label={t('Final charge')}
+              value={formatLogQuota(taskRefund.finalQuota)}
+              mono
+            />
+          </DetailSection>
+        )}
+
         {/* Refund details (type=6) */}
         {isRefund && other && (other.task_id || other.reason) && (
           <DetailSection label={t('Refund Details')}>
@@ -1308,7 +1330,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
         {/* Billing breakdown (consume type) */}
         {isConsume && other && !isViolation && (
           <BillingBreakdown
-            log={props.log}
+            log={{ quota: taskRefund?.finalQuota ?? props.log.quota }}
             other={other}
             isAdmin={props.isAdmin}
           />
@@ -1474,7 +1496,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
             {other.subscription_consumed != null && (
               <DetailRow
                 label={t('Final Consumed')}
-                value={formatLogQuota(other.subscription_consumed)}
+                value={formatLogQuota(
+                  taskRefund?.finalQuota ?? other.subscription_consumed
+                )}
                 mono
               />
             )}
@@ -1521,7 +1545,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             )}
             <DetailRow
               label={t('Final charge')}
-              value={formatLogQuota(props.log.quota)}
+              value={formatLogQuota(taskRefund?.finalQuota ?? props.log.quota)}
               mono
             />
             {isMembership &&

@@ -29,9 +29,11 @@ import {
 } from '../api'
 import {
   LOG_TYPES,
+  LOG_TYPE_ENUM,
   DISPLAYABLE_LOG_TYPES,
   TIMING_LOG_TYPES,
 } from '../constants'
+import type { UsageLog } from '../data/schema'
 import type {
   GetLogsParams,
   GetLogsResponse,
@@ -65,6 +67,24 @@ export function isTimingLogType(type: number): boolean {
  */
 export function getLogTypeConfig(type: number) {
   return LOG_TYPES.find((t) => t.value === type) || LOG_TYPES[0]
+}
+
+export function getTaskLogRefund(
+  log: Pick<UsageLog, 'type' | 'quota' | 'task_refunded_quota'>
+) {
+  if (
+    log.type !== LOG_TYPE_ENUM.CONSUME ||
+    log.quota <= 0 ||
+    log.task_refunded_quota !== log.quota
+  ) {
+    return undefined
+  }
+  return {
+    ...getLogTypeConfig(LOG_TYPE_ENUM.REFUND),
+    refundedQuota: log.task_refunded_quota,
+    finalQuota: 0,
+    label: 'Refunded',
+  }
 }
 
 /**

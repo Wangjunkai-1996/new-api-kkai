@@ -35,6 +35,7 @@ import type { UsageLog } from '../data/schema'
 import { formatModelName, logTokenName, parseLogOther } from '../lib/format'
 import {
   getLogTypeConfig,
+  getTaskLogRefund,
   isDisplayableLogType,
   isTimingLogType,
 } from '../lib/utils'
@@ -70,7 +71,8 @@ export function CommonLogMobileCard<TData>(props: {
   const displayable = isDisplayableLogType(log.type)
   const timing = isTimingLogType(log.type)
   const model = formatModelName(log)
-  const config = getLogTypeConfig(log.type)
+  const taskRefund = getTaskLogRefund(log)
+  const config = taskRefund ?? getLogTypeConfig(log.type)
   const group = log.group || other?.group || ''
   let groupRatio = other?.group_ratio
   if (
@@ -88,7 +90,7 @@ export function CommonLogMobileCard<TData>(props: {
     },
     cost: {
       label: t('Cost'),
-      value: formatLogQuota(log.quota),
+      value: formatLogQuota(taskRefund?.finalQuota ?? log.quota),
       visible: displayable && props.cells.has('quota'),
     },
     time: {

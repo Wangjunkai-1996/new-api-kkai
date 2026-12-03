@@ -22,6 +22,7 @@ import type { UsageLog } from '../data/schema'
 import { logTokenName, parseLogOther, renderLogContent } from './format'
 import {
   getLogTypeConfig,
+  getTaskLogRefund,
   isDisplayableLogType,
   isTimingLogType,
 } from './utils'
@@ -68,6 +69,10 @@ export function getLogCsvRow(
   t: Translate
 ): string[] {
   const other = parseLogOther(log.other ?? '')
+  const refund = getTaskLogRefund(log)
+  const reservedQuota =
+    log.tenant_settlement?.reserved_quota ?? (refund && log.quota)
+  const finalQuota = log.tenant_settlement?.actual_quota ?? refund?.finalQuota
   const usage = isDisplayableLogType(log.type)
   const cacheWrite =
     (other?.cache_creation_tokens_5m ?? 0) +
@@ -99,13 +104,9 @@ export function getLogCsvRow(
     log.request_id ?? '',
     renderLogContent(other, t) ?? log.content ?? '',
     other?.billing_source ?? '',
-    log.tenant_settlement?.status ?? '',
-    log.tenant_settlement
-      ? formatLogQuota(log.tenant_settlement.reserved_quota)
-      : '',
-    log.tenant_settlement
-      ? formatLogQuota(log.tenant_settlement.actual_quota)
-      : '',
+    log.tenant_settlement?.status ?? (refund ? t(refund.label) : ''),
+    reservedQuota !== undefined ? formatLogQuota(reservedQuota) : '',
+    finalQuota !== undefined ? formatLogQuota(finalQuota) : '',
     log.quota_epoch ?? '',
     log.pricing_epoch ?? '',
     log.original_quota === undefined ? '' : String(log.original_quota),

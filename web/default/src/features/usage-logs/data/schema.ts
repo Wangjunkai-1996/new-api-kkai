@@ -33,6 +33,7 @@ export const usageLogSchema = z.object({
   token_name: z.string().default(''),
   model_name: z.string().default(''),
   quota: z.number().default(0),
+  task_refunded_quota: z.number().optional(),
   quota_epoch: z.string().optional(),
   pricing_epoch: z.string().optional(),
   original_quota: z.number().optional(),

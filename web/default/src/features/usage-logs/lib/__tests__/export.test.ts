@@ -122,6 +122,21 @@ describe('usage log CSV export', () => {
     ])
   })
 
+  test('keeps the original CSV debit and gives its refunded settlement amount', async () => {
+    const t = await chineseTranslator()
+    const header = getLogCsvHeader(false, t)
+    const row = getLogCsvRow(
+      { ...consumeLog, task_refunded_quota: 250000 },
+      false,
+      t
+    )
+    expect(row[header.indexOf('Type')]).toBe('消费')
+    expect(row[header.indexOf('Cost')]).toBe('$0.5')
+    expect(row[header.indexOf('Settlement Status')]).toBe('Refunded')
+    expect(row[header.indexOf('Reserved quota')]).toBe('$0.5')
+    expect(row[header.indexOf('Final charge')]).toBe('$0')
+  })
+
   test('cache write cell counts OpenAI 12-hour writes once as part of the total', async () => {
     const t = await chineseTranslator()
     const header = getLogCsvHeader(false, t)

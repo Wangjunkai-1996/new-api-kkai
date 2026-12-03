@@ -114,6 +114,7 @@ type Log struct {
 	QuotaEpoch        string `json:"quota_epoch,omitempty" gorm:"-"`
 	PricingEpoch      string `json:"pricing_epoch,omitempty" gorm:"-"`
 	OriginalQuota     *int   `json:"original_quota,omitempty" gorm:"-"`
+	TaskRefundedQuota int    `json:"task_refunded_quota,omitempty" gorm:"-"`
 
 	TenantSettlement *TenantLogSettlement `json:"tenant_settlement,omitempty" gorm:"-"`
 }
@@ -123,6 +124,16 @@ type TenantLogSettlement struct {
 	Status        string `json:"status"`
 	ReservedQuota int64  `json:"reserved_quota"`
 	ActualQuota   int64  `json:"actual_quota"`
+}
+
+func projectLogBilling(logs []*Log) error {
+	if err := normalizeLogCreditEpoch(logs); err != nil {
+		return err
+	}
+	if err := projectTenantLogSettlements(logs); err != nil {
+		return err
+	}
+	return projectTaskLogRefunds(logs)
 }
 
 func projectTenantLogSettlements(logs []*Log) error {
@@ -262,10 +273,7 @@ func GetLogByTokenId(tokenId int) (logs []*Log, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = normalizeLogCreditEpoch(logs); err != nil {
-		return nil, err
-	}
-	if err = projectTenantLogSettlements(logs); err != nil {
+	if err = projectLogBilling(logs); err != nil {
 		return nil, err
 	}
 	formatUserLogs(logs, 0)
@@ -717,10 +725,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	if err != nil {
 		return nil, 0, err
 	}
-	if err = normalizeLogCreditEpoch(logs); err != nil {
-		return nil, 0, err
-	}
-	if err = projectTenantLogSettlements(logs); err != nil {
+	if err = projectLogBilling(logs); err != nil {
 		return nil, 0, err
 	}
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
@@ -821,10 +826,7 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 		return nil, 0, errors.New("查询日志失败")
 	}
 
-	if err = normalizeLogCreditEpoch(logs); err != nil {
-		return nil, 0, err
-	}
-	if err = projectTenantLogSettlements(logs); err != nil {
+	if err = projectLogBilling(logs); err != nil {
 		return nil, 0, err
 	}
 	formatUserLogs(logs, startIdx)
@@ -911,10 +913,7 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 		first = false
 		// The query has released its connection before consulting the main ledger,
 		// including when LOG_DB and DB share a single-connection pool.
-		if err := normalizeLogCreditEpoch(batch); err != nil {
-			return err
-		}
-		if err := projectTenantLogSettlements(batch); err != nil {
+		if err := projectLogBilling(batch); err != nil {
 			return err
 		}
 		for _, entry := range batch {
@@ -929,9 +928,10 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 }
 
 type Stat struct {
-	Quota int `json:"quota"`
-	Rpm   int `json:"rpm"`
-	Tpm   int `json:"tpm"`
+	Quota             int `json:"quota"`
+	TaskRefundedQuota int `json:"task_refunded_quota"`
+	Rpm               int `json:"rpm"`
+	Tpm               int `json:"tpm"`
 }
 
 func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, userIDs ...int) (stat Stat, err error) {
@@ -943,7 +943,7 @@ func SumUsedQuotaBySource(logType int, startTimestamp int64, endTimestamp int64,
 	if err != nil {
 		return stat, err
 	}
-	tx := LOG_DB.Table("logs").Select("COALESCE(sum(" + quotaExpr + "), 0) quota")
+	tx := LOG_DB.Table("logs")
 
 	// 为rpm和tpm创建单独的查询
 	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
@@ -998,10 +998,38 @@ func SumUsedQuotaBySource(logType int, startTimestamp int64, endTimestamp int64,
 	// 只统计最近60秒的rpm和tpm
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
 
-	// 执行查询
-	if err := tx.Scan(&stat).Error; err != nil {
+	// Match confirmed refunds against the original charge in the selected
+	// period, even when the refund event falls outside the filters or was purged.
+	taskCharge := "logs.tenant_id = 0 AND logs.quota > 0 AND logs.request_id LIKE 'task!_%' ESCAPE '!'"
+	taskColumns := "id, created_at, tenant_id, user_id, type, quota, request_id"
+	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+		// Standalone ClickHouse schemas may predate tenant snapshots.
+		taskCharge = "logs.quota > 0 AND startsWith(logs.request_id, 'task_')"
+		taskColumns = "COLUMNS('^(id|created_at|tenant_id|user_id|type|quota|request_id)$')"
+	}
+	// Use disjoint scopes so each candidate's gross and refunded amounts come
+	// from the same read while log rows are still arriving.
+	var charges struct {
+		OtherQuota int
+		HasTasks   int
+	}
+	aggregate := "COALESCE(SUM(CASE WHEN " + taskCharge + " THEN 0 ELSE " + quotaExpr + " END), 0) AS other_quota, " +
+		"COALESCE(MAX(CASE WHEN " + taskCharge + " THEN 1 ELSE 0 END), 0) AS has_tasks"
+	if err := tx.Session(&gorm.Session{}).Select(aggregate).Scan(&charges).Error; err != nil {
 		common.SysError(common.LogText("failed to query log stat: %s", err.Error()))
 		return stat, common.NewMessage("Failed to query statistics")
+	}
+	stat.Quota = charges.OtherQuota
+	if charges.HasTasks != 0 {
+		taskCharges := tx.Session(&gorm.Session{}).Where(taskCharge).Select(taskColumns)
+		if err := streamLogs(taskCharges, "logs.created_at desc, logs.id desc", func(entry *Log) error {
+			stat.Quota += entry.Quota
+			stat.TaskRefundedQuota += entry.TaskRefundedQuota
+			return nil
+		}); err != nil {
+			common.SysError(common.LogText("failed to query log task refunds: %s", err.Error()))
+			return stat, common.NewMessage("Failed to query statistics")
+		}
 	}
 	var rateStat struct {
 		Rpm int

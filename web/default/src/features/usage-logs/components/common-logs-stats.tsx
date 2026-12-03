@@ -105,11 +105,18 @@ export function CommonLogsStats() {
     )
   }
 
+  const taskRefundedQuota = stats?.task_refunded_quota ?? 0
+  const usage = stats ? formatLogQuota(stats.quota - taskRefundedQuota) : '—'
+
   return (
     <div className='flex flex-wrap items-center gap-2'>
       <StatBadge
-        label={t('Usage')}
-        value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
+        label={
+          taskRefundedQuota > 0
+            ? t('Usage after full task refunds')
+            : t('Usage')
+        }
+        value={sensitiveVisible ? usage : '••••'}
         accent='bg-sky-500/70'
       />
       <StatBadge

@@ -66,6 +66,7 @@ async function renderLogs(props: {
   enabledPlans: boolean[]
   activeSubscription: boolean
   membershipResponse?: Promise<unknown>
+  usageStats?: { quota: number; task_refunded_quota: number }
 }) {
   useAuthStore
     .getState()
@@ -82,7 +83,7 @@ async function renderLogs(props: {
     })
   )
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
-    let data: unknown = { quota: 0, rpm: 0, tpm: 0 }
+    let data: unknown = { quota: 0, rpm: 0, tpm: 0, ...props.usageStats }
     if (url === '/api/subscription/admin/plans') {
       data = props.enabledPlans.map((enabled) => ({ plan: { enabled } }))
     } else if (url === '/api/subscription/self') {
@@ -143,6 +144,19 @@ afterEach(() => {
   useAuthStore.setState(useAuthStore.getInitialState(), true)
   useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   localStorage.clear()
+})
+
+test('excludes a fully refunded task from the usage total', async () => {
+  await renderLogs({
+    role: ROLE.USER,
+    enabledPlans: [],
+    activeSubscription: false,
+    usageStats: { quota: 5250000, task_refunded_quota: 5250000 },
+  })
+
+  const label = screen.getByText('Usage after full task refunds')
+  expect(label.parentElement).toHaveTextContent(/\$0(?:\.0+)?$/)
+  expect(screen.queryByText('$10.5')).not.toBeInTheDocument()
 })
 
 test('keeps logs usable while membership is loading and then displays the membership summary', async () => {

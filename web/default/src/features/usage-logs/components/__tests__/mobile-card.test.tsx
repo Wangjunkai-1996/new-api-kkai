@@ -111,6 +111,33 @@ function renderLogs(props: Parameters<typeof Fixture>[0] = {}) {
   )
 }
 
+it.each([true, false])(
+  'shows the final charge on the original refunded task (desktop: %s)',
+  async (desktop) => {
+    const user = userEvent.setup()
+    const refunded = usageLogSchema.parse({
+      ...log,
+      quota: 5250000,
+      task_refunded_quota: 5250000,
+      other: JSON.stringify({ is_task: true, model_price: 0.7 }),
+    })
+    renderLogs({ desktop, admin: false, logs: [refunded] })
+    expect(screen.getByText('Refunded')).toBeVisible()
+    expect(screen.getByText('$0')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /Async task refund/ }))
+    const details = within(await screen.findByRole('dialog'))
+    expect(
+      details.getByText('Reserved quota').nextElementSibling
+    ).toHaveTextContent('$10.5')
+    expect(details.getByText('Refund').nextElementSibling).toHaveTextContent(
+      '$10.5'
+    )
+    expect(
+      details.getByText('Final charge').nextElementSibling
+    ).toHaveTextContent('$0')
+  }
+)
+
 it('shows model mismatch evidence when tapping the mobile model badge', async () => {
   const user = userEvent.setup()
   renderLogs({

@@ -71,6 +71,7 @@ import {
   isDisplayableLogType,
   isTimingLogType,
   getLogTypeConfig,
+  getTaskLogRefund,
   isPerCallBilling,
   isPerSecondBilling,
 } from '../../lib/utils'
@@ -156,6 +157,15 @@ function buildTypeDetailSegments(
   }
 
   if (log.type !== 2) return []
+
+  const taskRefund = getTaskLogRefund(log)
+  if (taskRefund) {
+    return [
+      {
+        text: `${t('Async task refund')} · ${formatLogQuota(taskRefund.refundedQuota)}`,
+      },
+    ]
+  }
 
   const isViolation = isViolationFeeLog(other)
   if (isViolation) {
@@ -382,7 +392,7 @@ export function useCommonLogsColumns(
         cell: ({ row }) => {
           const log = row.original
           const timestamp = row.getValue('created_at') as number
-          const config = getLogTypeConfig(log.type)
+          const config = getTaskLogRefund(log) ?? getLogTypeConfig(log.type)
 
           return (
             <div className='flex min-w-0 flex-col gap-0.5'>
@@ -803,17 +813,18 @@ export function useCommonLogsColumns(
         },
       },
       {
-        accessorKey: 'quota',
+        id: 'quota',
+        accessorFn: (log) => getTaskLogRefund(log)?.finalQuota ?? log.quota,
         header: t('Cost'),
         cell: ({ row }) => {
           const log = row.original
           if (!isDisplayableLogType(log.type)) return null
 
-          const quota = row.getValue('quota') as number
           const other = parseLogOther(log.other)
           return (
             <LogCostDisplay
-              quota={quota}
+              quota={log.quota}
+              finalQuota={getTaskLogRefund(log)?.finalQuota}
               other={other}
               logType={log.type}
               showBillingSource={showBillingSource}

@@ -317,6 +317,7 @@ export interface LogOtherData {
 export interface LogStatistics {
   billing_source?: 'membership' | 'wallet'
   quota: number
+  task_refunded_quota?: number
   rpm: number
   tpm: number
 }
