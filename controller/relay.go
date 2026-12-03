@@ -95,7 +95,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				logger.LogInfo(c, "relay request cancelled")
 				return
 			}
-			if !c.Writer.Written() && newAPIError.RetryAfter != "" {
+			if !c.Writer.Written() && newAPIError.RetryAfter != "" && !newAPIError.ImageGatewayRateLimit {
 				c.Header("Retry-After", newAPIError.RetryAfter)
 			}
 			logger.LogError(c, common.LogText("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
@@ -120,6 +120,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				})
 			default:
 				status, publicError := kkaiPublicOpenAIError(c, newAPIError)
+				if relayFormat == types.RelayFormatOpenAIImage && status == http.StatusTooManyRequests &&
+					!c.Writer.Written() && newAPIError.RetryAfter != "" && newAPIError.ImageGatewayRateLimit {
+					c.Header("Retry-After", newAPIError.RetryAfter)
+					if capture, ok := c.Writer.(*imageRelayCaptureWriter); ok {
+						capture.imageRetryAfter = newAPIError.RetryAfter
+					}
+				}
 				_ = writeRelayHTTPError(c, relayFormat, status, gin.H{
 					"error": publicError,
 				})

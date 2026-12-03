@@ -162,11 +162,27 @@ func TestImageAsyncMalformedResponseOmitsBodyFromSystemLog(t *testing.T) {
 		gin.DefaultErrorWriter = previousWriter
 		common.LogWriterMu.Unlock()
 	})
-	ctx := WithImageExecutionFence(context.Background(), 7, model.ImageExecutionFence{})
-	apiErr := RelayErrorHandler(ctx, &http.Response{StatusCode: 502, Body: io.NopCloser(strings.NewReader("<html>private malformed body bearer secret</html>"))}, false)
-	require.NotNil(t, apiErr)
-	assert.Equal(t, "bad response status code 502", apiErr.Error())
-	assert.Contains(t, output.String(), "response body omitted")
-	assert.NotContains(t, output.String(), "private")
-	assert.NotContains(t, output.String(), "secret")
+	const origin = "http://sub2api-image:8080"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	for _, tc := range []struct {
+		name     string
+		ctx      context.Context
+		request  *http.Request
+		showBody bool
+	}{
+		{"async", WithImageExecutionFence(context.Background(), 7, model.ImageExecutionFence{}), nil, false},
+		{"sync", context.Background(), httptest.NewRequest(http.MethodPost, origin+"/v1/images/edits", nil), false},
+		{"channel_test", context.Background(), httptest.NewRequest(http.MethodPost, origin+"/v1/images/generations", nil), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output.Reset()
+			resp := &http.Response{Request: tc.request, StatusCode: 502, Body: io.NopCloser(strings.NewReader("<html>private malformed body bearer secret</html>"))}
+			apiErr := RelayErrorHandler(tc.ctx, resp, tc.showBody)
+			require.NotNil(t, apiErr)
+			assert.Equal(t, "bad response status code 502", apiErr.Error())
+			assert.Contains(t, output.String(), "response body omitted")
+			assert.NotContains(t, output.String(), "private")
+			assert.NotContains(t, output.String(), "secret")
+		})
+	}
 }

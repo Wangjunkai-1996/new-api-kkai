@@ -94,7 +94,7 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 			resp.Header.Get("X-Sub2-Retry-Status") == "exhausted" {
 			types.ErrOptionWithSkipRetry()(newApiErr)
 		}
-		if !IsUpstreamPoolExhausted(newApiErr) {
+		if !IsUpstreamPoolExhausted(newApiErr) || newApiErr.ImageGatewayRateLimit {
 			return
 		}
 		value := strings.TrimSpace(resp.Header.Get("Retry-After"))
@@ -172,16 +172,17 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 			newApiErr.SetMessage(fmt.Sprintf("bad response status code %d", resp.StatusCode))
 			return
 		}
-		if showBodyWhenFail {
+		_, _, imageExecution := ImageExecutionFenceFromContext(ctx)
+		switch {
+		case IsImageOutcomeGateway(resp) || (imageExecution && !showBodyWhenFail):
+			logger.LogError(ctx, fmt.Sprintf("bad image response status code %d; response body omitted", resp.StatusCode))
+		case showBodyWhenFail:
 			newApiErr.Err = buildErrWithBody("")
-		} else {
-			if _, _, imageExecution := ImageExecutionFenceFromContext(ctx); imageExecution {
-				logger.LogError(ctx, fmt.Sprintf("bad image response status code %d; response body omitted", resp.StatusCode))
-			} else {
-				logger.LogError(ctx, common.LogText("bad response status code %d, body: %s", resp.StatusCode, responseBodyPreview))
-			}
-			newApiErr.Err = fmt.Errorf("bad response status code %d", resp.StatusCode)
+			return
+		default:
+			logger.LogError(ctx, common.LogText("bad response status code %d, body: %s", resp.StatusCode, responseBodyPreview))
 		}
+		newApiErr.Err = fmt.Errorf("bad response status code %d", resp.StatusCode)
 		return
 	}
 
@@ -189,7 +190,7 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 		// General format error (OpenAI, Anthropic, Gemini, etc.)
 		oaiError := errResponse.TryToOpenAIError()
 		if oaiError != nil {
-			if _, _, studio := ImageExecutionFenceFromContext(ctx); studio && policyEvidence == "" {
+			if _, _, studio := ImageExecutionFenceFromContext(ctx); policyEvidence == "" && (studio || IsImageOutcomeGateway(resp)) {
 				return ImageStudioGatewayError(ctx, resp, responseBody, *oaiError)
 			}
 			newApiErr = types.WithOpenAIError(

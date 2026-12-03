@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -30,12 +32,15 @@ func TestImageStudioRateLimitProofRequiresMatchingGatewayResponse(t *testing.T) 
 		{"keepalive", endpoint, proof, 200, true},
 		{"http_rejection", endpoint, proof, 429, true},
 		{"full_queue_before_dispatch", endpoint, strings.Replace(proof, `"type":"upstream_error"`, `"type":"rate_limit_error","code":"gateway_queue_full"`, 1), 429, true},
+		{"generic_type_with_limit_code", endpoint, strings.Replace(proof, `"type":"upstream_error"`, `"type":"invalid_request_error","code":"rate_limit_exceeded"`, 1), 429, true},
 		{"usage_limit_after_keepalive", endpoint, strings.Replace(proof, "upstream_error", "usage_limit_reached", 1), 200, true},
 		{"other_origin", "https://external.test/v1/images/generations", proof, 429, false},
 		{"different_operation", "http://sub2api-image:8080/v1/chat/completions", proof, 429, false},
 		{"other_wire_status", endpoint, proof, 503, false},
 		{"generic_without_reason", endpoint, strings.Replace(proof, "rate_limit", "unknown", 1), 200, false},
 		{"contradictory_code", endpoint, strings.Replace(proof, `"message"`, `"code":"invalid_api_key","message"`, 1), 429, false},
+		{"contradictory_type", endpoint, strings.Replace(proof, `"type":"upstream_error"`, `"type":"authentication_error","code":"rate_limit_exceeded"`, 1), 429, false},
+		{"task_id_in_error", endpoint, strings.Replace(proof, `"message"`, `"task_id":"running","message"`, 1), 429, false},
 		{"partial_response", endpoint, strings.Replace(proof, `{"error"`, `{"data":[{"url":"image"}],"error"`, 1), 429, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,6 +53,57 @@ func TestImageStudioRateLimitProofRequiresMatchingGatewayResponse(t *testing.T) 
 			}
 		})
 	}
+}
+
+func TestSyncImageGatewayRetryAfter(t *testing.T) {
+	const origin = "http://sub2api-image:8080"
+	const proof = `{"error":{"type":"upstream_error","message":"busy","metadata":{"kkai_image_outcome":"rejected","kkai_image_reason":"rate_limit","private":"internal-only"}}}`
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	date := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
+	for _, tc := range []struct {
+		name, url, body string
+		header          []string
+		want            string
+	}{
+		{"edits", origin + "/v1/images/edits", proof, []string{"10"}, "10"},
+		{"http_date", origin + "/v1/images/generations", proof, []string{date}, date},
+		{"zero", origin + "/v1/images/edits", proof, []string{"0"}, "0"},
+		{"conflicting_headers", origin + "/v1/images/edits", proof, []string{"10", "20"}, ""},
+		{"past", origin + "/v1/images/edits", proof, []string{"Wed, 01 Jan 2020 00:00:00 GMT"}, ""},
+		{"too_long", origin + "/v1/images/edits", proof, []string{"604801"}, ""},
+		{"padded_newline", origin + "/v1/images/edits", proof, []string{"10\r\n"}, ""},
+		{"untrusted", "https://external.test/v1/images/edits", proof, []string{"10"}, ""},
+		{"no_proof", origin + "/v1/images/edits", `{"error":{"type":"rate_limit_error","message":"busy"}}`, []string{"10"}, ""},
+		{"contradictory_type", origin + "/v1/images/edits", strings.Replace(proof, `"type":"upstream_error"`, `"type":"authentication_error","code":"rate_limit_exceeded"`, 1), []string{"10"}, ""},
+		{"ambiguous_field", origin + "/v1/images/edits", strings.Replace(proof, `"type":`, `"Type":"authentication_error","type":`, 1), []string{"10"}, ""},
+		{"duplicate", origin + "/v1/images/edits", strings.Replace(proof, `"kkai_image_outcome":`, `"kkai_image_outcome":"pending","kkai_image_outcome":`, 1), []string{"10"}, ""},
+		{"partial", origin + "/v1/images/edits", strings.Replace(proof, `"error":`, `"data":[{}],"error":`, 1), []string{"10"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{Request: httptest.NewRequest(http.MethodPost, tc.url, nil), StatusCode: 429, Header: http.Header{"Retry-After": tc.header}, Body: io.NopCloser(strings.NewReader(tc.body))}
+			err := RelayErrorHandler(context.Background(), resp, false)
+			require.NotNil(t, err)
+			assert.Equal(t, tc.want, err.RetryAfter)
+			assert.False(t, IsDefinitiveImageRateLimit(err))
+			if IsImageOutcomeGateway(resp) {
+				assert.NotContains(t, err.Error(), "internal-only")
+			}
+		})
+	}
+}
+
+func TestImageGatewayProofRequiresOriginalVirtualHost(t *testing.T) {
+	const origin = "http://sub2api-image:8080"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	req := httptest.NewRequest(http.MethodPost, origin+"/v1/images/edits", nil)
+	req.Host = "other-service"
+	resp := &http.Response{Request: req, StatusCode: 429, Header: http.Header{"Retry-After": {"10"}},
+		Body: io.NopCloser(strings.NewReader(`{"error":{"type":"rate_limit_error","message":"busy","metadata":{"kkai_image_outcome":"rejected"}}}`))}
+	ctx := WithImageExecutionFence(context.Background(), 1, model.ImageExecutionFence{})
+	apiErr := RelayErrorHandler(ctx, resp, false)
+	require.NotNil(t, apiErr)
+	assert.Empty(t, apiErr.RetryAfter)
+	assert.False(t, IsDefinitiveImageRateLimit(apiErr))
 }
 
 func TestClassifyImageGenerationErrorUsesStructuredDiagnostics(t *testing.T) {

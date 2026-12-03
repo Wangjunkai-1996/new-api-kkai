@@ -10,14 +10,15 @@ import (
 
 type imageRelayCaptureWriter struct {
 	gin.ResponseWriter
-	header   http.Header
-	file     *os.File
-	path     string
-	maxBytes int64
-	status   int
-	size     int
-	err      error
-	written  bool
+	header          http.Header
+	file            *os.File
+	path            string
+	maxBytes        int64
+	status          int
+	size            int
+	err             error
+	written         bool
+	imageRetryAfter string // Validated private gateway admission delay from the final relay attempt.
 }
 
 func newImageRelayCaptureWriter(

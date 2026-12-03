@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	systemconstant "github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -118,6 +121,66 @@ func TestDoRequestRecordsUpstreamHeaderTime(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	require.True(t, info.UpstreamHeaderTime.After(info.StartTime))
+}
+
+func TestImageGatewayTransportRetryBoundaries(t *testing.T) {
+	service.InitHttpClient()
+	for _, tc := range []struct {
+		name        string
+		trusted     bool
+		refuseDial  bool
+		wantCalls   int32
+		wantNoRetry bool
+	}{
+		{"gateway lost response on reused connection", true, false, 1, true},
+		{"gateway unreachable before write", true, true, 0, false},
+		{"other origin keeps idempotent transport retry", false, false, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				calls.Add(1)
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				assert.Equal(t, "image payload", string(body))
+				assert.Equal(t, "client-key", r.Header.Get("Idempotency-Key"))
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if assert.NoError(t, err) {
+					assert.NoError(t, conn.Close())
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			if tc.trusted {
+				t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", upstream.URL)
+			} else {
+				t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", "https://gateway.invalid")
+			}
+			info := &relaycommon.RelayInfo{RelayMode: relayconstant.RelayModeImagesGenerations, RelayFormat: types.RelayFormatOpenAIImage, ChannelMeta: &relaycommon.ChannelMeta{}}
+			if tc.refuseDial {
+				upstream.Close()
+			} else {
+				client, err := service.GetHttpClientWithProxySettings("", info.ChannelSetting)
+				require.NoError(t, err)
+				warm, err := client.Get(upstream.URL)
+				require.NoError(t, err)
+				require.NoError(t, warm.Body.Close())
+			}
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+			request, err := http.NewRequest(http.MethodPost, upstream.URL+"/v1/images/generations", strings.NewReader("image payload"))
+			require.NoError(t, err)
+			request.Header.Set("Idempotency-Key", "client-key")
+			_, err = doRequest(ctx, request, info)
+			var apiErr *types.NewAPIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, tc.wantNoRetry, types.IsSkipRetryError(apiErr))
+			assert.Equal(t, tc.wantCalls, calls.Load())
+		})
+	}
 }
 
 func TestDoRequestRecordsGatewayRequestID(t *testing.T) {

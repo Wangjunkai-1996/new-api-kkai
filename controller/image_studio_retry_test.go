@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -125,4 +127,75 @@ func TestImageStudioBatchKeepsExistingChannelFailover(t *testing.T) {
 	assert.Equal(t, model.ImageGenerationStatusSucceeded, generation.Status)
 	assert.Equal(t, 2, generation.SucceededCount)
 	assert.Len(t, store.objects, 2)
+}
+
+func TestTrustedImageAdmissionRetryAfterReachesCaller(t *testing.T) {
+	for _, test := range []struct {
+		name, kind, code string
+		headers, want    []string
+	}{
+		{"ordinary", "upstream_error", "", []string{"10"}, []string{"10"}},
+		{"pool_and_image", "rate_limit_error", "account_pool_rate_limited", []string{"10"}, []string{"10"}},
+		{"ambiguous_pool_and_image", "rate_limit_error", "account_pool_rate_limited", []string{"10", "20"}, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			service.InitHttpClient()
+			db := setupImageStudioIntegrationState(t)
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				for _, value := range test.headers {
+					w.Header().Add("Retry-After", value)
+				}
+				w.Header().Set("X-Sub2-Retry-Status", "exhausted")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = fmt.Fprintf(w, `{"error":{"type":%q,"code":%q,"message":"busy","metadata":{"kkai_image_outcome":"rejected","kkai_image_reason":"rate_limit","private":"debug-only"}}}`, test.kind, test.code)
+			}))
+			t.Cleanup(upstream.Close)
+			t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", upstream.URL)
+			oldRetries := common.RetryTimes
+			common.RetryTimes = 2
+			t.Cleanup(func() { common.RetryTimes = oldRetries })
+			var channel model.Channel
+			require.NoError(t, db.First(&channel).Error)
+			require.NoError(t, db.Model(&channel).Update("base_url", upstream.URL).Error)
+			model.InitChannelCache()
+			var token model.Token
+			require.NoError(t, db.First(&token).Error)
+			user, err := model.GetUserCache(token.UserId)
+			require.NoError(t, err)
+			pipeline, err := service.NewImageAssetPipeline(db, &imageIntegrationAssetStore{objects: map[string][]byte{}}, service.NewHTTPImageArchiveFetcher(t.TempDir()), 1<<20, 100)
+			require.NoError(t, err)
+			engine := imageStudioIntegrationEngine(pipeline)
+			engine.POST("/v1/images/generations", func(c *gin.Context) {
+				user.WriteContext(c)
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, token.Group)
+				require.NoError(t, middleware.SetupContextForToken(c, &token))
+			}, middleware.Distribute(), func(c *gin.Context) { Relay(c, types.RelayFormatOpenAIImage) })
+			for _, tc := range []struct {
+				path string
+				body []byte
+			}{
+				{"/v1/images/generations", []byte(`{"model":"gpt-image-1","prompt":"a square","n":1}`)},
+				{"/pg/images", imageStudioIntegrationRequestBody(t, db, "a square")},
+			} {
+				t.Run(tc.path, func(t *testing.T) {
+					before := calls.Load()
+					req := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewReader(tc.body))
+					req.Header.Set("Content-Type", "application/json")
+					req.Header.Set("Idempotency-Key", "image-busy")
+					rec := httptest.NewRecorder()
+					engine.ServeHTTP(rec, req)
+					res := rec.Result()
+					defer res.Body.Close()
+					require.Equal(t, http.StatusTooManyRequests, res.StatusCode, rec.Body.String())
+					assert.Equal(t, test.want, res.Header.Values("Retry-After"))
+					assert.NotContains(t, rec.Body.String(), "debug-only")
+					assert.EqualValues(t, 1, calls.Load()-before)
+				})
+			}
+		})
+	}
 }

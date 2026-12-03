@@ -178,6 +178,11 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	if newAPIError != nil {
 		if httpResp != nil {
 			types.ErrOptionWithOriginalStatusCode(httpResp.StatusCode)(newAPIError)
+			// A gateway keepalive can commit 200 while the image is still running.
+			// Losing the result must not submit another generation.
+			if httpResp.StatusCode == http.StatusOK && service.IsImageOutcomeGateway(httpResp) {
+				types.ErrOptionWithSkipRetry()(newAPIError)
+			}
 		}
 		// reset status code 重置状态码
 		service.ResetStatusCode(newAPIError, statusCodeMappingStr)

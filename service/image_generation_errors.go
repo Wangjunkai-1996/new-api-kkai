@@ -3,66 +3,114 @@ package service
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
 
-// ImageStudioGatewayError extracts the terminal signal only from a complete
-// error-only response on the configured internal image gateway. It is never
-// inferred from the outward HTTP mapping or from a provider's error text.
-func ImageStudioGatewayError(ctx context.Context, resp *http.Response, body []byte, oai types.OpenAIError) *types.NewAPIError {
-	oai.Metadata = nil // upstream metadata is never part of a studio diagnostic
-	apiErr := types.WithOpenAIError(oai, resp.StatusCode, types.ErrOptionWithOriginalStatusCode(resp.StatusCode))
-	if _, _, ok := ImageExecutionFenceFromContext(ctx); !ok {
-		return apiErr
+// IsImageOutcomeGateway checks the destination of the actual outbound request.
+func IsImageOutcomeGateway(resp *http.Response) bool {
+	return resp != nil && IsImageOutcomeGatewayRequest(resp.Request)
+}
+
+func IsImageOutcomeGatewayRequest(req *http.Request) bool {
+	if req == nil || req.Response != nil || req.Method != http.MethodPost {
+		return false
 	}
-	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK ||
-		resp.Request == nil || resp.Request.URL == nil || resp.Request.Response != nil ||
-		resp.Request.Method != http.MethodPost || resp.Request.URL.User != nil {
-		return apiErr
+	u := req.URL
+	if u == nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") ||
+		(req.Host != "" && !strings.EqualFold(req.Host, u.Host)) {
+		return false
 	}
-	u := resp.Request.URL
 	trusted := common.GetEnvOrDefaultString("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", "http://sub2api-image:8080")
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Scheme+"://"+u.Host != trusted ||
-		(u.Path != "/v1/images/generations" && u.Path != "/v1/images/edits") ||
-		len(body) > 64<<10 || !bytes.Contains(body, []byte(`"kkai_image_outcome"`)) {
+	return u.Scheme+"://"+u.Host == trusted && (u.EscapedPath() == "/v1/images/generations" || u.EscapedPath() == "/v1/images/edits")
+}
+
+// ImageStudioGatewayError removes provider metadata before building the public error.
+// Only a fenced Studio execution can consume a rejection as a financial outcome.
+func ImageStudioGatewayError(ctx context.Context, resp *http.Response, body []byte, oai types.OpenAIError) *types.NewAPIError {
+	oai.Metadata = nil
+	apiErr := types.WithOpenAIError(oai, resp.StatusCode, types.ErrOptionWithOriginalStatusCode(resp.StatusCode))
+	if (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK) ||
+		!IsImageOutcomeGateway(resp) || !imageGatewayRejectedRateLimit(body) {
 		return apiErr
 	}
-	// Only the gateway's error envelope can carry proof. A response with a
-	// sibling output (including a partial result) must stay recoverable.
-	var envelope map[string]json.RawMessage
-	var detail struct {
-		Type     string `json:"type"`
-		Code     string `json:"code"`
-		Message  string `json:"message"`
-		Metadata struct {
-			Outcome string `json:"kkai_image_outcome"`
-			Reason  string `json:"kkai_image_reason"`
-		} `json:"metadata"`
-	}
-	if common.Unmarshal(body, &envelope) != nil || len(envelope) != 1 ||
-		common.Unmarshal(envelope["error"], &detail) != nil || detail.Metadata.Outcome != "rejected" ||
-		detail.Type == "" || strings.TrimSpace(detail.Message) == "" {
-		return apiErr
-	}
-	// Sub2's admission and final rate-limit encoders have explicit types or
-	// codes. A generic error whose only evidence is HTTP 429 stays uncertain.
-	if detail.Metadata.Reason != "" && detail.Metadata.Reason != "rate_limit" {
-		return apiErr
-	}
-	code, kind := imageGenerationErrorCode(detail.Code), imageGenerationErrorCode(detail.Type)
-	if code == "image_rate_limited" || detail.Code == "" && (kind == "image_rate_limited" ||
-		detail.Type == "upstream_error" && detail.Metadata.Reason == "rate_limit") {
-		apiErr.ImageRateLimitRejected = true
+	apiErr.ImageGatewayRateLimit = true
+	_, _, apiErr.ImageRateLimitRejected = ImageExecutionFenceFromContext(ctx)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		apiErr.RetryAfter = imageGatewayRetryAfter(resp.Header)
 	}
 	return apiErr
+}
+
+func imageGatewayRejectedRateLimit(body []byte) bool {
+	if len(body) > 64<<10 || !utf8.Valid(body) || !bytes.Contains(body, []byte(`"kkai_image_outcome"`)) {
+		return false
+	}
+	var envelope map[string]any
+	if common.UnmarshalStrict(body, &envelope) != nil || len(envelope) != 1 {
+		return false
+	}
+	detail, _ := envelope["error"].(map[string]any)
+	// Only the gateway's error envelope can carry proof. Unknown fields may
+	// describe a partial output or shadow a field in Go's struct decoder.
+	for key, field := range detail {
+		switch key {
+		case "type", "code", "message", "metadata":
+		case "param":
+			if _, ok := field.(string); !ok && field != nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	kind, _ := detail["type"].(string)
+	message, _ := detail["message"].(string)
+	code, stringCode := detail["code"].(string)
+	meta, _ := detail["metadata"].(map[string]any)
+	if kind == "" || strings.TrimSpace(message) == "" || (detail["code"] != nil && !stringCode) ||
+		meta["kkai_image_outcome"] != "rejected" {
+		return false
+	}
+	reason, present := meta["kkai_image_reason"]
+	if present && reason != "rate_limit" {
+		return false
+	}
+	rateLimitType := imageGenerationErrorCode(kind) == "image_rate_limited"
+	if code == "" {
+		return rateLimitType || kind == "upstream_error" && reason == "rate_limit"
+	}
+	genericType := kind == "upstream_error" || kind == "invalid_request_error" || kind == "api_error"
+	return (rateLimitType || genericType) && imageGenerationErrorCode(code) == "image_rate_limited"
+}
+
+func imageGatewayRetryAfter(headers http.Header) string {
+	const maximum = 7 * 24 * time.Hour
+	values := headers.Values("Retry-After")
+	if len(values) != 1 || len(values[0]) > 128 || strings.ContainsAny(values[0], "\r\n") {
+		return ""
+	}
+	value := strings.Trim(values[0], " \t")
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		if seconds <= uint64(maximum/time.Second) {
+			return strconv.FormatUint(seconds, 10)
+		}
+		return ""
+	}
+	now := time.Now()
+	if date, err := http.ParseTime(value); err == nil && date.After(now) && !date.After(now.Add(maximum)) {
+		return date.UTC().Format(http.TimeFormat)
+	}
+	return ""
 }
 
 func IsDefinitiveImageRateLimit(err error) bool {

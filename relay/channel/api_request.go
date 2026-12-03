@@ -729,6 +729,17 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	var possiblySent atomic.Bool
 	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{WroteHeaders: func() { possiblySent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { possiblySent.Store(true) }})
 	req = req.WithContext(dispatchCtx)
+	imageGateway := isImageRelay(info) && service.IsImageOutcomeGatewayRequest(req)
+	if replayBody := req.GetBody; imageGateway && replayBody != nil {
+		// A forwarded idempotency header can make net/http replay a POST on
+		// a reused connection before it returns the transport error to us.
+		req.GetBody = func() (io.ReadCloser, error) {
+			if possiblySent.Load() {
+				return nil, errors.New("image gateway request may already have been submitted")
+			}
+			return replayBody()
+		}
+	}
 	common2.SetContextKey(c, systemconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
 	resp, err := relayClient.Do(req)
 	if info.HasDurableBilling() && err != nil {
@@ -744,6 +755,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		cancelDispatch()
 		logger.LogError(c, common2.LogText("do request failed: %s", err.Error()))
 		apiErr := imageRequestTransportError(err, info, "upstream error: do request failed")
+		if imageGateway && possiblySent.Load() {
+			types.ErrOptionWithSkipRetry()(apiErr)
+		}
 		if info.MembershipPilotTextHTTP && info.BillingSource == model.MembershipSource &&
 			possiblySent.Load() && resp == nil && info.BillingOutcomeUnknown {
 			// Carry this exact failure to the final billing decision. A later

@@ -283,7 +283,7 @@ func SubmitImageStudioGeneration(c *gin.Context) {
 			respondImageStudioError(c, service.ErrImageStudioQuoteStale)
 			return
 		}
-		respondImageStudioRelayFailure(c, capture.Status(), nil)
+		capture.respondRelayFailure(c, nil)
 		return
 	}
 	finalQuota, billingPrepared, quoteExceeded := service.ImageStudioFinalQuota(c)
@@ -311,7 +311,7 @@ func SubmitImageStudioGeneration(c *gin.Context) {
 			respondImageStudioError(c, viewErr)
 			return
 		}
-		respondImageStudioRelayFailure(c, capture.Status(), view)
+		capture.respondRelayFailure(c, view)
 		return
 	}
 	if quoteExceeded {
@@ -862,6 +862,13 @@ func respondImageStudioGenerationFailure(c *gin.Context, ctx context.Context, ge
 		return
 	}
 	respondImageStudioRelayFailure(c, http.StatusBadGateway, view)
+}
+
+func (capture *imageRelayCaptureWriter) respondRelayFailure(c *gin.Context, generation any) {
+	if capture.Status() == http.StatusTooManyRequests && capture.imageRetryAfter != "" && !c.Writer.Written() {
+		c.Header("Retry-After", capture.imageRetryAfter)
+	}
+	respondImageStudioRelayFailure(c, capture.Status(), generation)
 }
 
 func respondImageStudioRelayFailure(c *gin.Context, status int, generation any) {
