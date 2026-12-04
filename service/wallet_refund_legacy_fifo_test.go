@@ -18,7 +18,8 @@ func newLegacyEpayRefundWallet(t *testing.T, used int64) refundTestWallet {
 	oldLogDB := model.LOG_DB
 	model.LOG_DB = f.db
 	t.Cleanup(func() { model.LOG_DB = oldLogDB })
-	require.NoError(t, f.db.AutoMigrate(&model.Log{}, &model.AuditLog{}, &model.Redemption{}, &model.Checkin{}, &model.KKAIInternalBalanceAdjustment{}))
+	require.NoError(t, f.db.AutoMigrate(&model.Log{}, &model.AuditLog{}, &model.Redemption{}, &model.Checkin{}, &model.KKAIInternalBalanceAdjustment{},
+		&model.QuotaData{}, &model.Token{}, &model.UserSubscription{}, &model.SubscriptionOrder{}, &model.SubscriptionPreConsumeRecord{}, &model.MembershipAccount{}, &model.MembershipOrder{}))
 
 	// Use a separate historical customer so no modern lot or funding change exists.
 	const userID = 3
@@ -173,4 +174,96 @@ func TestWalletRefundLegacyFIFOTrackedLotUsesConfirmedRegularPrice(t *testing.T)
 	require.True(t, q.Confirmable, "%v", q.Blockers)
 	require.Len(t, q.CashTotals, 1)
 	assert.Equal(t, "582", q.CashTotals[0].AmountMinor)
+}
+
+const firstLegacyUsageHour int64 = 1794931200 // The first complete hour after both top-ups.
+
+func legacyWalletWithHourlyUsage(t *testing.T) refundTestWallet {
+	t.Helper()
+	const unit = 500000
+	f := newLegacyEpayRefundWallet(t, 5*unit)
+	user := f.scope.UserID
+	require.NoError(t, f.db.Model(&model.User{}).Where("id = ?", user).Update("request_count", 5).Error)
+	token := model.Token{Id: 11, UserId: user, Key: "historical-wallet", UsedQuota: 5 * unit}
+	require.NoError(t, f.db.Create(&token).Error)
+	require.NoError(t, f.db.Create(&[]model.QuotaData{
+		{UserID: user, TokenID: token.Id, CreatedAt: firstLegacyUsageHour, Count: 2, Quota: 2 * unit},
+		{UserID: user, TokenID: token.Id, CreatedAt: firstLegacyUsageHour + 3600, Count: 2, Quota: 2 * unit},
+		{UserID: user, TokenID: token.Id, CreatedAt: firstLegacyUsageHour + 7200, Count: 1, Quota: unit},
+	}).Error)
+	// Retention deleted the first two requests and the first request of the next hour.
+	require.NoError(t, f.db.Model(&model.Log{}).Where("request_id = ?", "legacy-request").
+		Updates(map[string]any{"created_at": firstLegacyUsageHour + 3650, "token_id": token.Id, "quota": unit}).Error)
+	require.NoError(t, f.db.Create(&model.Log{UserId: user, TokenId: token.Id, Type: model.LogTypeConsume, Quota: unit,
+		CreatedAt: firstLegacyUsageHour + 7250, RequestId: "last-request", Other: `{"billing_source":"wallet"}`}).Error)
+	return f
+}
+
+func TestWalletRefundLegacyFIFOWithRetainedHourlyUsage(t *testing.T) {
+	const unit = 500000
+	f := legacyWalletWithHourlyUsage(t)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable, "%v", q.Blockers)
+	require.Len(t, q.Items, 2)
+	assert.EqualValues(t, 2*unit, q.Items[0].ConsumedQuota)
+	assert.EqualValues(t, 3*unit, q.Items[1].ConsumedQuota)
+	require.Len(t, q.CashTotals, 1)
+	assert.Equal(t, "582", q.CashTotals[0].AmountMinor)
+	requireUnbookedLegacyWallet(t, f)
+	id, err := AcceptWalletRefund(t.Context(), f.scope, "hourly-fifo", q.Token, "余额退款")
+	require.NoError(t, err)
+	f.work(t, id, "", "prepare")
+	detail, err := WalletRefundDetail(f.db, f.scope.UserID, id)
+	require.NoError(t, err)
+	require.Equal(t, "processing", detail.State)
+	require.Len(t, detail.Items, 1)
+	assert.Equal(t, "fifo-order-3", detail.Items[0].TradeNo)
+	assert.EqualValues(t, 7*unit, detail.Items[0].ClearQuota)
+	assert.EqualValues(t, 582, detail.Items[0].RefundMinor)
+	assert.Zero(t, f.quota(t))
+}
+
+func TestWalletRefundLegacyFIFOWithEntireDetailExpired(t *testing.T) {
+	f := legacyWalletWithHourlyUsage(t)
+	require.NoError(t, f.db.Where("user_id = ?", f.scope.UserID).Delete(&model.Log{}).Error)
+	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+	require.NoError(t, err)
+	require.True(t, q.Confirmable, "%v", q.Blockers)
+	require.Len(t, q.CashTotals, 1)
+	assert.Equal(t, "582", q.CashTotals[0].AmountMinor)
+	requireUnbookedLegacyWallet(t, f)
+}
+
+func TestWalletRefundLegacyFIFORejectsConflictingHourlyEvidence(t *testing.T) {
+	for _, conflict := range []string{"later hour shifted", "token charge mismatch", "other billing source"} {
+		t.Run(conflict, func(t *testing.T) {
+			f := legacyWalletWithHourlyUsage(t)
+			q, err := WalletAdminRefundQuote(t.Context(), f.scope)
+			require.NoError(t, err)
+			require.True(t, q.Confirmable, "%v", q.Blockers)
+			switch conflict {
+			case "later hour shifted":
+				// Lifetime sums still match. The surviving last request contradicts its hourly total.
+				require.NoError(t, f.db.Model(&model.QuotaData{}).Where("user_id = ? AND created_at = ?", f.scope.UserID, firstLegacyUsageHour).
+					Update("quota", 999999).Error)
+				require.NoError(t, f.db.Model(&model.QuotaData{}).Where("user_id = ? AND created_at = ?", f.scope.UserID, firstLegacyUsageHour+7200).
+					Update("quota", 500001).Error)
+			case "token charge mismatch":
+				require.NoError(t, f.db.Model(&model.Token{}).Where("user_id = ?", f.scope.UserID).Update("used_quota", 2499999).Error)
+			case "other billing source":
+				require.NoError(t, f.db.Create(&model.MembershipBillingRecord{UserID: f.scope.UserID, RequestID: "membership-request",
+					Source: model.MembershipSource, State: "settled", ActualQuota: 500000, ChargedQuota: 500000}).Error)
+			}
+			blocked, err := WalletAdminRefundQuote(t.Context(), f.scope)
+			require.NoError(t, err)
+			assert.False(t, blocked.Confirmable)
+			assert.Empty(t, blocked.Token)
+			assert.Contains(t, blocked.Blockers, RefundBlocker{Code: "LEGACY_USAGE_UNVERIFIED"})
+			_, err = AcceptWalletRefund(t.Context(), f.scope, "changed-hourly-evidence", q.Token, "余额退款")
+			require.ErrorIs(t, err, ErrRefundStale)
+			requireUnbookedLegacyWallet(t, f)
+			assert.EqualValues(t, 3500000, f.quota(t))
+		})
+	}
 }

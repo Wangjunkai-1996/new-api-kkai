@@ -78,7 +78,9 @@ const labels: Record<string, string> = {
   gift_redemption: 'Gift redemption credit',
   AMBIGUOUS_PAYMENT: 'Conflicting payment receipts',
   FUNDING_HISTORY_UNVERIFIED:
-    'The records do not show how much of each payment is left in this wallet.',
+    'The wallet records do not establish how the remaining balance is split between top-ups.',
+  LEGACY_USAGE_UNVERIFIED:
+    'The hourly usage totals do not confirm how much was charged to this wallet. The refund for each top-up cannot be calculated.',
   FUNDING_TERMS_MISSING: 'Missing original price',
   FUNDING_CHANGE_UNCLASSIFIED: unlinkedBalance,
   FUNDING_CAPTURE_DISABLED: 'Wallet tracking is unavailable',
@@ -292,26 +294,40 @@ function CopyRefundExplanation({
     </Button>
   )
 }
+function walletHistoryBlocker(quote?: RefundQuote) {
+  return quote?.blockers?.find(
+    (blocker) =>
+      !blocker.top_up_id &&
+      ['FUNDING_HISTORY_UNVERIFIED', 'LEGACY_USAGE_UNVERIFIED'].includes(
+        blocker.code
+      )
+  )
+}
 function QuoteAmounts({ quote }: { quote: RefundQuote }) {
   const { t, i18n } = useTranslation()
-  const legacyHistory = quote.blockers?.some(
-    (blocker) => blocker.code === 'FUNDING_HISTORY_UNVERIFIED'
-  )
+  const historyBlocker = walletHistoryBlocker(quote)
   const walletBalance =
     quote.wallet_balance_quota ??
-    (legacyHistory ? quote.clear_quota : undefined)
+    (historyBlocker ? quote.clear_quota : undefined)
   const blocked = !!quote.blockers?.length
+  const unavailableCash = historyBlocker
+    ? t(labels[historyBlocker.code])
+    : t('Unverified')
   const cash = refundCashRows(t, i18n.language, quote)
   const wallet = (value: string | undefined) =>
     refundWalletValue(value, i18n.language)
   return (
     <div className='space-y-1'>
-      {cash.map(([label, value], index) => (
-        <p key={label}>
-          {index === cash.length - 1 ? <strong>{label}</strong> : label} ·{' '}
-          {blocked ? t('Unverified') : value}
-        </p>
-      ))}
+      {cash.map(([label, value], index) => {
+        const net = index === cash.length - 1
+        const unavailable = net ? unavailableCash : t('Unverified')
+        return (
+          <p key={label}>
+            {net ? <strong>{label}</strong> : label} ·{' '}
+            {blocked ? unavailable : value}
+          </p>
+        )
+      })}
       {walletBalance != null && (
         <p>
           {t('Wallet credit balance')} ·{' '}
@@ -435,7 +451,9 @@ export function RefundDialog({ user }: { user: User }) {
   const redemptionExplainsUnknown =
     unknownSources.length > 0 &&
     unknownSources.every((item) => item.redemption_id)
+  const historyBlocker = walletHistoryBlocker(q)
   const otherBlockers = q?.blockers?.filter((blocker) => {
+    if (blocker === historyBlocker) return false
     if (
       blocker.code === 'FUNDING_EVIDENCE_MISSING' &&
       redemptionExplainsUnknown
@@ -886,16 +904,14 @@ export function RefundDialog({ user }: { user: User }) {
                                   : t('Unverified')}
                               </dd>
                             </dl>
-                            {order.blockers
-                              ?.filter((code) => code !== 'UNKNOWN_PAYMENT')
-                              .map((code) => (
-                                <p
-                                  key={code}
-                                  className='text-muted-foreground text-sm'
-                                >
-                                  {t(labels[code] ?? 'Under review')}
-                                </p>
-                              ))}
+                            {order.blockers?.map((code) => (
+                              <p
+                                key={code}
+                                className='text-muted-foreground text-sm'
+                              >
+                                {t(labels[code] ?? 'Under review')}
+                              </p>
+                            ))}
                             {canSettle &&
                               order.blockers?.includes('UNKNOWN_PAYMENT') && (
                                 <RefundCommandForm

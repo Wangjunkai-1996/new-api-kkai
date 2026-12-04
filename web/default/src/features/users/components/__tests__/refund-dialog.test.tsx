@@ -195,7 +195,7 @@ it('keeps zero cash wallets intact and disables confirmation', async () => {
 
 it('shows the evidence blockers without settlement controls for a read-only admin', async () => {
   setup(false, false)
-  await screen.findByText(/how much of each payment is left/)
+  await screen.findByText(/how the remaining balance is split between top-ups/)
   expect(screen.getByText(/Unverified payment/)).toBeVisible()
   expect(screen.getByText('Wallet credit balance · $0.0001')).toBeVisible()
   expect(screen.getByText('Wallet credits to freeze · $0')).toBeVisible()
@@ -250,7 +250,7 @@ it('shows verified historical deposits separately from the refundable balance an
   expect(screen.getByText('Wallet credit balance · -$0.000006')).toBeVisible()
   expect(screen.getByText('Wallet credits to freeze · $0')).toBeVisible()
   expect(screen.getByText('Cash refund').parentElement).toHaveTextContent(
-    'Cash refund · Unverified'
+    'Cash refund · The wallet records do not establish how the remaining balance is split between top-ups.'
   )
   await userEvent.type(
     screen.getByLabelText('Refund reason'),
@@ -260,6 +260,39 @@ it('shows verified historical deposits separately from the refundable balance an
     screen.getByRole('button', { name: 'Confirm wallet refund' })
   ).toBeDisabled()
   expect(verify).not.toHaveBeenCalled()
+})
+it('explains unreconciled hourly usage beside the refund amount and keeps separate order blockers visible', async () => {
+  setup(false, true, undefined, {
+    wallet_balance_quota: '5000000',
+    clear_quota: '0',
+    cash_totals: [],
+    historical_orders: [
+      {
+        top_up_id: 12,
+        trade_no: 'legacy-12',
+        paid: money('1000'),
+        credited_quota: '5000000',
+        blockers: ['MISSING_BASE_PRICE'],
+      },
+    ],
+    blockers: [
+      { code: 'LEGACY_USAGE_UNVERIFIED' },
+      { code: 'MISSING_BASE_PRICE', top_up_id: 12 },
+    ],
+  })
+  const label = await screen.findByText('Cash refund')
+  expect(label.parentElement).toHaveTextContent(
+    'The hourly usage totals do not confirm how much was charged to this wallet.'
+  )
+  expect(screen.getAllByText(/hourly usage totals/)).toHaveLength(1)
+  expect(screen.getByText('Missing original price')).toBeVisible()
+  expect(screen.getByText('Wallet credit balance · $10')).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Copy refund explanation' })
+  ).toBeDisabled()
+  expect(
+    screen.getByRole('button', { name: 'Confirm wallet refund' })
+  ).toBeDisabled()
 })
 it('confirms redeemed wallet credit at online rates without an original payment', async () => {
   setup(true, true, undefined, {

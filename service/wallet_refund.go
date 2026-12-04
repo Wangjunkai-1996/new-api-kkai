@@ -212,14 +212,16 @@ func localRefundQuote(tx *gorm.DB, scope RefundScope, lock bool) (*RefundQuote, 
 		return nil, err
 	}
 	q := RefundQuote{ClearQuota: max(f.Quota, 0), WalletBalanceQuota: f.Quota, Items: []RefundItemView{}, Blockers: []RefundBlocker{}}
-	if f.Version == 0 && slices.Contains(f.Blockers, "FUNDING_HISTORY_UNVERIFIED") {
+	if unverified := slices.Index(f.Blockers, "FUNDING_HISTORY_UNVERIFIED"); f.Version == 0 && unverified >= 0 {
 		q.legacyLots, err = model.WalletRefundLegacyEpayLotsTx(tx, scope.UserID, lock)
-		if err != nil {
+		if errors.Is(err, model.ErrWalletRefundLegacyUsageUnverified) {
+			f.Blockers[unverified] = "LEGACY_USAGE_UNVERIFIED"
+		} else if err != nil {
 			return nil, err
 		}
 		if len(q.legacyLots) > 0 {
 			f.Lots = q.legacyLots
-			f.Blockers = slices.DeleteFunc(f.Blockers, func(code string) bool { return code == "FUNDING_HISTORY_UNVERIFIED" })
+			f.Blockers = slices.Delete(f.Blockers, unverified, unverified+1)
 		} else {
 			q.HistoricalOrders, err = model.WalletRefundHistoricalReviewTx(tx, scope.UserID)
 			if err != nil {

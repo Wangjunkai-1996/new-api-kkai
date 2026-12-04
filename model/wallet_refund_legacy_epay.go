@@ -3,6 +3,7 @@ package model
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"math"
 	"strconv"
 
@@ -16,6 +17,18 @@ import (
 const legacyEpayCutover = 1795833816 // 2026-11-28, production wallet enrollment activation (Unix seconds).
 const legacyEpayQuotaPerUnit int64 = 500000
 const legacyEpayOpening = "legacy_epay_cny_fifo_v1"
+
+var ErrWalletRefundLegacyUsageUnverified = errors.New("historical wallet usage cannot be reconciled")
+
+type walletUsageBucket struct {
+	hour    int64
+	tokenID int
+}
+
+type walletUsageTotal struct {
+	count int
+	quota int64
+}
 
 func legacyEpayOrderEligible(order TopUp, receipt WalletPaymentReceipt, epoch *common.CreditEpochCutover) bool {
 	if order.WalletLifecycleVersion != 1 || epoch.IsLegacy("top_ups", int64(order.Id)) ||
@@ -58,7 +71,7 @@ func legacyEpayOrderEligible(order TopUp, receipt WalletPaymentReceipt, epoch *c
 }
 
 // WalletRefundLegacyEpayLotsTx returns a read-only proposal. Only account-level
-// totals independently corroborated by a complete set of wallet usage records
+// totals independently corroborated by detailed or reconciled hourly usage
 // can be allocated using the approved historical FIFO policy.
 func WalletRefundLegacyEpayLotsTx(tx *gorm.DB, userID int, locked bool) ([]WalletRefundFundingLot, error) {
 	if tx == nil || userID <= 0 {
@@ -156,12 +169,14 @@ func WalletRefundLegacyEpayLotsTx(tx *gorm.DB, userID int, locked bool) ([]Walle
 	}
 	var consumed int64
 	var count, creditIndex int
-	var available int64
+	var available, firstDetailAt int64
+	minDetailBalance := int64(math.MaxInt64)
+	retained := make(map[walletUsageBucket]walletUsageTotal)
 	seen := make(map[string]struct{})
 	// Stream chronological ledger facts; reject gifts, reversals and non-wallet
 	// debits. Error and cancellation telemetry is never treated as money.
 	rows, err := tx.Model(&Log{}).Where("user_id=? AND type NOT IN ?", userID, []int{LogTypeError, LogTypeCancelled, LogTypeLogin}).
-		Select("type,tenant_id,created_at,request_id,quota,other").Order("created_at,id").Rows()
+		Select("type,tenant_id,created_at,request_id,token_id,quota,other").Order("created_at,id").Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -194,14 +209,34 @@ func WalletRefundLegacyEpayLotsTx(tx *gorm.DB, userID int, locked bool) ([]Walle
 			return nil, nil
 		}
 		available -= int64(l.Quota)
+		minDetailBalance = min(minDetailBalance, available)
+		if count == 0 {
+			firstDetailAt = l.CreatedAt
+		}
+		key := walletUsageBucket{l.CreatedAt - l.CreatedAt%3600, l.TokenId}
+		bucket := retained[key]
+		bucket.count++
+		bucket.quota += int64(l.Quota)
+		retained[key] = bucket
 		consumed += int64(l.Quota)
 		count++
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if consumed != u.UsedQuota || count != u.RequestCount {
+	if count > u.RequestCount || consumed > u.UsedQuota || count == u.RequestCount && consumed != u.UsedQuota {
 		return nil, nil
+	}
+	if count < u.RequestCount {
+		// All missing usage must precede the retained suffix. Its entire debit
+		// must leave every exactly timed retained request funded on arrival.
+		if u.UsedQuota-consumed > minDetailBalance {
+			return nil, ErrWalletRefundLegacyUsageUnverified
+		}
+		if err := verifyLegacyEpayHourlyUsage(tx, u, orders, epoch, retained, firstDetailAt); err != nil {
+			return nil, err
+		}
+		consumed = u.UsedQuota
 	}
 	lots := make([]WalletRefundFundingLot, 0, len(orders))
 	for _, order := range orders {
@@ -215,6 +250,117 @@ func WalletRefundLegacyEpayLotsTx(tx *gorm.DB, userID int, locked bool) ([]Walle
 		})
 	}
 	return lots, nil
+}
+
+// Hourly exports lack a funding-source field. Verify the source independently,
+// reconcile actual debits per token, and accept missing detail only in a prefix.
+func verifyLegacyEpayHourlyUsage(tx *gorm.DB, user User, orders []TopUp, epoch *common.CreditEpochCutover, retained map[walletUsageBucket]walletUsageTotal, firstDetailAt int64) error {
+	if epoch != nil {
+		if _, ok := epoch.LegacyMaxIDs["quota_data"]; !ok {
+			return common.ErrCreditEpochInvalid
+		}
+	}
+	// The hourly amounts must match even soft-deleted keys' actual usage.
+	var tokens []Token
+	if err := tx.Unscoped().Select("id", "tenant_id", "used_quota").Where("user_id = ?", user.Id).Find(&tokens).Error; err != nil {
+		return err
+	}
+	remainingByToken := make(map[int]int64, len(tokens))
+	for _, token := range tokens {
+		if token.TenantID != 0 || token.UsedQuota < 0 {
+			return ErrWalletRefundLegacyUsageUnverified
+		}
+		remainingByToken[token.Id] = int64(token.UsedQuota)
+	}
+	for _, query := range []*gorm.DB{
+		tx.Model(&UserSubscription{}),
+		tx.Model(&SubscriptionPreConsumeRecord{}),
+		tx.Model(&SubscriptionOrder{}).Where("status = ?", common.TopUpStatusSuccess),
+		tx.Model(&MembershipAccount{}),
+		tx.Model(&MembershipOrder{}).Where("status = ? OR paid_at > 0", MembershipOrderSuccess),
+		tx.Model(&MembershipBillingRecord{}).Where("COALESCE(source, '') <> ?", MembershipWalletSource),
+	} {
+		var exists int
+		if err := query.Where("user_id = ?", user.Id).Select("1").Limit(1).Scan(&exists).Error; err != nil {
+			return err
+		}
+		if exists != 0 {
+			return ErrWalletRefundLegacyUsageUnverified
+		}
+	}
+	// Read rows in hour order rather than relying on database SUM overflow
+	// semantics. Multiple model, channel and node rows can share each key.
+	byBucket := make(map[walletUsageBucket]walletUsageTotal)
+	var count, orderIndex int
+	var consumed, credited int64
+	rows, err := tx.Model(&QuotaData{}).Select("id", "tenant_id", "created_at", "token_id", "count", "quota").
+		Where("user_id = ?", user.Id).Order("created_at, id").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	now := common.GetTimestamp()
+	for rows.Next() {
+		var row QuotaData
+		if err := tx.ScanRows(rows, &row); err != nil {
+			return err
+		}
+		if row.CreatedAt <= 0 || row.CreatedAt > now || row.CreatedAt%3600 != 0 || epoch.IsLegacy("quota_data", int64(row.Id)) ||
+			row.TenantID != 0 || row.TokenID <= 0 || row.Count <= 0 || row.Count > user.RequestCount-count ||
+			row.Quota < 0 || int64(row.Quota) > user.UsedQuota-consumed {
+			return ErrWalletRefundLegacyUsageUnverified
+		}
+		remaining, ok := remainingByToken[row.TokenID]
+		if !ok || int64(row.Quota) > remaining {
+			return ErrWalletRefundLegacyUsageUnverified
+		}
+		remainingByToken[row.TokenID] = remaining - int64(row.Quota)
+		// Hour totals have no sub-hour timestamp. Include payments completed in
+		// this hour, while preserving exact timing for all retained detail.
+		for orderIndex < len(orders) && orders[orderIndex].CompleteTime < row.CreatedAt+3600 {
+			credited += orders[orderIndex].CreditedQuota
+			orderIndex++
+		}
+		consumed += int64(row.Quota)
+		count += row.Count
+		if consumed > credited {
+			return ErrWalletRefundLegacyUsageUnverified
+		}
+		key := walletUsageBucket{row.CreatedAt, row.TokenID}
+		bucket := byBucket[key]
+		bucket.quota += int64(row.Quota)
+		bucket.count += row.Count
+		byBucket[key] = bucket
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if count != user.RequestCount || consumed != user.UsedQuota {
+		return ErrWalletRefundLegacyUsageUnverified
+	}
+	for _, remaining := range remainingByToken {
+		if remaining != 0 {
+			return ErrWalletRefundLegacyUsageUnverified
+		}
+	}
+	firstHour := firstDetailAt - firstDetailAt%3600
+	for key, whole := range byBucket {
+		detail := retained[key]
+		if firstDetailAt > 0 && key.hour >= firstHour {
+			if key.hour > firstHour || whole.count == detail.count {
+				if whole != detail {
+					return ErrWalletRefundLegacyUsageUnverified
+				}
+			} else if whole.count < detail.count || whole.quota < detail.quota {
+				return ErrWalletRefundLegacyUsageUnverified
+			}
+		}
+		delete(retained, key)
+	}
+	if len(retained) != 0 {
+		return ErrWalletRefundLegacyUsageUnverified
+	}
+	return nil
 }
 
 // The caller holds the user row and has recomputed and matched this proposal
