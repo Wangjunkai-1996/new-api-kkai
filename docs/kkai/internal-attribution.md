@@ -18,6 +18,12 @@ KKAI_ATTRIBUTION_ORIGINS=https://guard.internal.example:8443,wss://guard.interna
 KKAI_ATTRIBUTION_SECRET=<random secret with at least 32 bytes>
 ```
 
+For Sub2 Responses deployments, set `KKAI_SUB2_RESPONSES_ORIGINS` to the
+subset of signing origins that run the trusted Sub2 gateway. The file-based
+equivalent is the optional `sub2_responses_origins` array alongside `origins`
+and `secret`. An empty list disables trust in Sub2-specific billing and retry
+signals. A listed origin must also appear in the signing allowlist.
+
 Origins are matched by normalized scheme, host, and effective port. Paths,
 queries, fragments, and user information are forbidden in allowlist entries.
 `https` and `wss` are distinct schemes. An omitted default port is equivalent
@@ -26,9 +32,12 @@ WebSocket handshakes first match their `ws`/`wss` origin; when it is not listed,
 they may use the corresponding listed `http`/`https` origin for the signed GET.
 The receiver must configure the same origin used for signing.
 
-When both variables are unset, attribution is disabled and any forged
-attribution headers are still removed. A partial configuration, invalid origin,
-or weak secret stops NewAPI during startup.
+When all three sender settings are unset in the environment, NewAPI reads
+`KKAI_ATTRIBUTION_CONFIG_FILE`, which defaults to `/data/kkai-attribution.json`.
+The file must be a regular file readable by its owner only (for example, mode
+`0600`). If the default file is absent, NewAPI strips incoming attribution
+headers and runs with signing disabled. A partial environment configuration,
+an invalid file or origin, or a weak secret stops NewAPI during startup.
 
 ## Signed Envelope
 
