@@ -772,6 +772,7 @@ describe('image composer', () => {
   })
 
   test('shows one applied prompt dimensions feedback line in the workbench and restores guidance for manual dimensions', async () => {
+    const user = userEvent.setup()
     mocks.models = [sizedProfile()]
     render(
       <ImageComposer
@@ -790,17 +791,24 @@ describe('image composer', () => {
     )
     expect(feedback.parentElement).toHaveClass('is-applied')
     expect(screen.queryByText(guidance)).not.toBeInTheDocument()
+    await user.click(screen.getByLabelText('Resolution preset'))
     fireEvent.change(screen.getByLabelText('Custom width'), {
       target: { value: '1536' },
     })
+    await user.click(screen.getByRole('button', { name: 'Apply size' }))
     expect(await screen.findByText(guidance)).not.toHaveClass('is-applied')
     expect(
       screen.queryByText('Output size from prompt: 2048 × 1536')
     ).not.toBeInTheDocument()
   })
 
-  test('replaces a stale workbench estimate while recalculating and keeps submission disabled', async () => {
+  test('replaces a stale workbench estimate only after applying a size and submits the new dimensions', async () => {
+    const user = userEvent.setup()
     mocks.models = [sizedProfile()]
+    mocks.generationMutation.mutateAsync.mockResolvedValue({
+      id: 41,
+      status: 'submitting',
+    })
     render(
       <ImageComposer
         presentation='workbench'
@@ -814,17 +822,35 @@ describe('image composer', () => {
     await waitFor(() => expect(generate).toBeEnabled())
     expect(screen.getByText('1 image · $0.01')).toBeInTheDocument()
 
-    fireEvent.change(prompt, {
-      target: { value: 'A 2048x1536 coffee shop poster' },
+    await user.click(screen.getByLabelText('Resolution preset'))
+    await user.click(screen.getByRole('button', { name: 'Custom pixel size' }))
+    fireEvent.change(screen.getByLabelText('Custom width'), {
+      target: { value: '2048' },
     })
+    expect(mocks.generationQuoteRequest?.parameters.dimensions).toBe(
+      '1024x1024'
+    )
+    expect(generate).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Apply size' }))
     expect(screen.getByText('Calculating estimated cost')).toBeInTheDocument()
     expect(screen.queryByText('1 image · $0.01')).not.toBeInTheDocument()
     expect(generate).toBeDisabled()
     await waitFor(() => expect(generate).toBeEnabled())
-    expect(
-      screen.queryByText('Calculating estimated cost')
-    ).not.toBeInTheDocument()
-    expect(screen.getByText('1 image · $0.01')).toBeInTheDocument()
+    expect(mocks.generationQuoteRequest?.parameters).toEqual({
+      variants: 1,
+      dimensions: '2048x1024',
+    })
+    await user.click(generate)
+    await waitFor(() =>
+      expect(mocks.generationMutation.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          request: expect.objectContaining({
+            parameters: { variants: 1, dimensions: '2048x1024' },
+            quote_token: 'quote-1',
+          }),
+        })
+      )
+    )
   })
 
   test('applies prompt dimensions before quoting and submitting, and invalidates the previous quote immediately', async () => {
@@ -2005,8 +2031,9 @@ describe('image composer', () => {
       'Keep this description and size'
     )
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Custom width')).toHaveValue(1536)
-    expect(screen.getByLabelText('Custom height')).toHaveValue(1024)
+    expect(screen.getByLabelText('Resolution preset')).toHaveTextContent(
+      '1536 × 1024'
+    )
     expect(mocks.reference.replace).toHaveBeenCalledExactlyOnceWith(
       [output],
       expect.any(Object)
@@ -2115,8 +2142,9 @@ describe('image composer', () => {
       expect(screen.getByLabelText('Editing instructions')).toHaveValue(
         originalGeneration.prompt
       )
-      expect(screen.getByLabelText('Custom width')).toHaveValue(1536)
-      expect(screen.getByLabelText('Custom height')).toHaveValue(1024)
+      expect(screen.getByLabelText('Resolution preset')).toHaveTextContent(
+        '1536 × 1024'
+      )
       expect(mocks.asyncQuoteRequest?.asset_ids).toEqual(originalAssetIds)
       expect(mocks.reference.files).toEqual(
         source === 'local' ? [original] : []
@@ -2210,8 +2238,12 @@ describe('image composer', () => {
         onSubmitted={vi.fn()}
       />
     )
-    const width = await screen.findByLabelText('Custom width')
-    fireEvent.change(width, { target: { value: '1536' } })
+    await user.click(await screen.findByLabelText('Resolution preset'))
+    await user.click(screen.getByRole('button', { name: 'Custom pixel size' }))
+    fireEvent.change(screen.getByLabelText('Custom width'), {
+      target: { value: '1536' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Apply size' }))
     expect(screen.getByLabelText('Scene description')).toHaveValue('')
     rerender(
       <ImageComposer

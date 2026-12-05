@@ -16,198 +16,138 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowLeftRight } from 'lucide-react'
-import { useState } from 'react'
-import { Controller, type Control } from 'react-hook-form'
+import { ChevronDown } from 'lucide-react'
+import { useId, useState } from 'react'
+import { useController, type Control } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
-import { getImageSizeParameter } from '../image-parameters'
-import type { ImageComposerValues, ImageModelProfile } from '../types'
+import {
+  getImageSizeParameter,
+  parseImageDimensions,
+  validateImageParameterValue,
+} from '../image-parameters'
+import { imageSizeRatio, imageSizeTier } from '../image-size-options'
+import type {
+  ImageComposerValues,
+  ImageModelProfile,
+  ImageSelectParameter,
+} from '../types'
+import { ImageSizeDialog } from './image-size-dialog'
 
-export function ImageResolutionField(props: {
+type ResolutionFieldProps = {
   control: Control<ImageComposerValues>
   profile: ImageModelProfile
   disabled?: boolean
   appliedSize?: string
-}) {
-  const { t } = useTranslation()
-  const [customSelection, setCustomSelection] = useState<string | null>(null)
+}
+
+export function ImageResolutionField(props: ResolutionFieldProps) {
   const parameter = getImageSizeParameter(props.profile)
   if (!parameter) return null
+  return (
+    <ResolutionControl
+      key={`${props.profile.id}:${props.profile.specification_version}:${parameter.key}`}
+      {...props}
+      parameter={parameter}
+    />
+  )
+}
+
+function ResolutionControl(
+  props: ResolutionFieldProps & { parameter: ImageSelectParameter }
+) {
+  const { t } = useTranslation()
+  const id = useId()
+  const { field, fieldState } = useController({
+    control: props.control,
+    name: `parameters.${props.parameter.key}`,
+  })
+  const value = typeof field.value === 'string' ? field.value : ''
+  const [openedValue, setOpenedValue] = useState<string | null>(null)
+  // External form resets and pending submissions invalidate an uncommitted selection.
+  const open = openedValue !== null && openedValue === value && !props.disabled
+  if (openedValue !== null && !open) setOpenedValue(null)
+
   const constraints = props.profile.specification.custom_size
-  const id = `image-resolution-${props.profile.id}`
-  const errorId = `${id}-error`
+  const unsupported =
+    !!value &&
+    !!validateImageParameterValue(
+      props.parameter,
+      value,
+      undefined,
+      constraints
+    )
+  const error = fieldState.error?.message
+    ? t(fieldState.error.message)
+    : undefined
+  const option = props.parameter.options.find((item) => item.value === value)
+  const size = parseImageDimensions(value)
+  let summary = option?.label ?? (value || t('imageStudio.parameter.select'))
+  if (size) {
+    const tier = option ? imageSizeTier(option.label) : undefined
+    summary = [imageSizeRatio(size), tier, `${size.width} × ${size.height} px`]
+      .filter(Boolean)
+      .join(' · ')
+  }
 
   return (
-    <Controller
-      control={props.control}
-      name={`parameters.${parameter.key}`}
-      render={({ field, fieldState }) => {
-        const value = typeof field.value === 'string' ? field.value : ''
-        const [width = '', height = ''] = value.split('x')
-        const preset = parameter.options.some(
-          (option) => option.value === value
-        )
-        const custom = Boolean(
-          constraints &&
-          value &&
-          (!preset || customSelection === `${props.profile.id}:${value}`)
-        )
-        const unsupported = Boolean(value && !preset && !constraints)
-        const error = fieldState.error?.message
-          ? t(String(fieldState.error.message))
-          : undefined
-        let ratio = ''
-        if (
-          /^\d+x\d+$/.test(value) &&
-          Number.isSafeInteger(Number(width)) &&
-          Number.isSafeInteger(Number(height)) &&
-          Number(width) > 0 &&
-          Number(height) > 0
-        ) {
-          let divisor = Number(width)
-          let remainder = Number(height)
-          while (remainder) {
-            ;[divisor, remainder] = [remainder, divisor % remainder]
-          }
-          ratio = `${Number(width) / divisor}:${Number(height) / divisor}`
+    <fieldset
+      className='image-create-size relative min-w-0 space-y-2'
+      disabled={props.disabled}
+    >
+      {props.appliedSize && (
+        <span
+          key={props.appliedSize}
+          className='image-create-size-flash pointer-events-none absolute inset-0 rounded-xl'
+          aria-hidden='true'
+        />
+      )}
+      <Label id={`${id}-label`} htmlFor={id}>
+        {t('Resolution preset')}
+      </Label>
+      <Dialog
+        open={open}
+        onOpenChange={(next) =>
+          setOpenedValue(next && !props.disabled ? value : null)
         }
-        return (
-          <fieldset
-            className='image-create-size relative min-w-0 space-y-3'
-            disabled={props.disabled}
-          >
-            {props.appliedSize && (
-              <span
-                key={props.appliedSize}
-                className='image-create-size-flash pointer-events-none absolute inset-0 rounded-xl'
-                aria-hidden='true'
-              />
-            )}
-            <div className='space-y-2'>
-              <Label htmlFor={id}>{t('Resolution preset')}</Label>
-              <NativeSelect
-                id={id}
-                name={field.name}
-                ref={field.ref}
-                value={custom ? '__custom__' : value}
-                onBlur={field.onBlur}
-                onChange={(event) => {
-                  if (event.target.value !== '__custom__') {
-                    setCustomSelection(null)
-                    field.onChange(event.target.value)
-                    return
-                  }
-                  setCustomSelection(`${props.profile.id}:${value || 'x'}`)
-                  if (!value) field.onChange('x')
-                }}
-                className='w-full'
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? errorId : undefined}
-              >
-                <NativeSelectOption value=''>
-                  {t('imageStudio.parameter.select')}
-                </NativeSelectOption>
-                {unsupported && (
-                  <NativeSelectOption value={value} disabled>
-                    {value.replace('x', ' × ')}
-                  </NativeSelectOption>
-                )}
-                {parameter.options.map((option) => (
-                  <NativeSelectOption key={option.value} value={option.value}>
-                    {option.value.replace('x', ' × ')} · {option.label}
-                  </NativeSelectOption>
-                ))}
-                {constraints && (
-                  <NativeSelectOption value='__custom__'>
-                    {t('Custom pixel size')}
-                  </NativeSelectOption>
-                )}
-              </NativeSelect>
-            </div>
-            {constraints && (
-              <div>
-                <div className='image-create-custom-label text-muted-foreground mb-2 flex justify-between text-xs'>
-                  <span>{t('Custom pixels')}</span>
-                  <span className='tabular-nums'>{ratio}</span>
-                </div>
-                <div className='image-create-size-inputs grid grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)] items-center gap-1'>
-                  <Label className='min-w-0' htmlFor={`${id}-width`}>
-                    <span>{t('Width')}</span>
-                    <Input
-                      id={`${id}-width`}
-                      aria-label={t('Custom width')}
-                      type='number'
-                      min={constraints.step}
-                      max={constraints.max_edge}
-                      step={constraints.step}
-                      value={width}
-                      onBlur={field.onBlur}
-                      onChange={(event) =>
-                        field.onChange(`${event.target.value}x${height}`)
-                      }
-                      aria-invalid={Boolean(error)}
-                      aria-describedby={error ? errorId : undefined}
-                    />
-                    <span>px</span>
-                  </Label>
-                  <Button
-                    type='button'
-                    size='icon-sm'
-                    variant='ghost'
-                    aria-label={t('Swap width and height')}
-                    onClick={() => field.onChange(`${height}x${width}`)}
-                    disabled={!width || !height}
-                  >
-                    <ArrowLeftRight aria-hidden='true' />
-                  </Button>
-                  <Label className='min-w-0' htmlFor={`${id}-height`}>
-                    <span>{t('Height')}</span>
-                    <Input
-                      id={`${id}-height`}
-                      aria-label={t('Custom height')}
-                      type='number'
-                      min={constraints.step}
-                      max={constraints.max_edge}
-                      step={constraints.step}
-                      value={height}
-                      onBlur={field.onBlur}
-                      onChange={(event) =>
-                        field.onChange(`${width}x${event.target.value}`)
-                      }
-                      aria-invalid={Boolean(error)}
-                      aria-describedby={error ? errorId : undefined}
-                    />
-                    <span>px</span>
-                  </Label>
-                </div>
-                <p className='image-create-size-limit text-muted-foreground mt-2 text-xs'>
-                  {t(
-                    'Size limits: multiples of {{step}} px; each edge up to {{maxEdge}} px; {{minPixels}}–{{maxPixels}} total pixels; aspect ratio up to {{maxRatio}}:1.',
-                    {
-                      step: constraints.step,
-                      maxEdge: constraints.max_edge,
-                      minPixels: constraints.min_pixels,
-                      maxPixels: constraints.max_pixels,
-                      maxRatio: constraints.max_aspect_ratio,
-                    }
-                  )}
-                </p>
-              </div>
-            )}
-            {error && (
-              <p id={errorId} className='text-destructive text-sm' role='alert'>
-                {error}
-              </p>
-            )}
-          </fieldset>
-        )
-      }}
-    />
+      >
+        <DialogTrigger
+          id={id}
+          ref={(element) => field.ref(element)}
+          type='button'
+          name={field.name}
+          className='image-size-picker-trigger'
+          disabled={props.disabled}
+          aria-labelledby={`${id}-label`}
+          aria-describedby={
+            error || unsupported ? `${id}-summary ${id}-error` : `${id}-summary`
+          }
+          aria-invalid={Boolean(error || unsupported)}
+          onBlur={field.onBlur}
+        >
+          <span id={`${id}-summary`}>{summary}</span>
+          <ChevronDown aria-hidden='true' size={16} />
+        </DialogTrigger>
+        {open && (
+          <ImageSizeDialog
+            value={value}
+            parameter={props.parameter}
+            constraints={constraints}
+            onApply={(nextValue) => {
+              field.onChange(nextValue)
+              setOpenedValue(null)
+            }}
+          />
+        )}
+      </Dialog>
+      {(error || unsupported) && (
+        <p id={`${id}-error`} className='text-destructive text-sm' role='alert'>
+          {error || t('This size is unavailable for the current model.')}
+        </p>
+      )}
+    </fieldset>
   )
 }

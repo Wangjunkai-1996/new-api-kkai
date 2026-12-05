@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>图片工作室 · 选择图片尺寸</title>
+  <link rel="stylesheet" href="picker.css">
+  <script src="picker.js" defer></script>
+</head>
+<body>
+  <main class="workbench">
+    <header class="appbar"><span class="studio-icon" aria-hidden="true"></span><strong>图片工作室</strong><span class="active-page">创作</span><span>作品库</span></header>
+    <div class="workspace">
+      <section class="settings"><h1>创作设置</h1><div class="modes"><b>生成</b><span>编辑</span></div><div class="form-label">模型</div><div class="display-field">gpt-image-2.6-sunburst</div>
+        <div class="form-label">画面描述</div><p class="prompt">晴天的菜园里，戴红头巾的女孩捧着一篮蔬菜，身旁的小狗抬头望着她。</p>
+        <div class="form-label">分辨率预设</div><button id="trigger" aria-haspopup="dialog"><span id="committed">16:9 · 3840 × 2160 px</span><span class="chevron" aria-hidden="true"></span></button>
+      </section>
+      <section class="result"><h2>已选画幅预览</h2><div class="result-mat"><img id="reference" src="harvest.webp" alt="女孩在田园里捧着菜篮，身旁有小狗，远处是群山"></div></section>
+    </div>
+  </main>
+  <dialog id="picker" aria-labelledby="title">
+    <div class="surface">
+      <header class="modal-head">
+        <div class="head-icon" aria-hidden="true"><i></i></div>
+        <h2 id="title">选择图片尺寸</h2>
+        <button type="button" id="close" aria-label="关闭尺寸选择"><span aria-hidden="true"></span></button>
+      </header>
+      <div class="modal-body">
+        <section class="preview-column" aria-label="画幅预览">
+          <div class="section-name">参考图预览</div>
+          <div class="preview-block">
+            <div class="mat">
+              <div id="sheet">
+                <div id="photo" style="width:100%;aspect-ratio:16/9">
+                  <div class="photo-inner"><canvas id="sample" width="3840" height="2160" role="img" aria-label="按当前尺寸取景的田园插画"></canvas><i class="thirds" aria-hidden="true"></i></div>
+                  <i class="corners" aria-hidden="true"></i>
+                  <span id="x-dim" aria-hidden="true">3840 px</span><span id="y-dim" aria-hidden="true">2160 px</span>
+                </div>
+              </div>
+            </div>
+            <div class="preview-caption"><strong id="ratio-readout">16:9</strong><span id="orientation">横向宽屏</span></div>
+          </div>
+        </section>
+        <section class="options-column" aria-label="尺寸选项">
+          <div id="ratio-heading" class="section-name">画幅比例</div>
+          <div id="ratios" role="group" aria-labelledby="ratio-heading"></div>
+          <div id="size-heading" class="section-name lower">输出分辨率</div>
+          <div id="sizes" role="group" aria-labelledby="size-heading"></div>
+          <div id="custom-fields" hidden>
+            <div class="inputs">
+              <label>宽 <input id="width" type="number" inputmode="numeric" min="16" max="3840" step="16" aria-describedby="size-help error"><span>px</span></label>
+              <button type="button" id="swap" aria-label="交换宽高"><span aria-hidden="true">⇄</span></button>
+              <label>高 <input id="height" type="number" inputmode="numeric" min="16" max="3840" step="16" aria-describedby="size-help error"><span>px</span></label>
+            </div>
+            <small id="size-help">宽高须为 16 的倍数，单边最多 3840 px。</small>
+            <p id="error" role="status"></p>
+          </div>
+        </section>
+      </div>
+      <footer><div class="output"><span>输出尺寸</span><strong id="summary" aria-live="polite">3840 × 2160 px</strong></div><div class="actions"><button type="button" id="cancel">取消</button><button type="button" id="apply">应用尺寸</button></div></footer>
+    </div>
+  </dialog>
+</body>
+</html>

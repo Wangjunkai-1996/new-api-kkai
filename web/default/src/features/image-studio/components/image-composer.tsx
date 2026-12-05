@@ -1926,6 +1926,7 @@ export function ImageComposer(props: {
                   )}
                 </div>
                 <ImageResolutionField
+                  key={mode}
                   control={form.control}
                   profile={selectedProfile}
                   disabled={submitPending}

@@ -16,13 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useForm, useWatch } from 'react-hook-form'
 import { describe, expect, test } from 'vitest'
 
 import { Form } from '@/components/ui/form'
 
+import { parseImageParameters } from '../image-parameters'
 import type { ImageComposerValues, ImageModelProfile } from '../types'
 import { ImageParameterFields } from './image-parameter-fields'
 import { ImageResolutionField } from './image-resolution-field'
@@ -125,34 +126,34 @@ function Harness(props: { model?: ImageModelProfile; size?: string }) {
 }
 
 describe('resolution and parameter groups', () => {
-  test('writes dimensions to the declared parameter and swaps width and height', async () => {
+  test('validates a custom draft, swaps its sides, and writes only the applied dimensions', async () => {
     const user = userEvent.setup()
     render(<Harness />)
-    fireEvent.change(screen.getByLabelText('Custom width'), {
-      target: { value: '2048' },
-    })
-    fireEvent.change(screen.getByLabelText('Custom height'), {
-      target: { value: '1536' },
-    })
-    expect(
-      JSON.parse(screen.getByLabelText('Parameters').textContent ?? '{}')
-    ).toMatchObject({
-      dimensions: '2048x1536',
+    const parameters = screen.getByLabelText('Parameters')
+    await user.click(screen.getByLabelText('Resolution preset'))
+    await user.click(screen.getByRole('button', { name: 'Custom pixel size' }))
+    const width = screen.getByLabelText('Custom width')
+    const height = screen.getByLabelText('Custom height')
+    const apply = screen.getByRole('button', { name: 'Apply size' })
+    fireEvent.change(width, { target: { value: '1601' } })
+    expect(width).toHaveAttribute('aria-invalid', 'true')
+    expect(apply).toBeDisabled()
+    fireEvent.change(width, { target: { value: '1600' } })
+    await user.click(
+      screen.getByRole('button', { name: 'Swap width and height' })
+    )
+    expect(width).toHaveValue(1024)
+    expect(height).toHaveValue(1600)
+    expect(JSON.parse(parameters.textContent ?? '{}').dimensions).toBe(
+      '1024x1024'
+    )
+    await user.click(apply)
+    expect(JSON.parse(parameters.textContent ?? '{}')).toEqual({
+      dimensions: '1024x1600',
       detail: 'high',
       watermark: false,
       compression: 90,
     })
-    await user.click(
-      screen.getByRole('button', { name: 'Swap width and height' })
-    )
-    expect(screen.getByLabelText('Custom width')).toHaveValue(1536)
-    expect(screen.getByLabelText('Custom height')).toHaveValue(2048)
-    await user.selectOptions(
-      screen.getByLabelText('Resolution preset'),
-      '1024x1024'
-    )
-    expect(screen.getByLabelText('Custom width')).toHaveValue(1024)
-    expect(screen.getByLabelText('Custom height')).toHaveValue(1024)
     expect(screen.getAllByLabelText('Quality')).toHaveLength(1)
     expect(
       screen.getByRole('switch', { name: 'Watermark' })
@@ -160,16 +161,112 @@ describe('resolution and parameter groups', () => {
     expect(screen.getByLabelText('Compression')).toBeInTheDocument()
   })
 
-  test('keeps unsupported stored sizes visible for preset-only models', () => {
+  test('discards a ratio change on Escape and restores the applied preset and focus', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const trigger = screen.getByLabelText('Resolution preset')
+    await user.click(trigger)
+    await user.click(screen.getByRole('button', { name: '3:2' }))
+    expect(
+      screen.getByRole('button', { name: /Landscape.*1536 × 1024/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(trigger).toHaveTextContent('1024 × 1024')
+    await user.click(trigger)
+    expect(screen.getByRole('button', { name: '1:1' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
+  test('allows repairing an unsupported stored value in a preset-only model', async () => {
+    const user = userEvent.setup()
     const restricted = {
       ...profile,
       specification: { ...profile.specification, custom_size: undefined },
     }
     render(<Harness model={restricted} size='2048x1536' />)
-    expect(screen.getByLabelText('Resolution preset')).toHaveValue('2048x1536')
-    expect(screen.getByRole('option', { name: '2048 × 1536' })).toBeDisabled()
-    expect(screen.queryByLabelText('Custom width')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Custom height')).not.toBeInTheDocument()
+    const trigger = screen.getByLabelText('Resolution preset')
+    expect(trigger).toHaveTextContent('2048 × 1536')
+    await user.click(trigger)
+    const apply = screen.getByRole('button', { name: 'Apply size' })
+    expect(apply).toBeDisabled()
+    expect(
+      screen.queryByRole('button', { name: 'Custom pixel size' })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '3:2' }))
+    await user.click(apply)
+    expect(trigger).toHaveTextContent('1536 × 1024')
+  })
+
+  test('keeps duplicate tier labels distinct and supports named non-pixel presets and optional clearing', async () => {
+    const user = userEvent.setup()
+    const model = structuredClone(profile)
+    const dimensions = model.specification.parameters[0]
+    if (dimensions?.control !== 'select') {
+      throw new Error('Missing size options')
+    }
+    dimensions.required = false
+    dimensions.options = [
+      { value: '1200x960', label: 'Studio' },
+      { value: '1600x1280', label: 'Studio' },
+      { value: 'auto', label: 'Use model framing' },
+    ]
+    render(<Harness model={model} size='1200x960' />)
+    const trigger = screen.getByLabelText('Resolution preset')
+    const parameters = screen.getByLabelText('Parameters')
+    await user.click(trigger)
+    expect(screen.getByRole('button', { name: '5:4' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await user.click(
+      screen.getByRole('button', { name: /Studio.*1600 × 1280/ })
+    )
+    await user.click(screen.getByRole('button', { name: 'Apply size' }))
+    expect(JSON.parse(parameters.textContent ?? '{}').dimensions).toBe(
+      '1600x1280'
+    )
+    await user.click(trigger)
+    await user.click(screen.getByRole('button', { name: 'Use model framing' }))
+    await user.click(screen.getByRole('button', { name: 'Apply size' }))
+    expect(JSON.parse(parameters.textContent ?? '{}').dimensions).toBe('auto')
+    await user.click(trigger)
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+    await user.click(screen.getByRole('button', { name: 'Apply size' }))
+    expect(
+      parseImageParameters(model, JSON.parse(parameters.textContent ?? '{}'))
+    ).toEqual({
+      success: true,
+      parameters: { detail: 'high', watermark: false, compression: 90 },
+    })
+  })
+
+  test('drops an open draft when the model specification is replaced', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Harness />)
+    await user.click(screen.getByLabelText('Resolution preset'))
+    await user.click(screen.getByRole('button', { name: '3:2' }))
+    const replacement = structuredClone(profile)
+    replacement.specification_version += 1
+    replacement.specification.version += 1
+    const dimensions = replacement.specification.parameters[0]
+    if (dimensions?.control !== 'select') {
+      throw new Error('Missing size options')
+    }
+    dimensions.options = [{ value: '1024x1024', label: 'Square' }]
+    rerender(<Harness model={replacement} />)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    expect(screen.getByLabelText('Resolution preset')).toHaveTextContent(
+      '1024 × 1024'
+    )
+    await user.click(screen.getByLabelText('Resolution preset'))
+    expect(
+      screen.queryByRole('button', { name: '3:2' })
+    ).not.toBeInTheDocument()
   })
 
   test('shows no resolution control for models without a size parameter', () => {

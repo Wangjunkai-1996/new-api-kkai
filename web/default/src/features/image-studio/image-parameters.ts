@@ -98,37 +98,56 @@ export type ImageParameterValidationError = {
 
 const IMAGE_SIZE_PATTERN = /^(\d+)x(\d+)$/
 
-export const isValidImageCustomSize = (
-  value: unknown,
-  constraints: ImageSizeConstraints | undefined
-): value is string => {
-  if (typeof value !== 'string' || !constraints) return false
+export function parseImageDimensions(value: unknown) {
+  if (typeof value !== 'string') return undefined
   const match = IMAGE_SIZE_PATTERN.exec(value)
-  if (!match) return false
+  if (!match) return undefined
   const width = Number(match[1])
   const height = Number(match[2])
-  if (`${width}x${height}` !== value) return false
   if (
+    `${width}x${height}` !== value ||
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
     width <= 0 ||
-    height <= 0 ||
-    width > constraints.max_edge ||
-    height > constraints.max_edge ||
-    width % constraints.step !== 0 ||
-    height % constraints.step !== 0
+    height <= 0
   ) {
-    return false
+    return undefined
+  }
+  return { width, height }
+}
+
+export function getImageCustomSizeError(
+  value: unknown,
+  constraints: ImageSizeConstraints
+): 'dimensions' | 'edge' | 'step' | 'aspect' | 'pixels' | undefined {
+  const size = parseImageDimensions(value)
+  if (!size) return 'dimensions'
+  const { width, height } = size
+  if (Math.max(width, height) > constraints.max_edge) return 'edge'
+  if (width % constraints.step !== 0 || height % constraints.step !== 0) {
+    return 'step'
+  }
+  if (
+    Math.max(width, height) / Math.min(width, height) >
+    constraints.max_aspect_ratio
+  ) {
+    return 'aspect'
   }
   const pixels = width * height
-  const aspectRatio = Math.max(width, height) / Math.min(width, height)
-  return (
-    Number.isSafeInteger(pixels) &&
-    pixels >= constraints.min_pixels &&
-    pixels <= constraints.max_pixels &&
-    aspectRatio <= constraints.max_aspect_ratio
-  )
+  if (
+    !Number.isSafeInteger(pixels) ||
+    pixels < constraints.min_pixels ||
+    pixels > constraints.max_pixels
+  ) {
+    return 'pixels'
+  }
 }
+
+export const isValidImageCustomSize = (
+  value: unknown,
+  constraints: ImageSizeConstraints | undefined
+): value is string =>
+  !!constraints && !getImageCustomSizeError(value, constraints)
 
 export type ImageParametersParseResult =
   | { success: true; parameters: ImageParameters }
