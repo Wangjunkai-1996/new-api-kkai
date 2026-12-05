@@ -192,6 +192,7 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 	var lastStreamData []byte
 	var completedImages int64
 	var streamErr *types.NewAPIError
+	var downstreamWriteFailed bool
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if upstreamErr := structuredPolicyStreamError(data); upstreamErr != nil {
@@ -200,14 +201,32 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			return
 		}
 		raw := common.StringToByteSlice(data)
+		if !json.Valid(raw) {
+			err := fmt.Errorf("invalid JSON in upstream image stream")
+			if completedImages == 0 {
+				streamErr = newOpenAIImageJSONBridgeError(err, types.ErrorCodeBadResponseBody)
+				sr.Stop(err)
+				return
+			}
+			sr.Error(err)
+			return
+		}
 		lastStreamData = raw
-		if isOpenAIImageStreamErrorEvent(raw) {
-			// Record the error as a soft error; the scanner drives the final
-			// EndReason. HasErrors() flags the failure for logging/handling.
+		errorEvent := isOpenAIImageStreamErrorEvent(raw)
+		if errorEvent {
+			if completedImages == 0 {
+				streamErr = openAIImageJSONBridgeUpstreamError(raw)
+				sr.Stop(streamErr)
+				return
+			}
+			// Preserve the upstream error frame and settle the images already delivered.
 			sr.Error(fmt.Errorf("%s", extractOpenAIImageStreamErrorMessage(raw)))
 		}
+		var eventType string
+		if event := ojson.Get(data, "type"); event.Type == ojson.String {
+			eventType = strings.TrimSpace(event.String())
+		}
 		var chunk struct {
-			Type  string    `json:"type"`
 			Usage dto.Usage `json:"usage"`
 		}
 		if err := common.Unmarshal(raw, &chunk); err == nil {
@@ -215,11 +234,12 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			if service.ValidUsage(&chunk.Usage) {
 				usage = &chunk.Usage
 			}
-			if chunk.Type == "image_generation.completed" || chunk.Type == "image_edit.completed" {
-				completedImages++
-			}
 		}
-		if err := writeOpenaiImageStreamChunk(c, raw); err != nil {
+		if !errorEvent {
+			completedImages += openAIImageStreamCompletedCount(data, eventType)
+		}
+		if err := writeOpenaiImageStreamChunk(c, eventType, data); err != nil {
+			downstreamWriteFailed = true
 			sr.Stop(err)
 		}
 	})
@@ -227,43 +247,61 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 	if streamErr != nil {
 		return nil, streamErr
 	}
+	status := info.StreamStatus
+	end := status.EndReason
+	downstreamAborted := downstreamWriteFailed || end == relaycommon.StreamEndReasonClientGone ||
+		end == relaycommon.StreamEndReasonPingFail
+	if completedImages == 0 && !downstreamAborted {
+		code := types.ErrorCodeEmptyResponse
+		if end == relaycommon.StreamEndReasonScannerErr || end == relaycommon.StreamEndReasonTimeout ||
+			end == relaycommon.StreamEndReasonPanic {
+			code = types.ErrorCodeReadResponseBodyFailed
+		}
+		err := fmt.Errorf("upstream image stream ended without a completed image")
+		status.RecordError(err.Error())
+		return nil, newOpenAIImageJSONBridgeError(err, code)
+	}
 
 	// StreamScannerHandler consumes the upstream [DONE]; re-emit it so the
 	// client still receives a terminal data: [DONE].
-	if info.StreamStatus != nil && info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone {
+	if end == relaycommon.StreamEndReasonDone {
 		helper.Done(c)
 	}
 
 	applyUsagePostProcessing(info, usage, lastStreamData)
-	// Only trust completedImages when upstream finished the stream (done/eof).
-	// On client-side aborts (client_gone, or handler_stop from a failed client
-	// write) the counter undercounts what upstream actually generated and
-	// charged, so keep the requested n — otherwise a client could pay for one
-	// image by disconnecting right after the first completed event. The abort
-	// guard only blocks lowering the charge: if completed events already
-	// exceed the recorded n, bill the higher actual count regardless.
-	if info.StreamStatus != nil {
-		upstreamFinished := info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone ||
-			info.StreamStatus.EndReason == relaycommon.StreamEndReasonEOF
-		if upstreamFinished || completedImages > int64(info.RequestedImageCount()) {
-			updateOpenAIImageCount(info, completedImages)
-		}
+	// A client-side abort can hide completed images, so retain the requested
+	// quantity unless the count already observed is higher.
+	if !downstreamAborted || completedImages > int64(info.RequestedImageCount()) {
+		updateOpenAIImageCount(info, completedImages)
 	}
 	return usage, nil
+}
+
+func openAIImageStreamCompletedCount(data, eventType string) int64 {
+	switch eventType {
+	case "image_generation.completed", "image_edit.completed":
+	case "":
+		if !isOpenAIImageJSONLegacyCompletion(common.StringToByteSlice(data), gjson.Get(data, "type")) {
+			return 0
+		}
+	default:
+		return 0
+	}
+	imageData := ojson.Get(data, "data")
+	if imageData.IsArray() || imageData.IsObject() {
+		return openaiImageResponseCount(imageData)
+	}
+	return openaiImageResponseCount(ojson.Parse(data))
 }
 
 // writeOpenaiImageStreamChunk rebuilds the SSE frame for an image stream chunk:
 // it emits an "event:" line derived from the JSON "type" field (when present)
 // followed by the verbatim "data:" payload, mirroring helper.ResponseChunkData.
-func writeOpenaiImageStreamChunk(c *gin.Context, data []byte) error {
-	var payload struct {
-		Type string `json:"type"`
+func writeOpenaiImageStreamChunk(c *gin.Context, eventType, data string) error {
+	if eventType != "" {
+		return helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: eventType}, data)
 	}
-	_ = common.Unmarshal(data, &payload)
-	if eventName := strings.TrimSpace(payload.Type); eventName != "" {
-		return helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: eventName}, string(data))
-	}
-	return helper.StringData(c, string(data))
+	return helper.StringData(c, data)
 }
 
 // isOpenAIImageStreamErrorEvent detects upstream error chunks by JSON content
@@ -272,9 +310,6 @@ func writeOpenaiImageStreamChunk(c *gin.Context, data []byte) error {
 // "data:" payload. A payload carrying just a "message" key is deliberately NOT
 // treated as an error to avoid false positives.
 func isOpenAIImageStreamErrorEvent(data []byte) bool {
-	if !json.Valid(data) {
-		return false
-	}
 	var payload struct {
 		Type  string          `json:"type"`
 		Error json.RawMessage `json:"error"`
@@ -283,7 +318,8 @@ func isOpenAIImageStreamErrorEvent(data []byte) bool {
 		return false
 	}
 	payloadType := strings.ToLower(strings.TrimSpace(payload.Type))
-	return payloadType == "error" || payloadType == "upstream_error" || len(payload.Error) > 0
+	return payloadType == "error" || payloadType == "upstream_error" ||
+		(len(payload.Error) > 0 && string(payload.Error) != "null")
 }
 
 func extractOpenAIImageStreamErrorMessage(data []byte) string {

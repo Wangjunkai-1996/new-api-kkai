@@ -17,6 +17,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,6 +111,8 @@ func TestOpenaiImageStreamHandlerForwardsSSEAndUsage(t *testing.T) {
 		`event: image_generation.partial_image`,
 		`data: {"type":"image_generation.partial_image","b64_json":"partial"}`,
 		``,
+		`data: {"type":"image_generation.completed","b64_json":"full"}`,
+		``,
 		`data: {"usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7,"input_tokens_details":{"image_tokens":2,"text_tokens":1}}}`,
 		``,
 		`data: [DONE]`,
@@ -132,7 +135,7 @@ func TestOpenaiImageStreamHandlerForwardsSSEAndUsage(t *testing.T) {
 	require.Contains(t, recorder.Body.String(), `data: {"usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7,"input_tokens_details":{"image_tokens":2,"text_tokens":1}}}`)
 	require.Contains(t, recorder.Body.String(), `data: [DONE]`)
 	require.Equal(t, "text/event-stream", recorder.Header().Get("Content-Type"))
-	require.Equal(t, 3.0, info.PriceData.OtherRatios()["n"], "streams without completed events keep the requested count")
+	require.Equal(t, 1.0, info.PriceData.OtherRatios()["n"])
 }
 
 func TestOpenaiImageStreamHandlerUsesCompletedEventCount(t *testing.T) {
@@ -147,9 +150,11 @@ func TestOpenaiImageStreamHandlerUsesCompletedEventCount(t *testing.T) {
 	body := strings.Join([]string{
 		`data: {"type":"image_generation.partial_image","partial_image_index":0,"b64_json":"partial"}`,
 		``,
-		`data: {"type":"image_generation.completed","b64_json":"first"}`,
+		`data: {"type":"image_generation.completed","b64_json":"","url":null}`,
 		``,
-		`data: {"type":"image_edit.completed","b64_json":"second","usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7}}`,
+		`data: {"type":"image_generation.completed","b64_json":"first","error":null}`,
+		``,
+		`data: {"type":"image_edit.completed","url":"https://example.invalid/second.png","usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7}}`,
 		``,
 		`data: [DONE]`,
 		``,
@@ -164,6 +169,85 @@ func TestOpenaiImageStreamHandlerUsesCompletedEventCount(t *testing.T) {
 	require.Nil(t, err)
 	require.Equal(t, 7, usage.TotalTokens)
 	require.Equal(t, 2.0, info.PriceData.OtherRatios()["n"])
+}
+
+func TestOpenaiImageStreamHandlerRejectsNoCompletedImages(t *testing.T) {
+	oldTimeout, oldMaxMB := constant.StreamingTimeout, constant.StreamScannerMaxBufferMB
+	constant.StreamingTimeout = 30
+	constant.StreamScannerMaxBufferMB = 1
+	t.Cleanup(func() {
+		constant.StreamingTimeout = oldTimeout
+		constant.StreamScannerMaxBufferMB = oldMaxMB
+	})
+
+	for _, tc := range []struct {
+		name string
+		body string
+		code types.ErrorCode
+	}{
+		{"done only", "data: [DONE]\n\n", types.ErrorCodeEmptyResponse},
+		{"empty EOF", ": keepalive\n\n", types.ErrorCodeEmptyResponse},
+		{"truncated JSON", `data: {"type":"image_generation.completed","b64_json":"`, types.ErrorCodeBadResponseBody},
+		{"scanner limit", "data: " + strings.Repeat("a", 1<<20), types.ErrorCodeReadResponseBodyFailed},
+		{"empty completion", "data: {\"type\":\"image_edit.completed\",\"data\":[{\"b64_json\":\"\",\"url\":42}]}\n\ndata: [DONE]\n\n", types.ErrorCodeEmptyResponse},
+		{"preview and usage", "data: {\"type\":\"image_edit.partial_image\",\"b64_json\":\"preview\",\"usage\":{\"input_tokens\":12}}\n\ndata: [DONE]\n\n", types.ErrorCodeEmptyResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, recorder, resp, info := newImageTestContext(t, tc.body, "text/event-stream", true)
+			info.ImageRequestCount = 3
+			info.PriceData.UsePrice = true
+			info.PriceData.AddOtherRatio("n", 3)
+
+			usage, apiErr := OpenaiImageStreamHandler(c, info, resp)
+
+			require.Nil(t, usage)
+			require.NotNil(t, apiErr)
+			assert.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
+			assert.Equal(t, tc.code, apiErr.GetErrorCode())
+			assert.True(t, types.IsSkipRetryError(apiErr))
+			assert.Zero(t, info.ImageOutputCount)
+			assert.NotContains(t, recorder.Body.String(), "data: [DONE]")
+		})
+	}
+}
+
+func TestOpenaiImageStreamHandlerSettlesCompletedImagesAfterUpstreamFailure(t *testing.T) {
+	oldTimeout, oldMaxMB := constant.StreamingTimeout, constant.StreamScannerMaxBufferMB
+	constant.StreamingTimeout = 30
+	constant.StreamScannerMaxBufferMB = 1
+	t.Cleanup(func() {
+		constant.StreamingTimeout = oldTimeout
+		constant.StreamScannerMaxBufferMB = oldMaxMB
+	})
+
+	for _, tc := range []struct {
+		name string
+		tail string
+	}{
+		{"ordinary error", `data: {"type":"upstream_error","error":{"message":"generation failed"}}` + "\n\n"},
+		{"truncated JSON", `data: {"type":"image_edit.completed","b64_json":"`},
+		{"scanner limit", "data: " + strings.Repeat("a", 1<<20)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The old edit envelope has no type and carries the image in data.
+			body := `data: {"data":{"b64_json":"completed"}}` + "\n\n" + tc.tail
+			c, recorder, resp, info := newImageTestContext(t, body, "text/event-stream", true)
+			info.ImageRequestCount = 3
+			info.PriceData.UsePrice = true
+			info.PriceData.AddOtherRatio("n", 3)
+			info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{EstimatedImageCount: common.GetPointer(3)}
+
+			usage, apiErr := OpenaiImageStreamHandler(c, info, resp)
+
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			require.NotNil(t, info.BillingImageCount)
+			assert.Equal(t, 1, *info.BillingImageCount)
+			assert.Equal(t, 1, info.ImageOutputCount)
+			assert.Equal(t, 1.0, info.PriceData.OtherRatios()["n"])
+			assert.Contains(t, recorder.Body.String(), `"b64_json":"completed"`)
+		})
+	}
 }
 
 func TestOpenaiImageOverdeliveryObservation(t *testing.T) {
@@ -516,10 +600,7 @@ func TestOpenaiImageHandlersReturnJSONError(t *testing.T) {
 	})
 }
 
-// TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent verifies that an error
-// event inside the SSE stream is recorded as a soft error while the payload is
-// still forwarded to the client.
-func TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent(t *testing.T) {
+func TestOpenaiImageStreamHandlerReturnsUpstreamErrorWithoutCompletedImages(t *testing.T) {
 	oldMode := gin.Mode()
 	gin.SetMode(gin.TestMode)
 	t.Cleanup(func() { gin.SetMode(oldMode) })
@@ -540,18 +621,18 @@ func TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent(t *testing.T) {
 	c, recorder, resp, info := newImageTestContext(t, body, "text/event-stream", true)
 
 	usage, err := OpenaiImageStreamHandler(c, info, resp)
-	require.Nil(t, err)
-	require.NotNil(t, usage)
+	require.Nil(t, usage)
+	require.NotNil(t, err)
+	require.Equal(t, http.StatusBadGateway, err.StatusCode)
+	require.True(t, types.IsSkipRetryError(err))
+	require.Contains(t, err.Error(), "INTERNAL_ERROR")
 	require.NotNil(t, info.StreamStatus)
-	require.Equal(t, relaycommon.StreamEndReasonEOF, info.StreamStatus.EndReason)
 	require.True(t, info.StreamStatus.HasErrors())
 	require.Equal(t, 1, info.StreamStatus.TotalErrorCount())
 	require.Contains(t, info.StreamStatus.Errors[0].Message, "INTERNAL_ERROR")
-	// The scanner strips the upstream "event: error" line; the event name is
-	// rebuilt from the JSON "type" field (upstream_error). The error message
-	// is still forwarded in the data: payload (stream ID 77).
-	require.Contains(t, recorder.Body.String(), `event: upstream_error`)
-	require.Contains(t, recorder.Body.String(), `stream ID 77`)
+	require.Contains(t, recorder.Body.String(), `event: image_generation.partial_image`)
+	require.NotContains(t, recorder.Body.String(), `stream ID 77`)
+	require.NotContains(t, recorder.Body.String(), `data: [DONE]`)
 }
 
 // Quantity-based expressions settle the delivered count without changing the
