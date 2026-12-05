@@ -2,10 +2,16 @@ package openai
 
 import (
 	"bytes"
+	"encoding/base64"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"net/url"
 	"testing"
 
@@ -14,6 +20,7 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,6 +31,21 @@ import (
 func TestConvertImageEditRequestMultipart(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
+	pixel := image.NewGray(image.Rect(0, 0, 1, 1))
+	var jpegFile, pngFile bytes.Buffer
+	require.NoError(t, jpeg.Encode(&jpegFile, pixel, nil))
+	require.NoError(t, png.Encode(&pngFile, pixel))
+	webpFile, err := base64.StdEncoding.DecodeString("UklGRnAAAABXRUJQVlA4WAoAAAAQAAAAAgAAAQAAQUxQSAcAAAAAKTcoKDcpAFZQOCBCAAAAEAIAnQEqAwACAAIANCWoAnS6AAMaGs9NAAD+yFXGKCRWm/YgwgSv4Sv3f/Jt6DH3/+Tf/0mzwLxwPv/8m/5xgAAA")
+	require.NoError(t, err)
+	uploads := []struct {
+		field, filename, declaredType, wantType string
+		data                                    []byte
+	}{
+		{"image", "reference.png", "image/png", "image/jpeg", jpegFile.Bytes()},
+		{"mask", "mask.jpg", "image/png", "image/png", pngFile.Bytes()},
+		{"markup", "markup", "application/octet-stream", "image/webp", webpFile},
+	}
+
 	newMultipartContext := func(t *testing.T, prompt string) *gin.Context {
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
@@ -31,15 +53,14 @@ func TestConvertImageEditRequestMultipart(t *testing.T) {
 		require.NoError(t, writer.WriteField("prompt", prompt))
 		require.NoError(t, writer.WriteField("stream", "true"))
 		require.NoError(t, writer.WriteField("partial_images", "3"))
-		part, err := writer.CreateFormFile("image", "input.png")
-		require.NoError(t, err)
-		_, err = part.Write([]byte("fake image"))
-		require.NoError(t, err)
 		require.NoError(t, writer.WriteField("complexity", "low"))
-		for _, name := range []string{"mask", "markup"} {
-			part, err := writer.CreateFormFile(name, name+".png")
+		for _, upload := range uploads {
+			header := textproto.MIMEHeader{}
+			header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": upload.field, "filename": upload.filename}))
+			header.Set("Content-Type", upload.declaredType)
+			part, err := writer.CreatePart(header)
 			require.NoError(t, err)
-			_, err = part.Write([]byte("fake " + name))
+			_, err = part.Write(upload.data)
 			require.NoError(t, err)
 		}
 		require.NoError(t, writer.Close())
@@ -73,17 +94,12 @@ func TestConvertImageEditRequestMultipart(t *testing.T) {
 		require.Equal(t, prompt, replayedRequest.PostForm.Get("prompt"))
 		require.Equal(t, "true", replayedRequest.PostForm.Get("stream"))
 		require.Equal(t, "3", replayedRequest.PostForm.Get("partial_images"))
-		require.Len(t, replayedRequest.MultipartForm.File["image"], 1)
 		require.Equal(t, "low", replayedRequest.PostForm.Get("complexity"))
-		require.Len(t, replayedRequest.MultipartForm.File["mask"], 1)
-		require.Len(t, replayedRequest.MultipartForm.File["markup"], 1)
-
-		file, err := replayedRequest.MultipartForm.File["image"][0].Open()
-		require.NoError(t, err)
-		defer file.Close()
-		fileBytes, err := io.ReadAll(file)
-		require.NoError(t, err)
-		require.Equal(t, []byte("fake image"), fileBytes)
+		for _, upload := range uploads {
+			assertMultipartFileContents(t, replayedRequest.MultipartForm, upload.field, upload.data)
+			file := replayedRequest.MultipartForm.File[upload.field][0]
+			assert.Equal(t, upload.wantType, file.Header.Get("Content-Type"), upload.field)
+		}
 	}
 
 	t.Run("with pre-parsed form", func(t *testing.T) {
