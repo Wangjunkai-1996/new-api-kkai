@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{generateMode}} mode does not accept reference images.": "「{{generateMode}}」模式不接受參考圖。",
+    "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "僅用文字生成圖片時，請移除參考圖。如需使用參考圖，請切換至「{{editMode}}」模式後上傳。",
+    "This attempt could not use the image field with the generation endpoint.": "這次嘗試未能在文生圖端點使用 image 欄位。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{generateMode}} mode does not accept reference images.": "Chế độ {{generateMode}} không chấp nhận ảnh tham chiếu.",
+    "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "Để tạo ảnh từ văn bản, hãy xóa ảnh tham chiếu. Để dùng ảnh đó, hãy chuyển sang chế độ {{editMode}} rồi tải ảnh lên.",
+    "This attempt could not use the image field with the generation endpoint.": "Lần thử này không thể dùng trường image với điểm cuối tạo ảnh.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  // Structured usage-log content supplied by the server.
+  'This attempt could not use the image field with the generation endpoint.',
   // Wallet refund states, permissions and finance actions.
   'A previous refund is under review',
   'Amount in minor units',

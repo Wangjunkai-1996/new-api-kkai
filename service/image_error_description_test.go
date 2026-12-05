@@ -16,6 +16,7 @@ import (
 
 func TestImageErrorDescriptionGatewayValidation(t *testing.T) {
 	const origin = "http://image-gateway.test"
+	const imageField = "Unsupported field 'image'."
 	const style = "Field 'style' is unsupported for image edits."
 	const format = "Field 'response_format' only accepts 'b64_json'. Use that value or omit the field."
 	const gif = "Reference image 2 has an unsupported format (image/gif). Use PNG, JPEG or WebP."
@@ -26,6 +27,12 @@ func TestImageErrorDescriptionGatewayValidation(t *testing.T) {
 		status                     int
 		expected                   *types.ImageErrorDescription
 	}{
+		{"image field on generation", "/v1/images/generations", imageField, `,"param":"image"`, 400, &types.ImageErrorDescription{Reason: types.ImageErrorGenerationImageFieldUnsupported}},
+		{"image field with param omitted", "/v1/images/generations", imageField, "", 400, &types.ImageErrorDescription{Reason: types.ImageErrorGenerationImageFieldUnsupported}},
+		{"image field on edit", "/v1/images/edits", imageField, `,"param":"image"`, 400, nil},
+		{"image field from untrusted source", "http://other.test/v1/images/generations", imageField, `,"param":"image"`, 400, nil},
+		{"image field with conflicting param", "/v1/images/generations", imageField, `,"param":"style"`, 400, nil},
+		{"image field in combined error", "/v1/images/generations", imageField + " " + format, "", 400, nil},
 		{"style", "/v1/images/edits", style, `,"param":"style"`, 400, &types.ImageErrorDescription{Reason: types.ImageErrorEditStyleUnsupported}},
 		{"sub2 sanitized response omits param", "/v1/images/edits", mismatch, "", 400, &types.ImageErrorDescription{Reason: types.ImageErrorReferenceMIMEMismatch, Params: &types.ImageErrorParams{ReferenceIndex: 1, Declared: "png", Detected: "jpeg"}}},
 		{"format on generation", "/v1/images/generations", format, `,"param":"response_format"`, 400, &types.ImageErrorDescription{Reason: types.ImageErrorResponseFormatB64Only}},
@@ -50,8 +57,8 @@ func TestImageErrorDescriptionGatewayValidation(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"error":{"code":"invalid_request","type":"invalid_request_error","message":%q%s}}`, tc.message, tc.extra)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", nil)
 			req := httptest.NewRequest(http.MethodPost, target, nil)
+			c.Request = httptest.NewRequest(http.MethodPost, req.URL.Path, nil)
 			apiErr := RelayErrorHandler(t.Context(), &http.Response{StatusCode: tc.status, Request: req, Body: io.NopCloser(strings.NewReader(body))}, false)
 			require.NotNil(t, apiErr)
 			got, coarse := PublicImageError(c, apiErr, false)

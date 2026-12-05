@@ -32,6 +32,10 @@ export function getImageErrorReason(
   error?: ImageErrorDescription
 ): string | undefined {
   switch (error?.reason) {
+    case 'generation_image_field_unsupported':
+      return t('{{generateMode}} mode does not accept reference images.', {
+        generateMode: t('imageStudio.mode.generation'),
+      })
     case 'edit_style_unsupported':
       return t(
         'This model cannot use the style setting included with this edit.'
@@ -91,6 +95,11 @@ export function getImageErrorAction(
   error?: ImageErrorDescription
 ): string | undefined {
   switch (error?.reason) {
+    case 'generation_image_field_unsupported':
+      return t(
+        'For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.',
+        { editMode: t('imageStudio.mode.edit') }
+      )
     case 'edit_style_unsupported':
     case 'response_format_b64_only':
       return t(

@@ -60,10 +60,15 @@ func gatewayImageErrorDescription(resp *http.Response, body []byte) *types.Image
 	}
 	message, _ := detail["message"].(string)
 	field := "image"
+	expectedPath := "/v1/images/edits"
 	description := &types.ImageErrorDescription{}
 	switch message {
+	case "Unsupported field 'image'.":
+		expectedPath = "/v1/images/generations"
+		description.Reason = types.ImageErrorGenerationImageFieldUnsupported
 	case "Field 'response_format' only accepts 'b64_json'. Use that value or omit the field.":
 		field = "response_format"
+		expectedPath = ""
 		description.Reason = types.ImageErrorResponseFormatB64Only
 	case "Field 'style' is unsupported for image edits.":
 		field = "style"
@@ -85,7 +90,7 @@ func gatewayImageErrorDescription(resp *http.Response, body []byte) *types.Image
 			return nil
 		}
 	}
-	if (hasParam && param != field) || (field != "response_format" && resp.Request.URL.EscapedPath() != "/v1/images/edits") || !description.Valid() {
+	if (hasParam && param != field) || (expectedPath != "" && resp.Request.URL.EscapedPath() != expectedPath) || !description.Valid() {
 		return nil
 	}
 	return description

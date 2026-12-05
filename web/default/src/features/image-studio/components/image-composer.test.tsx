@@ -1229,6 +1229,11 @@ describe('image composer', () => {
       undefined,
     ],
     [
+      'generation_image_field_unsupported',
+      'Generate mode does not accept reference images.',
+      'req-image-field',
+    ],
+    [
       'unrecognized',
       'This creation did not finish. Contact support to check what happened.',
       undefined,
@@ -1259,6 +1264,13 @@ describe('image composer', () => {
       await waitFor(() => expect(generate).toBeEnabled())
       await userEvent.click(generate)
       expect(await screen.findByText(expected)).toBeVisible()
+      if (reason === 'generation_image_field_unsupported') {
+        expect(
+          screen.getByText(
+            'For text-to-image, remove the reference image. To use it, switch to Edit mode and upload it there.'
+          )
+        ).toBeVisible()
+      }
       expect(prompt).toHaveValue('Keep my idea')
       expect(onSubmitted).not.toHaveBeenCalled()
       expect(

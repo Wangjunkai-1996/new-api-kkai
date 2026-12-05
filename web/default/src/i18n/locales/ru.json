@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{generateMode}} mode does not accept reference images.": "Режим {{generateMode}} не принимает исходные изображения.",
+    "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "Чтобы создать изображение по тексту, удалите исходное изображение. Чтобы использовать его, переключитесь в режим {{editMode}} и загрузите его.",
+    "This attempt could not use the image field with the generation endpoint.": "В этой попытке не удалось использовать поле image с эндпоинтом генерации.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

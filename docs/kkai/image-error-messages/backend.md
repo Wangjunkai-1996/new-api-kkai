@@ -1,14 +1,15 @@
 # 图片错误提示后端实施
 
-NewAPI 在一次图片尝试失败后，根据已有事实解释失败原因。三个面向用户的出口是公开图片 API、图片工作室（同步和异步）及使用日志。本文是待实现的设计，首版采用四项具体原因，现有限流、审核、额度、超时等分类继续生效。[需求评审](../image-error-messages-review.md) · [现有图片分类](../../../service/image_generation_errors.go)
+NewAPI 在一次图片尝试失败后，根据已有事实解释失败原因。三个面向用户的出口是公开图片 API、图片工作室（同步和异步）及使用日志。下表记录已登记的具体原因，现有限流、审核、额度、超时等分类继续生效。[需求评审](../image-error-messages-review.md) · [现有图片分类](../../../service/image_generation_errors.go)
 
 ## 原因与证据
 
-在 `service` 定义原因目录和严格校验函数。公开描述为 `{reason, params?}`，例如 `{"reason":"reference_mime_mismatch","params":{"reference_index":1,"declared":"png","detected":"jpeg"}}`。Go 类型使用字符串枚举和有类型的可选字段。每项登记允许的参数和可供普通读者直接理解的消息键。公开 API 的 `error.message` 本身说明问题和可行的下一步，第三方工具可以原样显示。字段修改说明只放在可选的开发者文档或技术详情。机器调用方依赖原因标识，用户文案可独立翻译。表中的旧消息必须整句匹配。
+在 `service` 定义原因目录和严格校验函数。公开描述为 `{reason, params?}`，例如 `{"reason":"reference_mime_mismatch","params":{"reference_index":1,"declared":"png","detected":"jpeg"}}`。Go 类型使用字符串枚举和有类型的可选字段。每项登记允许的参数和可供普通读者直接理解的消息键。公开 API 的 `error.message` 本身说明问题和可行的下一步，第三方工具可以原样显示。请求字段错误可直接给出修正方式，供调用方调整请求。机器调用方依赖原因标识，用户文案可独立翻译。表中的旧消息必须整句匹配。
 
 | reason | 自家图片服务的旧响应证据 | 提示和机器参数 |
 | --- | --- | --- |
 | `chat_endpoint_unsupported` | GPT 图片模型通过聊天接口调用可信网关时，返回 HTTP 400、`invalid_request_error` 和完整消息 `This model is not supported on the Chat Completions endpoint`。 | 引导用户在工具里切换到「图片生成」模式，或使用图片工作室。无参数。 |
+| `generation_image_field_unsupported` | `/v1/images/generations` 返回 `Unsupported field 'image'.`，原始 `param` 为 `image` 或由可信转发路径省略。 | 纯文生图移除 `image` 字段。使用参考图时，通过 `/v1/images/edits` 以 `multipart/form-data` 上传图片文件。无参数。 |
 | `edit_style_unsupported` | `/v1/images/edits` 返回 `Field 'style' is unsupported for image edits.` | “这次编辑带了模型不支持的风格设置。请联系工具客服检查图片编辑设置。”客户端只有确认风格能清除且提交后不会由默认值补回时，才建议取消所选风格并把画风写进编辑要求。无参数。 |
 | `response_format_b64_only` | 生成或编辑返回 `Field 'response_format' only accepts 'b64_json'. Use that value or omit the field.` | “当前接收图片的方式不受支持。请联系工具客服调整接收方式。”原值未知或为其他非法值时都用通用句。客户端确认工具提供能生效的选项时，可按实际控件引导用户切换到直接显示图片。只有独立确认本次选了链接，才提及“图片链接”。无参数。 |
 | `reference_format_unsupported` | 编辑返回 `Reference image N has an unsupported format (X). Use PNG, JPEG or WebP.` | 提示重新导出为该服务接受的单帧格式。可带 `reference_index`、`detected`。 |

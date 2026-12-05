@@ -384,6 +384,16 @@ test('an image attempt shows the same localized cause in the user list and detai
   expect(dialog.getByText('req-1')).toBeVisible()
 })
 
+test('localizes a generation endpoint image field error in the user log', async () => {
+  const key =
+    'This attempt could not use the image field with the generation endpoint.'
+  i18n.addResourceBundle('zh', 'translation', zh.translation)
+  await i18n.changeLanguage('zh')
+  const preview = renderPreview({ content_parts: [{ key }] }, false, 5, key)
+
+  expect(preview).toHaveTextContent('这次尝试未能在文生图接口使用 image 字段。')
+})
+
 test('quota saturation remains first and only billing adds to the counter', () => {
   const preview = renderPreview({
     model_price: 0.25,

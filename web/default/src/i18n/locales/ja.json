@@ -1,5 +1,8 @@
 {
   "translation": {
+    "{{generateMode}} mode does not accept reference images.": "{{generateMode}} モードでは参照画像を使用できません。",
+    "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "テキストから画像を生成する場合は、参照画像を削除してください。参照画像を使用する場合は、{{editMode}} モードに切り替えてアップロードしてください。",
+    "This attempt could not use the image field with the generation endpoint.": "今回の試行では、画像生成エンドポイントで image フィールドを使用できませんでした。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

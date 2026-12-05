@@ -1,12 +1,13 @@
 package types
 
 const (
-	ImageErrorChatEndpointUnsupported    = "chat_endpoint_unsupported"
-	ImageErrorEditStyleUnsupported       = "edit_style_unsupported"
-	ImageErrorResponseFormatB64Only      = "response_format_b64_only"
-	ImageErrorReferenceFormatUnsupported = "reference_format_unsupported"
-	ImageErrorReferenceMIMEMismatch      = "reference_mime_mismatch"
-	ImageErrorUnknown                    = "unknown"
+	ImageErrorChatEndpointUnsupported         = "chat_endpoint_unsupported"
+	ImageErrorGenerationImageFieldUnsupported = "generation_image_field_unsupported"
+	ImageErrorEditStyleUnsupported            = "edit_style_unsupported"
+	ImageErrorResponseFormatB64Only           = "response_format_b64_only"
+	ImageErrorReferenceFormatUnsupported      = "reference_format_unsupported"
+	ImageErrorReferenceMIMEMismatch           = "reference_mime_mismatch"
+	ImageErrorUnknown                         = "unknown"
 )
 
 // ImageErrorDescription contains display facts only. It never certifies an execution outcome.
@@ -27,7 +28,8 @@ func (d *ImageErrorDescription) Valid() bool {
 	}
 	p := d.Params
 	switch d.Reason {
-	case ImageErrorUnknown, ImageErrorChatEndpointUnsupported, ImageErrorEditStyleUnsupported, ImageErrorResponseFormatB64Only:
+	case ImageErrorUnknown, ImageErrorChatEndpointUnsupported, ImageErrorGenerationImageFieldUnsupported,
+		ImageErrorEditStyleUnsupported, ImageErrorResponseFormatB64Only:
 		return p == nil
 	case ImageErrorReferenceFormatUnsupported, ImageErrorReferenceMIMEMismatch:
 	default:

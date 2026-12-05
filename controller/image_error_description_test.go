@@ -135,6 +135,39 @@ func TestImageErrorDescriptionAPIAndStream(t *testing.T) {
 	}
 }
 
+func TestImageErrorDescriptionGenerationImageField(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	const origin = "http://images.test"
+	const path = "/v1/images/generations"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	resp := &http.Response{
+		Request:    httptest.NewRequest(http.MethodPost, origin+path, nil),
+		StatusCode: http.StatusBadRequest,
+		Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","code":"invalid_request","param":"image","message":"Unsupported field 'image'."}}`)),
+	}
+	apiErr := service.RelayErrorHandler(t.Context(), resp, false)
+	require.NotNil(t, apiErr)
+	for _, tc := range []struct{ lang, remove string }{
+		{"zh-CN", "纯文生图请移除该字段"},
+		{"zh-TW", "請移除該欄位"},
+		{"en", "For text-to-image, remove it."},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+			c.Request.Header.Set("Accept-Language", tc.lang)
+			status, public := kkaiPublicOpenAIError(c, apiErr)
+			assert.Equal(t, http.StatusBadRequest, status)
+			assert.Equal(t, "invalid_request_error", public.Type)
+			assert.Equal(t, "invalid_request", public.Code)
+			assert.Contains(t, public.Message, tc.remove)
+			assert.Contains(t, public.Message, "/v1/images/edits")
+			assert.Contains(t, public.Message, "multipart/form-data")
+			assert.Equal(t, types.ImageErrorGenerationImageFieldUnsupported, gjson.GetBytes(public.Metadata, "image_error.reason").String())
+		})
+	}
+}
+
 func TestImageErrorDescriptionUnsupportedFormatMessage(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	for _, tc := range []struct{ lang, indexed string }{{"zh-CN", "第 2 张"}, {"zh-TW", "第 2 張"}, {"en", "Reference image 2"}} {
