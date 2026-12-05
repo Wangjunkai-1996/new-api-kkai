@@ -38,6 +38,7 @@ import {
   ImageComposer,
   type ImageComposerActivity,
   type ImageComposerLoadRequest,
+  type ImageComposerSubmissionSnapshot,
 } from './components/image-composer'
 import { ImageCreationResults } from './components/image-creation-results'
 import { ImageSampleGallery } from './components/image-sample-gallery'
@@ -78,6 +79,24 @@ function ImageCreationWorkbench(props: {
   const [sessionIds, setSessionIds] = useState<number[]>(() =>
     selection.selectedId ? [selection.selectedId] : []
   )
+  const [submittedCreation, setSubmittedCreation] = useState<{
+    id: number
+    previousId?: number
+    previousAssetId?: number
+  }>()
+  const [previousHost, setPreviousHost] = useState<HTMLDivElement | null>(null)
+  const placePreviousEntry = useCallback((host: HTMLDivElement | null) => {
+    if (!host) return
+    // At the workbench's single-column breakpoint the host collapses. Keep one
+    // authorized thumbnail in the results column there, including with an open sidebar.
+    setPreviousHost(host.clientWidth > 0 ? host : null)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      setPreviousHost(entry.contentRect.width > 0 ? host : null)
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
   const selectedId = selection.selectedId
   const selectedAssetId = selection.selectedAssetId
   const [activity, setActivity] = useState<ImageComposerActivity>({
@@ -140,12 +159,16 @@ function ImageCreationWorkbench(props: {
     !generation &&
     activity.phase === 'idle' &&
     (selectedQuery?.isLoading || recentQuery.isLoading)
-  const previousGeneration = history.find(
-    (item) =>
-      item.id !== selectedId &&
-      (item.status === 'succeeded' || item.status === 'partial') &&
-      item.assets.some((asset) => asset.state === 'ready')
-  )
+  const retainedPrevious =
+    submittedCreation?.id === selectedId ? submittedCreation : undefined
+  const previousGeneration =
+    history.find((item) => item.id === retainedPrevious?.previousId) ??
+    history.find(
+      (item) =>
+        item.id !== selectedId &&
+        (item.status === 'succeeded' || item.status === 'partial') &&
+        item.assets.some((asset) => asset.state === 'ready')
+    )
 
   if (
     (!selectedId || (selectionUnavailable && recentQuery.isSuccess)) &&
@@ -188,8 +211,24 @@ function ImageCreationWorkbench(props: {
     }
   }, [sampleQuery.data, selectSample])
 
-  const submitted = (result: ImageGeneration): void => {
+  const submitted = (
+    result: ImageGeneration,
+    submission?: ImageComposerSubmissionSnapshot
+  ): void => {
     if (!alive.current) return
+    if (submission && result.id !== selectedId) {
+      const currentHasResult = generation?.assets.some(
+        (asset) => asset.state === 'ready'
+      )
+      setSubmittedCreation({
+        id: result.id,
+        previousId: currentHasResult ? selectedId : previousGeneration?.id,
+        previousAssetId: currentHasResult
+          ? selectedAssetId
+          : retainedPrevious?.previousAssetId,
+      })
+    }
+    setActivity({ phase: 'idle' })
     queryClient.setQueryData(
       imageGenerationQueryOptions(props.userId, result.id).queryKey,
       result
@@ -383,6 +422,10 @@ function ImageCreationWorkbench(props: {
               onActivityChange={setActivity}
               onSubmitted={submitted}
             />
+            <div
+              ref={placePreviousEntry}
+              className='image-darkroom-previous-host'
+            />
           </div>
           <div ref={resultsRef} className='image-create-output'>
             <Button
@@ -458,6 +501,9 @@ function ImageCreationWorkbench(props: {
               <ImageCreationResults
                 generation={generation}
                 previousGeneration={previousGeneration}
+                previousHost={previousHost}
+                previousAssetId={retainedPrevious?.previousAssetId}
+                submittedGenerationId={submittedCreation?.id}
                 history={history}
                 selectedAssetId={selectedAssetId}
                 activity={activity}
@@ -466,6 +512,7 @@ function ImageCreationWorkbench(props: {
                   selectedQuery?.isFetching || recentQuery.isFetching
                 }
                 onSelectGeneration={(id) => {
+                  if (id !== selectedId) setSubmittedCreation(undefined)
                   setSessionIds((ids) =>
                     [id, ...ids.filter((item) => item !== id)].slice(0, 24)
                   )

@@ -1,0 +1,21 @@
+.image-creation-workbench .image-create-preview-viewport {
+  container-type: size;
+}
+.image-creation-workbench .image-create-photo {
+  display: block;
+  flex: none;
+  width: min(100cqw, calc(100cqh * var(--photo-ratio)));
+  aspect-ratio: var(--photo-ratio);
+  background: transparent;
+  box-shadow: none;
+}
+.image-creation-workbench [data-view='actual'] .image-create-photo {
+  width: var(--photo-width);
+}
+.image-creation-workbench .image-create-photo > .image-darkroom-print {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}

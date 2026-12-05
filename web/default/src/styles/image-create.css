@@ -437,16 +437,6 @@
   padding: 22px;
   isolation: isolate;
 }
-.image-creation-workbench .image-create-stage-halo {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    ellipse at 50% 48%,
-    var(--image-create-accent-soft),
-    transparent 70%
-  );
-  pointer-events: none;
-}
 .image-creation-workbench .image-create-image-open {
   border: 0;
   padding: 0;
@@ -608,54 +598,6 @@
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
-.image-creation-workbench .image-create-orbit {
-  position: relative;
-  width: 56px;
-  height: 56px;
-  display: grid;
-  place-items: center;
-  color: var(--image-create-accent);
-  margin-bottom: 9px;
-}
-.image-creation-workbench .image-create-orbit::before {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  background: var(--image-create-accent-soft);
-  border-radius: 13px;
-  animation: image-create-breathe 2.4s ease-in-out infinite;
-}
-.image-creation-workbench .image-create-orbit::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--image-create-line);
-  border-top-color: var(--image-create-accent);
-  border-right-color: var(--image-create-accent);
-  border-radius: 50%;
-  animation: image-create-orbit-turn 2.8s linear infinite;
-}
-.image-creation-workbench
-  .image-create-results[data-page-hidden='true']
-  .image-create-orbit,
-.image-creation-workbench
-  .image-create-results[data-page-hidden='true']
-  .image-create-orbit::before,
-.image-creation-workbench
-  .image-create-results[data-page-hidden='true']
-  .image-create-orbit::after {
-  animation-play-state: paused;
-}
-.image-creation-workbench .image-create-orbit > svg {
-  position: relative;
-  width: 24px;
-  height: 24px;
-}
-.image-creation-workbench
-  .image-create-stage.is-revealing
-  .image-create-main-image {
-  animation: image-create-reveal 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
 .image-creation-workbench .image-create-asset-strip {
   display: flex;
   gap: 7px;
@@ -744,34 +686,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-@keyframes image-create-reveal {
-  from {
-    opacity: 0.2;
-    transform: translateY(8px) scale(0.985);
-    filter: blur(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-@keyframes image-create-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.8;
-  }
-  50% {
-    transform: scale(1.055);
-    opacity: 1;
-  }
-}
-@keyframes image-create-orbit-turn {
-  to {
-    transform: rotate(360deg);
   }
 }
 @container image-create (min-width:1180px) {
@@ -1201,9 +1115,6 @@
   outline: 2px solid var(--image-create-caption-text);
   outline-offset: 1px;
 }
-.image-creation-workbench .image-create-main-image.is-revealing {
-  animation: image-create-reveal 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
 .image-creation-workbench .image-create-preview-loading {
   position: absolute;
   inset: 0;
@@ -1223,66 +1134,6 @@
 .image-creation-workbench .image-create-empty-result > span {
   max-width: 330px;
   overflow-wrap: anywhere;
-}
-.image-creation-workbench .image-create-state-icon svg {
-  width: 30px;
-  height: 30px;
-  margin-bottom: 4px;
-}
-.image-creation-workbench .image-create-task-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  padding: 22px;
-  background: light-dark(#edf0f9e8, #161c29eb);
-  animation: image-create-enter 240ms ease-out;
-}
-.image-creation-workbench .image-create-task-card {
-  position: absolute;
-  inset: auto 16px 16px;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 4px 14px;
-  max-width: 420px;
-  margin-inline: auto;
-  padding: 14px 16px;
-  border: 1px solid var(--image-create-line);
-  border-radius: 12px;
-  background: light-dark(#f9faffed, #202630ed);
-  box-shadow: 0 8px 30px light-dark(#1f2b471a, #00000030);
-  text-align: left;
-  animation: image-create-enter 240ms ease-out;
-}
-.image-creation-workbench .image-create-task-card > strong {
-  align-self: end;
-  font-size: 13px;
-}
-.image-creation-workbench
-  .image-create-task-card
-  > span:not(.image-create-orbit) {
-  grid-column: 2;
-  align-self: start;
-  font-size: 11px;
-  line-height: 1.6;
-}
-.image-creation-workbench .image-create-task-card .image-create-orbit {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 0;
-}
-.image-creation-workbench .image-create-task-card .image-create-orbit::before {
-  inset: 6px;
-  border-radius: 10px;
-}
-.image-creation-workbench .image-create-task-card .image-create-orbit > svg {
-  width: 20px;
-  height: 20px;
-}
-.image-creation-workbench .image-create-empty-result .image-create-orbit {
-  flex-shrink: 0;
 }
 .image-creation-workbench .image-create-previous-label {
   position: absolute;

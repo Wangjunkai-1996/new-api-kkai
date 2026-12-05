@@ -19,17 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   ChevronDown,
   CircleAlert,
-  CircleCheck,
+  Clock3,
   Download,
   ImageIcon,
   ImagePlus,
   Lightbulb,
   Maximize2,
   RotateCw,
-  Sparkles,
 } from 'lucide-react'
-import { useReducedMotion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -40,6 +39,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { signedStudioMediaUrl, useStudioMediaUrls } from '@/lib/studio-media'
@@ -53,12 +53,20 @@ import {
 import { isImageGenerationCheckingOutcome } from '../image-domain'
 import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageAsset, ImageGeneration } from '../types'
+import { CreationImage } from './creation-image'
+import { ImageLightField } from './image-darkroom'
 import { ImageGenerationNotice } from './image-generation-notice'
+import type { ImageLightFieldState } from './image-light-field'
 import { ImageRequestId } from './image-request-id'
+
+import './image-creation-results.css'
 
 export type ImageCreationResultsProps = {
   generation?: ImageGeneration
   previousGeneration?: ImageGeneration
+  previousAssetId?: number
+  previousHost?: HTMLDivElement | null
+  submittedGenerationId?: number
   history: ImageGeneration[]
   selectedAssetId?: number
   onSelectGeneration: (id: number) => void
@@ -75,162 +83,51 @@ export type ImageCreationResultsProps = {
   }
 }
 
-// The keyed image owns its decoding lifecycle; an old decode cannot reveal a
-// newly selected image. The parent remembers revealed assets across switches.
-function CreationImage(props: {
-  asset: ImageAsset
-  source: string
-  prompt: string
-  revealed: Set<number>
-  onOpen?: () => void
-  onRetry: () => void
-  onDecoded?: (source: string) => void
-}) {
+function GenerationClock(props: { startedAt?: number }) {
   const { t } = useTranslation()
-  const reduceMotion = useReducedMotion()
-  const imageRef = useRef<HTMLImageElement>(null)
-  const [decoded, setDecoded] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [revealing, setRevealing] = useState(false)
-  const [view, setView] = useState<'fit' | 'actual'>('fit')
-  const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 })
-  const width = naturalSize.width || props.asset.width
-  const height = naturalSize.height || props.asset.height
-  const ImageSurface = props.onOpen ? 'button' : 'div'
-
+  const [openedAt] = useState(() => Date.now())
+  const [now, setNow] = useState(openedAt)
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined
+    const update = () => {
+      clearInterval(timer)
+      if (!document.hidden) {
+        setNow(Date.now())
+        timer = setInterval(() => setNow(Date.now()), 1000)
+      }
+    }
+    update()
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [])
+  const start = props.startedAt ? props.startedAt * 1000 : openedAt
+  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const time = [Math.floor(seconds / 60), seconds % 60]
+    .map((value) => String(value).padStart(2, '0'))
+    .join(':')
   return (
-    <>
-      <div
-        className='image-create-preview-viewport'
-        data-view={view}
-        role='region'
-        aria-label={t('Image details')}
-        tabIndex={view === 'actual' ? 0 : undefined}
-      >
-        <ImageSurface
-          type={props.onOpen ? 'button' : undefined}
-          className='image-create-image-open'
-          aria-label={props.onOpen ? t('View image details') : undefined}
-          disabled={props.onOpen ? !decoded || failed : undefined}
-          onClick={props.onOpen}
-          aria-busy={!decoded && !failed}
-        >
-          <img
-            ref={imageRef}
-            src={props.source}
-            alt={props.prompt}
-            width={width || undefined}
-            height={height || undefined}
-            decoding='async'
-            className={cn(
-              'image-create-main-image',
-              revealing && 'is-revealing'
-            )}
-            style={{ opacity: decoded && !failed ? 1 : 0 }}
-            onAnimationEnd={() => setRevealing(false)}
-            onLoad={async (event) => {
-              const image = event.currentTarget
-              const source = props.source
-              try {
-                await image.decode?.()
-              } catch {
-                if (
-                  imageRef.current === image &&
-                  image.getAttribute('src') === source
-                ) {
-                  setFailed(true)
-                }
-                return
-              }
-              if (
-                imageRef.current !== image ||
-                image.getAttribute('src') !== source
-              ) {
-                return
-              }
-              setNaturalSize({
-                width: image.naturalWidth,
-                height: image.naturalHeight,
-              })
-              setFailed(false)
-              setDecoded(true)
-              setRevealing(!reduceMotion && !props.revealed.has(props.asset.id))
-              props.revealed.add(props.asset.id)
-              props.onDecoded?.(source)
-            }}
-            onError={() => setFailed(true)}
-          />
-        </ImageSurface>
-      </div>
-      {!decoded && !failed && (
-        <span className='image-create-preview-loading' role='status'>
-          <ImageIcon aria-hidden='true' />
-          {t('Preparing preview')}
-        </span>
-      )}
-      {failed && (
-        <div className='image-create-empty-result' role='status'>
-          <ImageIcon aria-hidden='true' />
-          <strong>{t('Preview unavailable')}</strong>
-          <Button
-            className='image-create-button'
-            variant='outline'
-            onClick={props.onRetry}
-          >
-            <RotateCw aria-hidden='true' />
-            {t('Retry')}
-          </Button>
-        </div>
-      )}
-      <div className='image-create-preview-tools'>
-        {width > 0 && height > 0 && (
-          <span className='image-create-stage-label'>
-            <ImageIcon aria-hidden='true' />
-            {width} × {height}
-          </span>
-        )}
-        <div
-          className='image-create-view-controls'
-          role='group'
-          aria-label={t('Image details')}
-        >
-          <button
-            type='button'
-            aria-pressed={view === 'fit'}
-            disabled={!decoded || failed}
-            onClick={() => setView('fit')}
-          >
-            {t('Fit image')}
-          </button>
-          <button
-            type='button'
-            aria-label={t('Actual size')}
-            title={t('Actual size')}
-            aria-pressed={view === 'actual'}
-            disabled={!decoded || failed}
-            onClick={() => setView('actual')}
-          >
-            100%
-          </button>
-          {decoded && !failed && props.onOpen && (
-            <button
-              type='button'
-              className='image-create-zoom'
-              onClick={props.onOpen}
-              aria-label={t('View image details')}
-            >
-              <Maximize2 aria-hidden='true' />
-            </button>
-          )}
-        </div>
-      </div>
-    </>
+    <span
+      className='image-darkroom-clock'
+      role='timer'
+      aria-label={t('Generation elapsed time')}
+    >
+      <Clock3 aria-hidden='true' />
+      {time}
+    </span>
   )
 }
 
 export function ImageCreationResults(props: ImageCreationResultsProps) {
   const { t, i18n } = useTranslation()
-  const resultsRef = useRef<HTMLElement>(null)
+  const skipRef = useRef<(() => void) | null>(null)
+  const captionRef = useRef<HTMLHeadingElement>(null)
+  const skipButtonRef = useRef<HTMLButtonElement>(null)
+  const prefersReduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [manualReduced, setManualReduced] = useState(false)
+  const reduced = Boolean(prefersReduced || manualReduced)
   const userId = useAuthStore((state) => state.auth.user?.id ?? 0)
   const currency = useSystemConfigStore((state) => state.config.currency)
   const quotaPerUnit =
@@ -241,9 +138,27 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
   const generation = props.generation
   const [lightboxAsset, setLightboxAsset] = useState<number>()
   const [previewAttempt, setPreviewAttempt] = useState(0)
+  const [detailAttempt, setDetailAttempt] = useState(0)
+  const [developingKey, setDevelopingKey] = useState<string>()
+  const [failedKey, setFailedKey] = useState<string>()
+  const [observedPendingId, setObservedPendingId] = useState<number>()
+  if (
+    generation?.status === 'submitting' &&
+    generation.id !== observedPendingId
+  ) {
+    setObservedPendingId(generation.id)
+  } else if (
+    observedPendingId !== undefined &&
+    generation?.id !== observedPendingId
+  ) {
+    setObservedPendingId(undefined)
+  }
   const [presentedImage, setPresentedImage] = useState<{
     userId: number
+    generationId: number
     assetId: number
+    width?: number
+    height?: number
     source: string
     path: string | undefined
   }>()
@@ -253,6 +168,9 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
   })
   if (revealedScope.userId !== userId) {
     setRevealedScope({ userId, assets: new Set<number>() })
+    setObservedPendingId(undefined)
+    setLightboxAsset(undefined)
+    setPresentedImage(undefined)
   }
   const mediaPaths = useMemo(
     () =>
@@ -312,56 +230,82 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
       ) ?? []
   const selectedAsset =
     assets.find((asset) => asset.id === props.selectedAssetId) ?? assets[0]
-  const previousAsset = props.previousGeneration?.assets
+  const activeSubmission = !!props.activity && props.activity.phase !== 'idle'
+  const previousGeneration =
+    activeSubmission && selectedAsset ? generation : props.previousGeneration
+  const previousAssets = previousGeneration?.assets
     .filter((asset) => asset.state === 'ready')
-    .sort(
-      (left, right) => left.position - right.position || left.id - right.id
-    )[0]
-  const showingPrevious = !selectedAsset && !!previousAsset
-  const displayAsset = selectedAsset ?? previousAsset
-  const displayGeneration = showingPrevious
-    ? props.previousGeneration
-    : generation
-  const source = signedStudioMediaUrl(
-    displayAsset?.content_url,
+    .sort((left, right) => left.position - right.position || left.id - right.id)
+  const previousAsset =
+    activeSubmission && selectedAsset
+      ? selectedAsset
+      : (previousAssets?.find((asset) => asset.id === props.previousAssetId) ??
+        previousAssets?.[0])
+  const previousSource = signedStudioMediaUrl(
+    previousAsset?.content_url,
     urls,
     deniedPaths,
     mediaQuery.identityDenied
   )
-  const holdingPrevious =
-    !!displayAsset &&
-    !!presentedImage &&
-    !presentedDenied &&
-    presentedImage.userId === userId &&
-    presentedImage.assetId !== displayAsset.id
+  const previousThumbnail = signedStudioMediaUrl(
+    previousAsset?.thumbnail_url,
+    urls,
+    deniedPaths,
+    mediaQuery.identityDenied
+  )
+  const source = signedStudioMediaUrl(
+    selectedAsset?.content_url,
+    urls,
+    deniedPaths,
+    mediaQuery.identityDenied
+  )
   const download = signedStudioMediaUrl(
     selectedAsset?.download_url || selectedAsset?.content_url,
     urls,
     deniedPaths,
     mediaQuery.identityDenied
   )
-  const activeSubmission = !!props.activity && props.activity.phase !== 'idle'
-  const checkingOutcome = generation
-    ? isImageGenerationCheckingOutcome(generation)
-    : false
-  const pending =
-    !checkingOutcome &&
-    (generation?.status === 'submitting' || activeSubmission)
-  useEffect(() => {
-    if (!pending) return
-    const section = resultsRef.current
-    if (!section) return
-    const updateVisibility = () => {
-      section.dataset.pageHidden = String(document.hidden)
-    }
-    updateVisibility()
-    document.addEventListener('visibilitychange', updateVisibility)
-    return () => {
-      document.removeEventListener('visibilitychange', updateVisibility)
-      delete section.dataset.pageHidden
-    }
-  }, [pending])
+  const checkingOutcome =
+    !!generation && isImageGenerationCheckingOutcome(generation)
   const unknown = generation?.status === 'unknown'
+  const hasFailure =
+    generation?.status === 'failed' || generation?.status === 'archive_failed'
+  const pending = activeSubmission || generation?.status === 'submitting'
+  const eligible =
+    !!generation &&
+    (observedPendingId === generation.id ||
+      props.submittedGenerationId === generation.id)
+  const showImage = !!(
+    generation &&
+    selectedAsset &&
+    source &&
+    !pending &&
+    !hasFailure &&
+    !unknown
+  )
+  const loadKey = JSON.stringify([
+    userId,
+    generation?.id,
+    selectedAsset?.id,
+    source,
+    previewAttempt,
+  ])
+  const decoded =
+    showImage &&
+    presentedImage?.userId === userId &&
+    presentedImage.assetId === selectedAsset?.id &&
+    presentedImage.source === source &&
+    presentedImage.generationId === generation?.id
+  const developing = showImage && !reduced && developingKey === loadKey
+  const holdingPrevious = !!(
+    showImage &&
+    presentedImage &&
+    !presentedDenied &&
+    presentedImage.userId === userId &&
+    presentedImage.generationId === generation?.id &&
+    presentedImage.assetId !== selectedAsset?.id &&
+    failedKey !== loadKey
+  )
   const errorKey = generation ? getImageGenerationErrorKey(generation) : null
   const canRegenerate =
     !!generation &&
@@ -370,64 +314,137 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
   const currentNumber = props.history.findIndex(
     (item) => item.id === generation?.id
   )
-  const hasFailure =
-    generation?.status === 'failed' ||
-    generation?.status === 'archive_failed' ||
-    unknown
-  const previewUnavailable = !!displayAsset && !source && !mediaQuery.isPending
+  const detailPrevious =
+    lightboxAsset !== undefined &&
+    lightboxAsset === previousAsset?.id &&
+    !!previousSource
+  const detailAsset = detailPrevious ? previousAsset : selectedAsset
+  const detailGeneration = detailPrevious ? previousGeneration : generation
+  const detailSource = detailPrevious ? previousSource : source
   const lightboxOpen =
-    !!displayAsset && lightboxAsset === displayAsset.id && !!source
-  let stateTitle = t('Your next creation starts here')
-  let stateDescription = t(
+    !!detailAsset &&
+    !!detailSource &&
+    lightboxAsset === detailAsset.id &&
+    (detailPrevious || showImage)
+  if (lightboxAsset !== undefined && !lightboxOpen) setLightboxAsset(undefined)
+
+  let state:
+    | 'submitting'
+    | 'generating'
+    | 'developing'
+    | 'success'
+    | 'error'
+    | 'checking'
+    | 'preview-error'
+    | 'preparing'
+    | 'empty' = 'empty'
+  let title = t('Your next creation starts here')
+  let description = t(
     'Describe an idea. Your results will appear here, ready for the next step.'
   )
-  if (checkingOutcome) {
-    stateTitle = t('imageStudio.status.confirming')
-    stateDescription = ''
-  } else if (pending) {
-    stateTitle = t('Creating your next image')
-    stateDescription = t(
-      'Waiting for the model. Your previous results are saved.'
-    )
-    if (props.activity?.phase === 'preparing') {
-      stateDescription = t('Preparing reference images')
-    }
-    if (props.activity?.phase === 'uploading') {
-      stateDescription = t('Uploading reference images')
-      if (
-        typeof props.activity.progress === 'number' &&
-        Number.isFinite(props.activity.progress)
-      ) {
-        stateDescription += ` · ${Math.round(Math.max(0, Math.min(100, props.activity.progress)))}%`
+  if (activeSubmission) {
+    state = 'submitting'
+    description = ''
+    switch (props.activity?.phase) {
+      case 'preparing':
+        title = t('Preparing reference images')
+        break
+      case 'validating':
+        title = t('Validating generation settings')
+        break
+      case 'uploading': {
+        title = t('Uploading reference images')
+        const progress = props.activity.progress
+        if (typeof progress === 'number' && Number.isFinite(progress)) {
+          title += ` · ${Math.round(Math.max(0, Math.min(100, progress)))}%`
+        }
+        break
       }
+      default:
+        title = t('Submitting generation')
+        description = t('Your image request is being processed')
     }
-    if (props.activity?.phase === 'validating') {
-      stateDescription = t('Validating generation settings')
+  } else if (checkingOutcome || unknown) {
+    state = 'checking'
+    title = checkingOutcome
+      ? t('imageStudio.status.confirming')
+      : t('imageStudio.status.unknown')
+    description = ''
+  } else if (pending) {
+    state = 'generating'
+    title = t('Creating your next image')
+    description = t('Waiting for the model. Your previous results are saved.')
+  } else if (hasFailure || (generation && !selectedAsset)) {
+    state = 'error'
+    title = t('No available result from this creation')
+    description = ''
+  } else if (selectedAsset) {
+    description = ''
+    if ((!source && !mediaQuery.isPending) || failedKey === loadKey) {
+      state = 'preview-error'
+      title = t('Preview unavailable')
+    } else if (developing) {
+      state = 'developing'
+      title = t('Developing image')
+    } else if (decoded) {
+      state = 'success'
+      title = t('Image ready')
+    } else {
+      state = 'preparing'
+      title = t('Preparing preview')
     }
-    if (props.activity?.phase === 'submitting') {
-      stateDescription = t('Your image request is being processed')
-    }
-  } else if (unknown) {
-    stateTitle = t('imageStudio.status.unknown')
-    stateDescription = ''
-  } else if (hasFailure) {
-    stateTitle = t('No available result from this creation')
-    stateDescription = errorKey
-      ? t(errorKey)
-      : t('Your inputs are preserved. Adjust the settings and try again.')
-  } else if (displayAsset) {
-    stateTitle = t(
-      previewUnavailable ? 'Preview unavailable' : 'Preparing preview'
+  }
+
+  let field: ImageLightFieldState | undefined
+  if (state === 'developing') field = 'developing'
+  else if (state === 'preparing' && eligible) field = 'generating'
+  else if (state !== 'empty' && state !== 'preparing' && state !== 'success') {
+    field = state
+  }
+  let step = 2
+  if (state === 'submitting') step = 0
+  else if (['checking', 'generating', 'error'].includes(state)) step = 1
+  const renderNotice =
+    generation &&
+    !activeSubmission &&
+    (checkingOutcome || unknown || hasFailure)
+  const previousEntry = previousAsset &&
+    previousSource &&
+    previousGeneration && (
+      <button
+        className='image-darkroom-previous'
+        type='button'
+        aria-haspopup='dialog'
+        onClick={() => setLightboxAsset(previousAsset.id)}
+      >
+        <img
+          alt={previousGeneration.prompt}
+          src={previousThumbnail || previousSource}
+          loading='lazy'
+          decoding='async'
+        />
+        <span>
+          <small>{t('Previous result')}</small>
+          <strong>{previousGeneration.prompt}</strong>
+        </span>
+        <Maximize2 aria-hidden='true' />
+      </button>
     )
-    stateDescription = ''
-  } else if (generation) {
-    stateTitle = t('No available result from this creation')
-    stateDescription = errorKey ? t(errorKey) : ''
+  const width = (decoded && presentedImage?.width) || selectedAsset?.width
+  const height = (decoded && presentedImage?.height) || selectedAsset?.height
+  let aspect = 16 / 9
+  if (width && height && !activeSubmission) aspect = width / height
+  else if (generation && !activeSubmission) {
+    const requested = String(
+      generation.parameters?.size ?? generation.parameters?.aspect_ratio ?? ''
+    ).match(/^(\d+)\s*[:x×]\s*(\d+)$/i)
+    if (requested && Number(requested[1]) > 0 && Number(requested[2]) > 0) {
+      aspect = Number(requested[1]) / Number(requested[2])
+    }
   }
 
   return (
     <section
-      ref={resultsRef}
       className='image-create-results'
       aria-label={t('Current creation results')}
     >
@@ -437,135 +454,203 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
             className={cn(
               'image-create-status-dot',
               (pending || checkingOutcome) && 'is-pending',
-              hasFailure && 'is-error'
+              !activeSubmission && hasFailure && 'is-error'
             )}
             aria-hidden='true'
           />
-          <strong title={generation?.prompt}>
-            {generation?.prompt || t('Current creation results')}
+          <strong title={!activeSubmission ? generation?.prompt : undefined}>
+            {(!activeSubmission && generation?.prompt) ||
+              t('Current creation results')}
           </strong>
-          {currentNumber >= 0 && (
+          {!activeSubmission && currentNumber >= 0 && (
             <span className='image-create-version'>
               #{props.history.length - currentNumber}
             </span>
           )}
         </div>
-        <span className='image-create-result-status' aria-live='polite'>
-          {activeSubmission &&
-            !checkingOutcome &&
-            t('Creating your next image')}
-          {generation && (!activeSubmission || checkingOutcome) && (
-            <>
-              {checkingOutcome
-                ? t('imageStudio.status.confirming')
-                : t(`imageStudio.status.${generation.status}`)}{' '}
-              ·{' '}
-              {t('imageStudio.outputCount', {
-                ready: generation.succeeded_count,
-                total: generation.requested_count,
-              })}
-            </>
-          )}
-        </span>
+        <button
+          type='button'
+          className='image-darkroom-reduce'
+          role='switch'
+          aria-checked={reduced}
+          disabled={!!prefersReduced}
+          onClick={() => setManualReduced(!manualReduced)}
+        >
+          <span aria-hidden='true' />
+          {t('Reduce motion')}
+        </button>
       </div>
-      <div
-        className={cn('image-create-stage', showingPrevious && 'has-previous')}
-      >
-        <div className='image-create-stage-halo' aria-hidden='true' />
-        {holdingPrevious && (
-          <img
-            className='image-create-transition-image'
-            src={presentedImage.source}
-            alt=''
-            aria-hidden='true'
-          />
-        )}
-        {displayAsset && displayGeneration && source && (
-          <CreationImage
-            key={`${userId}:${displayAsset.id}:${previewAttempt}`}
-            asset={displayAsset}
-            source={source}
-            prompt={displayGeneration.prompt}
-            revealed={revealedScope.assets}
-            onOpen={() => setLightboxAsset(displayAsset.id)}
-            onRetry={() => {
-              setPreviewAttempt((value) => value + 1)
-              void mediaQuery.refetch()
-            }}
-            onDecoded={(decodedSource) =>
-              setPresentedImage({
-                userId,
-                assetId: displayAsset.id,
-                source: decodedSource,
-                path: displayAsset.content_url,
-              })
-            }
-          />
-        )}
-        {(showingPrevious ||
-          holdingPrevious ||
-          (activeSubmission && !!source)) && (
-          <span className='image-create-previous-label'>
-            {t('Previous result')}
-          </span>
-        )}
-        {(pending || checkingOutcome || hasFailure || !source) && (
+      <div className='image-darkroom' data-state={state}>
+        <div className='image-darkroom-easel'>
           <div
-            className={cn(
-              'image-create-empty-result',
-              pending && source && 'image-create-task-card',
-              (hasFailure || checkingOutcome) &&
-                source &&
-                !pending &&
-                'image-create-task-overlay'
-            )}
-            role='status'
-            aria-live='polite'
+            className='image-create-stage image-darkroom-frame'
+            style={{ '--image-paper-aspect': aspect } as CSSProperties}
           >
-            {pending ? (
-              <span className='image-create-orbit' aria-hidden='true'>
-                <Sparkles aria-hidden='true' />
-              </span>
-            ) : (
-              <span className='image-create-state-icon'>
-                {hasFailure || checkingOutcome ? (
-                  <CircleAlert aria-hidden='true' />
-                ) : (
-                  <ImageIcon aria-hidden='true' />
-                )}
-              </span>
+            {field && <ImageLightField state={field} reduced={reduced} />}
+            {state === 'empty' && (
+              <ImageIcon
+                className='image-darkroom-empty-icon'
+                aria-hidden='true'
+              />
             )}
-            <strong>{stateTitle}</strong>
-            {generation && (checkingOutcome || hasFailure) ? (
-              <span>
-                <ImageGenerationNotice generation={generation} showSupport />
-              </span>
-            ) : (
-              stateDescription && <span>{stateDescription}</span>
+            {holdingPrevious && presentedImage && (
+              <>
+                <img
+                  className='image-create-transition-image'
+                  src={presentedImage.source}
+                  alt=''
+                  aria-hidden='true'
+                />
+                <span className='image-create-previous-label'>
+                  {t('Previous result')}
+                </span>
+              </>
             )}
-            {previewUnavailable && !pending && !hasFailure && (
-              <Button
-                className='image-create-button'
-                variant='outline'
-                onClick={() => void mediaQuery.refetch()}
-              >
-                {t('Retry')}
-              </Button>
-            )}
-            {!generation && !pending && props.onExploreSamples && (
-              <Button
-                className='image-create-button'
-                variant='outline'
-                onClick={props.onExploreSamples}
-              >
-                <Lightbulb aria-hidden='true' />
-                {t('Find inspiration')}
-              </Button>
+            {showImage && generation && selectedAsset && source && (
+              <CreationImage
+                key={loadKey}
+                asset={selectedAsset}
+                source={source}
+                prompt={generation.prompt}
+                revealed={revealedScope.assets}
+                reduced={reduced}
+                eligible={eligible}
+                skipRef={skipRef}
+                onDevelopingChange={(active) => {
+                  if (
+                    !active &&
+                    document.activeElement === skipButtonRef.current
+                  ) {
+                    captionRef.current?.focus({ preventScroll: true })
+                  }
+                  if (active) {
+                    setDevelopingKey(loadKey)
+                  } else {
+                    setDevelopingKey((current) =>
+                      current === loadKey ? undefined : current
+                    )
+                  }
+                }}
+                onPreviewError={() => setFailedKey(loadKey)}
+                onOpen={() => setLightboxAsset(selectedAsset.id)}
+                onRetry={() => {
+                  setPreviewAttempt((value) => value + 1)
+                  void mediaQuery.refetch()
+                }}
+                onDecoded={(decodedSource, width, height, firstExposure) => {
+                  if (firstExposure) setDevelopingKey(loadKey)
+                  setFailedKey((current) =>
+                    current === loadKey ? undefined : current
+                  )
+                  setPresentedImage({
+                    userId,
+                    generationId: generation.id,
+                    width,
+                    height,
+                    assetId: selectedAsset.id,
+                    source: decodedSource,
+                    path: selectedAsset.content_url,
+                  })
+                }}
+              />
             )}
           </div>
+        </div>
+        <div className='image-darkroom-caption'>
+          <div className='image-darkroom-copy'>
+            <h3
+              ref={captionRef}
+              tabIndex={-1}
+              aria-live='polite'
+              aria-atomic='true'
+            >
+              {title}
+            </h3>
+            {description && <p>{description}</p>}
+            {renderNotice && (
+              <div className='image-darkroom-notice'>
+                <ImageGenerationNotice generation={generation} showSupport />
+              </div>
+            )}
+            {generation && !activeSubmission && (
+              <small className='image-darkroom-count'>
+                {t('imageStudio.outputCount', {
+                  ready: generation.succeeded_count,
+                  total: generation.requested_count,
+                })}
+              </small>
+            )}
+          </div>
+          {(state === 'submitting' || state === 'generating') && (
+            <GenerationClock
+              key={activeSubmission ? 'submission' : generation?.id}
+              startedAt={
+                activeSubmission
+                  ? undefined
+                  : generation?.started_at || generation?.created_at
+              }
+            />
+          )}
+          {developing && (
+            <Button
+              ref={skipButtonRef}
+              type='button'
+              variant='outline'
+              className='image-create-button'
+              onClick={() => {
+                skipRef.current?.()
+                captionRef.current?.focus({ preventScroll: true })
+              }}
+            >
+              {t('View original now')}
+            </Button>
+          )}
+          {state === 'preview-error' && (
+            <Button
+              type='button'
+              variant='outline'
+              className='image-create-button'
+              onClick={() => {
+                setPreviewAttempt((value) => value + 1)
+                void mediaQuery.refetch()
+              }}
+            >
+              <RotateCw aria-hidden='true' />
+              {t('Retry')}
+            </Button>
+          )}
+          {state === 'empty' && props.onExploreSamples && (
+            <Button
+              variant='outline'
+              className='image-create-button'
+              onClick={props.onExploreSamples}
+            >
+              <Lightbulb aria-hidden='true' />
+              {t('Find inspiration')}
+            </Button>
+          )}
+        </div>
+        {state !== 'empty' && (
+          <ol className='image-darkroom-rail' aria-label={t('Creation stages')}>
+            {[t('Submit'), t('imageStudio.mode.generation'), t('Develop')].map(
+              (label, index) => (
+                <li
+                  key={label}
+                  aria-current={index === step ? 'step' : undefined}
+                  data-done={index < step}
+                >
+                  {label}
+                </li>
+              )
+            )}
+          </ol>
         )}
       </div>
-      {assets.length > 1 && (
+      {previousEntry &&
+        (props.previousHost
+          ? createPortal(previousEntry, props.previousHost)
+          : previousEntry)}
+      {!activeSubmission && assets.length > 1 && (
         <div
           className='image-create-asset-strip'
           aria-label={t('Images in this batch: {{count}}', {
@@ -600,7 +685,7 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
           })}
         </div>
       )}
-      {generation && (
+      {generation && !activeSubmission && (
         <div className='image-create-result-actions'>
           {selectedAsset && (
             <Button
@@ -650,21 +735,10 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
           )}
         </div>
       )}
-      {generation && !pending && !checkingOutcome && !hasFailure && (
-        <div
-          className={cn('image-create-task-feedback', !!errorKey && 'is-error')}
-          role='status'
-        >
-          {errorKey ? (
-            <CircleAlert aria-hidden='true' />
-          ) : (
-            <CircleCheck aria-hidden='true' />
-          )}
-          <span>
-            {errorKey
-              ? t(errorKey)
-              : t('Your results stay here. Keep exploring and creating.')}
-          </span>
+      {generation?.status === 'partial' && !activeSubmission && errorKey && (
+        <div className='image-create-task-feedback is-error'>
+          <CircleAlert aria-hidden='true' />
+          <span>{t(errorKey)}</span>
         </div>
       )}
       {props.history.length > 0 && (
@@ -786,19 +860,21 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
         <DialogContent className='image-create-lightbox'>
           <DialogHeader>
             <DialogTitle>{t('Image details')}</DialogTitle>
-            <DialogDescription>{displayGeneration?.prompt}</DialogDescription>
+            <DialogDescription>{detailGeneration?.prompt}</DialogDescription>
           </DialogHeader>
-          {source && displayGeneration && displayAsset && (
+          {detailSource && detailGeneration && detailAsset && (
             <div className='image-creation-workbench image-create-detail-preview'>
               <div className='image-create-stage'>
                 <CreationImage
-                  key={`${userId}:${displayAsset.id}:${previewAttempt}:details`}
-                  asset={displayAsset}
-                  source={source}
-                  prompt={displayGeneration.prompt}
+                  key={`${userId}:${detailAsset.id}:${detailSource}:${detailAttempt}:details`}
+                  asset={detailAsset}
+                  source={detailSource}
+                  prompt={detailGeneration.prompt}
+                  reduced
+                  eligible={false}
                   revealed={revealedScope.assets}
                   onRetry={() => {
-                    setPreviewAttempt((value) => value + 1)
+                    setDetailAttempt((value) => value + 1)
                     void mediaQuery.refetch()
                   }}
                 />

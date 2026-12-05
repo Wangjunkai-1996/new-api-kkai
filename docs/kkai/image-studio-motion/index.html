@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>图片工作室 · 暗房显影设计稿</title>
+  <link rel="icon" href="data:,"><link rel="stylesheet" href="motion.css">
+  <script defer src="veil.js"></script><script defer src="motion.js"></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <!-- Lift only the brightest parts of the decoded photograph into a pale silver image. -->
+      <filter id="highlight-print" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0 0 0 0 .90   0 0 0 0 .85   0 0 0 0 .79   .50 1.68 .17 0 -1.32"/>
+      </filter>
+    </defs>
+    <symbol id="aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.1 3.6 4.5 7.8m-7.5-2.7h8.2m-5.8 4 4.1 7.1m-6.3-4.5-4.1 7.1M9.6 13l-8.1.1m7.8-3.4L5.1 3.4"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h8m4 0h6M3 17h3m4 0h11"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 5 9 5 9-5"/></symbol>
+    <symbol id="frame" viewBox="0 0 24 24"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></symbol>
+    <symbol id="playIcon" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="loop" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="m10.4 4-8 14a1.8 1.8 0 0 0 1.6 2.7h16a1.8 1.8 0 0 0 1.6-2.7l-8-14a1.8 1.8 0 0 0-3.2 0zM12 9v5m0 3h.01"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="board" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m6-14v14"/></symbol>
+    <symbol id="imageIcon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1"/><path d="m4 18 5-5 3 2 4-5 5 5"/></symbol>
+  </svg>
+  <header class="mast"><div class="mast-inner">
+    <div class="brand"><svg><use href="#aperture"/></svg><b>KKAI</b><i>/</i><span>创作空间</span></div>
+    <div class="proof"><span class="proof-dot"></span>本地设计预览</div>
+  </div></header>
+  <main>
+    <div class="page-title"><div class="title-group"><h1>图片工作室</h1><span lang="en">Image Studio</span></div>
+      <button id="reduce" class="reduce" aria-pressed="false"><span class="switch" aria-hidden="true"></span>减少动态</button>
+    </div>
+    <div class="workspace">
+      <aside class="settings panel">
+        <h2><svg><use href="#sliders"/></svg>创作设置</h2>
+        <div class="fields">
+          <div class="field"><h3>生成模型</h3><div class="model"><span class="model-icon"><svg><use href="#aperture"/></svg></span><span>gpt-image-2.6-sunburst</span></div></div>
+          <div class="field"><h3>示例提示词</h3><p class="prompt">日落时的潮汐海岸，一座浅色石拱门伫立在水面。远山笼罩在蓝色薄雾中，湿润的沙滩映出最后一缕金光。</p></div>
+          <div class="field output"><h3>输出设置</h3><dl><div><dt>画面比例</dt><dd>16:9 <span>横幅</span></dd></div><div><dt>生成数量</dt><dd>1 张</dd></div></dl></div>
+
+        </div>
+        <div class="last-work"><h3>上一次创作</h3><button id="previous" class="previous" aria-haspopup="dialog"><img src="previous.webp" alt=""><span><b>AI 术语说人话</b><small>上一张结果 · 海报</small></span><svg><use href="#expand"/></svg></button></div>
+      </aside>
+
+      <section class="canvas-column" aria-label="生成动效设计稿">
+        <div class="canvas-panel panel">
+          <div class="section-head">
+            <h2><svg aria-hidden="true"><use href="#frame"/></svg>结果画布</h2>
+            <button id="play" class="primary"><svg aria-hidden="true"><use href="#playIcon"/></svg><span>播放完整流程</span></button>
+          </div>
+          <div id="stage" data-state="generating">
+            <div class="easel">
+              <div class="plate">
+                <canvas id="veil" aria-hidden="true"></canvas>
+                <img id="latent-image" src="coast.webp" alt="" aria-hidden="true">
+                <img id="proof-image" src="coast.webp" alt="" aria-hidden="true">
+                <img id="result-image" src="coast.webp" alt="落日海岸上的石拱门与倒影" aria-hidden="true">
+                <div class="cropmarks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              </div>
+            </div>
+            <div class="caption">
+              <div class="stage-copy"><h2 id="stage-title">正在生成画面</h2><p id="stage-description">等待模型返回本次创作。</p></div>
+              <span id="meter" class="meter" aria-label="本次流程用时"><svg aria-hidden="true"><use href="#clock"/></svg><span id="elapsed">00:00</span></span>
+              <button id="action" hidden></button>
+            </div>
+          </div>
+          <div class="rail" aria-label="创作阶段">
+            <ol>
+              <li data-step="submit"><i></i>提交</li>
+              <li data-step="wait"><i></i>生成</li>
+              <li data-step="print"><i></i>显影</li>
+            </ol>
+            <button id="replay" class="quiet"><svg aria-hidden="true"><use href="#loop"/></svg>重播动效</button>
+          </div>
+        </div>
+        <section class="story" aria-labelledby="story-title">
+          <div class="story-head"><h2 id="story-title"><svg><use href="#board"/></svg>动效分镜</h2>
+            <label class="extra"><select id="extra-scene" aria-label="更多状态"><option value="">更多状态</option><option value="submitting">提交请求</option><option value="checking">结果待确认</option><option value="preview-error">预览加载失败</option></select><svg><use href="#chevron"/></svg></label>
+          </div>
+          <div class="shots" role="group" aria-label="选择分镜">
+            <button data-scene="generating" aria-pressed="true"><span class="thumb silk-thumb" aria-hidden="true"></span><span class="shot-text"><b>生成中</b><small>光线流动</small></span></button>
+            <button data-scene="success" aria-pressed="false"><span class="thumb photo-thumb" aria-hidden="true"></span><span class="shot-text"><b>生成成功</b><small>底片显影</small></span></button>
+            <button data-scene="error" aria-pressed="false"><span class="thumb fault-thumb" aria-hidden="true"><i></i></span><span class="shot-text"><b>生成失败</b><small>停光与重试</small></span></button>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+  <dialog id="viewer" aria-labelledby="viewer-title"><div class="dialog-head"><h2 id="viewer-title"></h2><button id="dismiss" aria-label="关闭预览"><svg><use href="#closeIcon"/></svg></button></div><img id="view-image" src="previous.webp" alt="AI 术语说人话，手绘知识海报"></dialog>
+  <div id="announcement" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
+</body></html>

@@ -1,0 +1,137 @@
+.image-darkroom-plate {
+  position: relative;
+  isolation: isolate;
+  background: #171521;
+  box-shadow: 0 8px 22px #08080b80;
+}
+.image-darkroom-field,
+.image-darkroom-latent,
+.image-darkroom-silver {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.image-darkroom-field {
+  z-index: 0;
+  background: radial-gradient(
+    ellipse at 56% 44%,
+    #302944 0%,
+    #17192a 59%,
+    #12141e 100%
+  );
+}
+.image-darkroom-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.image-darkroom-latent,
+.image-darkroom-silver {
+  opacity: 0;
+  object-fit: contain;
+}
+.image-darkroom-latent {
+  z-index: 1;
+}
+.image-darkroom-silver {
+  z-index: 2;
+  filter: grayscale(1) sepia(0.1) brightness(0.93) blur(1.2px);
+}
+.image-darkroom-print {
+  position: relative;
+  z-index: 3;
+  display: block;
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (
+      mask-image: radial-gradient(ellipse closest-side, #000 40%, transparent)
+    )
+    and (filter: blur(1px)) {
+    .image-darkroom-plate[data-developing='true'] .image-darkroom-latent {
+      animation: image-darkroom-latent-print 3600ms ease-in-out both;
+    }
+    .image-darkroom-plate[data-developing='true'] .image-darkroom-silver {
+      animation: image-darkroom-silver-print 3600ms ease-in-out both;
+    }
+    .image-darkroom-plate[data-developing='true'] .image-darkroom-print {
+      mask-image: radial-gradient(
+        ellipse closest-side,
+        #000 0% 40%,
+        transparent 100%
+      );
+      mask-repeat: no-repeat;
+      mask-position: 50% 50%;
+      animation: image-darkroom-color-print 3600ms linear both;
+    }
+  }
+}
+
+@keyframes image-darkroom-latent-print {
+  0% {
+    opacity: 0;
+  }
+  13% {
+    opacity: 0.33;
+  }
+  25% {
+    opacity: 0.8;
+  }
+  43% {
+    opacity: 0.38;
+  }
+  58%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes image-darkroom-silver-print {
+  0%,
+  11% {
+    opacity: 0;
+  }
+  29% {
+    opacity: 0.36;
+  }
+  46% {
+    opacity: 0.92;
+  }
+  61%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes image-darkroom-color-print {
+  0%,
+  43% {
+    mask-size: 15% 13%;
+    opacity: 0;
+    filter: saturate(0.6) blur(1.3px);
+  }
+  55% {
+    mask-size: 75% 48%;
+    opacity: 0.62;
+    filter: saturate(0.8) blur(1px);
+  }
+  73% {
+    mask-size: 210% 160%;
+    opacity: 1;
+    filter: saturate(1) blur(0.65px);
+  }
+  90% {
+    mask-size: 335% 290%;
+    opacity: 1;
+    filter: saturate(1) blur(0.22px);
+  }
+  100% {
+    mask-size: 410% 400%;
+    opacity: 1;
+    filter: saturate(1) blur(0);
+  }
+}

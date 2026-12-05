@@ -52,7 +52,9 @@ vi.mock('@/lib/studio-media', async (importOriginal) => ({
     refetch: media.refetch,
   }),
 }))
-vi.mock('motion/react', () => ({ useReducedMotion: () => media.reduced }))
+vi.mock('@/hooks/use-media-query', () => ({
+  useMediaQuery: () => media.reduced,
+}))
 
 const asset = (id: number): ImageAsset => ({
   id,
@@ -98,6 +100,18 @@ const propsFor = (
   onEditAsset: vi.fn(),
   onCheckStatus: vi.fn(),
 })
+// jsdom does not start CSS animations. Own this image's finish event so a
+// test can deliver it after skip, revocation or a change of task.
+function simulateExposure(image: HTMLElement) {
+  let complete!: () => void
+  const finished = new Promise<void>((resolve) => {
+    complete = resolve
+  })
+  Object.defineProperty(image, 'getAnimations', {
+    value: () => [{ animationName: 'image-darkroom-color-print', finished }],
+  })
+  return complete
+}
 beforeEach(() => {
   media.urls = {}
   media.pending = false
@@ -189,10 +203,12 @@ describe('creation workbench results', () => {
     ).not.toBeInTheDocument()
   })
 
-  test('waits for decoding and does not replay reveal after URL refresh or revisiting an asset', async () => {
-    const props = propsFor()
+  test('develops a newly submitted result after decode and lets the keyboard reveal the original', async () => {
+    const props = { ...propsFor(), submittedGenerationId: 1 }
     const view = render(<ImageCreationResults {...props} />)
     const image = screen.getByRole('img', { name: props.generation.prompt })
+    simulateExposure(image)
+    const skip = { name: 'View original now' }
     let finish!: () => void
     Object.defineProperty(image, 'decode', {
       value: () =>
@@ -202,13 +218,14 @@ describe('creation workbench results', () => {
     })
     fireEvent.load(image)
     expect(image).not.toBeVisible()
-    expect(
-      screen.getByRole('button', { name: 'View image details' })
-    ).toBeDisabled()
+    expect(screen.queryByRole('button', skip)).not.toBeInTheDocument()
     await act(async () => finish())
+    const button = await screen.findByRole('button', skip)
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.queryByRole('button', skip)).not.toBeInTheDocument()
     expect(image).toBeVisible()
-    expect(image).toHaveClass('is-revealing')
-    fireEvent.animationEnd(image)
+
     const updated = {
       ...props.generation,
       assets: props.generation.assets.map((item) => ({
@@ -217,17 +234,99 @@ describe('creation workbench results', () => {
       })),
     }
     view.rerender(<ImageCreationResults {...props} generation={updated} />)
-    fireEvent.load(image)
-    await act(async () => finish())
-    expect(image).not.toHaveClass('is-revealing')
+    const refreshed = screen.getByRole('img', { name: props.generation.prompt })
+    await act(async () => {
+      fireEvent.load(refreshed)
+      if (refreshed === image) finish()
+    })
+    expect(refreshed).toBeVisible()
+    expect(screen.queryByRole('button', skip)).not.toBeInTheDocument()
     view.rerender(<ImageCreationResults {...props} selectedAssetId={2} />)
     view.rerender(<ImageCreationResults {...props} selectedAssetId={1} />)
-    const revisited = screen.getByRole('img', {
-      name: props.generation.prompt,
-    })
+    const revisited = screen.getByRole('img', { name: props.generation.prompt })
     fireEvent.load(revisited)
     await waitFor(() => expect(revisited).toBeVisible())
-    expect(revisited).not.toHaveClass('is-revealing')
+    expect(screen.queryByRole('button', skip)).not.toBeInTheDocument()
+  })
+
+  test('opens a historical result directly and never develops it after revisiting', async () => {
+    const props = propsFor()
+    const view = render(<ImageCreationResults {...props} />)
+    for (const id of [1, 2, 1]) {
+      view.rerender(<ImageCreationResults {...props} selectedAssetId={id} />)
+      const image = screen.getByRole('img', { name: props.generation.prompt })
+      fireEvent.load(image)
+      await waitFor(() => expect(image).toBeVisible())
+      expect(
+        screen.queryByRole('button', { name: 'View original now' })
+      ).not.toBeInTheDocument()
+    }
+  })
+
+  test('withdrawing media during development removes every exposure of the source and ignores its old completion', async () => {
+    const item = asset(1)
+    item.content_url = '/api/image-studio/assets/1/content'
+    const signed = 'https://media.test/exposure'
+    media.urls = { [item.content_url]: signed }
+    const props = {
+      ...propsFor(generation({ assets: [item] })),
+      submittedGenerationId: 1,
+    }
+    const view = render(<ImageCreationResults {...props} />)
+    const image = screen.getByRole('img', { name: props.generation.prompt })
+    const finish = simulateExposure(image)
+    fireEvent.load(image)
+    await screen.findByRole('button', { name: 'View original now' })
+    media.deniedPaths = { [item.content_url]: 403 }
+    view.rerender(<ImageCreationResults {...props} />)
+    await act(async () => finish())
+    expect(view.container.querySelector(`img[src="${signed}"]`)).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'View original now' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Preview unavailable')).toBeVisible()
+  })
+
+  test('switching on reduced motion finishes the current exposure and keeps its original visible', async () => {
+    const props = { ...propsFor(), submittedGenerationId: 1 }
+    render(<ImageCreationResults {...props} />)
+    const image = screen.getByRole('img', { name: props.generation.prompt })
+    const finish = simulateExposure(image)
+    fireEvent.load(image)
+    await screen.findByRole('button', { name: 'View original now' })
+    const control = screen.getByRole('switch', { name: 'Reduce motion' })
+    await userEvent.click(control)
+    expect(control).toBeChecked()
+    expect(
+      screen.queryByRole('button', { name: 'View original now' })
+    ).not.toBeInTheDocument()
+    await userEvent.click(control)
+    await act(async () => finish())
+    expect(image).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'View original now' })
+    ).not.toBeInTheDocument()
+  })
+
+  test('honors a preference change while the result is still decoding', async () => {
+    const props = { ...propsFor(), submittedGenerationId: 1 }
+    render(<ImageCreationResults {...props} />)
+    const image = screen.getByRole('img', { name: props.generation.prompt })
+    let decoded!: () => void
+    const pending = new Promise<void>((resolve) => {
+      decoded = resolve
+    })
+    Object.defineProperty(image, 'decode', { value: () => pending })
+    simulateExposure(image)
+    fireEvent.load(image)
+    const control = screen.getByRole('switch', { name: 'Reduce motion' })
+    await userEvent.click(control)
+    await act(async () => decoded())
+    await userEvent.click(control)
+    expect(screen.getByText('Image ready')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'View original now' })
+    ).toBeNull()
   })
 
   test('uses decoded image dimensions and resets actual-size viewing when selecting another image', async () => {
@@ -308,7 +407,9 @@ describe('creation workbench results', () => {
     })
     fireEvent.load(revisited)
     await waitFor(() => expect(revisited).toBeVisible())
-    expect(revisited).toHaveClass('is-revealing')
+    expect(
+      screen.queryByRole('button', { name: 'View original now' })
+    ).not.toBeInTheDocument()
   })
 
   test.each(['submitting', 'unknown', 'archive_failed'] as const)(
@@ -435,6 +536,62 @@ describe('creation workbench results', () => {
     ).toBeEnabled()
   })
 
+  test('keeps the selected batch image open as the previous result through submission and delivery', async () => {
+    const previous = generation()
+    const active = generation({
+      id: 2,
+      status: 'submitting',
+      assets: [],
+      succeeded_count: 0,
+      prompt: 'Next work',
+    })
+    const props = propsFor(previous)
+    const view = render(
+      <ImageCreationResults
+        {...props}
+        selectedAssetId={2}
+        activity={{ phase: 'submitting' }}
+      />
+    )
+    const previousButton = screen.getByRole('button', {
+      name: /Previous result/,
+    })
+    expect(within(previousButton).getByRole('img')).toHaveAttribute(
+      'src',
+      '/thumbnail-2.png'
+    )
+    await userEvent.click(previousButton)
+    const preview = screen.getByRole('dialog', { name: 'Image details' })
+    const previousImage = within(preview).getByRole('img', {
+      name: previous.prompt,
+    })
+    expect(previousImage).toHaveAttribute('src', '/content-2.png')
+
+    const received = {
+      ...props,
+      previousGeneration: previous,
+      previousAssetId: 2,
+      generation: active,
+      history: [active, previous],
+    }
+    view.rerender(<ImageCreationResults {...received} />)
+    expect(previousImage).toBeInTheDocument()
+    expect(previousImage).toHaveAttribute('src', '/content-2.png')
+    view.rerender(
+      <ImageCreationResults
+        {...received}
+        generation={{
+          ...active,
+          status: 'succeeded',
+          assets: [asset(3)],
+          succeeded_count: 1,
+        }}
+      />
+    )
+    expect(previousImage).toBeInTheDocument()
+    expect(previousImage).toHaveAttribute('src', '/content-2.png')
+  })
+
   test('distinguishes a retained previous image from the failed current task', async () => {
     const previous = generation()
     const current = generation({
@@ -457,10 +614,19 @@ describe('creation workbench results', () => {
     expect(
       screen.getByText('No available result from this creation')
     ).toBeVisible()
-    expect(screen.getByRole('img', { name: previous.prompt })).toHaveAttribute(
+    const previousButton = screen.getByRole('button', {
+      name: /Previous result/,
+    })
+    expect(within(previousButton).getByRole('img')).toHaveAttribute(
       'src',
-      '/content-1.png'
+      '/thumbnail-1.png'
     )
+    await userEvent.click(previousButton)
+    const preview = screen.getByRole('dialog', { name: 'Image details' })
+    expect(
+      within(preview).getByRole('img', { name: previous.prompt })
+    ).toHaveAttribute('src', '/content-1.png')
+    await userEvent.keyboard('{Escape}')
     expect(
       screen.queryByRole('button', { name: 'Use this image to edit' })
     ).not.toBeInTheDocument()
@@ -557,11 +723,13 @@ describe('creation workbench results', () => {
     const user = userEvent.setup()
     media.reduced = true
     const props = propsFor()
-    render(<ImageCreationResults {...props} />)
+    render(<ImageCreationResults {...props} submittedGenerationId={1} />)
     const image = screen.getByRole('img', { name: props.generation.prompt })
     fireEvent.load(image)
     await waitFor(() => expect(image).toBeVisible())
-    expect(image).not.toHaveClass('is-revealing')
+    expect(
+      screen.queryByRole('button', { name: 'View original now' })
+    ).not.toBeInTheDocument()
     await user.click(
       screen.getAllByRole('button', { name: 'View image details' })[0]
     )
