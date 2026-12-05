@@ -354,7 +354,7 @@ describe('creation workbench results', () => {
     expect(
       screen.getByText('The image service rate-limited this request.')
     ).toBeVisible()
-    expect(screen.getByText(/Scheduled result check/)).toBeVisible()
+    expect(screen.getByText(/Result check deadline/)).toBeVisible()
     expect(
       screen.queryByText('Your reserved quota has been refunded.')
     ).not.toBeInTheDocument()
@@ -373,7 +373,7 @@ describe('creation workbench results', () => {
     expect(
       screen.getByText('Your reserved quota has been refunded.')
     ).toBeVisible()
-    expect(screen.queryByText(/Scheduled result check/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Result check deadline/)).not.toBeInTheDocument()
   })
 
   test('shows an uncertain dispatch as checking and never offers a retry', async () => {
@@ -392,7 +392,7 @@ describe('creation workbench results', () => {
     ).not.toBeInTheDocument()
     expect(
       screen.getByText(
-        'This request returned an unclear result. The system is checking for saved output. Please do not submit it again.'
+        'We are checking whether any images were saved. Wait before generating again and check this task in your library.'
       )
     ).toBeVisible()
     expect(

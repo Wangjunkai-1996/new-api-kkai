@@ -111,6 +111,7 @@ func SubmitAsyncImageStudioGeneration(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Retry-After", "2")
 	c.Header("Location", fmt.Sprintf("/api/image-studio/generations/%d", generation.ID))
+	localizeImageGenerationError(c, view)
 	imageStudioSuccess(c, http.StatusAccepted, view)
 	logger.LogInfo(c, fmt.Sprintf("event=image_async_accepted generation_id=%d request_id=%q elapsed_ms=%d input_count=%d replay=%t", generation.ID, generation.RequestID, time.Since(started).Milliseconds(), len(request.AssetIDs), found))
 }

@@ -89,7 +89,13 @@ import {
   isImageQuoteStaleResponse,
   getImageProfileMaxReferenceImages,
 } from '../image-edit-domain'
-import { getImageGenerationErrorKey } from '../image-generation-error'
+import {
+  getImageErrorAction,
+  getImageErrorReason,
+  getImageGenerationErrorKey,
+  getImageSubmissionError,
+  getImageSupportHint,
+} from '../image-generation-error'
 import {
   getImageOutputCount,
   getImageOutputParameter,
@@ -108,7 +114,11 @@ import {
   useImageModels,
   useImageQuote,
 } from '../queries'
-import { imageComposerSchema } from '../schemas'
+import {
+  imageComposerSchema,
+  imageSubmitFailureSchema,
+  type ImageErrorDescription,
+} from '../schemas'
 import type {
   ImageAsyncQuoteRequest,
   ImageComposerValues,
@@ -122,6 +132,7 @@ import type {
 import { ImageOutputQuantityField } from './image-output-quantity-field'
 import { ImageParameterFields } from './image-parameter-fields'
 import { ImageReferenceField } from './image-reference-field'
+import { ImageRequestId } from './image-request-id'
 import { ImageResolutionField } from './image-resolution-field'
 import { ImageSubmissionRecovery } from './image-submission-recovery'
 import { ImageTokenSetupDialog } from './image-token-setup-dialog'
@@ -234,6 +245,13 @@ export function ImageComposer(props: {
   const asyncMutation = useCreateAsyncImageGeneration()
   const [submissionRevision, setSubmissionRevision] = useState(0)
   const [checkingSubmission, setCheckingSubmission] = useState(false)
+  const [lastFailure, setLastFailure] = useState<{
+    userId: number
+    description?: ImageErrorDescription
+    requestId?: string
+    referenceFingerprint: string
+    hasTask: boolean
+  }>()
   const editMutation = useCreateImageEdit()
   const composerSchema = useImageComposerSchema(modelsQuery.data)
   const form = useForm<ImageComposerValues>({
@@ -1039,6 +1057,7 @@ export function ImageComposer(props: {
 
   const submit = form.handleSubmit(async () => {
     if (!quoteRequest || !currentQuote) return
+    setLastFailure(undefined)
     if (
       mode === 'edit' &&
       ((usingSavedReferences
@@ -1241,12 +1260,28 @@ export function ImageComposer(props: {
       ) {
         toast.info(t('Check submitted task'))
       } else if (resolution.outcome === 'failure') {
-        toast.error(
-          t(
-            getImageGenerationErrorKey(generation) ??
-              'imageStudio.generationFailed'
+        const reason =
+          generation.status === 'failed'
+            ? getImageErrorReason(t, generation.image_error)
+            : undefined
+        if (reason) {
+          if (!mountedRef.current || activeUserRef.current !== userId) return
+          setLastFailure({
+            userId,
+            description: generation.image_error,
+            requestId: generation.request_id,
+            referenceFingerprint,
+            hasTask: true,
+          })
+          if (!workbench) toast.error(reason)
+        } else {
+          toast.error(
+            t(
+              getImageGenerationErrorKey(generation) ??
+                'imageStudio.generationFailed'
+            )
           )
-        )
+        }
       } else if (resolution.outcome === 'pending') {
         toast.info(t('imageStudio.submissionProcessing'))
       } else {
@@ -1337,15 +1372,87 @@ export function ImageComposer(props: {
         await quoteQuery.refetch()
         return
       }
-      let message = t('imageStudio.submitFailed')
-      if (mode === 'edit') message = t('imageStudio.editSubmitFailed')
-      if (error instanceof Error) message = error.message
-      toast.error(message)
+      if (!mountedRef.current || activeUserRef.current !== userId) return
+      const payload =
+        sentSubmission && isAxiosError(error) ? error.response?.data : undefined
+      const failure = imageSubmitFailureSchema.safeParse(payload)
+      if (failure.success) {
+        setLastFailure({
+          userId,
+          description: failure.data.image_error,
+          requestId: failure.data.request_id,
+          referenceFingerprint,
+          hasTask: false,
+        })
+        return
+      }
+      const localMessage =
+        payload?.success === false
+          ? getImageSubmissionError(t, payload.code)
+          : undefined
+      if (localMessage) {
+        toast.error(localMessage)
+        return
+      }
+      if (
+        sentSubmission &&
+        (!status || status >= 500 || status === 408 || status === 409)
+      ) {
+        toast.info(t('Check submitted task'))
+        return
+      }
+      toast.error(
+        mode === 'edit'
+          ? t('imageStudio.editSubmitFailed')
+          : t('imageStudio.submitFailed')
+      )
     } finally {
       setCheckingSubmission(false)
       setSubmissionRevision((value) => value + 1)
     }
   })
+
+  const failure = lastFailure?.userId === userId ? lastFailure : undefined
+  const description = failure?.description
+  const referenceFailure =
+    description?.reason === 'reference_format_unsupported' ||
+    description?.reason === 'reference_mime_mismatch'
+  const showReferenceFailure =
+    failure &&
+    referenceFailure &&
+    mode === 'edit' &&
+    failure.referenceFingerprint === referenceFingerprint
+  const failureNotice = failure &&
+    (!failure.hasTask || showReferenceFailure) && (
+      <Alert variant='destructive' role={failure.hasTask ? 'note' : 'status'}>
+        <AlertDescription
+          id='image-studio-submission-error'
+          className='space-y-1 break-words'
+        >
+          <span className='block'>
+            {getImageErrorReason(t, failure.description) ??
+              t(
+                'This creation did not finish. Contact support to check what happened.'
+              )}
+          </span>
+          <span className='block'>
+            {getImageErrorAction(t, failure.description)}
+          </span>
+          {!failure.hasTask && (
+            <>
+              <span className='block'>
+                {getImageSupportHint(t, failure.requestId)}
+              </span>
+              {failure.requestId && (
+                <span className='block'>
+                  {t('Request ID')} <ImageRequestId value={failure.requestId} />
+                </span>
+              )}
+            </>
+          )}
+        </AlertDescription>
+      </Alert>
+    )
 
   let gateMessage: string | null = null
   if (props.tokenGate.checkFailed) {
@@ -1447,6 +1554,7 @@ export function ImageComposer(props: {
             userId={userId}
             onRecovered={props.onSubmitted}
           />
+          {!showReferenceFailure && failureNotice}
           {gateMessage && (
             <Alert variant='destructive'>
               <AlertTitle>{t('imageStudio.token.unavailable')}</AlertTitle>
@@ -1774,8 +1882,19 @@ export function ImageComposer(props: {
                 controller={reference}
                 maxReferenceImages={maxReferenceImages}
                 disabled={submitPending || reference.processing}
+                submissionErrorId={
+                  showReferenceFailure
+                    ? 'image-studio-submission-error'
+                    : undefined
+                }
+                errorPosition={
+                  showReferenceFailure
+                    ? description.params?.reference_index
+                    : undefined
+                }
               />
             )}
+            {showReferenceFailure && failureNotice}
             {asyncEnabled &&
               mode === 'edit' &&
               !usingSavedReferences &&

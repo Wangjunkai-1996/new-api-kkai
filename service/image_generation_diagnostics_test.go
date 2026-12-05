@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestImageUpstreamErrorDiagnostic(t *testing.T) {
@@ -96,7 +97,8 @@ func TestImageUpstreamErrorDiagnostic(t *testing.T) {
 	})
 }
 
-func TestImageAsyncErrorLogDiagnostics(t *testing.T) {
+func imageErrorLogTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	db := newImageAccountingRecoveryTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Log{}))
 	require.NoError(t, db.Create(&model.User{Id: 7, Username: "image-diagnostic", Password: "password"}).Error)
@@ -105,14 +107,21 @@ func TestImageAsyncErrorLogDiagnostics(t *testing.T) {
 	previousErrorLog, previousCache := constant.ErrorLogEnabled, common.MemoryCacheEnabled
 	model.DB, model.LOG_DB, constant.ErrorLogEnabled, common.MemoryCacheEnabled = db, db, true, false
 	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB, constant.ErrorLogEnabled, common.MemoryCacheEnabled = previousDB, previousLogDB, previousErrorLog, previousCache
+		common.SetDatabaseTypes(previousMainType, previousLogType)
+	})
+	return db
+}
+
+func TestImageAsyncErrorLogDiagnostics(t *testing.T) {
+	db := imageErrorLogTestDB(t)
 	var output bytes.Buffer
 	common.LogWriterMu.Lock()
 	previousWriter, previousErrorWriter := gin.DefaultWriter, gin.DefaultErrorWriter
 	gin.DefaultWriter, gin.DefaultErrorWriter = &output, &output
 	common.LogWriterMu.Unlock()
 	t.Cleanup(func() {
-		model.DB, model.LOG_DB, constant.ErrorLogEnabled, common.MemoryCacheEnabled = previousDB, previousLogDB, previousErrorLog, previousCache
-		common.SetDatabaseTypes(previousMainType, previousLogType)
 		common.LogWriterMu.Lock()
 		gin.DefaultWriter, gin.DefaultErrorWriter = previousWriter, previousErrorWriter
 		common.LogWriterMu.Unlock()
@@ -185,4 +194,63 @@ func TestImageAsyncMalformedResponseOmitsBodyFromSystemLog(t *testing.T) {
 			assert.NotContains(t, output.String(), "secret")
 		})
 	}
+}
+
+func TestImageErrorDescriptionAttemptLogs(t *testing.T) {
+	db := imageErrorLogTestDB(t)
+	const origin = "http://image.test"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", nil)
+	c.Set("id", 7)
+	c.Set("token_id", 17)
+	c.Set(common.RequestIdKey, "image-attempts")
+	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIImage}
+	const providerMessage = "Reference image 2 has an unsupported format (image/gif). Use PNG, JPEG or WebP."
+	body, err := common.Marshal(map[string]any{"error": types.OpenAIError{
+		Type: "invalid_request_error", Code: "invalid_request", Message: providerMessage, Param: "image",
+	}})
+	require.NoError(t, err)
+	for _, host := range []string{origin, "http://other-provider.test"} {
+		response := &http.Response{
+			Request:    httptest.NewRequest(http.MethodPost, host+"/v1/images/edits", nil),
+			StatusCode: http.StatusBadRequest,
+			Body:       io.NopCloser(bytes.NewReader(body)),
+		}
+		apiErr := RelayErrorHandler(c.Request.Context(), response, false)
+		ProcessChannelErrorAfterPolicy(c, types.ChannelError{ChannelId: 3}, apiErr, info, false)
+	}
+	var rows []model.Log
+	require.NoError(t, db.Order("id").Find(&rows).Error)
+	require.Len(t, rows, 2)
+	var other struct {
+		Description types.ImageErrorDescription `json:"image_error"`
+		Parts       []common.Message            `json:"content_parts"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(rows[0].Other, &other))
+	require.Equal(t, types.ImageErrorReferenceFormatUnsupported, other.Description.Reason)
+	require.NotNil(t, other.Description.Params)
+	assert.Equal(t, 2, other.Description.Params.ReferenceIndex)
+	require.Len(t, other.Parts, 1)
+	assert.Equal(t, "This attempt could not read reference image 2 because its format is unsupported.", rows[0].Content)
+	assert.Equal(t, rows[0].Content, other.Parts[0].Error())
+	assert.NotContains(t, rows[1].Other, types.ImageErrorReferenceFormatUnsupported)
+	assert.NotContains(t, rows[1].Content, providerMessage)
+
+	for _, tokenID := range []int{17, 18} {
+		rows, err := model.GetLogByTokenId(tokenID)
+		require.NoError(t, err)
+		if tokenID == 18 {
+			assert.Empty(t, rows)
+			continue
+		}
+		require.Len(t, rows, 2)
+		for _, row := range rows {
+			assert.NotContains(t, row.Other, "admin_info")
+			assert.NotContains(t, row.Other, providerMessage)
+		}
+	}
+	selfRows, _, err := model.GetUserLogs(8, model.LogTypeError, 0, 0, "", "", 0, 20, "", "image-attempts", "")
+	require.NoError(t, err)
+	assert.Empty(t, selfRows)
 }

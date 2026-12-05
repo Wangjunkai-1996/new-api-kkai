@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { ImageErrorDescription } from './schemas'
+
 export type ImageStudioAccessMode = 'off' | 'admin' | 'all'
 export type ImageStudioComposerMode = 'generation' | 'edit'
 export type ImageParameterValue = string | number | boolean
@@ -144,6 +146,7 @@ export type ImageGeneration = {
   failure_stage?: string
   error_code?: string
   error_message?: string
+  image_error?: ImageErrorDescription
   started_at: number
   finished_at: number
   created_at: number

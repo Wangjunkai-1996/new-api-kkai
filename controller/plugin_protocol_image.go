@@ -109,7 +109,6 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 		}
 		// The fail reason comes from the upstream, so mask the channel address in it.
 		taskErr = service.TaskErrorWrapper(errors.New(reason), "image_generation_failed", http.StatusBadRequest, common.UpstreamAddresses(c)...)
-		taskErr.LocalError = true
 		respondTaskPluginImageError(c, taskErr)
 		return
 	}
@@ -230,33 +229,37 @@ func taskPluginImageResponseFormat(request pluginruntime.ProtocolRequestContext)
 	return ""
 }
 
-// respondTaskPluginImageError writes an OpenAI error envelope for the Images
-// API. DashScope failure bodies arrive as JSON {code, message}; their message
-// is surfaced so a client sees the vendor reason instead of raw JSON.
+// respondTaskPluginImageError projects a claimed plugin failure through the existing
+// task policy boundary. Plugin text alone cannot establish an image validator reason.
 func respondTaskPluginImageError(c *gin.Context, taskErr *dto.TaskError) {
-	status := http.StatusInternalServerError
-	if taskErr.StatusCode >= 400 && taskErr.StatusCode <= 599 {
-		status = taskErr.StatusCode
+	if service.IsRequestCancelled(c, nil) {
+		return
 	}
-	code := taskErr.Code
-	message := taskErr.Message
-	var upstream struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+	public, ordinary := kkaiPublicTaskErrorResult(c, taskErr)
+	status := public.StatusCode
+	if status < 400 || status > 599 {
+		status = http.StatusInternalServerError
 	}
-	if common.UnmarshalJsonStr(message, &upstream) == nil && strings.TrimSpace(upstream.Message) != "" {
-		message = upstream.Message
-		if strings.TrimSpace(upstream.Code) != "" {
-			code = upstream.Code
-		}
-	}
+	code, message := public.Code, public.Message
 	errorType := "new_api_error"
 	if status < http.StatusInternalServerError {
 		errorType = "invalid_request_error"
 	}
-	c.JSON(status, gin.H{"error": gin.H{
-		"message": common.MessageWithRequestId(message, c.GetString(common.RequestIdKey)),
-		"type":    errorType,
-		"code":    code,
-	}})
+	if ordinary && !taskErr.LocalError {
+		var upstream struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		if common.UnmarshalJsonStr(taskErr.Message, &upstream) == nil && strings.TrimSpace(upstream.Message) != "" && strings.TrimSpace(upstream.Code) != "" {
+			code = upstream.Code
+		}
+		apiErr := types.WithOpenAIError(types.OpenAIError{Type: errorType, Code: code, Message: message}, status, types.ErrOptionWithOriginalStatusCode(status))
+		projectedStatus, projected := kkaiPublicOpenAIError(c, apiErr)
+		c.JSON(projectedStatus, gin.H{"error": projected})
+		return
+	}
+	if id := c.GetString(common.RequestIdKey); id != "" {
+		message = common.MessageWithRequestId(message, id)
+	}
+	c.JSON(status, gin.H{"error": gin.H{"message": message, "type": errorType, "code": code}})
 }

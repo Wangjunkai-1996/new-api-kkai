@@ -37,8 +37,11 @@ func IsImageOutcomeGatewayRequest(req *http.Request) bool {
 // ImageStudioGatewayError removes provider metadata before building the public error.
 // Only a fenced Studio execution can consume a rejection as a financial outcome.
 func ImageStudioGatewayError(ctx context.Context, resp *http.Response, body []byte, oai types.OpenAIError) *types.NewAPIError {
+	sourceMetadata := oai.Metadata
 	oai.Metadata = nil
 	apiErr := types.WithOpenAIError(oai, resp.StatusCode, types.ErrOptionWithOriginalStatusCode(resp.StatusCode))
+	apiErr.ImageSourceMetadata = sourceMetadata
+	apiErr.ImageDescription = gatewayImageErrorDescription(resp, body)
 	if (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK) ||
 		!IsImageOutcomeGateway(resp) || !imageGatewayRejectedRateLimit(body) {
 		return apiErr

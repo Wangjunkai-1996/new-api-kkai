@@ -107,7 +107,8 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 	}
 	runCtx, cancel := context.WithDeadline(ctx, time.Unix(execution.ExecutionDeadlineAt, 0))
 	defer cancel()
-	err = executeAsyncImage(runCtx, ctx, generation, execution, &payload, fence)
+	response := &imageWorkerResponse{header: make(http.Header)}
+	err = executeAsyncImage(runCtx, ctx, generation, execution, &payload, fence, response)
 	if err == nil {
 		return nil
 	}
@@ -128,12 +129,12 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 		if failureCode == "" {
 			failureCode = "image_prepare_failed"
 		}
-		return service.CompleteImageExecution(ctx, model.DB, id, fence, failureCode)
+		return service.CompleteImageExecutionWithDescription(ctx, model.DB, id, fence, failureCode, response.imageError)
 	case model.ImageGenerationExecutionResultReady:
 		return service.CompleteImageExecution(ctx, model.DB, id, fence, "")
 	default:
 		if failureCode == service.ImageExecutionFailureProviderError {
-			return service.CompleteImageExecution(ctx, model.DB, id, fence, failureCode)
+			return service.CompleteImageExecutionWithDescription(ctx, model.DB, id, fence, failureCode, response.imageError)
 		}
 		if service.IsDefinitiveImageRateLimit(err) {
 			completeErr := service.CompleteImageExecution(ctx, model.DB, id, fence, service.ImageExecutionFailureRateLimitRejected)
@@ -141,7 +142,7 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 				return completeErr
 			}
 		}
-		if err := service.MarkImageExecutionUnknown(ctx, model.DB, id, fence, stored.UpstreamRequestID, failureCode); err != nil {
+		if err := service.MarkImageExecutionUnknownWithDescription(ctx, model.DB, id, fence, stored.UpstreamRequestID, failureCode, response.imageError); err != nil {
 			return err
 		}
 		logger.LogWarn(ctx, "event=image_async_unknown generation_id=%d request_id=%q channel_id=%d code=upstream_outcome_pending", generation.ID, generation.RequestID, stored.DispatchChannelID)
@@ -149,13 +150,16 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 	}
 }
 
-type imageWorkerResponse struct{ header http.Header }
+type imageWorkerResponse struct {
+	header     http.Header
+	imageError *relaytypes.ImageErrorDescription
+}
 
 func (w *imageWorkerResponse) Header() http.Header         { return w.header }
 func (w *imageWorkerResponse) Write(p []byte) (int, error) { return len(p), nil }
 func (w *imageWorkerResponse) WriteHeader(int)             {}
 
-func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAIImageGeneration, execution *model.KKAIImageExecution, payload *service.ImageExecutionPayload, fence model.ImageExecutionFence) error {
+func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAIImageGeneration, execution *model.KKAIImageExecution, payload *service.ImageExecutionPayload, fence model.ImageExecutionFence, response *imageWorkerResponse) error {
 	settings := image_studio_setting.Get()
 	// Match an incoming server request: adapters append this path to their base URL.
 	request, err := http.NewRequestWithContext(service.WithImageStudioResponseLimit(runCtx, settings.MaxResponseBytes), http.MethodPost, "/v1/images/generations", http.NoBody)
@@ -164,7 +168,7 @@ func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAI
 	}
 	request.RemoteAddr = net.JoinHostPort(payload.ClientIP, "0")
 	// Gin's constructor initializes its response wrapper; no HTTP listener is used.
-	c, _ := gin.CreateTestContext(&imageWorkerResponse{header: make(http.Header)})
+	c, _ := gin.CreateTestContext(response)
 	c.Request = request
 	c.Set("id", generation.UserID)
 	c.Set(common.RequestIdKey, generation.RequestID)
@@ -310,6 +314,7 @@ func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAI
 		if contentPolicyRejected {
 			return service.CompleteImageExecution(workerCtx, model.DB, generation.ID, fence, service.ImageExecutionFailureContentPolicy)
 		}
+		response.imageError = service.PublicImageErrorDescription(c, relayErr, false)
 		return relayErr
 	}
 	if capture.err != nil || closeErr != nil {

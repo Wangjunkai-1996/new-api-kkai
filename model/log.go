@@ -410,9 +410,9 @@ func RecordTopupLog(userId int, content any, callerIp string, paymentMethod stri
 	}
 }
 
-func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int,
+func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content any, tokenId int, useTimeSeconds int,
 	isStream bool, group string, other *LogOther) {
-	recordRelayLog(c, LogTypeError, "error", userId, channelId, modelName, tokenName, content, tokenId, useTimeSeconds, isStream, group, other)
+	recordRelayLog(c, LogTypeError, "error", userId, channelId, modelName, tokenName, other.setContent(content), tokenId, useTimeSeconds, isStream, group, other)
 }
 
 func RecordCancelledLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int,

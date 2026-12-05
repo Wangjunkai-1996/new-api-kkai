@@ -26,6 +26,9 @@ func ListImageStudioGenerations(c *gin.Context) {
 		respondImageStudioError(c, err)
 		return
 	}
+	for i := range page.Items {
+		localizeImageGenerationError(c, &page.Items[i])
+	}
 	common.ApiSuccess(c, page)
 }
 
@@ -40,6 +43,7 @@ func GetImageStudioGeneration(c *gin.Context) {
 		respondImageStudioError(c, err)
 		return
 	}
+	localizeImageGenerationError(c, view)
 	common.ApiSuccess(c, view)
 }
 

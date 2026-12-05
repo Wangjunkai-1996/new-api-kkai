@@ -1,0 +1,102 @@
+package service
+
+import (
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/gin-gonic/gin"
+)
+
+// The reason is the API translation key suffix. Attempt logs use a separate
+// sentence because a later channel can still complete the request.
+var imageErrorCatalog = map[string]struct {
+	attempt        string
+	indexedAttempt string
+}{
+	types.ImageErrorEditStyleUnsupported:  {attempt: "This attempt could not apply the style setting to the edit."},
+	types.ImageErrorResponseFormatB64Only: {attempt: "This attempt could not use the requested way of returning the image."},
+	types.ImageErrorReferenceFormatUnsupported: {
+		attempt:        "This attempt could not read a reference image because its format is unsupported.",
+		indexedAttempt: "This attempt could not read reference image {{index}} because its format is unsupported.",
+	},
+	types.ImageErrorReferenceMIMEMismatch: {
+		attempt:        "On this attempt, the format label of a reference image did not match the file.",
+		indexedAttempt: "On this attempt, the format label of reference image {{index}} did not match the file.",
+	},
+	types.ImageErrorUnknown: {attempt: "This image attempt did not finish. You can give the request ID to support."},
+}
+
+func imageAttemptMessage(d *types.ImageErrorDescription) *common.Message {
+	entry, ok := imageErrorCatalog[d.Reason]
+	if !ok {
+		entry = imageErrorCatalog[types.ImageErrorUnknown]
+	}
+	if entry.indexedAttempt != "" && d.Params != nil && d.Params.ReferenceIndex > 0 {
+		return common.NewMessage(entry.indexedAttempt, map[string]any{"index": d.Params.ReferenceIndex})
+	}
+	return common.NewMessage(entry.attempt)
+}
+
+func imageFormatLabel(format string) string {
+	if format == "jpeg" {
+		return "JPG"
+	}
+	return strings.ToUpper(format)
+}
+
+func ImageErrorMessage(c *gin.Context, d *types.ImageErrorDescription) string {
+	if !d.Valid() {
+		return ""
+	}
+	key := "image_error." + d.Reason
+	args := map[string]any{}
+	if p := d.Params; p != nil {
+		if p.ReferenceIndex != 0 {
+			key += "_indexed"
+			args["Index"] = p.ReferenceIndex
+		}
+		if d.Reason == types.ImageErrorReferenceFormatUnsupported && p.Detected != "" {
+			key += "_format"
+			args["Detected"] = imageFormatLabel(p.Detected)
+		}
+		if d.Reason == types.ImageErrorReferenceMIMEMismatch && p.Declared != "" && p.Detected != "" {
+			key += "_formats"
+			args["Declared"], args["Detected"] = imageFormatLabel(p.Declared), imageFormatLabel(p.Detected)
+		}
+	}
+	return i18n.T(c, key, args)
+}
+
+// ImageCoarseErrorMessage renders existing classification codes in the request language.
+func ImageCoarseErrorMessage(c *gin.Context, code string) string {
+	switch code {
+	case "upstream_content_policy", "image_service_unavailable", "image_rate_limited", "image_request_timeout",
+		"image_invalid_request", "image_reference_invalid", "image_result_unavailable", "insufficient_user_quota", "image_partial_result":
+	case "upstream_outcome_unknown":
+		return i18n.T(c, "image_error.unknown_outcome")
+	default:
+		code = types.ImageErrorUnknown
+	}
+	return i18n.T(c, "image_error."+code)
+}
+
+func imageAttemptCategoryMessage(code string) *common.Message {
+	switch code {
+	case "image_rate_limited":
+		return common.NewMessage("The image service is busy.")
+	case "image_request_timeout":
+		return common.NewMessage("The image request timed out.")
+	case "image_service_unavailable":
+		return common.NewMessage("The image service is temporarily unavailable.")
+	case "image_invalid_request":
+		return common.NewMessage("This attempt could not use the requested image settings.")
+	case "image_reference_invalid":
+		return common.NewMessage("This attempt could not read a reference image.")
+	case "image_result_unavailable":
+		return common.NewMessage("This attempt could not deliver the image.")
+	default:
+		return common.NewMessage(imageErrorCatalog[types.ImageErrorUnknown].attempt)
+	}
+}

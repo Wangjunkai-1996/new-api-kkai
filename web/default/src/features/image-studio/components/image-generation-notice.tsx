@@ -21,20 +21,31 @@ import { useTranslation } from 'react-i18next'
 import { toIntlLocale } from '@/i18n/languages'
 
 import { isImageGenerationCheckingOutcome } from '../image-domain'
-import { getImageGenerationErrorKey } from '../image-generation-error'
+import {
+  getImageErrorAction,
+  getImageErrorReason,
+  getImageGenerationErrorKey,
+  getImageSupportHint,
+} from '../image-generation-error'
 import type { ImageGeneration } from '../types'
 
 export function ImageGenerationNotice({
   generation,
+  showSupport,
 }: {
   generation: ImageGeneration
+  showSupport?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const checking = isImageGenerationCheckingOutcome(generation)
   const uncertain = checking || generation.status === 'unknown'
   const errorKey = getImageGenerationErrorKey(generation)
-  let cause: string | undefined
-  if (uncertain) {
+  const reason =
+    uncertain || generation.status === 'failed'
+      ? getImageErrorReason(t, generation.image_error)
+      : undefined
+  let cause = uncertain ? reason : undefined
+  if (uncertain && !cause) {
     switch (generation.error_code) {
       case 'image_rate_limited':
         cause = t('The image service rate-limited this request.')
@@ -54,30 +65,34 @@ export function ImageGenerationNotice({
   }
   let message = errorKey ? t(errorKey) : undefined
   if (checking) {
-    message = cause
-      ? t(
-          'We are checking for saved images. You can leave and check your library later.'
-        )
-      : t(
-          'This request returned an unclear result. The system is checking for saved output. Please do not submit it again.'
-        )
-  } else if (
-    generation.status === 'unknown' &&
-    (generation.billing_outcome === 'refunded' ||
-      generation.billing_outcome === 'no_charge')
-  ) {
     message = t(
-      'The result could not be confirmed. Contact support with the request ID if you need help.'
+      'We are checking whether any images were saved. Wait before generating again and check this task in your library.'
     )
+  } else if (reason && generation.status === 'failed') {
+    message = reason
   }
+  const action =
+    reason && !uncertain
+      ? getImageErrorAction(t, generation.image_error)
+      : undefined
   const terminal = generation.status !== 'submitting'
   return (
     <>
-      {cause && <span className='block'>{cause}</span>}
       {message && <span className='block'>{message}</span>}
+      {action && <span className='block'>{action}</span>}
+      {cause && <span className='block'>{cause}</span>}
+      {showSupport &&
+        !checking &&
+        (generation.status === 'unknown' ||
+          generation.status === 'failed' ||
+          generation.status === 'archive_failed') && (
+          <span className='block'>
+            {getImageSupportHint(t, generation.request_id)}
+          </span>
+        )}
       {checking && !!generation.recovery_deadline_at && (
         <span className='block'>
-          {t('Scheduled result check · {{time}}', {
+          {t('Result check deadline · {{time}}', {
             time: new Date(
               generation.recovery_deadline_at * 1000
             ).toLocaleString(toIntlLocale(i18n.language), {

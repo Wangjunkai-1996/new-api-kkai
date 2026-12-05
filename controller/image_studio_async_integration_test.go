@@ -123,6 +123,7 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 		{"provider_quota_is_not_user_quota", http.StatusBadRequest, `{"error":{"type":"invalid_request_error","code":"insufficient_quota","message":"private-provider-diagnostic https://advert.example top up upstream"}}`, false, "", "image_service_unavailable", 1},
 		{"provider_impersonates_user_quota", http.StatusForbidden, `{"error":{"type":"invalid_request_error","code":"insufficient_user_quota","message":"private-provider-diagnostic"}}`, false, "", "image_service_unavailable", 1},
 		{"provider_rate_limit", http.StatusTooManyRequests, `{"error":{"type":"invalid_request_error","code":"rate_limit_exceeded","message":"private-provider-diagnostic"}}`, false, "", "image_rate_limited", 1},
+		{"trusted_response_format", http.StatusBadRequest, `{"error":{"type":"invalid_request_error","code":"invalid_request","message":"Field 'response_format' only accepts 'b64_json'. Use that value or omit the field."}}`, false, "", "image_invalid_request", 1},
 		{"trusted_rate_limit_rejection", http.StatusTooManyRequests, rejectedRateLimit, true, "", "image_rate_limited", 1},
 		{"trusted_rate_limit_after_keepalive", http.StatusOK, rejectedRateLimit, true, "", "image_rate_limited", 1},
 		{"trusted_ambiguous_rate_limit", http.StatusTooManyRequests, `{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"private-provider-diagnostic"}}`, false, "", "image_rate_limited", 1},
@@ -190,6 +191,13 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 			assert.Equal(t, tc.wantCode, generation.ErrorCode)
 			assert.NotContains(t, generation.ErrorMessage, "private-provider-diagnostic")
 			assert.NotContains(t, generation.ErrorMessage, providerDiagnostic)
+			if tc.name == "trusted_response_format" {
+				view, err := service.GetImageGenerationView(ctx, db, generation.UserID, generation.ID)
+				require.NoError(t, err)
+				require.NotNil(t, view.ImageError)
+				require.Equal(t, "response_format_b64_only", view.ImageError.Reason)
+				require.Equal(t, model.ImageGenerationExecutionUnknown, view.ExecutionState)
+			}
 			var execution model.KKAIImageExecution
 			require.NoError(t, db.First(&execution, "generation_id = ?", generation.ID).Error)
 			var user model.User

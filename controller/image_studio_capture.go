@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
@@ -18,6 +19,7 @@ type imageRelayCaptureWriter struct {
 	size            int
 	err             error
 	written         bool
+	imageError      *types.ImageErrorDescription
 	imageRetryAfter string // Validated private gateway admission delay from the final relay attempt.
 }
 

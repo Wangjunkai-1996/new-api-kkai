@@ -14,5 +14,6 @@ func LookupImageStudioSubmission(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	localizeImageGenerationError(c, result.Generation)
 	common.ApiSuccess(c, result)
 }

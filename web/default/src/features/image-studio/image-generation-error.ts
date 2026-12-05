@@ -16,7 +16,125 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { TFunction } from 'i18next'
+
+import type { ImageErrorDescription } from './schemas'
 import type { ImageGeneration } from './types'
+
+function formatLabel(format: string): string {
+  if (format === 'jpeg') return 'JPG'
+  if (format === 'webp') return 'WebP'
+  return format.toUpperCase()
+}
+
+export function getImageErrorReason(
+  t: TFunction,
+  error?: ImageErrorDescription
+): string | undefined {
+  switch (error?.reason) {
+    case 'edit_style_unsupported':
+      return t(
+        'This model cannot use the style setting included with this edit.'
+      )
+    case 'response_format_b64_only':
+      return t(
+        'The studio could not receive the image in the requested format.'
+      )
+    case 'reference_format_unsupported': {
+      const index = error.params?.reference_index
+      if (error.params?.detected) {
+        const format = formatLabel(error.params.detected)
+        return index
+          ? t(
+              'Reference image {{index}} is in an unsupported format ({{format}}).',
+              { index, format }
+            )
+          : t('A reference image is in an unsupported format ({{format}}).', {
+              format,
+            })
+      }
+      return index
+        ? t('Reference image {{index}} has an unsupported format.', { index })
+        : t('A reference image has an unsupported format.')
+    }
+    case 'reference_mime_mismatch': {
+      const index = error.params?.reference_index
+      const declared = error.params?.declared
+      const detected = error.params?.detected
+      if (declared && detected) {
+        const formats = {
+          declared: formatLabel(declared),
+          detected: formatLabel(detected),
+        }
+        return index
+          ? t(
+              'Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.',
+              { index, ...formats }
+            )
+          : t(
+              'A reference image was labeled {{declared}}, but the file is {{detected}}.',
+              formats
+            )
+      }
+      return index
+        ? t(
+            'The format label of reference image {{index}} does not match the file.',
+            { index }
+          )
+        : t('The format label of a reference image does not match the file.')
+    }
+  }
+}
+
+export function getImageErrorAction(
+  t: TFunction,
+  error?: ImageErrorDescription
+): string | undefined {
+  switch (error?.reason) {
+    case 'edit_style_unsupported':
+    case 'response_format_b64_only':
+      return t(
+        'Send this message to support so we can check the studio settings.'
+      )
+    case 'reference_format_unsupported':
+    case 'reference_mime_mismatch':
+      return t(
+        'Open the image in an editor, export it as a single-frame JPG or PNG, and replace the original reference.'
+      )
+  }
+}
+
+export function getImageSupportHint(t: TFunction, requestId?: string): string {
+  return requestId
+    ? t('Give support the number shown under Request ID.')
+    : t(
+        'Tell support the approximate submission time and the model you selected.'
+      )
+}
+
+export function getImageSubmissionError(
+  t: TFunction,
+  code: unknown
+): string | undefined {
+  switch (code) {
+    case 'insufficient_user_quota':
+      return t('Your account quota is insufficient. Top up and try again.')
+    case 'image_prompt_too_long':
+      return t('imageStudio.validation.promptTooLong')
+    case 'invalid_image_size':
+      return t('imageStudio.validation.customSizeInvalid')
+    case 'image_asset_too_large':
+      return t('imageStudio.referenceTooLarge')
+    case 'invalid_image_asset':
+      return t('imageStudio.referenceProcessingFailed')
+    case 'image_token_limit_reached':
+      return t('imageStudio.token.limitReached')
+    case 'image_token_group_unavailable':
+      return t('imageStudio.token.groupUnavailable')
+    case 'image_token_models_unavailable':
+      return t('imageStudio.token.modelsUnavailable')
+  }
+}
 
 export function getImageGenerationErrorKey(
   generation: Pick<ImageGeneration, 'status' | 'error_code'>
@@ -26,6 +144,15 @@ export function getImageGenerationErrorKey(
   }
   if (generation.status === 'submitting' || generation.status === 'succeeded') {
     return null
+  }
+  if (generation.status === 'partial') {
+    return [
+      'image_result_unavailable',
+      'partial_archive',
+      'archive_failed',
+    ].includes(generation.error_code?.trim().toLowerCase() ?? '')
+      ? 'Some generated images could not be saved. Please contact support.'
+      : 'Only some requested images are available. You can view the completed images.'
   }
 
   switch (generation.error_code?.trim().toLowerCase()) {
@@ -48,9 +175,7 @@ export function getImageGenerationErrorKey(
     case 'image_result_unavailable':
     case 'partial_archive':
     case 'archive_failed':
-      return generation.status === 'partial'
-        ? 'Some generated images could not be saved. Please contact support.'
-        : 'The image results could not be delivered. Please contact support.'
+      return 'The image results could not be delivered. Please contact support.'
     case 'insufficient_user_quota':
       return 'Your account quota is insufficient. Top up and try again.'
     case 'image_partial_result':
@@ -59,9 +184,6 @@ export function getImageGenerationErrorKey(
       if (generation.status === 'archive_failed') {
         return 'The image results could not be delivered. Please contact support.'
       }
-      if (generation.status === 'partial') {
-        return 'Only some requested images are available. You can view the completed images.'
-      }
-      return 'Image generation could not be completed. Please try again later or contact support.'
+      return 'This creation did not finish. Contact support to check what happened.'
   }
 }

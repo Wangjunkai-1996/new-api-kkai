@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/QuantumNous/new-api/i18n"
 	"image/color"
 	"io"
 	"net/http"
@@ -1105,6 +1106,7 @@ func (store *imageIntegrationAssetStore) Delete(_ context.Context, keys []string
 }
 
 func setupImageStudioIntegrationState(t *testing.T) *gorm.DB {
+	require.NoError(t, i18n.Init())
 	t.Helper()
 	previousDB := model.DB
 	previousLogDB := model.LOG_DB

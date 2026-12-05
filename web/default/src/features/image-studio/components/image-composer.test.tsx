@@ -1191,6 +1191,95 @@ describe('image composer', () => {
     }
   )
 
+  test.each([
+    [
+      'response_format_b64_only',
+      'The studio could not receive the image in the requested format.',
+      'req-400',
+    ],
+    [
+      'edit_style_unsupported',
+      'This model cannot use the style setting included with this edit.',
+      undefined,
+    ],
+    [
+      'unrecognized',
+      'This creation did not finish. Contact support to check what happened.',
+      undefined,
+    ],
+  ] as const)(
+    'keeps the safe %s explanation when no task was returned',
+    async (reason, expected, requestId) => {
+      mocks.generationMutation.mutateAsync.mockRejectedValue({
+        isAxiosError: true,
+        message: 'private upstream text',
+        response: {
+          status: 400,
+          data: {
+            success: false,
+            code: 'image_generation_failed',
+            data: null,
+            request_id: requestId,
+            message: 'private upstream text',
+            image_error: { reason },
+          },
+        },
+      })
+      const onSubmitted = vi.fn()
+      render(<ImageComposer tokenGate={tokenGate} onSubmitted={onSubmitted} />)
+      const prompt = await screen.findByLabelText('Prompt')
+      fireEvent.change(prompt, { target: { value: 'Keep my idea' } })
+      const generate = screen.getByRole('button', { name: 'Generate 1 image' })
+      await waitFor(() => expect(generate).toBeEnabled())
+      await userEvent.click(generate)
+      expect(await screen.findByText(expected)).toBeVisible()
+      expect(prompt).toHaveValue('Keep my idea')
+      expect(onSubmitted).not.toHaveBeenCalled()
+      expect(
+        screen.queryByText(/private upstream text/i)
+      ).not.toBeInTheDocument()
+      if (requestId) {
+        expect(screen.getByText(requestId)).toBeVisible()
+        expect(
+          screen.getByRole('button', { name: 'Copy request ID' })
+        ).toBeVisible()
+      } else {
+        expect(
+          screen.getByText(
+            'Tell support the approximate submission time and the model you selected.'
+          )
+        ).toBeVisible()
+      }
+    }
+  )
+
+  test('keeps the existing local account error actionable without displaying server text', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    mocks.generationMutation.mutateAsync.mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: {
+          success: false,
+          code: 'insufficient_user_quota',
+          message: 'raw text',
+        },
+      },
+    })
+    render(<ImageComposer tokenGate={tokenGate} onSubmitted={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText('Prompt'), {
+      target: { value: 'Keep my idea' },
+    })
+    const generate = screen.getByRole('button', { name: 'Generate 1 image' })
+    await waitFor(() => expect(generate).toBeEnabled())
+    await userEvent.click(generate)
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith(
+        'Your account quota is insufficient. Top up and try again.'
+      )
+    )
+  })
+
   test.each(['found', 'not_found', 'pending'] as const)(
     'recovers a %s receipt on a bare submission 429',
     async (state) => {

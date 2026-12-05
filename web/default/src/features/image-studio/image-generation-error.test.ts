@@ -60,11 +60,11 @@ describe('image generation user messages', () => {
     ],
     [
       'image_generation_failed',
-      'Image generation could not be completed. Please try again later or contact support.',
+      'This creation did not finish. Contact support to check what happened.',
     ],
     [
       'unknown-provider-code',
-      'Image generation could not be completed. Please try again later or contact support.',
+      'This creation did not finish. Contact support to check what happened.',
     ],
   ])('maps %s to a controlled user message', (code, message) => {
     expect(

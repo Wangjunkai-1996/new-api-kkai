@@ -53,10 +53,11 @@ func TestImageStudioBatchKeepsExistingChannelFailover(t *testing.T) {
 		assert.Equal(t, float64(2), payload["n"])
 		firstCalls.Add(1)
 		writer.Header().Set("Content-Type", "application/json")
-		writer.WriteHeader(http.StatusBadGateway)
-		_, _ = writer.Write([]byte(`{"error":{"message":"first upstream failed","type":"upstream_error"}}`))
+		writer.WriteHeader(http.StatusBadRequest)
+		_, _ = writer.Write([]byte(`{"error":{"type":"invalid_request_error","code":"invalid_request","message":"Field 'response_format' only accepts 'b64_json'. Use that value or omit the field."}}`))
 	}))
 	t.Cleanup(firstUpstream.Close)
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", firstUpstream.URL)
 
 	var fallbackCalls atomic.Int32
 	fallbackUpstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -83,6 +84,8 @@ func TestImageStudioBatchKeepsExistingChannelFailover(t *testing.T) {
 	require.NoError(t, db.Model(&firstChannel).Updates(map[string]any{
 		"base_url": firstUpstream.URL,
 		"priority": highPriority,
+		// This channel maps the provider's 400 to a retryable 502.
+		"status_code_mapping": `{"400":502}`,
 	}).Error)
 	require.NoError(t, db.Model(&model.Ability{}).
 		Where("channel_id = ?", firstChannel.Id).
@@ -127,6 +130,12 @@ func TestImageStudioBatchKeepsExistingChannelFailover(t *testing.T) {
 	assert.Equal(t, model.ImageGenerationStatusSucceeded, generation.Status)
 	assert.Equal(t, 2, generation.SucceededCount)
 	assert.Len(t, store.objects, 2)
+	var failedAttempt model.Log
+	require.NoError(t, db.Where("request_id = ? AND type = ?", generation.RequestID, model.LogTypeError).First(&failedAttempt).Error)
+	assert.Contains(t, failedAttempt.Other, types.ImageErrorResponseFormatB64Only)
+	assert.Contains(t, failedAttempt.Content, "This attempt")
+	assert.NotContains(t, response.Body.String(), "image_error")
+	assert.Empty(t, generation.ErrorMessage)
 }
 
 func TestTrustedImageAdmissionRetryAfterReachesCaller(t *testing.T) {

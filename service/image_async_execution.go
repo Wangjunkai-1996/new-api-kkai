@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"gorm.io/gorm"
 )
 
@@ -61,6 +62,10 @@ func AdoptImageExecution(ctx context.Context, db *gorm.DB, generationID int64, f
 }
 
 func MarkImageExecutionUnknown(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, upstreamID, failureCode string) error {
+	return MarkImageExecutionUnknownWithDescription(ctx, db, generationID, fence, upstreamID, failureCode, nil)
+}
+
+func MarkImageExecutionUnknownWithDescription(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, upstreamID, failureCode string, description *types.ImageErrorDescription) error {
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		execution, err := model.RequireImageExecutionFenceTx(tx, generationID, fence)
 		if err != nil {
@@ -73,7 +78,8 @@ func MarkImageExecutionUnknown(ctx context.Context, db *gorm.DB, generationID in
 			upstreamID = upstreamID[:191]
 		}
 		now := time.Now().Unix()
-		if code := imageGenerationErrorCode(failureCode); code != "" {
+		code := imageGenerationErrorCode(failureCode)
+		if code != "" || description.Valid() {
 			var generation model.KKAIImageGeneration
 			if err := lockRowsForUpdate(tx).Where("id = ? AND status = ? AND deleted_at = 0", generationID, model.ImageGenerationStatusSubmitting).First(&generation).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -81,7 +87,14 @@ func MarkImageExecutionUnknown(ctx context.Context, db *gorm.DB, generationID in
 				}
 				return err
 			}
-			if err := tx.Model(&generation).Updates(map[string]any{"error_code": code, "error_message": "", "updated_at": now}).Error; err != nil {
+			updates := map[string]any{"updated_at": now}
+			if code != "" {
+				updates["error_code"] = code
+			}
+			if description.Valid() {
+				updates["error_message"] = StoredImageErrorMessage(description, "")
+			}
+			if err := tx.Model(&generation).Updates(updates).Error; err != nil {
 				return err
 			}
 		}
@@ -92,6 +105,10 @@ func MarkImageExecutionUnknown(ctx context.Context, db *gorm.DB, generationID in
 // CompleteImageExecution is shared by normal completion and crash recovery. A
 // durable accounting intent and exactly its ready output set are required to pay.
 func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, failureCode string) error {
+	return CompleteImageExecutionWithDescription(ctx, db, generationID, fence, failureCode, nil)
+}
+
+func CompleteImageExecutionWithDescription(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, failureCode string, description *types.ImageErrorDescription) error {
 	var completed model.KKAIImageGeneration
 	var mutation *model.ImageGenerationBillingMutation
 	var unresolvedEvidence bool
@@ -160,11 +177,16 @@ func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64
 			} else if execution.State == model.ImageGenerationExecutionDispatching || execution.State == model.ImageGenerationExecutionUnknown || execution.State == model.ImageGenerationExecutionResultReady {
 				status, stage, message = model.ImageGenerationStatusUnknown, "reconcile", "image provider outcome could not be recovered; reserved quota was refunded"
 			}
+			terminalDescription := description
 			if failureCode == "upstream_outcome_unknown" {
+				if terminalDescription == nil {
+					terminalDescription = readStoredImageError(generation.ErrorMessage)
+				}
 				if storedCode := imageGenerationErrorCode(generation.ErrorCode); storedCode != "" {
 					code = storedCode
 				}
 			}
+			message = StoredImageErrorMessage(terminalDescription, message)
 		}
 		if err := FinishImageGeneration(ctx, tx, generationID, status, count, quota, stage, code, message); err != nil {
 			return err

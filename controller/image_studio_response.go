@@ -20,6 +20,22 @@ const (
 	imageStudioAssetStoreContextKey    = "image_studio_asset_store"
 )
 
+func localizeImageGenerationError(c *gin.Context, view *service.ImageGenerationView) {
+	if view == nil {
+		return
+	}
+	switch {
+	case view.ExecutionState == model.ImageGenerationExecutionUnknown && view.Status == model.ImageGenerationStatusSubmitting:
+		view.ErrorMessage = i18n.T(c, "image_error.checking_outcome")
+	case view.Status == model.ImageGenerationStatusUnknown:
+		view.ErrorMessage = i18n.T(c, "image_error.unknown_outcome")
+	case view.ImageError.Valid():
+		view.ErrorMessage = service.ImageErrorMessage(c, view.ImageError)
+	case view.ErrorCode != "":
+		view.ErrorMessage = service.ImageCoarseErrorMessage(c, view.ErrorCode)
+	}
+}
+
 func imageStudioSuccess(c *gin.Context, status int, data any) {
 	c.JSON(status, gin.H{"success": true, "message": "", "data": data})
 }

@@ -110,7 +110,8 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 	upstreamURLs := common.UpstreamAddresses(c)
 	var message string
 	var imageDiagnostic *imageUpstreamErrorDiagnostic
-	if relayInfo != nil && relayInfo.DurableImageExecution {
+	imageAttempt := relayInfo != nil && (relayInfo.DurableImageExecution || relayInfo.RelayFormat == types.RelayFormatOpenAIImage)
+	if imageAttempt {
 		diagnostic := imageGenerationDiagnostic(err, channelError.UsingKey, upstreamURLs, policyDetected)
 		imageDiagnostic = &diagnostic
 		message = fmt.Sprintf("status_code=%d, image provider request failed", err.StatusCode)
@@ -147,11 +148,15 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 		} else {
 			other.SetPublic("error_type", err.GetErrorType())
 			code := string(err.GetErrorCode())
-			if imageDiagnostic != nil {
+			if relayInfo != nil && relayInfo.DurableImageExecution {
 				code = ClassifyImageGenerationError(err)
 				if code == "" {
 					code = "image_generation_failed"
 				}
+			} else if imageAttempt && imageDiagnosticTag(code, channelError.UsingKey) == "" {
+				code = "image_generation_failed"
+			}
+			if imageDiagnostic != nil {
 				other.SetAdmin("image_upstream_error", imageDiagnostic)
 			}
 			other.SetPublic("error_code", code)
@@ -183,7 +188,17 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 		if requestCancelled {
 			model.RecordCancelledLog(c, userId, channelError.ChannelId, modelName, tokenName, "request cancelled", tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 		} else {
-			model.RecordErrorLog(c, userId, channelError.ChannelId, modelName, tokenName, message, tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
+			var content any = message
+			if imageAttempt {
+				description, coarse := PublicImageError(c, err, policyDetected)
+				if description != nil {
+					other.SetPublic("image_error", description)
+					content = imageAttemptMessage(description)
+				} else if coarse != "" {
+					content = imageAttemptCategoryMessage(coarse)
+				}
+			}
+			model.RecordErrorLog(c, userId, channelError.ChannelId, modelName, tokenName, content, tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 		}
 	}
 }

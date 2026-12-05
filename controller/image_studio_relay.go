@@ -85,7 +85,12 @@ func PrepareImageStudioRequest(c *gin.Context) {
 		}
 	}
 	if err != nil {
-		respondImageStudioError(c, err)
+		if mode == service.ImageStudioModeEdit && errors.Is(err, service.ErrImageArchiveMIMERejected) {
+			status, code := imageStudioErrorStatus(err)
+			c.JSON(status, gin.H{"success": false, "code": code, "message": service.ImageCoarseErrorMessage(c, "image_reference_invalid"), "request_id": c.GetString(common.RequestIdKey)})
+		} else {
+			respondImageStudioError(c, err)
+		}
 		c.Abort()
 		return
 	}
@@ -301,7 +306,7 @@ func SubmitImageStudioGeneration(c *gin.Context) {
 	if capture.Status() < http.StatusOK || capture.Status() >= http.StatusMultipleChoices {
 		if err := finishImageStudioGenerationFailure(
 			finalizeContext, generation.ID, model.ImageGenerationStatusFailed,
-			0, "relay", "relay_failed", "image provider request failed",
+			0, "relay", "relay_failed", service.StoredImageErrorMessage(capture.imageError, "image provider request failed"),
 		); err != nil {
 			respondImageStudioError(c, err)
 			return
@@ -322,7 +327,7 @@ func SubmitImageStudioGeneration(c *gin.Context) {
 			respondImageStudioError(c, err)
 			return
 		}
-		respondImageStudioRelayFailure(c, http.StatusBadGateway, nil)
+		respondImageStudioRelayFailure(c, http.StatusBadGateway, nil, nil)
 		return
 	}
 	if !billingPrepared {
@@ -333,7 +338,7 @@ func SubmitImageStudioGeneration(c *gin.Context) {
 			respondImageStudioError(c, err)
 			return
 		}
-		respondImageStudioRelayFailure(c, http.StatusBadGateway, nil)
+		respondImageStudioRelayFailure(c, http.StatusBadGateway, nil, nil)
 		return
 	}
 	results, err := service.ParseImageRelayResponseFile(capture.Path(), settings.MaxResponseBytes, normalized.RequestedCount)
@@ -821,6 +826,7 @@ func respondImageStudioIdempotentReplay(c *gin.Context, resourceID string) {
 		status = http.StatusAccepted
 		c.Header("Retry-After", "2")
 	}
+	localizeImageGenerationError(c, view)
 	imageStudioSuccess(c, status, view)
 }
 
@@ -852,6 +858,7 @@ func respondImageStudioCreatedGeneration(c *gin.Context, ctx context.Context, ge
 		respondImageStudioError(c, err)
 		return
 	}
+	localizeImageGenerationError(c, view)
 	imageStudioSuccess(c, http.StatusCreated, view)
 }
 
@@ -861,22 +868,31 @@ func respondImageStudioGenerationFailure(c *gin.Context, ctx context.Context, ge
 		respondImageStudioError(c, err)
 		return
 	}
-	respondImageStudioRelayFailure(c, http.StatusBadGateway, view)
+	respondImageStudioRelayFailure(c, http.StatusBadGateway, view, view.ImageError)
 }
 
-func (capture *imageRelayCaptureWriter) respondRelayFailure(c *gin.Context, generation any) {
+func (capture *imageRelayCaptureWriter) respondRelayFailure(c *gin.Context, generation *service.ImageGenerationView) {
 	if capture.Status() == http.StatusTooManyRequests && capture.imageRetryAfter != "" && !c.Writer.Written() {
 		c.Header("Retry-After", capture.imageRetryAfter)
 	}
-	respondImageStudioRelayFailure(c, capture.Status(), generation)
+	respondImageStudioRelayFailure(c, capture.Status(), generation, capture.imageError)
 }
 
-func respondImageStudioRelayFailure(c *gin.Context, status int, generation any) {
+func respondImageStudioRelayFailure(c *gin.Context, status int, generation *service.ImageGenerationView, description *relaytypes.ImageErrorDescription) {
 	if status < http.StatusBadRequest || status > 599 {
 		status = http.StatusBadGateway
 	}
-	c.JSON(status, gin.H{
-		"success": false, "message": "image generation request failed", "code": "image_generation_failed",
-		"data": generation,
-	})
+	response := gin.H{"success": false, "message": "image generation request failed", "code": "image_generation_failed", "data": generation}
+	if description.Valid() {
+		response["message"] = service.ImageErrorMessage(c, description)
+		response["image_error"] = description
+	}
+	if requestID := c.GetString(common.RequestIdKey); requestID != "" {
+		response["request_id"] = requestID
+	}
+	localizeImageGenerationError(c, generation)
+	if generation != nil && generation.ErrorMessage != "" {
+		response["message"] = generation.ErrorMessage
+	}
+	c.JSON(status, response)
 }

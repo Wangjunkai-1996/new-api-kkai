@@ -148,6 +148,62 @@ export const imageSampleSchema = z.object({
   updated_at: z.number().int(),
 })
 
+const supportedFormats = z.enum(['png', 'jpeg', 'webp'])
+const unsupportedFormats = z.enum(['gif', 'bmp', 'tiff', 'avif', 'heif', 'ico'])
+const referencePosition = z
+  .number()
+  .int()
+  .min(1)
+  .max(IMAGE_STUDIO_MAX_REFERENCE_IMAGES)
+const referenceParams = z.strictObject({
+  reference_index: referencePosition.optional(),
+})
+export const imageErrorSchema = z.discriminatedUnion('reason', [
+  z.strictObject({
+    reason: z.enum([
+      'edit_style_unsupported',
+      'response_format_b64_only',
+      'unknown',
+    ]),
+    params: z.strictObject({}).optional(),
+  }),
+  z.strictObject({
+    reason: z.literal('reference_format_unsupported'),
+    params: referenceParams
+      .extend({ detected: unsupportedFormats.optional() })
+      .optional(),
+  }),
+  z.strictObject({
+    reason: z.literal('reference_mime_mismatch'),
+    params: referenceParams
+      .extend({
+        declared: z.union([supportedFormats, unsupportedFormats]).optional(),
+        detected: supportedFormats.optional(),
+      })
+      .refine(
+        (params) => !params.declared || params.declared !== params.detected
+      )
+      .optional(),
+  }),
+])
+
+export type ImageErrorDescription = z.infer<typeof imageErrorSchema>
+
+// A bad optional description must never hide an otherwise readable task.
+const optionalImageError = imageErrorSchema.optional().catch(undefined)
+
+export const imageSubmitFailureSchema = z.object({
+  success: z.literal(false),
+  code: z.literal('image_generation_failed'),
+  data: z.null().optional(),
+  image_error: optionalImageError,
+  request_id: z
+    .string()
+    .regex(/^[A-Za-z0-9._:-]{1,128}$/)
+    .optional()
+    .catch(undefined),
+})
+
 export const imageGenerationSchema = z.object({
   id: z.number().int().positive(),
   model_profile_id: z.number().int().positive(),
@@ -174,6 +230,7 @@ export const imageGenerationSchema = z.object({
   failure_stage: z.string().optional(),
   error_code: z.string().optional(),
   error_message: z.string().optional(),
+  image_error: optionalImageError,
   started_at: z.number().int(),
   finished_at: z.number().int(),
   created_at: z.number().int(),

@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -24,6 +25,7 @@ import (
 )
 
 func TestPluginProtocolImagePoll(t *testing.T) {
+	require.NoError(t, i18n.Init())
 	plugin, exists := pluginruntime.DefaultRegistry.Get("alibaba")
 	require.True(t, exists)
 	pinned := pluginruntime.PinnedEndpoint{Protocol: "openai_image", Plugin: plugin}
@@ -103,7 +105,8 @@ func TestPluginProtocolImagePoll(t *testing.T) {
 				assert.Equal(t, imageURL, gjson.Get(recorder.Body.String(), "data.0.url").String())
 			case http.StatusBadRequest:
 				assert.Contains(t, saved.FailReason, "render rejected")
-				assert.Contains(t, gjson.Get(recorder.Body.String(), "error.message").String(), "render rejected")
+				assert.NotContains(t, gjson.Get(recorder.Body.String(), "error.message").String(), "render rejected")
+				assert.NotEmpty(t, gjson.Get(recorder.Body.String(), "error.message").String())
 			case http.StatusGatewayTimeout:
 				assert.Equal(t, "task_timeout", gjson.Get(recorder.Body.String(), "error.code").String())
 			}

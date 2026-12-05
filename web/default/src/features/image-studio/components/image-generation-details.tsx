@@ -48,6 +48,7 @@ import { isImageGenerationCheckingOutcome } from '../image-domain'
 import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageGeneration } from '../types'
 import { ImageGenerationNotice } from './image-generation-notice'
+import { ImageRequestId } from './image-request-id'
 
 export function ImageGenerationDetails(props: {
   generation: ImageGeneration | null
@@ -198,7 +199,10 @@ export function ImageGenerationDetails(props: {
                         : t('Failure reason')}
                     </AlertTitle>
                     <AlertDescription className='text-xs break-words'>
-                      <ImageGenerationNotice generation={generation} />
+                      <ImageGenerationNotice
+                        generation={generation}
+                        showSupport
+                      />
                     </AlertDescription>
                   </Alert>
                 )}
@@ -222,7 +226,7 @@ export function ImageGenerationDetails(props: {
                         {t('Request ID')}
                       </dt>
                       <dd className='text-right break-all'>
-                        {generation.request_id}
+                        <ImageRequestId value={generation.request_id} />
                       </dd>
                     </div>
                   )}

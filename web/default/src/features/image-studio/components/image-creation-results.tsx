@@ -54,6 +54,7 @@ import { isImageGenerationCheckingOutcome } from '../image-domain'
 import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageAsset, ImageGeneration } from '../types'
 import { ImageGenerationNotice } from './image-generation-notice'
+import { ImageRequestId } from './image-request-id'
 
 export type ImageCreationResultsProps = {
   generation?: ImageGeneration
@@ -537,7 +538,7 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
             <strong>{stateTitle}</strong>
             {generation && (checkingOutcome || hasFailure) ? (
               <span>
-                <ImageGenerationNotice generation={generation} />
+                <ImageGenerationNotice generation={generation} showSupport />
               </span>
             ) : (
               stateDescription && <span>{stateDescription}</span>
@@ -761,7 +762,9 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
             {generation.request_id && (
               <div>
                 <dt>{t('Request ID')}</dt>
-                <dd>{generation.request_id}</dd>
+                <dd>
+                  <ImageRequestId value={generation.request_id} />
+                </dd>
               </div>
             )}
             {Object.entries(generation.parameters).map(([key, value]) => (

@@ -1,5 +1,32 @@
 package i18n
 
+const (
+	MsgImageErrorEditStyleUnsupported                    = "image_error.edit_style_unsupported"
+	MsgImageErrorResponseFormatB64Only                   = "image_error.response_format_b64_only"
+	MsgImageErrorUnknown                                 = "image_error.unknown"
+	MsgImageErrorCheckingOutcome                         = "image_error.checking_outcome"
+	MsgImageErrorUnknownOutcome                          = "image_error.unknown_outcome"
+	MsgImageErrorUpstreamContentPolicy                   = "image_error.upstream_content_policy"
+	MsgImageErrorImageServiceUnavailable                 = "image_error.image_service_unavailable"
+	MsgImageErrorImageRateLimited                        = "image_error.image_rate_limited"
+	MsgImageErrorImageRequestTimeout                     = "image_error.image_request_timeout"
+	MsgImageErrorImageInvalidRequest                     = "image_error.image_invalid_request"
+	MsgImageErrorImageReferenceInvalid                   = "image_error.image_reference_invalid"
+	MsgImageErrorImageResultUnavailable                  = "image_error.image_result_unavailable"
+	MsgImageErrorInsufficientUserQuota                   = "image_error.insufficient_user_quota"
+	MsgImageErrorImagePartialResult                      = "image_error.image_partial_result"
+	MsgImageErrorReferenceFormatUnsupported              = "image_error.reference_format_unsupported"
+	MsgImageErrorReferenceFormatUnsupportedFormat        = "image_error.reference_format_unsupported_format"
+	MsgImageErrorReferenceMimeMismatch                   = "image_error.reference_mime_mismatch"
+	MsgImageErrorReferenceMimeMismatchFormats            = "image_error.reference_mime_mismatch_formats"
+	MsgImageErrorReferenceFormatUnsupportedIndexed       = "image_error.reference_format_unsupported_indexed"
+	MsgImageErrorReferenceFormatUnsupportedIndexedFormat = "image_error.reference_format_unsupported_indexed_format"
+	MsgImageErrorReferenceMimeMismatchIndexed            = "image_error.reference_mime_mismatch_indexed"
+	MsgImageErrorReferenceMimeMismatchIndexedFormats     = "image_error.reference_mime_mismatch_indexed_formats"
+)
+
+const MsgImageErrorRateLimitRejected = "image_error.rate_limit_rejected"
+
 const MsgImageStudioPromptTooLong = "image_studio.prompt_too_long"
 
 // Message keys for i18n translations

@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 
 	"gorm.io/gorm"
 )
@@ -49,28 +50,29 @@ type ImageAssetView struct {
 }
 
 type ImageGenerationView struct {
-	RecoveryDeadlineAt   int64            `json:"recovery_deadline_at,omitempty"`
-	BillingOutcome       string           `json:"billing_outcome,omitempty"`
-	ID                   int64            `json:"id"`
-	ModelProfileID       int64            `json:"model_profile_id"`
-	SampleID             *int64           `json:"sample_id,omitempty"`
-	SpecificationVersion int              `json:"specification_version"`
-	Model                string           `json:"model"`
-	Prompt               string           `json:"prompt"`
-	Parameters           map[string]any   `json:"parameters"`
-	RequestID            string           `json:"request_id"`
-	Status               string           `json:"status"`
-	ExecutionState       string           `json:"execution_state,omitempty"`
-	RequestedCount       int              `json:"requested_count"`
-	SucceededCount       int              `json:"succeeded_count"`
-	FinalQuota           int              `json:"final_quota"`
-	FailureStage         string           `json:"failure_stage,omitempty"`
-	ErrorCode            string           `json:"error_code,omitempty"`
-	ErrorMessage         string           `json:"error_message,omitempty"`
-	StartedAt            int64            `json:"started_at"`
-	FinishedAt           int64            `json:"finished_at"`
-	CreatedAt            int64            `json:"created_at"`
-	Assets               []ImageAssetView `json:"assets"`
+	ImageError           *types.ImageErrorDescription `json:"image_error,omitempty"`
+	RecoveryDeadlineAt   int64                        `json:"recovery_deadline_at,omitempty"`
+	BillingOutcome       string                       `json:"billing_outcome,omitempty"`
+	ID                   int64                        `json:"id"`
+	ModelProfileID       int64                        `json:"model_profile_id"`
+	SampleID             *int64                       `json:"sample_id,omitempty"`
+	SpecificationVersion int                          `json:"specification_version"`
+	Model                string                       `json:"model"`
+	Prompt               string                       `json:"prompt"`
+	Parameters           map[string]any               `json:"parameters"`
+	RequestID            string                       `json:"request_id"`
+	Status               string                       `json:"status"`
+	ExecutionState       string                       `json:"execution_state,omitempty"`
+	RequestedCount       int                          `json:"requested_count"`
+	SucceededCount       int                          `json:"succeeded_count"`
+	FinalQuota           int                          `json:"final_quota"`
+	FailureStage         string                       `json:"failure_stage,omitempty"`
+	ErrorCode            string                       `json:"error_code,omitempty"`
+	ErrorMessage         string                       `json:"error_message,omitempty"`
+	StartedAt            int64                        `json:"started_at"`
+	FinishedAt           int64                        `json:"finished_at"`
+	CreatedAt            int64                        `json:"created_at"`
+	Assets               []ImageAssetView             `json:"assets"`
 }
 
 func CreateImageGeneration(
@@ -492,8 +494,13 @@ func buildImageGenerationView(
 	if checking && imageGenerationErrorCode(generation.ErrorCode) == "image_rate_limited" {
 		errorCode, errorMessage = "image_rate_limited", "The image service reported a rate limit. We are checking for saved output."
 	}
+	var imageError *types.ImageErrorDescription
+	if checking || status == model.ImageGenerationStatusFailed || status == model.ImageGenerationStatusUnknown {
+		imageError = readStoredImageError(generation.ErrorMessage)
+	}
 	return ImageGenerationView{
-		ID: generation.ID, ModelProfileID: generation.ModelProfileID, SampleID: generation.SampleID,
+		ImageError: imageError,
+		ID:         generation.ID, ModelProfileID: generation.ModelProfileID, SampleID: generation.SampleID,
 		SpecificationVersion: generation.SpecificationVersion, Model: generation.Model,
 		Prompt: generation.Prompt, Parameters: parameters, RequestID: generation.RequestID,
 		Status: status, ExecutionState: executionState, RecoveryDeadlineAt: recoveryDeadline, BillingOutcome: billingOutcome, RequestedCount: generation.RequestedCount,

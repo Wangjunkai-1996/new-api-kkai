@@ -53,6 +53,8 @@ export function ImageReferenceField(props: {
   controller: ImageReferencesController
   maxReferenceImages: number
   disabled: boolean
+  submissionErrorId?: string
+  errorPosition?: number
 }) {
   const { t } = useTranslation()
   const reduceMotion = useReducedMotion()
@@ -145,6 +147,11 @@ export function ImageReferenceField(props: {
                   variant='ghost'
                   disabled={props.disabled}
                   onClick={() => props.controller.remove(row.index)}
+                  aria-describedby={
+                    props.errorPosition === row.index + 1
+                      ? props.submissionErrorId
+                      : undefined
+                  }
                   aria-label={t('imageStudio.removeReferenceImage', {
                     position: row.index + 1,
                   })}
@@ -188,7 +195,11 @@ export function ImageReferenceField(props: {
           accept='image/jpeg,image/png,image/webp'
           multiple
           disabled={inputDisabled}
-          aria-describedby={props.controller.error ? errorId : undefined}
+          aria-describedby={
+            [props.controller.error && errorId, props.submissionErrorId]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           onChange={(event) => {
             const files = [...(event.target.files ?? [])]
             event.target.value = ''

@@ -16,11 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import { describe, expect, test, vi } from 'vitest'
 
+import ja from '@/i18n/locales/ja.json'
+import zh from '@/i18n/locales/zh.json'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import type {
@@ -164,6 +166,111 @@ describe('image generation gallery actions', () => {
 })
 
 describe('image generation batch details', () => {
+  test('names only the verified reference position and format and explains how to replace it', () => {
+    render(
+      <ImageGenerationDetails
+        generation={{
+          ...generation('failed'),
+          image_error: {
+            reason: 'reference_format_unsupported',
+            params: { reference_index: 2, detected: 'gif' },
+          },
+        }}
+        refreshing={false}
+        onClose={vi.fn()}
+        onRegenerate={vi.fn()}
+        onDelete={vi.fn()}
+        onRefresh={vi.fn()}
+      />
+    )
+    expect(
+      screen.getByText('Reference image 2 is in an unsupported format (GIF).')
+    ).toBeVisible()
+    expect(
+      screen.getByText(/export it as a single-frame JPG or PNG/)
+    ).toBeVisible()
+  })
+
+  test('translates saved reference facts when the reader changes language and copies the original request ID', async () => {
+    const user = userEvent.setup()
+    const item = {
+      ...generation('failed'),
+      image_error: {
+        reason: 'reference_mime_mismatch' as const,
+        params: {
+          reference_index: 2,
+          declared: 'png' as const,
+          detected: 'jpeg' as const,
+        },
+      },
+    }
+    const props = {
+      generation: item,
+      refreshing: false,
+      onClose: vi.fn(),
+      onRegenerate: vi.fn(),
+      onDelete: vi.fn(),
+      onRefresh: vi.fn(),
+    }
+    i18next.addResourceBundle('zh', 'translation', zh.translation)
+    i18next.addResourceBundle('ja', 'translation', ja.translation)
+    try {
+      await i18next.changeLanguage('zh')
+      render(<ImageGenerationDetails {...props} />)
+      expect(
+        screen.getByText('第 2 张参考图上传时被标成 PNG，实际内容是 JPG。')
+      ).toBeVisible()
+      await act(() => i18next.changeLanguage('en'))
+      expect(
+        screen.getByText(
+          'Reference image 2 was labeled PNG, but the file is JPG.'
+        )
+      ).toBeVisible()
+      await act(() => i18next.changeLanguage('ja'))
+      expect(
+        screen.getByText(
+          '2 枚目の参照画像には PNG と表示されていますが、実際の形式は JPG です。'
+        )
+      ).toBeVisible()
+      await user.click(
+        screen.getByRole('button', { name: 'リクエスト ID をコピー' })
+      )
+      expect(await navigator.clipboard.readText()).toBe(item.request_id)
+    } finally {
+      await act(() => i18next.changeLanguage('en'))
+    }
+  })
+
+  test('shows a reference cause with no position under a checking task without asking for replacements', () => {
+    render(
+      <ImageGenerationDetails
+        generation={{
+          ...generation('submitting'),
+          assets: [],
+          execution_state: 'unknown',
+          image_error: { reason: 'reference_format_unsupported' },
+        }}
+        refreshing={false}
+        onClose={vi.fn()}
+        onRegenerate={vi.fn()}
+        onDelete={vi.fn()}
+        onRefresh={vi.fn()}
+      />
+    )
+    const state = screen.getByText(
+      /We are checking whether any images were saved/
+    )
+    const cause = screen.getByText(
+      'A reference image has an unsupported format.'
+    )
+    expect(
+      state.compareDocumentPosition(cause) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.queryByText(/export it as|replace the original/i)
+    ).not.toBeInTheDocument()
+  })
+
   test('shows the safe failure reason and support request ID without raw upstream text', () => {
     render(
       <ImageGenerationDetails

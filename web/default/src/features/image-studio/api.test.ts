@@ -25,6 +25,8 @@ import { api } from '@/lib/api'
 import {
   buildImageEditFormData,
   createAsyncImageGeneration,
+  createImageGeneration,
+  getImageGenerations,
   getImageGenerationInput,
   lookupImageSubmission,
   quoteAsyncImageGeneration,
@@ -138,6 +140,86 @@ describe('generation input recovery', () => {
 })
 
 describe('durable image submissions', () => {
+  test('reads a failed submission and preserves history when optional descriptions are old or malformed', async () => {
+    const task = {
+      id: 21,
+      model_profile_id: 1,
+      specification_version: 1,
+      model: 'image',
+      prompt: 'edit',
+      parameters: {},
+      request_id: 'req-21',
+      status: 'failed',
+      requested_count: 1,
+      succeeded_count: 0,
+      final_quota: 7,
+      started_at: 1,
+      finished_at: 2,
+      created_at: 1,
+      assets: [],
+      error_code: 'image_reference_invalid',
+      error_message: 'Private upstream text',
+    }
+    const description = {
+      reason: 'reference_mime_mismatch',
+      params: { reference_index: 2, declared: 'png', detected: 'jpeg' },
+    }
+    const valid = { ...task, image_error: description }
+    vi.mocked(api.post).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          success: false,
+          data: valid,
+          image_error: { reason: 'unknown' },
+        },
+      },
+    })
+    const submitted = await createImageGeneration(
+      {
+        model: 'image',
+        prompt: 'edit',
+        token_id: 1,
+        parameters: {},
+        quote_token: 'quote',
+      },
+      'receipt'
+    )
+    expect(submitted).toEqual(valid)
+    const invalid = [
+      { reason: 'new_reason' },
+      { ...description, version: 2 },
+      {
+        reason: 'reference_format_unsupported',
+        params: { reference_index: 9 },
+      },
+      { reason: 'reference_format_unsupported', params: { detected: 'png' } },
+      {
+        reason: 'reference_mime_mismatch',
+        params: { detected: 'raw/private' },
+      },
+      { reason: 'response_format_b64_only', params: { filename: 'private' } },
+    ]
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          items: [
+            valid,
+            task,
+            ...invalid.map((image_error) => ({ ...task, image_error })),
+          ],
+          next_cursor: 'more',
+        },
+      },
+    })
+    const history = await getImageGenerations({})
+    expect(history.next_cursor).toBe('more')
+    expect(history.items[0]).toEqual(submitted)
+    expect(history.items.slice(1)).toEqual(Array(invalid.length + 1).fill(task))
+  })
+
   test('looks up a receipt without replaying files or creating a request', async () => {
     vi.mocked(api.get).mockResolvedValue({
       data: { success: true, data: { state: 'not_found' } },

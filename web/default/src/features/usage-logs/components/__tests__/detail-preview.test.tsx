@@ -51,13 +51,13 @@ vi.hoisted(() => {
 })
 afterAll(() => vi.unstubAllGlobals())
 
-function makeLog(other: LogOtherData, type = 2): UsageLog {
+function makeLog(other: LogOtherData, type = 2, content = ''): UsageLog {
   return {
     id: 1,
     user_id: 1,
     created_at: 1,
     type,
-    content: '',
+    content,
     username: 'user',
     token_name: 'token',
     model_name: 'wan2.5-i2v-preview',
@@ -81,10 +81,11 @@ function DetailPreview(props: {
   other: LogOtherData
   isAdmin: boolean
   type?: number
+  content?: string
 }) {
   // oxlint-disable-next-line react/incompatible-library -- Exercise TanStack Table directly in the test fixture.
   const table = useReactTable({
-    data: [makeLog(props.other, props.type)],
+    data: [makeLog(props.other, props.type, props.content)],
     columns: useCommonLogsColumns(props.isAdmin, false),
     getCoreRowModel: getCoreRowModel(),
   })
@@ -125,11 +126,21 @@ afterEach(() => {
   client.clear()
   useSystemConfigStore.getState().setConfig(previousConfig)
 })
-function renderPreview(other: LogOtherData, isAdmin = true, type?: number) {
+function renderPreview(
+  other: LogOtherData,
+  isAdmin = true,
+  type?: number,
+  content?: string
+) {
   render(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={client}>
-        <DetailPreview other={other} isAdmin={isAdmin} type={type} />
+        <DetailPreview
+          other={other}
+          isAdmin={isAdmin}
+          type={type}
+          content={content}
+        />
       </QueryClientProvider>
     </I18nextProvider>
   )
@@ -350,6 +361,27 @@ test('top-up content_parts render in the viewer language', async () => {
   expect(preview.textContent).toBe(
     '在线充值成功，充值额度：$10.000000，支付金额：10.00'
   )
+})
+
+test('an image attempt shows the same localized cause in the user list and detail', async () => {
+  const key =
+    'On this attempt, the format label of reference image {{index}} did not match the file.'
+  const preview = renderPreview(
+    { content_parts: [{ key, params: { index: 2 } }] },
+    false,
+    5,
+    'On this attempt, the format label of reference image 2 did not match the file.'
+  )
+  expect(preview).toHaveTextContent('reference image 2')
+  i18n.addResourceBundle('zh', 'translation', zh.translation)
+  await act(() => i18n.changeLanguage('zh'))
+  const translated = zh.translation[key].replace('{{index}}', '2')
+  const localizedPreview = screen.getByRole('button', { name: translated })
+  expect(localizedPreview).toBeVisible()
+  fireEvent.click(localizedPreview)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText(translated)).toBeVisible()
+  expect(dialog.getByText('req-1')).toBeVisible()
 })
 
 test('quota saturation remains first and only billing adds to the counter', () => {

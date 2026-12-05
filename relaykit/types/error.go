@@ -104,8 +104,10 @@ type NewAPIError struct {
 	StatusCode             int
 	Metadata               json.RawMessage
 	RetryAfter             string
-	ImageRateLimitRejected bool `json:"-"` // Fenced Studio execution may settle this rejection.
-	ImageGatewayRateLimit  bool `json:"-"` // Trusted whole-request evidence owns the public Retry-After.
+	ImageRateLimitRejected bool                   `json:"-"` // Fenced Studio execution may settle this rejection.
+	ImageGatewayRateLimit  bool                   `json:"-"` // Trusted whole-request evidence owns the public Retry-After.
+	ImageDescription       *ImageErrorDescription `json:"-"`
+	ImageSourceMetadata    json.RawMessage        `json:"-"` // Inspection only; never included in the public envelope.
 	originalStatusCode     int
 	originalErrorCode      ErrorCode
 	policyEvidence         string
