@@ -37,6 +37,7 @@
     "Total pixels must be between {{minPixels}} and {{maxPixels}}.": "總像素須介於 {{minPixels}} 到 {{maxPixels}} 之間。",
     "We are checking whether any images were saved. Wait before generating again and check this task in your library.": "正在確認這次是否有儲存圖片。請先不要再次生成，稍後到「作品庫」查看這次任務。",
     "Result check deadline · {{time}}": "核對截止時間 · {{time}}",
+    "This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio.": "聊天模式無法使用這個圖片模型。請切換到「圖片生成」模式，或使用 Image Studio。",
     "This attempt could not apply the style setting to the edit.": "這次嘗試未能將風格設定套用到圖片編輯。",
     "This attempt could not use the requested way of returning the image.": "這次嘗試未能依指定方式傳回圖片。",
     "This attempt could not read reference image {{index}} because its format is unsupported.": "這次嘗試未能讀取第 {{index}} 張參考圖，因為此格式目前不受支援。",

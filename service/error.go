@@ -199,6 +199,9 @@ func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFai
 				upstreamStatusOption,
 				types.ErrOptionWithPolicyEvidence(policyEvidence),
 			)
+			if policyEvidence == "" && oaiError.Message == imageModelChatRejection && isGatewayImageChatRejection(resp, responseBody) {
+				newApiErr.ImageDescription = &types.ImageErrorDescription{Reason: types.ImageErrorChatEndpointUnsupported}
+			}
 			if policyEvidence != "" {
 				newApiErr.SetMessage(fmt.Sprintf("bad response status code %d", resp.StatusCode))
 			} else if showBodyWhenFail {

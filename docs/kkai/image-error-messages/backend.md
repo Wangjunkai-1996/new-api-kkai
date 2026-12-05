@@ -8,6 +8,7 @@ NewAPI 在一次图片尝试失败后，根据已有事实解释失败原因。�
 
 | reason | 自家图片服务的旧响应证据 | 提示和机器参数 |
 | --- | --- | --- |
+| `chat_endpoint_unsupported` | GPT 图片模型通过聊天接口调用可信网关时，返回 HTTP 400、`invalid_request_error` 和完整消息 `This model is not supported on the Chat Completions endpoint`。 | 引导用户在工具里切换到「图片生成」模式，或使用图片工作室。无参数。 |
 | `edit_style_unsupported` | `/v1/images/edits` 返回 `Field 'style' is unsupported for image edits.` | “这次编辑带了模型不支持的风格设置。请联系工具客服检查图片编辑设置。”客户端只有确认风格能清除且提交后不会由默认值补回时，才建议取消所选风格并把画风写进编辑要求。无参数。 |
 | `response_format_b64_only` | 生成或编辑返回 `Field 'response_format' only accepts 'b64_json'. Use that value or omit the field.` | “当前接收图片的方式不受支持。请联系工具客服调整接收方式。”原值未知或为其他非法值时都用通用句。客户端确认工具提供能生效的选项时，可按实际控件引导用户切换到直接显示图片。只有独立确认本次选了链接，才提及“图片链接”。无参数。 |
 | `reference_format_unsupported` | 编辑返回 `Reference image N has an unsupported format (X). Use PNG, JPEG or WebP.` | 提示重新导出为该服务接受的单帧格式。可带 `reference_index`、`detected`。 |

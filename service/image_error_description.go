@@ -7,9 +7,33 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 )
+
+const imageModelChatRejection = "This model is not supported on the Chat Completions endpoint"
+
+// This is a display hint for the gateway's chat rejection, never image execution evidence.
+func isGatewayImageChatRejection(resp *http.Response, body []byte) bool {
+	if resp.StatusCode != http.StatusBadRequest || !isImageGatewayOrigin(resp.Request) ||
+		resp.Request.URL.EscapedPath() != "/v1/chat/completions" || len(body) > 64<<10 || !utf8.Valid(body) {
+		return false
+	}
+	var envelope map[string]map[string]string
+	if common.UnmarshalStrict(body, &envelope) != nil || len(envelope) != 1 {
+		return false
+	}
+	detail := envelope["error"]
+	return len(detail) == 2 && detail["type"] == "invalid_request_error" && detail["message"] == imageModelChatRejection
+}
+
+func IsImageChatRejection(c *gin.Context, err *types.NewAPIError) bool {
+	return err != nil && err.ImageDescription.Valid() && err.ImageDescription.Reason == types.ImageErrorChatEndpointUnsupported &&
+		c != nil && c.Request != nil && c.Request.Method == http.MethodPost && c.Request.URL != nil &&
+		c.Request.URL.EscapedPath() == "/v1/chat/completions" &&
+		strings.HasPrefix(strings.ToLower(common.GetContextKeyString(c, constant.ContextKeyOriginalModel)), "gpt-image-")
+}
 
 var (
 	unsupportedReference = regexp.MustCompile("^Reference image ([1-8]) has an unsupported format \\(([^()]+)\\)\\. Use PNG, JPEG or WebP\\.$")
@@ -94,7 +118,7 @@ func IsImageErrorRequest(c *gin.Context) bool {
 // PublicImageError applies the same precedence to one relay attempt in the response,
 // the attempt log and the worker. A nil description with a code uses the existing coarse cause.
 func PublicImageError(c *gin.Context, err *types.NewAPIError, policyDetected bool) (*types.ImageErrorDescription, string) {
-	if !IsImageErrorRequest(c) || err == nil || policyDetected || IsRequestCancelled(c, err) ||
+	if (!IsImageErrorRequest(c) && !IsImageChatRejection(c, err)) || err == nil || policyDetected || IsRequestCancelled(c, err) ||
 		ShouldSkipRetryAfterKKAIPolicy(c) || err.GetErrorCode() == types.ErrorCodeSensitiveWordsDetected ||
 		KKAILocalPolicyCode(string(err.GetErrorCode()), string(err.GetOriginalErrorCode())) != "" ||
 		ClassifyKKAIUpstreamPolicyError(err).Detected {
@@ -109,6 +133,9 @@ func PublicImageError(c *gin.Context, err *types.NewAPIError, policyDetected boo
 		return nil, ""
 	}
 	d := err.ImageDescription
+	if d.Valid() && d.Reason == types.ImageErrorChatEndpointUnsupported && !IsImageChatRejection(c, err) {
+		d = nil
+	}
 	if d.Valid() {
 		if d.Params == nil || d.Params.ReferenceIndex == 0 {
 			return d, ""

@@ -37,6 +37,7 @@
     "Total pixels must be between {{minPixels}} and {{maxPixels}}.": "総画素数は {{minPixels}} 以上 {{maxPixels}} 以下にしてください。",
     "We are checking whether any images were saved. Wait before generating again and check this task in your library.": "画像が保存されたか確認中です。新たに生成せず、後ほどライブラリでこのタスクをご確認ください。",
     "Result check deadline · {{time}}": "結果の確認期限 · {{time}}",
+    "This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio.": "この画像モデルはチャットモードでは使用できません。画像生成モードに切り替えるか、Image Studio をご利用ください。",
     "This attempt could not apply the style setting to the edit.": "今回の試行では、編集にスタイル設定を適用できませんでした。",
     "This attempt could not use the requested way of returning the image.": "今回の試行では、指定された方法で画像を返せませんでした。",
     "This attempt could not read reference image {{index}} because its format is unsupported.": "今回の試行では、{{index}} 枚目の参照画像が非対応の形式だったため読み込めませんでした。",

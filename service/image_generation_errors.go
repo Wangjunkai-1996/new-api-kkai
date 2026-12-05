@@ -22,6 +22,14 @@ func IsImageOutcomeGateway(resp *http.Response) bool {
 }
 
 func IsImageOutcomeGatewayRequest(req *http.Request) bool {
+	if !isImageGatewayOrigin(req) {
+		return false
+	}
+	path := req.URL.EscapedPath()
+	return path == "/v1/images/generations" || path == "/v1/images/edits"
+}
+
+func isImageGatewayOrigin(req *http.Request) bool {
 	if req == nil || req.Response != nil || req.Method != http.MethodPost {
 		return false
 	}
@@ -31,7 +39,7 @@ func IsImageOutcomeGatewayRequest(req *http.Request) bool {
 		return false
 	}
 	trusted := common.GetEnvOrDefaultString("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", "http://sub2api-image:8080")
-	return u.Scheme+"://"+u.Host == trusted && (u.EscapedPath() == "/v1/images/generations" || u.EscapedPath() == "/v1/images/edits")
+	return u.Scheme+"://"+u.Host == trusted
 }
 
 // ImageStudioGatewayError removes provider metadata before building the public error.

@@ -37,6 +37,7 @@
     "Total pixels must be between {{minPixels}} and {{maxPixels}}.": "Tổng số điểm ảnh phải từ {{minPixels}} đến {{maxPixels}}.",
     "We are checking whether any images were saved. Wait before generating again and check this task in your library.": "Hệ thống đang kiểm tra xem ảnh đã được lưu chưa. Vui lòng chưa tạo lại và xem tác vụ này trong thư viện sau.",
     "Result check deadline · {{time}}": "Hạn kiểm tra kết quả · {{time}}",
+    "This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio.": "Không thể dùng mô hình tạo ảnh này ở chế độ trò chuyện. Hãy chuyển sang chế độ tạo ảnh hoặc dùng Image Studio.",
     "This attempt could not apply the style setting to the edit.": "Lần thử này không thể áp dụng tùy chọn phong cách cho thao tác chỉnh sửa.",
     "This attempt could not use the requested way of returning the image.": "Lần thử này không thể trả ảnh theo cách được yêu cầu.",
     "This attempt could not read reference image {{index}} because its format is unsupported.": "Lần thử này không đọc được ảnh tham chiếu thứ {{index}} vì định dạng chưa được hỗ trợ.",

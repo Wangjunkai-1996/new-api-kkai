@@ -1,6 +1,7 @@
 # English translations
 
 image_studio.prompt_too_long: "The prompt must not exceed {{.Max}} characters."
+image_error.chat_endpoint_unsupported: "This model can only generate images. Switch to image generation mode in your tool and try again. If you can’t find that option, use Image Studio."
 image_error.edit_style_unsupported: "This edit includes a style setting the model cannot use. Send this message to the tool’s support team so they can check its edit settings."
 image_error.response_format_b64_only: "This tool requested a way of receiving the image that the model cannot use. Send this message to the tool’s support team so they can adjust it."
 image_error.unknown: "We couldn’t determine what happened to this image request. Contact support with the request ID before submitting again."

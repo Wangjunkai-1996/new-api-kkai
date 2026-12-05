@@ -2,12 +2,14 @@ package controller
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -18,6 +20,87 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestImageErrorChatEndpointUnsupported(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	const origin = "http://image-gateway.test"
+	const chat = "/v1/chat/completions"
+	const model = "gpt-image-2.6-sunburst"
+	const requestID = "public-chat-request"
+	const message = "This model is not supported on the Chat Completions endpoint"
+	const body = `{"error":{"type":"invalid_request_error","message":"` + message + `"}}`
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+
+	parse := func(t *testing.T, c *gin.Context, target string, status int, payload string) *types.NewAPIError {
+		t.Helper()
+		resp := &http.Response{
+			StatusCode: status,
+			Request:    httptest.NewRequest(http.MethodPost, target, nil),
+			Body:       io.NopCloser(strings.NewReader(payload)),
+		}
+		apiErr := service.RelayErrorHandler(c.Request.Context(), resp, false)
+		require.NotNil(t, apiErr)
+		return apiErr
+	}
+	request := func(path, modelName, language string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+		c.Request.Header.Set("Accept-Language", language)
+		c.Set(common.RequestIdKey, requestID)
+		common.SetContextKey(c, constant.ContextKeyOriginalModel, modelName)
+		return c
+	}
+
+	t.Run("trusted response explains how to switch to image generation", func(t *testing.T) {
+		for _, tc := range []struct{ model, language, mode, studio string }{
+			{model, "zh-CN", "图片生成", "图片工作室"},
+			{"gpt-image-2.5-flare", "en", "image generation mode", "Image Studio"},
+		} {
+			c := request(chat, tc.model, tc.language)
+			apiErr := parse(t, c, origin+chat, 400, body)
+			assert.Equal(t, 400, apiErr.GetOriginalStatusCode())
+			assert.Equal(t, types.ErrorCode("unknown_error"), apiErr.GetOriginalErrorCode())
+			status, public := kkaiPublicOpenAIError(c, apiErr)
+			assert.Equal(t, 400, status)
+			assert.Equal(t, "invalid_request_error", public.Type)
+			assert.Nil(t, public.Code)
+			assert.Contains(t, public.Message, tc.mode)
+			assert.Contains(t, public.Message, tc.studio)
+			assert.Contains(t, public.Message, requestID)
+		}
+	})
+	for _, tc := range []struct {
+		name, target, inbound, model, body string
+		status                             int
+	}{
+		{"untrusted gateway", "http://other.test" + chat, chat, model, body, 400},
+		{"other outbound path", origin + "/v1/responses", chat, model, body, 400},
+		{"other inbound path", origin + chat, "/v1/images/generations", model, body, 400},
+		{"other model", origin + chat, chat, "gpt-4o", body, 400},
+		{"server error", origin + chat, chat, model, body, 502},
+		{"different error type", origin + chat, chat, model, strings.Replace(body, "invalid_request_error", "api_error", 1), 400},
+		{"different wording", origin + chat, chat, model, strings.Replace(body, message, message+" for this organization", 1), 400},
+		{"additional wire code", origin + chat, chat, model, strings.Replace(body, `"type":`, `"code":"invalid_request","type":`, 1), 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := request(tc.inbound, tc.model, "en")
+			apiErr := parse(t, c, tc.target, tc.status, tc.body)
+			status, public := kkaiPublicOpenAIError(c, apiErr)
+			assert.Equal(t, tc.status, status)
+			assert.NotContains(t, public.Message, "image generation mode")
+			assert.NotContains(t, public.Message, "Image Studio")
+		})
+	}
+	t.Run("an earlier attempt cannot explain a later error", func(t *testing.T) {
+		c := request(chat, model, "en")
+		first := parse(t, c, origin+chat, 400, body)
+		service.RecordPolicyFailure(c, 49, first, service.PolicyDecision{Action: "retry", Reason: "retry_status_matched"})
+		final := parse(t, c, origin+chat, 400, strings.Replace(body, message, "Invalid sampling parameter.", 1))
+		status, public := kkaiPublicOpenAIError(c, final)
+		assert.Equal(t, 400, status)
+		assert.Equal(t, "Invalid sampling parameter.", public.Message)
+	})
+}
 
 func TestImageErrorDescriptionAPIAndStream(t *testing.T) {
 	require.NoError(t, i18n.Init())

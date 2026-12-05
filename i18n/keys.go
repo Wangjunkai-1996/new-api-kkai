@@ -1,6 +1,7 @@
 package i18n
 
 const (
+	MsgImageErrorChatEndpointUnsupported                 = "image_error.chat_endpoint_unsupported"
 	MsgImageErrorEditStyleUnsupported                    = "image_error.edit_style_unsupported"
 	MsgImageErrorResponseFormatB64Only                   = "image_error.response_format_b64_only"
 	MsgImageErrorUnknown                                 = "image_error.unknown"

@@ -37,6 +37,7 @@
     "Total pixels must be between {{minPixels}} and {{maxPixels}}.": "Число пикселей должно быть от {{minPixels}} до {{maxPixels}}.",
     "We are checking whether any images were saved. Wait before generating again and check this task in your library.": "Проверяем, сохранились ли изображения. Пока не запускайте генерацию снова. Проверьте эту задачу в своей библиотеке позже.",
     "Result check deadline · {{time}}": "Срок окончания проверки · {{time}}",
+    "This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio.": "Эта модель не работает в режиме чата. Переключитесь в режим генерации изображений или используйте Image Studio.",
     "This attempt could not apply the style setting to the edit.": "В этой попытке не удалось применить настройку стиля к редактированию.",
     "This attempt could not use the requested way of returning the image.": "В этой попытке не удалось вернуть изображение указанным способом.",
     "This attempt could not read reference image {{index}} because its format is unsupported.": "В этой попытке не удалось прочитать исходное изображение № {{index}}: формат не поддерживается.",

@@ -254,3 +254,29 @@ func TestImageErrorDescriptionAttemptLogs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, selfRows)
 }
+
+func TestImageChatRejectionAttemptLog(t *testing.T) {
+	db := imageErrorLogTestDB(t)
+	const origin = "http://image.test"
+	const path = "/v1/chat/completions"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+	c.Set("original_model", "gpt-image-2.5")
+	resp := &http.Response{
+		Request: httptest.NewRequest(http.MethodPost, origin+path, nil), StatusCode: http.StatusBadRequest,
+		Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","message":"This model is not supported on the Chat Completions endpoint"}}`)),
+	}
+	apiErr := RelayErrorHandler(c.Request.Context(), resp, false)
+	ProcessChannelErrorAfterPolicy(c, types.ChannelError{ChannelId: 49}, apiErr, &relaycommon.RelayInfo{}, false)
+	var row model.Log
+	require.NoError(t, db.First(&row).Error)
+	var other struct {
+		Description types.ImageErrorDescription `json:"image_error"`
+		Parts       []common.Message            `json:"content_parts"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(row.Other, &other))
+	assert.Equal(t, types.ImageErrorChatEndpointUnsupported, other.Description.Reason)
+	require.Len(t, other.Parts, 1)
+	assert.Equal(t, imageErrorCatalog[types.ImageErrorChatEndpointUnsupported].attempt, other.Parts[0].Error())
+}

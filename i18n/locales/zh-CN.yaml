@@ -2,6 +2,7 @@
 # 中文（简体）翻译文件
 
 image_studio.prompt_too_long: "提示词不能超过 {{.Max}} 个字符。"
+image_error.chat_endpoint_unsupported: "这个模型只能用来生图。请在工具里切换到「图片生成」模式再试。如果找不到这个选项，可以使用图片工作室。"
 image_error.edit_style_unsupported: "这次编辑带了模型不支持的风格设置。请把这条提示发给工具客服，请他们检查图片编辑设置。"
 image_error.response_format_b64_only: "这个工具选的收图方式暂时用不了。请把这条提示发给工具客服，让他们帮你调整。"
 image_error.unknown: "暂时无法确定这次生图遇到了什么问题。请保留请求编号联系客服，先不要再次生成。"

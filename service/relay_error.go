@@ -189,7 +189,7 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 			model.RecordCancelledLog(c, userId, channelError.ChannelId, modelName, tokenName, "request cancelled", tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 		} else {
 			var content any = message
-			if imageAttempt {
+			if imageAttempt || IsImageChatRejection(c, err) {
 				description, coarse := PublicImageError(c, err, policyDetected)
 				if description != nil {
 					other.SetPublic("image_error", description)
