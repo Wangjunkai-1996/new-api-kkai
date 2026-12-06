@@ -32,6 +32,8 @@ export function getImageErrorReason(
   error?: ImageErrorDescription
 ): string | undefined {
   switch (error?.reason) {
+    case 'edit_mask_unsupported':
+      return t('This model cannot edit just the selected area.')
     case 'generation_image_field_unsupported':
       return t('{{generateMode}} mode does not accept reference images.', {
         generateMode: t('imageStudio.mode.generation'),
@@ -95,6 +97,10 @@ export function getImageErrorAction(
   error?: ImageErrorDescription
 ): string | undefined {
   switch (error?.reason) {
+    case 'edit_mask_unsupported':
+      return t(
+        'Upload only the original image and describe what you want to change. To edit only the selected area, use a tool that supports local edits.'
+      )
     case 'generation_image_field_unsupported':
       return t(
         'For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.',

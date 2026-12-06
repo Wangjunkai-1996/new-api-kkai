@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -135,35 +136,43 @@ func TestImageErrorDescriptionAPIAndStream(t *testing.T) {
 	}
 }
 
-func TestImageErrorDescriptionGenerationImageField(t *testing.T) {
+func TestImageErrorDescriptionPlainLanguageFieldErrors(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	const origin = "http://images.test"
-	const path = "/v1/images/generations"
 	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
-	resp := &http.Response{
-		Request:    httptest.NewRequest(http.MethodPost, origin+path, nil),
-		StatusCode: http.StatusBadRequest,
-		Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","code":"invalid_request","param":"image","message":"Unsupported field 'image'."}}`)),
-	}
-	apiErr := service.RelayErrorHandler(t.Context(), resp, false)
-	require.NotNil(t, apiErr)
-	for _, tc := range []struct{ lang, remove string }{
-		{"zh-CN", "纯文生图请移除该字段"},
-		{"zh-TW", "請移除該欄位"},
-		{"en", "For text-to-image, remove it."},
+	for _, tc := range []struct {
+		path, field, message, reason string
+		zhCN, zhTW, en               string
+	}{
+		{"/v1/images/generations", "image", "Unsupported field 'image'.", types.ImageErrorGenerationImageFieldUnsupported,
+			"请移除参考图", "請移除參考圖", "remove the reference image"},
+		{"/v1/images/edits", "mask", "Upload field 'mask' is unsupported. Upload reference files as image or image[].", types.ImageErrorEditMaskUnsupported,
+			"只上传原图，用文字说明想改哪里", "只上傳原圖，用文字說明想改哪裡", "upload only the original image"},
 	} {
-		t.Run(tc.lang, func(t *testing.T) {
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest(http.MethodPost, path, nil)
-			c.Request.Header.Set("Accept-Language", tc.lang)
-			status, public := kkaiPublicOpenAIError(c, apiErr)
-			assert.Equal(t, http.StatusBadRequest, status)
-			assert.Equal(t, "invalid_request_error", public.Type)
-			assert.Equal(t, "invalid_request", public.Code)
-			assert.Contains(t, public.Message, tc.remove)
-			assert.Contains(t, public.Message, "/v1/images/edits")
-			assert.Contains(t, public.Message, "multipart/form-data")
-			assert.Equal(t, types.ImageErrorGenerationImageFieldUnsupported, gjson.GetBytes(public.Metadata, "image_error.reason").String())
+		t.Run(tc.field, func(t *testing.T) {
+			body, err := common.Marshal(map[string]any{"error": types.OpenAIError{
+				Type: "invalid_request_error", Code: "invalid_request", Param: tc.field, Message: tc.message,
+			}})
+			require.NoError(t, err)
+			resp := &http.Response{
+				Request: httptest.NewRequest(http.MethodPost, origin+tc.path, nil), StatusCode: http.StatusBadRequest,
+				Body: io.NopCloser(bytes.NewReader(body)),
+			}
+			apiErr := service.RelayErrorHandler(t.Context(), resp, false)
+			require.NotNil(t, apiErr)
+			for _, lang := range []struct{ tag, action string }{{"zh-CN", tc.zhCN}, {"zh-TW", tc.zhTW}, {"en", tc.en}} {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, tc.path, nil)
+				c.Request.Header.Set("Accept-Language", lang.tag)
+				status, public := kkaiPublicOpenAIError(c, apiErr)
+				assert.Equal(t, http.StatusBadRequest, status)
+				assert.Equal(t, "invalid_request_error", public.Type)
+				assert.Equal(t, "invalid_request", public.Code)
+				assert.Contains(t, public.Message, lang.action)
+				assert.NotContains(t, public.Message, "/v1/")
+				assert.NotContains(t, public.Message, "multipart")
+				assert.Equal(t, tc.reason, gjson.GetBytes(public.Metadata, "image_error.reason").String())
+			}
 		})
 	}
 }

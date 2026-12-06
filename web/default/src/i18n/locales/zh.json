@@ -1,8 +1,12 @@
 {
   "translation": {
+    "This model cannot edit just the selected area.": "这个模型暂时不能只修改涂选的区域。",
+    "Upload only the original image and describe what you want to change. To edit only the selected area, use a tool that supports local edits.": "你可以只上传原图，用文字说明想改哪里。如果一定要只改选中的区域，请使用支持局部编辑的工具。",
+    "This model cannot edit just the selected area. Upload only the original image and describe what you want to change.": "这个模型暂时不能只修改涂选的区域。你可以只上传原图，用文字说明想改哪里。",
+    "This request included a reference image in text-to-image mode. To use it, switch to image editing.": "这次文生图请求里带了参考图。如需使用参考图，请切换到图片编辑。",
     "{{generateMode}} mode does not accept reference images.": "「{{generateMode}}」模式不接受参考图。",
     "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "仅用文字生成图片时，请移除参考图。如需使用参考图，请切换到「{{editMode}}」模式后上传。",
-    "This attempt could not use the image field with the generation endpoint.": "这次尝试未能在文生图接口使用 image 字段。",
+    "This attempt could not use the image field with the generation endpoint.": "这次文生图请求里带了参考图。如需使用参考图，请切换到图片编辑。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -16,7 +16,8 @@ var imageErrorCatalog = map[string]struct {
 	indexedAttempt string
 }{
 	types.ImageErrorChatEndpointUnsupported:         {attempt: "This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio."},
-	types.ImageErrorGenerationImageFieldUnsupported: {attempt: "This attempt could not use the image field with the generation endpoint."},
+	types.ImageErrorGenerationImageFieldUnsupported: {attempt: "This request included a reference image in text-to-image mode. To use it, switch to image editing."},
+	types.ImageErrorEditMaskUnsupported:             {attempt: "This model cannot edit just the selected area. Upload only the original image and describe what you want to change."},
 	types.ImageErrorEditStyleUnsupported:            {attempt: "This attempt could not apply the style setting to the edit."},
 	types.ImageErrorResponseFormatB64Only:           {attempt: "This attempt could not use the requested way of returning the image."},
 	types.ImageErrorReferenceFormatUnsupported: {

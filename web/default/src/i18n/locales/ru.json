@@ -1,8 +1,12 @@
 {
   "translation": {
+    "This model cannot edit just the selected area.": "Эта модель не может изменить только выделенную область.",
+    "Upload only the original image and describe what you want to change. To edit only the selected area, use a tool that supports local edits.": "Загрузите только исходное изображение и опишите, что хотите изменить. Чтобы изменить лишь выделенную область, используйте инструмент локального редактирования.",
+    "This model cannot edit just the selected area. Upload only the original image and describe what you want to change.": "Эта модель не может изменить только выделенную область. Загрузите только исходное изображение и опишите, что хотите изменить.",
+    "This request included a reference image in text-to-image mode. To use it, switch to image editing.": "К запросу на создание изображения по тексту было приложено исходное изображение. Чтобы использовать его, переключитесь в режим редактирования изображений.",
     "{{generateMode}} mode does not accept reference images.": "Режим {{generateMode}} не принимает исходные изображения.",
     "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "Чтобы создать изображение по тексту, удалите исходное изображение. Чтобы использовать его, переключитесь в режим {{editMode}} и загрузите его.",
-    "This attempt could not use the image field with the generation endpoint.": "В этой попытке не удалось использовать поле image с эндпоинтом генерации.",
+    "This attempt could not use the image field with the generation endpoint.": "К запросу на создание изображения по тексту было приложено исходное изображение. Чтобы использовать его, переключитесь в режим редактирования изображений.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

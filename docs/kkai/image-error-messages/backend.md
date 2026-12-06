@@ -4,12 +4,13 @@ NewAPI 在一次图片尝试失败后，根据已有事实解释失败原因。�
 
 ## 原因与证据
 
-在 `service` 定义原因目录和严格校验函数。公开描述为 `{reason, params?}`，例如 `{"reason":"reference_mime_mismatch","params":{"reference_index":1,"declared":"png","detected":"jpeg"}}`。Go 类型使用字符串枚举和有类型的可选字段。每项登记允许的参数和可供普通读者直接理解的消息键。公开 API 的 `error.message` 本身说明问题和可行的下一步，第三方工具可以原样显示。请求字段错误可直接给出修正方式，供调用方调整请求。机器调用方依赖原因标识，用户文案可独立翻译。表中的旧消息必须整句匹配。
+在 `service` 定义原因目录和严格校验函数。公开描述为 `{reason, params?}`，例如 `{"reason":"reference_mime_mismatch","params":{"reference_index":1,"declared":"png","detected":"jpeg"}}`。Go 类型使用字符串枚举和有类型的可选字段。每项登记允许的参数和可供普通读者直接理解的消息键。公开 API 的 `error.message` 本身说明问题和可行的下一步，第三方工具可以原样显示。给用户的提示使用工具里看得见的操作，例如移除参考图、切换到图片编辑或只上传原图。字段名和请求编码写在开发者文档与管理员诊断中。机器调用方依赖原因标识，用户文案可独立翻译。表中的旧消息必须整句匹配。
 
 | reason | 自家图片服务的旧响应证据 | 提示和机器参数 |
 | --- | --- | --- |
 | `chat_endpoint_unsupported` | GPT 图片模型通过聊天接口调用可信网关时，返回 HTTP 400、`invalid_request_error` 和完整消息 `This model is not supported on the Chat Completions endpoint`。 | 引导用户在工具里切换到「图片生成」模式，或使用图片工作室。无参数。 |
-| `generation_image_field_unsupported` | `/v1/images/generations` 返回 `Unsupported field 'image'.`，原始 `param` 为 `image` 或由可信转发路径省略。 | 纯文生图移除 `image` 字段。使用参考图时，通过 `/v1/images/edits` 以 `multipart/form-data` 上传图片文件。无参数。 |
+| `generation_image_field_unsupported` | `/v1/images/generations` 返回 `Unsupported field 'image'.`，原始 `param` 为 `image` 或由可信转发路径省略。 | 提示用户移除参考图，或切换到图片编辑后上传原图。开发者可改用 `/v1/images/edits`，以 `multipart/form-data` 上传参考图。无参数。 |
+| `edit_mask_unsupported` | `/v1/images/edits` 返回 `Upload field 'mask' is unsupported. Upload reference files as image or image[].`，`param` 为 `mask` 或由可信转发路径省略。 | 提示该模型无法只修改涂选区域。可上传原图并描述想改哪里，需要限制修改范围时使用支持局部编辑的工具。无参数。 |
 | `edit_style_unsupported` | `/v1/images/edits` 返回 `Field 'style' is unsupported for image edits.` | “这次编辑带了模型不支持的风格设置。请联系工具客服检查图片编辑设置。”客户端只有确认风格能清除且提交后不会由默认值补回时，才建议取消所选风格并把画风写进编辑要求。无参数。 |
 | `response_format_b64_only` | 生成或编辑返回 `Field 'response_format' only accepts 'b64_json'. Use that value or omit the field.` | “当前接收图片的方式不受支持。请联系工具客服调整接收方式。”原值未知或为其他非法值时都用通用句。客户端确认工具提供能生效的选项时，可按实际控件引导用户切换到直接显示图片。只有独立确认本次选了链接，才提及“图片链接”。无参数。 |
 | `reference_format_unsupported` | 编辑返回 `Reference image N has an unsupported format (X). Use PNG, JPEG or WebP.` | 提示重新导出为该服务接受的单帧格式。可带 `reference_index`、`detected`。 |
@@ -17,7 +18,7 @@ NewAPI 在一次图片尝试失败后，根据已有事实解释失败原因。�
 | `unknown` | 当前尝试既缺少可靠的细分依据，也无法归入已有公开分类 | 使用已有通用说明，提供请求 ID。无参数。 |
 
 1. 在获取原始响应的分支绑定证据。复用 `IsImageOutcomeGateway(resp)` 对实际出站 POST 的 origin、Host、精确路径及重定向的检查，再核对具体规则适用的生成或编辑路径。旧协议要求原始 HTTP 400 和受验证的错误 envelope（图服原始 `type=invalid_request_error`、`code=invalid_request`）。经转发的等价结构只有独立验证并有脱敏夹具后才登记。原始状态读取在渠道状态码映射之前。请求里的字段名、模型名、渠道编号或地址字符串出现在错误文本中，均不足以建立信任。[实际出站身份](../../../service/image_generation_errors.go) · [图片 HTTP 响应](../../../relay/image_handler.go)
-2. 先对完整原始错误运行现有 policy、关键词、取消和 unsafe 检测，保留原始消息、param、metadata 供这些分支判断。命中时沿用原有早返、屏蔽或清除行为，公开响应、任务及尝试日志都跳过本次细分描述。通过这些检查，才按可信的本地精确校验、经验证的供应商结构化原因、已登记的本渠道旧模板取证。多条校验拼接、互相冲突的字段、其他渠道返回相同英文、只有 `invalid_request`，均回到原有粗分类。旧网关 `param` 如有值，应分别等于 `style`、`response_format` 或 `image`。已确认会清空 `param` 的可信转发路径可凭完整固定模板和其余证据识别。供应商自报的 `metadata.image_error` 也须保留给原有检测。构造公开副本时剔除自报字段，只有本站重新验证生成的结构可占用该字段。
+2. 先对完整原始错误运行现有 policy、关键词、取消和 unsafe 检测，保留原始消息、param、metadata 供这些分支判断。命中时沿用原有早返、屏蔽或清除行为，公开响应、任务及尝试日志都跳过本次细分描述。通过这些检查，才按可信的本地精确校验、经验证的供应商结构化原因、已登记的本渠道旧模板取证。多条校验拼接、互相冲突的字段、其他渠道返回相同英文、只有 `invalid_request`，均回到原有粗分类。旧网关 `param` 如有值，应与具体规则的 `style`、`response_format`、`image` 或 `mask` 相符。已确认会清空 `param` 的可信转发路径可凭完整固定模板和其余证据识别。供应商自报的 `metadata.image_error` 也须保留给原有检测。构造公开副本时剔除自报字段，只有本站重新验证生成的结构可占用该字段。
 3. 参考图序号为从 1 开始的整数。当前图服上限 8，有可信的实际张数时同时核对。媒体类型按固定表归一为小写枚举，例如 `image/png → png` 和 `image/jpeg → jpeg`。另将图服能识别的 GIF、BMP、TIFF、AVIF、HEIF 和 ICO 等 MIME 逐个登记。固定占位语 `unrecognized format`、`unrecognized MIME type` 使该项参数缺省。其他自由文本、额外键、越界数字和不完整模板走回退。无序号的可信结构化原因使用“参考图”。本地 `ErrImageArchiveMIMERejected` 在参考图读取和生成结果归档都可能出现。调用点已确认是参考图时，仅给“无法读取参考图”的通用提示，有独立证据才能细分格式或类型不符。调用点在结果归档时，提示作品未能保存，按已有任务状态显示可查看的图片。阶段不明时沿用原分类。[图片格式校验](../../../service/image_archive_fetch.go) · [读取参考作品](../../../service/image_output_edit_source.go) · [结果归档](../../../service/image_asset_pipeline.go)
 4. Sub2API 的图片兼容路径会清空 `param`，账号切换、包装或流式错误也可能改变机器码与消息。NewAPI 只采用当前尝试实际收到且有协议依据的证据。若需跨服务增加结构化协议，先使消费者兼容旧、新两种格式，再让 Sub2 白名单透传，最后启用图服生产者。首版不依赖这些组件同步发布。[跨项目职责和已知限制](../image-error-messages-review.md)
 

@@ -1234,6 +1234,11 @@ describe('image composer', () => {
       'req-image-field',
     ],
     [
+      'edit_mask_unsupported',
+      'This model cannot edit just the selected area.',
+      'req-edit-mask',
+    ],
+    [
       'unrecognized',
       'This creation did not finish. Contact support to check what happened.',
       undefined,
@@ -1264,6 +1269,13 @@ describe('image composer', () => {
       await waitFor(() => expect(generate).toBeEnabled())
       await userEvent.click(generate)
       expect(await screen.findByText(expected)).toBeVisible()
+      if (reason === 'edit_mask_unsupported') {
+        expect(
+          screen.getByText(
+            'Upload only the original image and describe what you want to change. To edit only the selected area, use a tool that supports local edits.'
+          )
+        ).toBeVisible()
+      }
       if (reason === 'generation_image_field_unsupported') {
         expect(
           screen.getByText(

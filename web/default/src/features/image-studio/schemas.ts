@@ -162,6 +162,7 @@ export const imageErrorSchema = z.discriminatedUnion('reason', [
   z.strictObject({
     reason: z.enum([
       'edit_style_unsupported',
+      'edit_mask_unsupported',
       'response_format_b64_only',
       'generation_image_field_unsupported',
       'unknown',

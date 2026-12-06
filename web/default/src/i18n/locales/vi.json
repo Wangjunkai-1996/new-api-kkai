@@ -1,8 +1,12 @@
 {
   "translation": {
+    "This model cannot edit just the selected area.": "Mô hình này không thể chỉ chỉnh sửa vùng đã chọn.",
+    "Upload only the original image and describe what you want to change. To edit only the selected area, use a tool that supports local edits.": "Hãy chỉ tải ảnh gốc lên và mô tả phần bạn muốn thay đổi. Nếu chỉ muốn sửa vùng đã chọn, hãy dùng công cụ hỗ trợ chỉnh sửa từng vùng.",
+    "This model cannot edit just the selected area. Upload only the original image and describe what you want to change.": "Mô hình này không thể chỉ chỉnh sửa vùng đã chọn. Hãy chỉ tải ảnh gốc lên và mô tả phần bạn muốn thay đổi.",
+    "This request included a reference image in text-to-image mode. To use it, switch to image editing.": "Yêu cầu tạo ảnh từ văn bản này có kèm ảnh tham chiếu. Để dùng ảnh đó, hãy chuyển sang chế độ chỉnh sửa ảnh.",
     "{{generateMode}} mode does not accept reference images.": "Chế độ {{generateMode}} không chấp nhận ảnh tham chiếu.",
     "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "Để tạo ảnh từ văn bản, hãy xóa ảnh tham chiếu. Để dùng ảnh đó, hãy chuyển sang chế độ {{editMode}} rồi tải ảnh lên.",
-    "This attempt could not use the image field with the generation endpoint.": "Lần thử này không thể dùng trường image với điểm cuối tạo ảnh.",
+    "This attempt could not use the image field with the generation endpoint.": "Yêu cầu tạo ảnh từ văn bản này có kèm ảnh tham chiếu. Để dùng ảnh đó, hãy chuyển sang chế độ chỉnh sửa ảnh.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

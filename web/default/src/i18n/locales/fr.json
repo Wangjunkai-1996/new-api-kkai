@@ -1,8 +1,12 @@
 {
   "translation": {
+    "This model cannot edit just the selected area.": "Ce modèle ne peut pas modifier uniquement la zone sélectionnée.",
+    "Upload only the original image and describe what you want to change. To edit only the selected area, use a tool that supports local edits.": "Importez uniquement l’image d’origine et décrivez les modifications souhaitées. Pour limiter les modifications à la zone sélectionnée, utilisez un outil de retouche locale.",
+    "This model cannot edit just the selected area. Upload only the original image and describe what you want to change.": "Ce modèle ne peut pas modifier uniquement la zone sélectionnée. Importez uniquement l’image d’origine et décrivez les modifications souhaitées.",
+    "This request included a reference image in text-to-image mode. To use it, switch to image editing.": "Cette demande de génération à partir de texte contenait une image de référence. Pour l’utiliser, passez en mode retouche d’image.",
     "{{generateMode}} mode does not accept reference images.": "Le mode {{generateMode}} n’accepte pas les images de référence.",
     "For text-to-image, remove the reference image. To use it, switch to {{editMode}} mode and upload it there.": "Pour générer une image à partir de texte, retirez l’image de référence. Pour l’utiliser, passez en mode {{editMode}} et importez-la.",
-    "This attempt could not use the image field with the generation endpoint.": "Lors de cette tentative, le champ image n’a pas pu être utilisé avec le point d’accès de génération.",
+    "This attempt could not use the image field with the generation endpoint.": "Cette demande de génération à partir de texte contenait une image de référence. Pour l’utiliser, passez en mode retouche d’image.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

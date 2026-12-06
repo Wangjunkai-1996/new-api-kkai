@@ -384,14 +384,44 @@ test('an image attempt shows the same localized cause in the user list and detai
   expect(dialog.getByText('req-1')).toBeVisible()
 })
 
-test('localizes a generation endpoint image field error in the user log', async () => {
-  const key =
-    'This attempt could not use the image field with the generation endpoint.'
+test.each([
+  [
+    'This attempt could not use the image field with the generation endpoint.',
+    '这次文生图请求里带了参考图。如需使用参考图，请切换到图片编辑。',
+  ],
+  [
+    'This request included a reference image in text-to-image mode. To use it, switch to image editing.',
+    '这次文生图请求里带了参考图。如需使用参考图，请切换到图片编辑。',
+  ],
+  [
+    'This model cannot edit just the selected area. Upload only the original image and describe what you want to change.',
+    '这个模型暂时不能只修改涂选的区域。你可以只上传原图，用文字说明想改哪里。',
+  ],
+])('localizes the image attempt in the user log: %s', async (key, message) => {
   i18n.addResourceBundle('zh', 'translation', zh.translation)
   await i18n.changeLanguage('zh')
   const preview = renderPreview({ content_parts: [{ key }] }, false, 5, key)
+  expect(preview).toHaveTextContent(message)
+})
 
-  expect(preview).toHaveTextContent('这次尝试未能在文生图接口使用 image 字段。')
+test('shows the image model chat rejection in Chinese in the admin log details', async () => {
+  const key =
+    'This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio.'
+  i18n.addResourceBundle('zhCN', 'translation', zh.translation)
+  await i18n.changeLanguage('zhCN')
+  const preview = renderPreview(
+    { request_path: '/v1/chat/completions', content_parts: [{ key }] },
+    true,
+    5,
+    key
+  )
+  fireEvent.click(preview)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(
+    dialog.getByText(
+      '聊天模式无法使用这个图片模型。请切换到「图片生成」模式，或使用图片工作室。'
+    )
+  ).toBeVisible()
 })
 
 test('quota saturation remains first and only billing adds to the counter', () => {

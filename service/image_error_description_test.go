@@ -17,6 +17,7 @@ import (
 func TestImageErrorDescriptionGatewayValidation(t *testing.T) {
 	const origin = "http://image-gateway.test"
 	const imageField = "Unsupported field 'image'."
+	const mask = "Upload field 'mask' is unsupported. Upload reference files as image or image[]."
 	const style = "Field 'style' is unsupported for image edits."
 	const format = "Field 'response_format' only accepts 'b64_json'. Use that value or omit the field."
 	const gif = "Reference image 2 has an unsupported format (image/gif). Use PNG, JPEG or WebP."
@@ -33,6 +34,10 @@ func TestImageErrorDescriptionGatewayValidation(t *testing.T) {
 		{"image field from untrusted source", "http://other.test/v1/images/generations", imageField, `,"param":"image"`, 400, nil},
 		{"image field with conflicting param", "/v1/images/generations", imageField, `,"param":"style"`, 400, nil},
 		{"image field in combined error", "/v1/images/generations", imageField + " " + format, "", 400, nil},
+		{"mask file on edit", "/v1/images/edits", mask, `,"param":"mask"`, 400, &types.ImageErrorDescription{Reason: types.ImageErrorEditMaskUnsupported}},
+		{"mask file with param omitted", "/v1/images/edits", mask, "", 400, &types.ImageErrorDescription{Reason: types.ImageErrorEditMaskUnsupported}},
+		{"mask file on generation", "/v1/images/generations", mask, `,"param":"mask"`, 400, nil},
+		{"mask file with conflicting param", "/v1/images/edits", mask, `,"param":"image"`, 400, nil},
 		{"style", "/v1/images/edits", style, `,"param":"style"`, 400, &types.ImageErrorDescription{Reason: types.ImageErrorEditStyleUnsupported}},
 		{"sub2 sanitized response omits param", "/v1/images/edits", mismatch, "", 400, &types.ImageErrorDescription{Reason: types.ImageErrorReferenceMIMEMismatch, Params: &types.ImageErrorParams{ReferenceIndex: 1, Declared: "png", Detected: "jpeg"}}},
 		{"format on generation", "/v1/images/generations", format, `,"param":"response_format"`, 400, &types.ImageErrorDescription{Reason: types.ImageErrorResponseFormatB64Only}},

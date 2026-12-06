@@ -73,6 +73,9 @@ func gatewayImageErrorDescription(resp *http.Response, body []byte) *types.Image
 	case "Field 'style' is unsupported for image edits.":
 		field = "style"
 		description.Reason = types.ImageErrorEditStyleUnsupported
+	case "Upload field 'mask' is unsupported. Upload reference files as image or image[].":
+		field = "mask"
+		description.Reason = types.ImageErrorEditMaskUnsupported
 	default:
 		if m := unsupportedReference.FindStringSubmatch(message); m != nil {
 			if m[2] == "unrecognized MIME type" {

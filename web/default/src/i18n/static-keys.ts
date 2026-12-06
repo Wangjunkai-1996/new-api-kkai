@@ -20,7 +20,10 @@ For commercial licensing, please contact support@quantumnous.com
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
   // Structured usage-log content supplied by the server.
+  'This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio.',
   'This attempt could not use the image field with the generation endpoint.',
+  'This model cannot edit just the selected area. Upload only the original image and describe what you want to change.',
+  'This request included a reference image in text-to-image mode. To use it, switch to image editing.',
   // Wallet refund states, permissions and finance actions.
   'A previous refund is under review',
   'Amount in minor units',
