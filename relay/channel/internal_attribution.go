@@ -30,9 +30,6 @@ func applyInternalAttributionHeaders(req *http.Request, c *gin.Context, info *re
 		return kkaiattribution.ErrInvalidEnvelope
 	}
 	applied, err := internalAttributionSigner.ApplyRequest(req, internalAttributionClaims(c, info))
-	if info != nil {
-		info.Sub2ResponsesSigned = applied && err == nil && internalAttributionSigner.IsSub2ResponsesTarget(req.URL.String())
-	}
 	if applied {
 		req.Header.Del("X-Session-Id")
 		if sessionID := service.KKAIPolicyClientSessionID(c); sessionID != "" {
@@ -50,17 +47,11 @@ func applyInternalAttributionHeadersForURL(
 	c *gin.Context,
 	info *relaycommon.RelayInfo,
 ) error {
-	signedURL := upstreamURL
 	applied, err := internalAttributionSigner.Apply(headers, method, upstreamURL, authority, internalAttributionClaims(c, info))
 	if !applied && err == nil && strings.HasPrefix(upstreamURL, "wss://") {
-		signedURL = "https://" + strings.TrimPrefix(upstreamURL, "wss://")
-		applied, err = internalAttributionSigner.Apply(headers, method, signedURL, authority, internalAttributionClaims(c, info))
+		applied, err = internalAttributionSigner.Apply(headers, method, "https://"+strings.TrimPrefix(upstreamURL, "wss://"), authority, internalAttributionClaims(c, info))
 	} else if !applied && err == nil && strings.HasPrefix(upstreamURL, "ws://") {
-		signedURL = "http://" + strings.TrimPrefix(upstreamURL, "ws://")
-		applied, err = internalAttributionSigner.Apply(headers, method, signedURL, authority, internalAttributionClaims(c, info))
-	}
-	if info != nil {
-		info.Sub2ResponsesSigned = applied && err == nil && internalAttributionSigner.IsSub2ResponsesTarget(signedURL)
+		applied, err = internalAttributionSigner.Apply(headers, method, "http://"+strings.TrimPrefix(upstreamURL, "ws://"), authority, internalAttributionClaims(c, info))
 	}
 	if applied {
 		headers.Del("X-Session-Id")

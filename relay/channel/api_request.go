@@ -730,13 +730,12 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{WroteHeaders: func() { possiblySent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { possiblySent.Store(true) }})
 	req = req.WithContext(dispatchCtx)
 	imageGateway := isImageRelay(info) && service.IsImageOutcomeGatewayRequest(req)
-	sub2Responses := info.Sub2ResponsesSigned && info.RelayMode == constant.RelayModeResponses && req.Method == http.MethodPost
-	if replayBody := req.GetBody; (imageGateway || sub2Responses) && replayBody != nil {
+	if replayBody := req.GetBody; imageGateway && replayBody != nil {
 		// A forwarded idempotency header can make net/http replay a POST on
 		// a reused connection before it returns the transport error to us.
 		req.GetBody = func() (io.ReadCloser, error) {
 			if possiblySent.Load() {
-				return nil, errors.New("gateway request may already have been submitted")
+				return nil, errors.New("image gateway request may already have been submitted")
 			}
 			return replayBody()
 		}
@@ -756,9 +755,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		cancelDispatch()
 		logger.LogError(c, common2.LogText("do request failed: %s", err.Error()))
 		apiErr := imageRequestTransportError(err, info, "upstream error: do request failed")
-		if sub2Responses && possiblySent.Load() {
-			apiErr = service.Sub2ResponsesExecutionUncertain()
-		}
 		if imageGateway && possiblySent.Load() {
 			types.ErrOptionWithSkipRetry()(apiErr)
 		}

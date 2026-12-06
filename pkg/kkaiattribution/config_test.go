@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -140,29 +139,4 @@ func TestNewSignerFromEnvironmentRejectsInvalidConfigFile(t *testing.T) {
 			assert.Nil(t, signer)
 		})
 	}
-}
-
-func TestSub2ResponsesOriginsRequireSignedSubset(t *testing.T) {
-	t.Setenv(OriginsEnvironmentVariable, "https://guard.test,wss://sub2.test")
-	t.Setenv(SecretEnvironmentVariable, attributionTestSecret)
-	t.Setenv(Sub2ResponsesOriginsEnvironmentVariable, "wss://sub2.test")
-	signer, err := NewSignerFromEnvironment()
-	require.NoError(t, err)
-	assert.True(t, signer.IsSub2ResponsesTarget("wss://sub2.test:443/v1/responses"))
-	assert.False(t, signer.IsSub2ResponsesTarget("https://guard.test/v1/responses"))
-	assert.False(t, signer.IsSub2ResponsesTarget("https://sub2.test/v1/responses"))
-	t.Setenv(Sub2ResponsesOriginsEnvironmentVariable, "https://guard.test.evil")
-	_, err = NewSignerFromEnvironment()
-	require.ErrorIs(t, err, ErrInvalidConfiguration)
-	t.Setenv(OriginsEnvironmentVariable, "")
-	t.Setenv(Sub2ResponsesOriginsEnvironmentVariable, "")
-	t.Setenv(SecretEnvironmentVariable, "")
-	file := filepath.Join(t.TempDir(), "attribution.json")
-	t.Setenv(ConfigFileEnvironmentVariable, file)
-	raw, err := common.Marshal(map[string]any{"origins": []string{"https://sub2.test"}, "secret": attributionTestSecret, "sub2_responses_origins": []string{"https://sub2.test"}})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(file, raw, 0600))
-	signer, err = NewSignerFromEnvironment()
-	require.NoError(t, err)
-	assert.True(t, signer.IsSub2ResponsesTarget("https://sub2.test/v1/responses"))
 }

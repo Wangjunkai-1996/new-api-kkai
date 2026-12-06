@@ -84,13 +84,6 @@ func ClaudeErrorWrapperLocal(err error, code string, statusCode int) *relaydto.C
 	return claudeErr
 }
 
-func Sub2ResponsesExecutionUncertain() *types.NewAPIError {
-	return types.WithOpenAIError(types.OpenAIError{
-		Type: "upstream_error", Code: "upstream_execution_uncertain",
-		Message: "The upstream may already have executed this turn. Automatic replay stopped.",
-	}, http.StatusConflict, types.ErrOptionWithSkipRetry())
-}
-
 func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFail bool) (newApiErr *types.NewAPIError) {
 	defer func() {
 		// A gateway that already exhausted this request's account/retry budget

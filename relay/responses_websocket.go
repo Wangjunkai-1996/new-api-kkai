@@ -34,7 +34,6 @@ import (
 )
 
 const responsesWSEventTypeResponseCreate = "response.create"
-const sub2PrewarmConfirmation = "sub2_codex_prewarm_confirmed"
 const responsesWSWriteTimeout = 30 * time.Second
 
 // ResponsesWSRequestRunner executes the existing authentication and rate-limit
@@ -69,10 +68,9 @@ type responsesWSErrorEvent struct {
 }
 
 type responsesWSMessage struct {
-	confirmedPrewarm bool // transport-only marker, stripped before delivery
-	kind             int
-	body             []byte
-	err              error
+	kind int
+	body []byte
+	err  error
 }
 
 // responsesWSControl is a client control event (response.cancel) whose
@@ -119,15 +117,14 @@ type responsesWSSession struct {
 
 	// These fields belong to the serial request worker and describe the actual
 	// established connection. Per-request token/user data is never stored here.
-	sub2ResponsesSigned bool
-	lastResponseID      string
-	lockedModel         string
-	lockedChannelID     int
-	lockedGroup         string
-	lockedKey           string
-	lockedKeyIndex      int
-	lockedContext       map[appconstant.ContextKey]any
-	lockedRoute         dto.AdvancedCustomRoute
+	lastResponseID  string
+	lockedModel     string
+	lockedChannelID int
+	lockedGroup     string
+	lockedKey       string
+	lockedKeyIndex  int
+	lockedContext   map[appconstant.ContextKey]any
+	lockedRoute     dto.AdvancedCustomRoute
 }
 
 func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner ResponsesWSRequestRunner, sanitize ResponsesWSErrorSanitizer) *types.NewAPIError {
@@ -308,7 +305,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			return apiErr
 		}
 		info = relaycommon.GenRelayInfoResponses(c, &create.Request)
-		info.Sub2ResponsesSigned = s.sub2ResponsesSigned
 		info.IsStream = true
 		common.SetContextKey(c, appconstant.ContextKeyIsStream, true)
 		if apiErr = PrepareRequestBilling(c, info, nil); apiErr != nil {
@@ -338,9 +334,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 			info.BillingOutcomeUnknown = info.HasDurableBilling()
 			state.closeCode = websocket.CloseInternalServerErr
-			if info.Sub2ResponsesSigned {
-				return service.Sub2ResponsesExecutionUncertain()
-			}
 			return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 		}
 	} else {
@@ -410,12 +403,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 				info.BillingOutcomeUnknown = info.HasDurableBilling()
 				state.closeCode = websocket.CloseInternalServerErr
-				if info.Sub2ResponsesSigned {
-					return service.Sub2ResponsesExecutionUncertain()
-				}
 				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
-			s.sub2ResponsesSigned = info.Sub2ResponsesSigned
 			s.lockedModel, s.lockedChannelID, s.lockedGroup = modelName, channel.Id, info.UsingGroup
 			s.connectionMu.Lock()
 			s.lockedKey, s.lockedKeyIndex = info.ApiKey, info.ChannelMultiKeyIndex
@@ -458,7 +447,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var pendingControl []byte
 	var sentControl []byte
 	var responseID string
-	prewarm := s.sub2ResponsesSigned && bytes.Equal(bytes.TrimSpace(create.Generate), []byte("false"))
 	for {
 		select {
 		case incoming := <-state.inbox:
@@ -470,9 +458,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					ConsumeResponsesQuota(c, info, accumulator.Finish())
 					return nil
 				}
-				if info.Sub2ResponsesSigned {
-					return service.Sub2ResponsesExecutionUncertain()
-				}
 				return types.NewErrorWithStatusCode(incoming.err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			}
 			info.SetFirstResponseTime()
@@ -482,7 +467,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			}
 			if err := common.Unmarshal(incoming.body, &event); err != nil {
 				info.StreamStatus.RecordError("invalid upstream websocket event")
-				prewarm = false
 			} else {
 				if event.Type != "error" && event.StreamID != "" && event.StreamID != create.StreamID {
 					if err := s.writeClient(incoming.kind, incoming.body); err != nil {
@@ -494,20 +478,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				// a subsequent request on this persistent connection.
 				if event.Response != nil && event.Response.ID != "" && event.Response.ID == s.lastResponseID {
 					continue
-				}
-				if prewarm {
-					if responseID != "" && event.Response != nil && event.Response.ID != "" && event.Response.ID != responseID {
-						prewarm = false
-					}
-					if event.Type != "response.completed" && event.Response != nil &&
-						(len(event.Response.Output) > 0 || (event.Response.Usage != nil && (event.Response.Usage.OutputTokens != 0 || event.Response.Usage.CompletionTokens != 0))) {
-						prewarm = false
-					}
-					switch event.Type {
-					case "response.created", "response.in_progress", "rate_limits.updated", "codex.rate_limits", "ping", "response.completed":
-					default:
-						prewarm = false
-					}
 				}
 				if event.Type == "error" {
 					var rejection responsesWSErrorEvent
@@ -533,11 +503,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 					if upstreamError := service.NewKKAIStructuredRelayError(rejection.Error); upstreamError != nil {
 						service.ProcessKKAIPolicyAPIError(c, *types.NewChannelError(info.ChannelId, info.ChannelType, c.GetString("channel_name"), info.ChannelIsMultiKey, info.ApiKey, c.GetBool("auto_ban")), upstreamError)
-					}
-					if info.Sub2ResponsesSigned && rejection.Error.Code == "upstream_execution_uncertain" {
-						info.BillingOutcomeUnknown = info.HasDurableBilling()
-						state.closeCode = websocket.CloseInternalServerErr
-						return service.Sub2ResponsesExecutionUncertain()
 					}
 					confirmedRejection := confirmedResponsesWSRejection(rejection, incoming.body, ambiguous)
 					incoming.body = s.publicMessage(c, incoming.body)
@@ -616,25 +581,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						}
 					}
 					return types.NewErrorWithStatusCode(errors.New("responses stream failed"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
-				}
-				if prewarm && event.Type == "response.completed" && incoming.confirmedPrewarm && event.StreamID == create.StreamID &&
-					event.Response != nil && event.Response.ID != "" && event.Response.GetOpenAIError() == nil &&
-					ojson.GetBytesNoCopy(incoming.body, "response.status").String() == "completed" &&
-					event.Response.Output != nil && len(event.Response.Output) == 0 &&
-					(event.Response.Usage == nil || (event.Response.Usage.CompletionTokens == 0 && ojson.GetBytesNoCopy(incoming.body, "response.usage.output_tokens").Raw == "0")) {
-					// Keep the original admission and reservation until the signed
-					// peer confirms this create did no billable generation.
-					billingPrepared = false
-					if info.Billing != nil {
-						if err := info.Billing.Settle(0); err != nil {
-							state.terminal = nil
-							state.closeCode = websocket.CloseInternalServerErr
-							return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
-						}
-					}
-					service.ReleaseWalletViolationFee(info)
-					service.MarkRequestPolicySuccess(c, info.StreamStatus)
-					return nil
 				}
 				ConsumeResponsesQuota(c, info, accumulator.Finish())
 				return nil
@@ -910,16 +856,7 @@ func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {
 	s.workers.Go(func() {
 		for {
 			kind, body, err := target.ReadMessage()
-			confirmed := false
-			if err == nil {
-				if marker := ojson.GetBytesNoCopy(body, sub2PrewarmConfirmation); marker.Exists() {
-					confirmed = marker.Raw == "true"
-					doc := ojson.NewDoc(body)
-					err = relaycommon.DeleteJSONMember(doc, sub2PrewarmConfirmation)
-					body = doc.Bytes()
-				}
-			}
-			incoming := responsesWSMessage{kind: kind, body: body, err: err, confirmedPrewarm: confirmed}
+			incoming := responsesWSMessage{kind: kind, body: body, err: err}
 			if state := s.getCurrent(); state != nil {
 				select {
 				case state.inbox <- incoming:
@@ -1150,7 +1087,7 @@ func normalizeResponsesWSCreateEvent(message []byte, event responsesWSCreateEven
 			}
 		}
 	}
-	for _, key := range []string{"generate", "stream_id", sub2PrewarmConfirmation} {
+	for _, key := range []string{"generate", "stream_id"} {
 		if err := relaycommon.DeleteJSONMember(doc, key); err != nil {
 			return create, err
 		}
@@ -1175,7 +1112,7 @@ func buildResponsesWSCreateEvent(jsonData []byte, generate common.RawMessage, st
 	event := ojson.NewDoc(jsonData)
 	// The normalized body never carries stream_id; a channel parameter
 	// override may inject one, and it must not shadow the envelope's value.
-	keys := []string{"type", "stream_id", "event_id", "background", "stream", "stream_options", sub2PrewarmConfirmation}
+	keys := []string{"type", "stream_id", "event_id", "background", "stream", "stream_options"}
 	if len(generate) > 0 {
 		keys = append(keys, "generate")
 	}

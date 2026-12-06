@@ -89,16 +89,15 @@ type TokenCountMeta struct {
 }
 
 type RelayInfo struct {
-	Sub2ResponsesSigned bool `json:"-"` // actual signed request to an explicitly trusted Sub2 origin
-	TokenId             int
-	TokenKey            string
-	TokenGroup          string
-	UserId              int
-	UsingGroup          string // 使用的分组，当auto跨分组重试时，会变动
-	UserGroup           string // 用户所在分组
-	TokenUnlimited      bool
-	StartTime           time.Time
-	UpstreamHeaderTime  time.Time
+	TokenId            int
+	TokenKey           string
+	TokenGroup         string
+	UserId             int
+	UsingGroup         string // 使用的分组，当auto跨分组重试时，会变动
+	UserGroup          string // 用户所在分组
+	TokenUnlimited     bool
+	StartTime          time.Time
+	UpstreamHeaderTime time.Time
 	// Zero means no timing comment; otherwise stores milliseconds plus one.
 	sub2TTFTMs        uint64
 	FirstResponseTime time.Time

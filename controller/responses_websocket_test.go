@@ -22,9 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/pkg/kkaiattribution"
 	"github.com/QuantumNous/new-api/relay"
-	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -416,10 +414,9 @@ func newResponsesWSBillingTest(t *testing.T, expression string, handle func(*web
 		c.Set(common.RequestIdKey, "responses-ws-billing")
 		ResponsesWebSocket(c)
 	})
-	var httpRequests atomic.Int32
 	engine.POST("/v1/responses", middleware.TokenAuth(), middleware.ModelRequestRateLimit(), middleware.Distribute(), func(c *gin.Context) {
 		defer func() { fixture.httpDone <- struct{}{} }()
-		c.Set(common.RequestIdKey, fmt.Sprintf("responses-http-billing-%d", httpRequests.Add(1)))
+		c.Set(common.RequestIdKey, "responses-http-billing")
 		Relay(c, types.RelayFormatOpenAIResponses)
 	})
 	gateway := httptest.NewServer(engine)
@@ -1550,135 +1547,4 @@ func TestResponsesWebSocketRedactsUpstreamError(t *testing.T) {
 	assert.Equal(t, "upstream error", event.Error.Message)
 	assert.NotContains(t, string(data), "upstream-first")
 	assert.NotContains(t, string(data), "provider.invalid")
-}
-
-func TestSub2ResponsesWSConfirmedPrewarmSettlement(t *testing.T) {
-	const zeroOutputUsage = `,"usage":{"input_tokens":100,"output_tokens":0,"total_tokens":100}`
-	for _, tc := range []struct {
-		name           string
-		trusted        bool
-		generate       bool
-		emitDelta      bool
-		claim          bool
-		warmUsage      string
-		wantWarmCharge int64
-	}{
-		{name: "confirmed", trusted: true, claim: true, warmUsage: zeroOutputUsage},
-		{name: "other signed peer", claim: true, warmUsage: zeroOutputUsage, wantWarmCharge: 100},
-		{name: "business create", trusted: true, generate: true, claim: true, warmUsage: zeroOutputUsage, wantWarmCharge: 100},
-		{name: "generated output", trusted: true, emitDelta: true, claim: true, warmUsage: zeroOutputUsage, wantWarmCharge: 100},
-		{name: "unconfirmed", trusted: true, warmUsage: zeroOutputUsage, wantWarmCharge: 100},
-		{name: "nonzero completion usage", trusted: true, claim: true, warmUsage: `,"usage":{"input_tokens":100,"output_tokens":0,"completion_tokens":1,"total_tokens":101}`, wantWarmCharge: 100},
-		{name: "confirmed without usage at fixed price", trusted: true, claim: true},
-		{name: "unconfirmed without usage at fixed price", trusted: true, wantWarmCharge: 1000},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			price := `tier("base", p * 2)`
-			businessCharge := int64(100)
-			if tc.warmUsage == "" {
-				price, businessCharge = `tier("request", fixed(0.002))`, 1000
-			}
-			fixture := newResponsesWSBillingTest(t, price, func(ws *websocket.Conn, r *http.Request) {
-				assert.NotEmpty(t, r.Header.Get(kkaiattribution.SignatureHeader))
-				for turn := 1; turn <= 2; turn++ {
-					_, frame, err := ws.ReadMessage()
-					if !assert.NoError(t, err) {
-						return
-					}
-					assert.NotContains(t, string(frame), "sub2_codex_prewarm_confirmed")
-					if tc.emitDelta && turn == 1 {
-						if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.output_text.delta","delta":"generated"}`))) {
-							return
-						}
-					}
-					usage := tc.warmUsage
-					if turn == 2 {
-						usage = zeroOutputUsage
-					}
-					event := fmt.Sprintf(`{"type":"response.completed","sub2_codex_prewarm_confirmed":%t,"response":{"id":"resp_%d","status":"completed","output":[]%s}}`, tc.claim, turn, usage)
-					if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(event))) {
-						return
-					}
-				}
-				_, _, _ = ws.ReadMessage()
-			})
-			t.Cleanup(func() { require.NoError(t, relaychannel.InitInternalAttribution()) })
-			origin := fixture.channel.GetBaseURL()
-			t.Setenv(kkaiattribution.OriginsEnvironmentVariable, origin)
-			t.Setenv(kkaiattribution.SecretEnvironmentVariable, strings.Repeat("s", 32))
-			sub2 := ""
-			if tc.trusted {
-				sub2 = origin
-			}
-			t.Setenv(kkaiattribution.Sub2ResponsesOriginsEnvironmentVariable, sub2)
-			require.NoError(t, relaychannel.InitInternalAttribution())
-			for turn := 1; turn <= 2; turn++ {
-				generate := turn == 2 || tc.generate
-				payload := fmt.Sprintf(`{"type":"response.create","model":"ws-billing","input":"hello","generate":%t,"sub2_codex_prewarm_confirmed":true}`, generate)
-				require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(payload)))
-				ev := readResponsesWSTestEvent(t, fixture.client)
-				if tc.emitDelta && turn == 1 {
-					require.Equal(t, "response.output_text.delta", ev["type"])
-					ev = readResponsesWSTestEvent(t, fixture.client)
-				}
-				require.Equal(t, "response.completed", ev["type"], "%v", ev)
-				require.NotContains(t, ev, "sub2_codex_prewarm_confirmed")
-				require.NoError(t, model.DB.First(fixture.user, fixture.user.Id).Error)
-				require.NoError(t, model.DB.First(fixture.token, fixture.token.Id).Error)
-				wantCharged := tc.wantWarmCharge + businessCharge*int64(turn-1)
-				require.EqualValues(t, 100000-wantCharged, fixture.user.Quota)
-				require.EqualValues(t, 3000-wantCharged, fixture.token.RemainQuota)
-			}
-			fixture.closeAndWait(t)
-		})
-	}
-}
-
-func TestSub2ResponsesWSLostReceiptDoesNotReplay(t *testing.T) {
-	for _, report := range []bool{false, true} {
-		t.Run(fmt.Sprintf("explicit_uncertainty_%t", report), func(t *testing.T) {
-			var creates, backups atomic.Int32
-			fixture := newResponsesWSBillingTest(t, `tier("base", p * 2)`, func(ws *websocket.Conn, r *http.Request) {
-				assert.NotEmpty(t, r.Header.Get(kkaiattribution.SignatureHeader))
-				_, p, err := ws.ReadMessage()
-				if !assert.NoError(t, err) {
-					return
-				}
-				assert.Contains(t, string(p), "response.create")
-				creates.Add(1)
-				if report {
-					assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"error","status":409,"error":{"type":"upstream_error","code":"upstream_execution_uncertain","message":"already sent"}}`)))
-					_, _, _ = ws.ReadMessage()
-				}
-			})
-			backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { backups.Add(1); w.WriteHeader(http.StatusBadRequest) }))
-			t.Cleanup(backup.Close)
-			retries := common.RetryTimes
-			common.RetryTimes = 1
-			t.Cleanup(func() { common.RetryTimes = retries })
-			t.Cleanup(func() { require.NoError(t, relaychannel.InitInternalAttribution()) })
-			origin := fixture.channel.GetBaseURL()
-			t.Setenv(kkaiattribution.OriginsEnvironmentVariable, origin)
-			t.Setenv(kkaiattribution.SecretEnvironmentVariable, strings.Repeat("s", 32))
-			t.Setenv(kkaiattribution.Sub2ResponsesOriginsEnvironmentVariable, origin)
-			require.NoError(t, relaychannel.InitInternalAttribution())
-			require.NoError(t, model.DB.Model(fixture.channel).Update("priority", 10).Error)
-			require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", fixture.channel.Id).Update("priority", 10).Error)
-			fallback := &model.Channel{Name: "sub2-ws-backup", Key: "test-key", Type: fixture.channel.Type, Status: common.ChannelStatusEnabled, BaseURL: &backup.URL, Group: "default", Models: "ws-billing"}
-			fallback.SetSetting(dto.ChannelSettings{ResponsesWebSocketEnabled: true})
-			require.NoError(t, model.DB.Create(fallback).Error)
-			require.NoError(t, model.DB.Create(&model.Ability{ChannelId: fallback.Id, Model: "ws-billing", Group: "default", Enabled: true}).Error)
-			t.Cleanup(func() {
-				require.NoError(t, model.DB.Where("channel_id = ?", fallback.Id).Delete(&model.Ability{}).Error)
-				require.NoError(t, model.DB.Delete(fallback).Error)
-			})
-			require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"ws-billing","input":"hello"}`)))
-			ev := readResponsesWSTestEvent(t, fixture.client)
-			require.Equal(t, "error", ev["type"])
-			require.Equal(t, "upstream_execution_uncertain", ev["error"].(map[string]any)["code"])
-			fixture.closeAndWait(t)
-			require.EqualValues(t, 1, creates.Load())
-			require.Zero(t, backups.Load())
-		})
-	}
 }

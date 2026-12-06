@@ -10,11 +10,10 @@ import (
 )
 
 type Signer struct {
-	origins              originSet
-	sub2ResponsesOrigins originSet
-	secret               []byte
-	now                  func() time.Time
-	nonce                func() (string, error)
+	origins originSet
+	secret  []byte
+	now     func() time.Time
+	nonce   func() (string, error)
 }
 
 func NewSigner(allowedOrigins []string, secret string) (*Signer, error) {
@@ -23,16 +22,6 @@ func NewSigner(allowedOrigins []string, secret string) (*Signer, error) {
 		return nil, ErrInvalidConfiguration
 	}
 	return &Signer{origins: origins, secret: []byte(secret), now: time.Now, nonce: randomNonce}, nil
-}
-
-// IsSub2ResponsesTarget identifies origins authorized to confirm protocol and
-// billing outcomes. Callers must also establish that Apply signed the request.
-func (s *Signer) IsSub2ResponsesTarget(rawURL string) bool {
-	if s == nil {
-		return false
-	}
-	_, ok := s.sub2ResponsesOrigins.match(rawURL)
-	return ok
 }
 
 func (s *Signer) ApplyRequest(req *http.Request, claims Claims) (bool, error) {

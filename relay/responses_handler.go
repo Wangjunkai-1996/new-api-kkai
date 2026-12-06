@@ -53,8 +53,6 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	defer closer.Close()
 
 	var httpResp *http.Response
-	// A failover attempt can select a different adaptor and destination.
-	info.Sub2ResponsesSigned = false
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
 		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)
@@ -67,16 +65,6 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 
 		if httpResp.StatusCode != http.StatusOK {
 			newAPIError = service.RelayErrorHandler(c.Request.Context(), httpResp, false)
-			if info.Sub2ResponsesSigned && info.RelayMode == relayconstant.RelayModeResponses {
-				// An intermediary may generate either JSON or plain text after Sub2
-				// received the request. Only a recognized admission rejection can
-				// authorize routing elsewhere. Policy errors retain their own stop.
-				unknown5xx := httpResp.StatusCode >= 500 && newAPIError.GetPolicyEvidence() == "" && !service.IsUpstreamPoolExhausted(newAPIError)
-				if newAPIError.GetErrorCode() == "upstream_execution_uncertain" || unknown5xx {
-					info.BillingOutcomeUnknown = info.HasDurableBilling()
-					return service.Sub2ResponsesExecutionUncertain()
-				}
-			}
 			// reset status code 重置状态码
 			service.ResetStatusCode(newAPIError, statusCodeMappingStr)
 			return newAPIError
@@ -86,11 +74,6 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	usage, newAPIError := adaptor.DoResponse(c, httpResp, info)
 	service.CaptureFailedRequestUsage(c, info, usage, newAPIError)
 	if newAPIError != nil {
-		// A signed gateway accepted the POST. Failure to decode its successful
-		// response cannot establish that dispatching to another channel is safe.
-		if info.Sub2ResponsesSigned && info.RelayMode == relayconstant.RelayModeResponses {
-			types.ErrOptionWithSkipRetry()(newAPIError)
-		}
 		// reset status code 重置状态码
 		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
 		return newAPIError
