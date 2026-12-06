@@ -8,6 +8,9 @@ const (
 	ImageErrorResponseFormatB64Only           = "response_format_b64_only"
 	ImageErrorReferenceFormatUnsupported      = "reference_format_unsupported"
 	ImageErrorReferenceMIMEMismatch           = "reference_mime_mismatch"
+	ImageErrorLocalFileRequired               = "image_local_file_required"
+	ImageErrorTextOnly                        = "image_text_only"
+	ImageErrorResultMissing                   = "image_result_missing"
 	ImageErrorUnknown                         = "unknown"
 )
 
@@ -30,7 +33,8 @@ func (d *ImageErrorDescription) Valid() bool {
 	p := d.Params
 	switch d.Reason {
 	case ImageErrorUnknown, ImageErrorChatEndpointUnsupported, ImageErrorGenerationImageFieldUnsupported,
-		ImageErrorEditMaskUnsupported, ImageErrorEditStyleUnsupported, ImageErrorResponseFormatB64Only:
+		ImageErrorEditMaskUnsupported, ImageErrorEditStyleUnsupported, ImageErrorResponseFormatB64Only,
+		ImageErrorLocalFileRequired, ImageErrorTextOnly, ImageErrorResultMissing:
 		return p == nil
 	case ImageErrorReferenceFormatUnsupported, ImageErrorReferenceMIMEMismatch:
 	default:

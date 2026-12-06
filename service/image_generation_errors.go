@@ -50,6 +50,9 @@ func ImageStudioGatewayError(ctx context.Context, resp *http.Response, body []by
 	apiErr := types.WithOpenAIError(oai, resp.StatusCode, types.ErrOptionWithOriginalStatusCode(resp.StatusCode))
 	apiErr.ImageSourceMetadata = sourceMetadata
 	apiErr.ImageDescription = gatewayImageErrorDescription(resp, body)
+	if apiErr.ImageDescription == nil {
+		apiErr.ImageDescription = ImageGatewayResultDescription(resp, body)
+	}
 	if (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK) ||
 		!IsImageOutcomeGateway(resp) || !imageGatewayRejectedRateLimit(body) {
 		return apiErr

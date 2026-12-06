@@ -89,7 +89,7 @@ func openaiImageJSONBridge(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 				}
 				return finishOpenAIImageJSONBridge(c, info, state, reason)
 			}
-			if bridgeErr := state.consume(info, result.data); bridgeErr != nil {
+			if bridgeErr := state.consume(info, resp, result.data); bridgeErr != nil {
 				logOpenAIImageJSONBridgeFailure(c, state, info.StreamStatus.EndReason)
 				if len(state.completedImages) > 0 {
 					logger.LogWarn(c, "OpenAI image JSON bridge received a terminal error after completed output; settling completed generation")
@@ -178,7 +178,7 @@ func logOpenAIImageJSONBridgeFailure(c *gin.Context, state *openAIImageJSONBridg
 	logger.LogWarn(c, "OpenAI image JSON bridge terminal failure: "+state.diagnosticSummary(reason))
 }
 
-func openAIImageJSONBridgeUpstreamError(data []byte) *types.NewAPIError {
+func openAIImageJSONBridgeUpstreamError(resp *http.Response, data []byte) *types.NewAPIError {
 	var openAIError types.OpenAIError
 	if errorObject := gjson.GetBytes(data, "error"); errorObject.IsObject() {
 		_ = common.Unmarshal([]byte(errorObject.Raw), &openAIError)
@@ -193,7 +193,9 @@ func openAIImageJSONBridgeUpstreamError(data []byte) *types.NewAPIError {
 		}
 		openAIError.Type = eventType
 	}
-	return types.WithOpenAIError(openAIError, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+	apiErr := types.WithOpenAIError(openAIError, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+	apiErr.ImageDescription = service.ImageGatewayResultDescription(resp, data)
+	return apiErr
 }
 
 func newOpenAIImageJSONBridgeError(err error, code types.ErrorCode) *types.NewAPIError {

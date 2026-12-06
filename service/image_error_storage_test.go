@@ -29,7 +29,7 @@ func TestImageErrorDescriptionAsyncReconciliation(t *testing.T) {
 	require.NoError(t, err)
 	fence := imageExecutionFenceFixture(t, db, generation)
 	require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("state", model.ImageGenerationExecutionDispatching).Error)
-	d := &types.ImageErrorDescription{Reason: types.ImageErrorResponseFormatB64Only}
+	d := &types.ImageErrorDescription{Reason: types.ImageErrorResultMissing}
 	stale := fence
 	stale.LockedBy = "expired-worker"
 	require.ErrorIs(t, MarkImageExecutionUnknownWithDescription(ctx, db, generation.ID, stale, "", "", d), model.ErrImageExecutionFenceLost)

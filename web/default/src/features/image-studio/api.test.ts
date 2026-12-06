@@ -201,6 +201,11 @@ describe('durable image submissions', () => {
       },
       { reason: 'response_format_b64_only', params: { filename: 'private' } },
     ]
+    const resultErrors = [
+      'image_local_file_required',
+      'image_text_only',
+      'image_result_missing',
+    ].map((reason) => ({ ...task, image_error: { reason } }))
     vi.mocked(api.get).mockResolvedValueOnce({
       data: {
         success: true,
@@ -209,6 +214,7 @@ describe('durable image submissions', () => {
             valid,
             task,
             ...invalid.map((image_error) => ({ ...task, image_error })),
+            ...resultErrors,
           ],
           next_cursor: 'more',
         },
@@ -217,7 +223,10 @@ describe('durable image submissions', () => {
     const history = await getImageGenerations({})
     expect(history.next_cursor).toBe('more')
     expect(history.items[0]).toEqual(submitted)
-    expect(history.items.slice(1)).toEqual(Array(invalid.length + 1).fill(task))
+    expect(history.items.slice(1)).toEqual([
+      ...Array(invalid.length + 1).fill(task),
+      ...resultErrors,
+    ])
   })
 
   test('looks up a receipt without replaying files or creating a request', async () => {

@@ -271,6 +271,66 @@ describe('image generation batch details', () => {
     ).not.toBeInTheDocument()
   })
 
+  test.each(['failed', 'unknown'] as const)(
+    'shows the local file error and respects %s task status',
+    (status) => {
+      render(
+        <ImageGenerationCard
+          generation={{
+            ...generation(status),
+            assets: [],
+            image_error: { reason: 'image_local_file_required' },
+            error_message: 'Untrusted provider details',
+          }}
+          onDetails={vi.fn()}
+          onRegenerate={vi.fn()}
+        />
+      )
+      expect(
+        screen.getByText(
+          'The image service cannot access files on your device.'
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByText('Untrusted provider details')
+      ).not.toBeInTheDocument()
+      if (status === 'failed') {
+        expect(
+          screen.getByText(/Run local projects on your device/)
+        ).toBeVisible()
+      } else {
+        expect(
+          screen.queryByText(/Run local projects on your device/)
+        ).not.toBeInTheDocument()
+        expect(
+          screen.getByText(/The generation result could not be confirmed/)
+        ).toBeVisible()
+      }
+    }
+  )
+
+  test('shows missing output as a cause while the task outcome is unknown', () => {
+    render(
+      <ImageGenerationCard
+        generation={{
+          ...generation('unknown'),
+          assets: [],
+          image_error: { reason: 'image_result_missing' },
+        }}
+        onDetails={vi.fn()}
+        onRegenerate={vi.fn()}
+      />
+    )
+    expect(
+      screen.getByText(
+        'The image service reported generation activity. No image was available to deliver.'
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByText(/The generation result could not be confirmed/)
+    ).toBeVisible()
+  })
+
   test('shows the safe failure reason and support request ID without raw upstream text', () => {
     render(
       <ImageGenerationDetails

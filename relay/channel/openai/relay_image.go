@@ -215,7 +215,7 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 		errorEvent := isOpenAIImageStreamErrorEvent(raw)
 		if errorEvent {
 			if completedImages == 0 {
-				streamErr = openAIImageJSONBridgeUpstreamError(raw)
+				streamErr = openAIImageJSONBridgeUpstreamError(resp, raw)
 				sr.Stop(streamErr)
 				return
 			}

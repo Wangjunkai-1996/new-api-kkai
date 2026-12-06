@@ -99,6 +99,59 @@ func gatewayImageErrorDescription(resp *http.Response, body []byte) *types.Image
 	return description
 }
 
+// ImageGatewayResultDescription recognizes Sub2API's post-submission display
+// errors in HTTP JSON or in an error event after a heartbeat committed HTTP 200.
+func ImageGatewayResultDescription(resp *http.Response, body []byte) *types.ImageErrorDescription {
+	if !IsImageOutcomeGateway(resp) || len(body) > 64<<10 || !utf8.Valid(body) {
+		return nil
+	}
+	switch resp.StatusCode {
+	case http.StatusUnprocessableEntity, http.StatusBadGateway, http.StatusOK:
+	default:
+		return nil
+	}
+	var envelope map[string]any
+	if common.UnmarshalStrict(body, &envelope) != nil {
+		return nil
+	}
+	if len(envelope) != 1 {
+		if len(envelope) != 2 || resp.StatusCode != http.StatusOK || envelope["type"] != "error" {
+			return nil
+		}
+	}
+	detail, ok := envelope["error"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	for key := range detail {
+		switch key {
+		case "code", "type", "message", "param":
+		default:
+			return nil
+		}
+	}
+	message, _ := detail["message"].(string)
+	if strings.TrimSpace(message) == "" {
+		return nil
+	}
+	code, _ := detail["code"].(string)
+	switch code {
+	case types.ImageErrorLocalFileRequired:
+		if (resp.StatusCode != http.StatusUnprocessableEntity && resp.StatusCode != http.StatusOK) ||
+			detail["type"] != "invalid_request_error" || detail["param"] != "prompt" {
+			return nil
+		}
+	case types.ImageErrorTextOnly, types.ImageErrorResultMissing:
+		if (resp.StatusCode != http.StatusBadGateway && resp.StatusCode != http.StatusOK) ||
+			detail["type"] != "server_error" || detail["param"] != nil {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return &types.ImageErrorDescription{Reason: code}
+}
+
 func imageDiagnosticFormat(mime string) string {
 	switch mime {
 	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/tiff", "image/avif", "image/heif":

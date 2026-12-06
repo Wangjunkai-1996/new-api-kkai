@@ -46,6 +46,16 @@ export function getImageErrorReason(
       return t(
         'The studio could not receive the image in the requested format.'
       )
+    case 'image_local_file_required':
+      return t('The image service cannot access files on your device.')
+    case 'image_text_only':
+      return t(
+        'The image service replied with text and did not return an image.'
+      )
+    case 'image_result_missing':
+      return t(
+        'The image service reported generation activity. No image was available to deliver.'
+      )
     case 'reference_format_unsupported': {
       const index = error.params?.reference_index
       if (error.params?.detected) {
@@ -110,6 +120,15 @@ export function getImageErrorAction(
     case 'response_format_b64_only':
       return t(
         'Send this message to support so we can check the studio settings.'
+      )
+    case 'image_local_file_required':
+      return t(
+        'Run local projects on your device. To create an image here, describe the result or upload a reference image in {{editMode}} mode.',
+        { editMode: t('imageStudio.mode.edit') }
+      )
+    case 'image_text_only':
+      return t(
+        'Describe the image you want to create and include any visual details the model needs.'
       )
     case 'reference_format_unsupported':
     case 'reference_mime_mismatch':

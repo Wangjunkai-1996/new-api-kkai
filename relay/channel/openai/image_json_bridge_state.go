@@ -2,6 +2,7 @@ package openai
 
 import (
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -42,7 +43,7 @@ type openAIImageJSONBridgeState struct {
 	droppedDataItems     int
 }
 
-func (state *openAIImageJSONBridgeState) consume(info *relaycommon.RelayInfo, data []byte) *types.NewAPIError {
+func (state *openAIImageJSONBridgeState) consume(info *relaycommon.RelayInfo, resp *http.Response, data []byte) *types.NewAPIError {
 	info.ReceivedResponseCount++
 	state.eventCount++
 	if !gjson.ValidBytes(data) {
@@ -52,7 +53,7 @@ func (state *openAIImageJSONBridgeState) consume(info *relaycommon.RelayInfo, da
 	}
 	state.recordDiagnostics(data)
 	if isOpenAIImageStreamErrorEvent(data) {
-		bridgeErr := openAIImageJSONBridgeUpstreamError(data)
+		bridgeErr := openAIImageJSONBridgeUpstreamError(resp, data)
 		info.StreamStatus.RecordError(bridgeErr.Error())
 		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonHandlerStop, bridgeErr)
 		return bridgeErr

@@ -13,6 +13,9 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
+	openaiRelay "github.com/QuantumNous/new-api/relay/channel/openai"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -133,6 +136,135 @@ func TestImageErrorDescriptionAPIAndStream(t *testing.T) {
 		assert.Contains(t, recorder.Body.String(), tc.expected)
 		assert.Contains(t, recorder.Body.String(), "reference_mime_mismatch")
 		assert.Contains(t, recorder.Body.String(), "data: [DONE]")
+	}
+}
+
+func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	const origin = "http://images.test"
+	const path = "/v1/images/generations"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	for _, result := range []struct {
+		code, kind, param, message string
+		status                     int
+	}{
+		{
+			code: "image_local_file_required", kind: "invalid_request_error", param: "prompt",
+			message: "The upstream needs a local file or project to fulfill the prompt. Describe the image directly, upload a reference image through /v1/images/edits, or run the local project and save its output on your device.",
+			status:  http.StatusUnprocessableEntity,
+		},
+		{
+			code: "image_text_only", kind: "server_error",
+			message: "The upstream replied with text and returned no image. Describe the desired image directly and include any required visual references.",
+			status:  http.StatusBadGateway,
+		},
+		{
+			code: "image_result_missing", kind: "server_error",
+			message: "The upstream signaled an image result or tool activity, but no image was available to return.",
+			status:  http.StatusBadGateway,
+		},
+	} {
+		for _, wire := range []struct {
+			name, outbound                   string
+			upstreamStatus, downstreamStatus int
+		}{
+			{"http", origin + path, result.status, result.status},
+			{"json_keepalive", origin + path, http.StatusOK, http.StatusOK},
+			{"sse_keepalive", origin + path, http.StatusOK, http.StatusOK},
+			{"sse_to_json", origin + path, http.StatusOK, http.StatusBadGateway},
+			{"untrusted_origin", "http://other.test" + path, result.status, result.status},
+		} {
+			t.Run(result.code+"/"+wire.name, func(t *testing.T) {
+				errorFields := gin.H{"type": result.kind, "code": result.code, "message": result.message}
+				if result.param != "" {
+					errorFields["param"] = result.param
+				}
+				envelope := gin.H{"error": errorFields}
+				downstreamSSE := wire.name == "sse_keepalive"
+				upstreamSSE := downstreamSSE || wire.name == "sse_to_json"
+				if upstreamSSE {
+					envelope["type"] = "error"
+				}
+				payload, err := common.Marshal(envelope)
+				require.NoError(t, err)
+
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, nil)
+				c.Request.Header.Set("Accept-Language", "zh-CN")
+				c.Set(common.RequestIdKey, "public-image-request")
+				resp := &http.Response{
+					StatusCode: wire.upstreamStatus,
+					Request:    httptest.NewRequest(http.MethodPost, wire.outbound, nil),
+					Header:     http.Header{"Content-Type": {"application/json"}},
+				}
+				body := string(payload)
+				var apiErr *types.NewAPIError
+				if wire.upstreamStatus == http.StatusOK {
+					if upstreamSSE {
+						resp.Header.Set("Content-Type", "text/event-stream")
+						resp.Body = io.NopCloser(strings.NewReader(": ping\n\nevent: error\ndata: " + body + "\n\n"))
+					} else {
+						resp.Body = io.NopCloser(strings.NewReader(" \n" + body))
+					}
+					if downstreamSSE {
+						helper.SetEventStreamHeaders(c)
+						require.NoError(t, helper.PingData(c))
+					}
+					info := &relaycommon.RelayInfo{
+						RelayMode:        relayconstant.RelayModeImagesGenerations,
+						IsStream:         downstreamSSE,
+						UpstreamIsStream: upstreamSSE,
+						ChannelMeta:      &relaycommon.ChannelMeta{},
+					}
+					_, apiErr = (&openaiRelay.Adaptor{}).DoResponse(c, resp, info)
+				} else {
+					resp.Header.Set("X-Sub2-Retry-Status", "exhausted")
+					resp.Body = io.NopCloser(strings.NewReader(body))
+					apiErr = service.RelayErrorHandler(c.Request.Context(), resp, false)
+				}
+				require.NotNil(t, apiErr)
+				if upstreamSSE || wire.upstreamStatus != http.StatusOK {
+					assert.True(t, types.IsSkipRetryError(apiErr))
+				}
+				assert.False(t, service.IsDefinitiveImageProviderError(apiErr))
+				assert.False(t, service.IsDefinitiveImageRateLimit(apiErr))
+
+				if downstreamSSE {
+					writeRelayStreamError(c, types.RelayFormatOpenAIImage, apiErr)
+					_, frame, found := strings.Cut(recorder.Body.String(), "data: {")
+					require.True(t, found, recorder.Body.String())
+					body, _, found = strings.Cut("{"+frame, "\n\n")
+					require.True(t, found, frame)
+					assert.Contains(t, recorder.Body.String(), "data: [DONE]")
+				} else {
+					status, public := kkaiPublicOpenAIError(c, apiErr)
+					require.NoError(t, writeRelayHTTPError(c, types.RelayFormatOpenAIImage, status, gin.H{"error": public}))
+					assert.Contains(t, recorder.Header().Get("Content-Type"), "application/json")
+					body = recorder.Body.String()
+				}
+				assert.Equal(t, wire.downstreamStatus, recorder.Code)
+				require.True(t, gjson.Valid(body), body)
+				assert.Equal(t, result.code, gjson.Get(body, "error.code").Str)
+				assert.Equal(t, result.kind, gjson.Get(body, "error.type").Str)
+				assert.Equal(t, result.param, gjson.Get(body, "error.param").Str)
+				assert.False(t, gjson.Get(body, "error.metadata.kkai_image_outcome").Exists())
+				reason := gjson.Get(body, "error.metadata.image_error.reason")
+				if wire.name == "untrusted_origin" {
+					assert.False(t, reason.Exists())
+					return
+				}
+				assert.Equal(t, result.code, reason.Str)
+				message := gjson.Get(body, "error.message").Str
+				assert.NotContains(t, message, result.message)
+				assert.NotContains(t, message, "image_error."+result.code)
+				assert.Equal(t, common.MessageWithRequestId(i18n.T(c, "image_error."+result.code), "public-image-request"), message)
+			})
+		}
 	}
 }
 
