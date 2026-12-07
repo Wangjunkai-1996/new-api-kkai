@@ -40,6 +40,11 @@ import {
 import type { UserWalletData } from '../types'
 import { WalletStatsCard } from './wallet-stats-card'
 
+vi.mock('@tanstack/react-router', () => ({
+  Link: (props: { children: React.ReactNode }) => (
+    <a href='/usage-logs/common?billing_source=wallet'>{props.children}</a>
+  ),
+}))
 vi.mock('../funding-summary-api', () => ({
   getWalletFundingSummary: vi.fn(),
 }))
@@ -352,4 +357,94 @@ it('requests and displays funding statistics when the lifecycle wallet enables t
   )
   expect(await screen.findByText('$10.00')).toBeVisible()
   expect(getWalletFundingSummary).toHaveBeenCalledTimes(1)
+})
+
+it('shows the snapshot balance, temporary reservations and settled charges without double counting', () => {
+  const refresh = vi.fn()
+  const usage = {
+    enabled: true,
+    loading: false,
+    refreshing: false,
+    error: null,
+    errorUpdatedAt: 0,
+    dataUpdatedAt: 1_796_655_057_000,
+    refresh,
+    snapshot: {
+      as_of: 1_796_655_057,
+      available_quota: 41_900_000,
+      member_wallet_reserved_quota: 28_935_000,
+      member_wallet_reserved_count: 59,
+      member_wallet_settled_today_quota: 1_635_000,
+      settlement_day: '2026-12-07',
+      settlement_timezone: 'Asia/Shanghai' as const,
+    },
+  }
+  const view = render(
+    <QueryClientProvider client={client}>
+      <WalletStatsCard user={user} usage={usage} />
+    </QueryClientProvider>
+  )
+
+  const walletBalance = screen.getByRole('region', {
+    name: 'Wallet available balance',
+  })
+  expect(within(walletBalance).getByText('$83.8')).toBeVisible()
+  expect(within(walletBalance).getByText('$57.87 · 59 pending')).toBeVisible()
+  expect(within(walletBalance).getByText('$3.27')).toBeVisible()
+  expect(
+    within(walletBalance).getByText('Wallet charges from membership requests')
+  ).toBeVisible()
+  expect(
+    within(walletBalance).getByRole('link', { name: 'View wallet usage' })
+  ).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh wallet usage' }))
+  expect(refresh).toHaveBeenCalledOnce()
+
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <WalletStatsCard
+        user={user}
+        usage={{ ...usage, error: new Error('Unavailable') }}
+      />
+    </QueryClientProvider>
+  )
+  expect(within(walletBalance).getByText('$83.8')).toBeVisible()
+  expect(within(walletBalance).getByRole('alert')).toHaveTextContent(
+    'may be out of date'
+  )
+
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <WalletStatsCard
+        user={user}
+        usage={{ ...usage, error: new Error('Unavailable') }}
+        balanceUpdatedAt={usage.dataUpdatedAt + 1_000}
+      />
+    </QueryClientProvider>
+  )
+  expect(within(walletBalance).getByText('$10')).toBeVisible()
+  expect(within(walletBalance).queryByText('$83.8')).not.toBeInTheDocument()
+  expect(within(walletBalance).getByText('$57.87 · 59 pending')).toBeVisible()
+  expect(walletBalance.querySelectorAll('time')).toHaveLength(2)
+  expect(within(walletBalance).getByRole('alert')).toHaveTextContent(
+    'may be out of date'
+  )
+
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <WalletStatsCard
+        user={user}
+        usage={{
+          ...usage,
+          snapshot: undefined,
+          error: new Error('Unavailable'),
+        }}
+      />
+    </QueryClientProvider>
+  )
+  expect(within(walletBalance).queryByText('$83.8')).not.toBeInTheDocument()
+  expect(within(walletBalance).queryByText('$0.00')).not.toBeInTheDocument()
+  expect(within(walletBalance).getByRole('alert')).toHaveTextContent(
+    'temporarily unavailable'
+  )
 })

@@ -11,6 +11,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -422,6 +423,58 @@ func TestResponsesHelperEnforcesImageGenerationPolicyOnFinalOutboundBody(t *test
 			assert.JSONEq(t, test.wantBody, string(gotBody))
 		})
 	}
+}
+
+func TestResponsesHelperRetainsMembershipHoldAfterUnexpectedAcceptedStatus(t *testing.T) {
+	if service.GetHttpClient() == nil {
+		service.InitHttpClient()
+	}
+	db := setupRelayChannelDB(t)
+	require.NoError(t, db.AutoMigrate(append(model.MembershipModels(), &model.User{})...))
+	user := model.User{Username: "response-accepted-wallet"}
+	require.NoError(t, db.Create(&user).Error)
+	reservation := model.MembershipBillingRecord{
+		RequestID: "accepted-response", Scope: model.MembershipBillingScopeRelay,
+		UserID: user.Id, Source: model.MembershipWalletSource,
+		ReservedQuota: 120, State: "reserved", CreatedAt: common.GetTimestamp(),
+	}
+	require.NoError(t, db.Create(&reservation).Error)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer upstream.Close()
+
+	body := `{"model":"gpt-5","input":"hello"}`
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	common.SetContextKey(ctx, constant.ContextKeyChannelId, 32)
+	common.SetContextKey(ctx, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+	common.SetContextKey(ctx, constant.ContextKeyChannelBaseUrl, upstream.URL)
+	common.SetContextKey(ctx, constant.ContextKeyChannelKey, "test-upstream-key")
+	common.SetContextKey(ctx, constant.ContextKeyOriginalModel, "gpt-5")
+	defer common.CleanupBodyStorage(ctx)
+
+	var request dto.OpenAIResponsesRequest
+	require.NoError(t, common.Unmarshal([]byte(body), &request))
+	info := &relaycommon.RelayInfo{
+		Request: &request, RequestId: reservation.RequestID, UserId: user.Id,
+		RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses,
+		RequestURLPath: "/v1/responses", OriginModelName: "gpt-5", UsingGroup: "default",
+		MembershipBillingRequestID: reservation.RequestID,
+	}
+	apiErr := ResponsesHelper(ctx, info)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusAccepted, apiErr.StatusCode)
+	apiErr = RefundFailedRequestBilling(ctx, info, apiErr)
+	assert.True(t, types.IsSkipRetryError(apiErr))
+	stored, err := model.GetMembershipBillingRecord(reservation.RequestID)
+	require.NoError(t, err)
+	assert.Positive(t, stored.DispatchedAt)
+	assert.Equal(t, "reserved", stored.State)
+	assert.EqualValues(t, 120, stored.ReservedQuota)
+	assert.Equal(t, "upstream_outcome_unknown", stored.ReviewReason)
 }
 
 func TestTextHelperEnforcesImageGenerationPolicyAfterChatToResponsesConversion(t *testing.T) {

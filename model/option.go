@@ -30,6 +30,7 @@ type Option struct {
 
 const WalletRefundNewEnabledOption = "WalletRefundNewEnabled"
 const WalletRefundEnrollmentOption = "WalletRefundEnrollmentEnabled"
+const MemberWalletUsageOverviewOption = "MemberWalletUsageOverviewEnabled"
 
 func AllOption() ([]*Option, error) {
 	var options []*Option
@@ -120,6 +121,7 @@ func InitOptionMap() {
 	common.OptionMap["WaffoEnabled"] = strconv.FormatBool(setting.WaffoEnabled)
 	common.OptionMap[WalletRefundNewEnabledOption] = "false"
 	common.OptionMap[WalletRefundEnrollmentOption] = "false"
+	common.OptionMap[MemberWalletUsageOverviewOption] = "false"
 	common.OptionMap["WaffoApiKey"] = setting.WaffoApiKey
 	common.OptionMap["WaffoPrivateKey"] = setting.WaffoPrivateKey
 	common.OptionMap["WaffoPublicCert"] = setting.WaffoPublicCert
@@ -791,8 +793,11 @@ func updateOptionMap(key string, value string) (err error) {
 }
 
 func validateOptionValue(key, value string) error {
-	if (key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption) && value != "true" && value != "false" {
-		return fmt.Errorf("%s requires true or false", key)
+	switch key {
+	case WalletRefundNewEnabledOption, WalletRefundEnrollmentOption, MemberWalletUsageOverviewOption:
+		if value != "true" && value != "false" {
+			return fmt.Errorf("%s requires true or false", key)
+		}
 	}
 	if key == "EmailProvider" || key == "ResendApiKey" || key == "ResendFrom" {
 		if key == "EmailProvider" && value != "smtp" && value != "resend" {

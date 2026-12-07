@@ -26,7 +26,9 @@ import { SectionPageLayout } from '@/components/layout/components/section-page-l
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { WalletUsageDetails } from '@/features/wallet/components/wallet-usage-details'
 import { useWalletBalance } from '@/features/wallet/hooks/use-wallet-balance'
+import { useWalletUsageOverview } from '@/features/wallet/hooks/use-wallet-usage-overview'
 import { formatQuota } from '@/lib/format'
 
 import { getMembershipOrder } from './api'
@@ -59,7 +61,6 @@ export function MembershipCenter(props: {
   const [returnRefreshing, setReturnRefreshing] = useState(false)
   const [view, setView] = useState<'overview' | 'orders'>('overview')
   const wallet = useWalletBalance()
-  const walletQuota = wallet.data?.quota
   const handledReturn = useRef(false)
   const returnedOrder = useQuery({
     queryKey: [
@@ -129,6 +130,11 @@ export function MembershipCenter(props: {
     self?.account?.status === 'active' &&
     self.account.expires_at > membership.now &&
     self.account.amount_used < self.account.amount_total
+  const walletUsage = useWalletUsageOverview(
+    runtimeEnabled && !!self?.account && view === 'overview'
+  )
+  const walletQuota =
+    walletUsage.snapshot?.available_quota ?? wallet.data?.quota
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>
@@ -158,8 +164,13 @@ export function MembershipCenter(props: {
           onClick={() => {
             void membership.refresh()
             void wallet.refetch()
+            walletUsage.refresh()
           }}
-          disabled={membership.self.isFetching || membership.catalog.isFetching}
+          disabled={
+            membership.self.isFetching ||
+            membership.catalog.isFetching ||
+            walletUsage.refreshing
+          }
         >
           <RefreshCw aria-hidden='true' />
         </Button>
@@ -321,14 +332,20 @@ export function MembershipCenter(props: {
                     <CurrentMembership membership={self} now={membership.now} />
                     <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-1 text-xs'>
                       <span>
-                        {t('Wallet')}
+                        {walletUsage.enabled
+                          ? t('Wallet available balance')
+                          : t('Wallet')}
                         {walletQuota !== undefined
                           ? ` ${formatQuota(walletQuota)}`
                           : ''}
                         {' · '}
-                        {t(
-                          'Your existing group price is retained when the wallet pays.'
-                        )}
+                        {walletUsage.enabled && active
+                          ? t(
+                              'Subscription quota is used first. If it cannot cover the full request reservation, the entire request uses your wallet at your existing group price.'
+                            )
+                          : t(
+                              'Your existing group price is retained when the wallet pays.'
+                            )}
                       </span>
                       <Link
                         to='/membership/ratios'
@@ -337,6 +354,7 @@ export function MembershipCenter(props: {
                         {t('Membership ratios')} →
                       </Link>
                     </div>
+                    <WalletUsageDetails usage={walletUsage} />
                   </>
                 )}
                 {view === 'overview' && !catalog.sales_enabled && (
@@ -427,6 +445,7 @@ export function MembershipCenter(props: {
             onRefresh={() => {
               void membership.refresh()
               void wallet.refetch()
+              walletUsage.refresh()
             }}
             onOrderCreated={(order) => {
               void membership.refresh()

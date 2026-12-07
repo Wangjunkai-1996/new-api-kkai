@@ -1,5 +1,7 @@
 # 会员请求暂占优化方案（2026-11-09）
 
+2026-12-07 的后续开发规格覆盖会员转钱包的额度体验、试点预算和分工验收。 [会员转钱包暂占优化](membership-wallet-holds-20261207/README.md)
+
 本次政策更新：用户已授权将同步 Relay 无证据兜底从 72 小时缩短至 2 小时；正常请求链路和恢复预算不变，发布回执另行记录。
 
 状态：P0/P1 本地恢复、持久暂停与积压优化已实现；最终源码 `fc46400f3fed2647fafadd974ea1fc8d005d6015` 的相关性能验收已通过，证据见[性能记录](membership-recovery-evidence-20261109/performance-B/README.md)。P0/P1 已完成生产兼容 A/B 发布、canonical21 迁移及 apply 启用，正常会员/钱包流程和全 scope 账务对账通过；本观察窗口无自动退款终态样本，不能称全部额度已返还。详见[生产交付记录](membership-reservation-production-20261109.md)。P2 跨服务取证与 P3 预占金额优化尚未交付。

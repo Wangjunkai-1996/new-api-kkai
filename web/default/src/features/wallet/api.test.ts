@@ -20,7 +20,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
-import { getTopupInfo, getWalletBalance } from './api'
+import { getTopupInfo, getWalletBalance, getWalletUsageOverview } from './api'
 
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn() } }))
 
@@ -64,4 +64,38 @@ it('surfaces a failed balance read without retrying or synthesizing a zero balan
   vi.mocked(api.get).mockRejectedValue(error)
   await expect(getWalletBalance()).rejects.toBe(error)
   expect(api.get).toHaveBeenCalledTimes(1)
+})
+
+it('reads an exact wallet overview and rejects amounts outside safe display range', async () => {
+  const data = {
+    as_of: 1_796_655_057,
+    available_quota: '41900000',
+    member_wallet_reserved_quota: '28935000',
+    member_wallet_reserved_count: 59,
+    member_wallet_settled_today_quota: '1635000',
+    settlement_day: '2026-12-07',
+    settlement_timezone: 'Asia/Shanghai',
+  }
+  vi.mocked(api.get).mockResolvedValueOnce({ data: { success: true, data } })
+  vi.mocked(api.get).mockResolvedValueOnce({
+    data: {
+      success: true,
+      data: { ...data, available_quota: '9007199254740992' },
+    },
+  })
+
+  await expect(getWalletUsageOverview()).resolves.toEqual({
+    ...data,
+    available_quota: 41_900_000,
+    member_wallet_reserved_quota: 28_935_000,
+    member_wallet_settled_today_quota: 1_635_000,
+  })
+  expect(api.get).toHaveBeenCalledWith(
+    '/api/user/topup/usage-overview',
+    expect.objectContaining({
+      timeout: 20_000,
+      skipErrorHandler: true,
+    })
+  )
+  await expect(getWalletUsageOverview()).rejects.toThrow()
 })

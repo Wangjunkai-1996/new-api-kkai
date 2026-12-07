@@ -151,7 +151,15 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		if info.HasDurableBilling() && streamResponse.Response != nil && !hasReportedResponsesUsage(ojson.Get(data, "response.usage")) {
 			streamResponse.Response.Usage = nil
 		}
-		accumulator.Observe(&streamResponse, common.StringToByteSlice(data))
+		accountingEvent := &streamResponse
+		if info.HasDurableBilling() && streamResponse.Type == "response.error" && streamResponse.Response != nil && streamResponse.Response.Usage != nil {
+			// HTTP treats response.error as terminal. Feed its validated usage
+			// into the existing failed-response accounting path.
+			failure := streamResponse
+			failure.Type = "response.failed"
+			accountingEvent = &failure
+		}
+		accumulator.Observe(accountingEvent, common.StringToByteSlice(data))
 		if info.HasDurableBilling() && accumulator.HasReportedUsage() {
 			toolUsage.observeResponse(streamResponse.Response)
 		}

@@ -202,6 +202,9 @@ func GetStatus(c *gin.Context) {
 		}
 		data["custom_oauth_providers"] = providersInfo
 	}
+	if walletUsageOverviewEnabled(c, common.OptionMap[model.MemberWalletUsageOverviewOption]) {
+		data["member_wallet_usage_overview_enabled"] = true
+	}
 	if tenant, ok := middleware.GetTenantContext(c); ok && tenant.TenantID > model.PlatformTenantID {
 		config, configErr := service.ResolveTenantSiteConfig(model.DB, tenant)
 		if configErr != nil {

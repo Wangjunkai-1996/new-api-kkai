@@ -56,9 +56,14 @@ export function useRedemption() {
             })
           )
           await getSelf()
-          await client.invalidateQueries({
-            queryKey: ['wallet-payment', ...identity, 'balance'],
-          })
+          await Promise.all([
+            client.invalidateQueries({
+              queryKey: ['wallet-payment', ...identity, 'balance'],
+            }),
+            client.invalidateQueries({
+              queryKey: ['wallet-payment', ...identity, 'usage-overview'],
+            }),
+          ])
           return true
         }
 

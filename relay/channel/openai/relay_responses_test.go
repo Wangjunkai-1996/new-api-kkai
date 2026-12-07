@@ -235,6 +235,44 @@ func TestOaiResponsesStreamHandlerRecordsWhitespaceSemanticOutputBeforeFailure(t
 	require.False(t, common.GetContextKeyBool(c, constant.ContextKeyResponsesStreamRetryAllowed))
 }
 
+func TestOaiResponsesStreamErrorPreservesReportedMembershipUsage(t *testing.T) {
+	tests := []struct {
+		name         string
+		usage        string
+		wantPrompt   int
+		wantOutput   int
+		wantReported bool
+	}{
+		{name: "reported usage", usage: `,"usage":{"input_tokens":90,"output_tokens":4}`, wantPrompt: 90, wantOutput: 4, wantReported: true},
+		{name: "explicit zero", usage: `,"usage":{"input_tokens":0,"output_tokens":0}`, wantReported: true},
+		{name: "missing count", usage: `,"usage":{"input_tokens":0}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := `data: {"type":"response.error","response":{"status":"failed","error":{"message":"generation failed","code":"server_error"}` + test.usage + "}}\n\n"
+			c, resp, info := newResponsesStreamHandlerTest(t, body)
+			info.MembershipBillingRequestID = "wallet-backed-response"
+			info.BillingSource = "wallet"
+			info.SetEstimatePromptTokens(100)
+
+			usage, apiErr := OaiResponsesStreamHandler(c, info, resp)
+			require.NotNil(t, apiErr)
+			service.CaptureFailedRequestUsage(c, info, usage, apiErr)
+			require.True(t, types.IsSkipRetryError(apiErr))
+			if !test.wantReported {
+				require.Nil(t, usage)
+				require.True(t, info.BillingOutcomeUnknown)
+				return
+			}
+			require.NotNil(t, usage)
+			require.Equal(t, test.wantPrompt, usage.PromptTokens)
+			require.Equal(t, test.wantOutput, usage.CompletionTokens)
+			require.Equal(t, usage, info.BillingFailureUsage)
+			require.False(t, info.BillingOutcomeUnknown)
+		})
+	}
+}
+
 func TestResponsesStreamSemanticOutputDetectorUsesRawEventFields(t *testing.T) {
 	tests := []struct {
 		name      string

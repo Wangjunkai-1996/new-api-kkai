@@ -34,6 +34,7 @@ import { WalletStatsCard } from './components/wallet-stats-card'
 import { useTopupInfo } from './hooks/use-topup-info'
 import { useWalletBalance } from './hooks/use-wallet-balance'
 import { useWalletPaymentIdentity } from './hooks/use-wallet-payment-flow'
+import { useWalletUsageOverview } from './hooks/use-wallet-usage-overview'
 import type { WalletPageProps } from './types'
 
 let legacyModule:
@@ -73,6 +74,7 @@ function WalletPage(props: WalletProps) {
   const topup = useTopupInfo()
   const { data: capabilities } = useQuery(statusQueryOptions)
   const balance = useWalletBalance({ enabled: topup.identityReady })
+  const usageOverview = useWalletUsageOverview(topup.identityReady)
   const [mode, setMode] = useState<WalletMode | null>(null)
   const [legacyPaymentStarted, setLegacyPaymentStarted] = useState(false)
   const [history, setHistory] = useState({
@@ -110,9 +112,11 @@ function WalletPage(props: WalletProps) {
     }
   }, [topup.capability, topup.confirmedLifecycle])
   const refreshBalance = balance.refetch
+  const refreshUsage = usageOverview.refresh
   const refreshUser = useCallback(async () => {
+    refreshUsage()
     await refreshBalance()
-  }, [refreshBalance])
+  }, [refreshBalance, refreshUsage])
   const openHistory = useCallback((open: boolean, unfinished = false) => {
     setHistory({ open, unfinished })
   }, [])
@@ -173,6 +177,7 @@ function WalletPage(props: WalletProps) {
             balanceUpdatedAt={balance.dataUpdatedAt}
             onBalanceRetry={() => void balance.refetch()}
             fundingSummaryEnabled={mode === 'lifecycle'}
+            usage={usageOverview}
           />
           {capabilities?.wallet_refund_available === true && (
             <WalletRefundActivity />

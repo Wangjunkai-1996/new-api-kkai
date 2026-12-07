@@ -20,6 +20,15 @@ type WalletFundingSummary struct {
 	RefundAdjusted        bool                `json:"refund_adjusted"`
 	ServerTime            int64               `json:"server_time"`
 }
+type WalletUsageOverview struct {
+	AsOf                          int64  `json:"as_of"`
+	AvailableQuota                string `json:"available_quota"`
+	MemberWalletReservedQuota     string `json:"member_wallet_reserved_quota"`
+	MemberWalletReservedCount     int64  `json:"member_wallet_reserved_count"`
+	MemberWalletSettledTodayQuota string `json:"member_wallet_settled_today_quota"`
+	SettlementDay                 string `json:"settlement_day"`
+	SettlementTimezone            string `json:"settlement_timezone"`
+}
 type WalletReview struct {
 	ReasonCode    string `json:"reason_code"`
 	OwnerLabel    string `json:"owner_label"`

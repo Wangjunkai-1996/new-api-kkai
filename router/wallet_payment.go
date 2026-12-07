@@ -15,6 +15,7 @@ func registerWalletPaymentRoutes(api *gin.RouterGroup) {
 	user.GET("/current", controller.GetWalletTopUpCurrent)
 	user.GET("/refund-activity", controller.WalletRefundActivity)
 	user.GET("/summary", controller.GetWalletFundingSummary)
+	user.GET("/usage-overview", controller.GetWalletUsageOverview)
 	user.GET("/orders/:trade_no", controller.GetWalletTopUpOrder)
 	write := user.Group("", middleware.WalletPaymentMutationGuard())
 	write.POST("/current/restore", middleware.WalletPaymentRateLimit("state"), controller.RestoreWalletTopUpCurrent)

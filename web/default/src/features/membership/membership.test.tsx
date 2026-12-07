@@ -36,10 +36,11 @@ import i18next from 'i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
-import { getWalletBalance } from '@/features/wallet/api'
+import { getWalletBalance, getWalletUsageOverview } from '@/features/wallet/api'
 import { submitPaymentForm } from '@/features/wallet/lib/payment'
 import type { UserWalletData } from '@/features/wallet/types'
 import { formatQuota } from '@/lib/format'
+import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { MembershipCenter } from '.'
 import {
@@ -89,7 +90,10 @@ vi.mock('./api', () => ({
   resolveMembershipBillingReview: vi.fn(),
 }))
 vi.mock('@/lib/handle-server-error', () => ({ handleServerError: vi.fn() }))
-vi.mock('@/features/wallet/api', () => ({ getWalletBalance: vi.fn() }))
+vi.mock('@/features/wallet/api', () => ({
+  getWalletBalance: vi.fn(),
+  getWalletUsageOverview: vi.fn(),
+}))
 vi.mock('@/features/wallet/hooks/use-wallet-payment-flow', () => ({
   useWalletPaymentIdentity: () => ['test.local', 0, 9, 'session'],
 }))
@@ -176,6 +180,7 @@ const membership: MembershipSelf = {
 }
 
 beforeEach(() => {
+  vi.mocked(getWalletUsageOverview).mockReset()
   vi.mocked(getWalletBalance)
     .mockReset()
     .mockResolvedValue({
@@ -237,7 +242,7 @@ describe('membership purchase and benefits', () => {
     ['fully consumed', { amount_used: 1000000, amount_reserved: 0 }, false],
     ['fully reserved', { amount_used: 600000, amount_reserved: 400000 }, true],
   ])(
-    'only highlights an effective current tier when quota is %s',
+    'shows wallet holds and highlights only an effective current tier when quota is %s',
     async (_state, accountChange, active) => {
       if (!membership.account) {
         throw new Error('Membership fixture has no account')
@@ -247,13 +252,26 @@ describe('membership purchase and benefits', () => {
         ...membership,
         account: { ...membership.account, ...accountChange },
       })
+      vi.mocked(getWalletUsageOverview).mockResolvedValue({
+        as_of: 1_796_655_057,
+        available_quota: 41_900_000,
+        member_wallet_reserved_quota: 28_935_000,
+        member_wallet_reserved_count: 59,
+        member_wallet_settled_today_quota: 1_635_000,
+        settlement_day: '2026-12-07',
+        settlement_timezone: 'Asia/Shanghai',
+      })
+      const client = new QueryClient()
+      client.setQueryData(STATUS_QUERY_KEY, {
+        member_wallet_usage_overview_enabled: true,
+      })
       const router = createRouter({
         routeTree: createRootRoute({ component: () => <MembershipCenter /> }),
         history: createMemoryHistory({ initialEntries: ['/'] }),
       })
       await router.load()
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={client}>
           <RouterProvider router={router} />
         </QueryClientProvider>
       )
@@ -267,6 +285,10 @@ describe('membership purchase and benefits', () => {
       if (active) {
         expect(highlighted[0]).toHaveAccessibleName(/Gold/)
       }
+      expect(
+        await screen.findByText('Wallet holds from membership requests')
+      ).toBeVisible()
+      expect(screen.getByText('$57.87 · 59 pending')).toBeVisible()
     }
   )
 

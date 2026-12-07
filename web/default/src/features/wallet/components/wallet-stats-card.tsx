@@ -29,9 +29,11 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatQuota } from '@/lib/format'
 
 import { useWalletFundingSummary } from '../hooks/use-wallet-funding-summary'
+import type { useWalletUsageOverview } from '../hooks/use-wallet-usage-overview'
 import type { UserWalletData } from '../types'
 import { WalletCashAmounts } from './wallet-cash-amounts'
 import { WalletRequestError } from './wallet-request-error'
+import { WalletUsageDetails } from './wallet-usage-details'
 
 interface WalletStatsCardProps {
   user: UserWalletData | null
@@ -42,18 +44,31 @@ interface WalletStatsCardProps {
   balanceUpdatedAt?: number
   onBalanceRetry?: () => void
   fundingSummaryEnabled?: boolean
+  usage?: ReturnType<typeof useWalletUsageOverview>
 }
 
 export function WalletStatsCard(props: WalletStatsCardProps) {
   const { t, i18n } = useTranslation()
   const funding = useWalletFundingSummary(props.fundingSummaryEnabled === true)
   const summary = props.fundingSummaryEnabled ? funding.data : undefined
-  const balanceLoading = props.loading && !props.user
+  const usageSnapshot = props.usage?.snapshot
+  const newerBalance =
+    !!props.usage?.error &&
+    !props.balanceError &&
+    !!props.user &&
+    (props.balanceUpdatedAt ?? 0) > props.usage.dataUpdatedAt
+  const balanceFromSnapshot = !!usageSnapshot && !newerBalance
+  const balanceLabel = props.usage?.enabled
+    ? t('Wallet available balance')
+    : t('Current Balance')
+  const quota = balanceFromSnapshot
+    ? usageSnapshot.available_quota
+    : props.user?.quota
+  const balanceLoading = props.loading && quota === undefined
   const summaryLoading =
     props.fundingSummaryEnabled && funding.isPending && !summary
-  const balanceValue = props.user
-    ? formatQuota(props.user.quota)
-    : t('Not available')
+  const balanceValue =
+    quota === undefined ? t('Not available') : formatQuota(quota)
   const consumedValue = props.user
     ? formatQuota(props.user.used_quota)
     : t('Not available')
@@ -67,7 +82,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
       className='wallet-overview wallet-enter bg-card rounded-2xl border'
     >
       <section
-        aria-label={t('Current Balance')}
+        aria-label={balanceLabel}
         aria-busy={balanceLoading || props.balanceRefreshing}
         className='wallet-balance min-w-0'
       >
@@ -76,7 +91,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
             className='bg-success size-1.5 shrink-0 rounded-full'
             aria-hidden='true'
           />
-          {t('Current Balance')}
+          {balanceLabel}
         </div>
         <div className='wallet-balance-value mt-2.5 leading-tight font-semibold tracking-[-0.045em] break-all tabular-nums'>
           {balanceLoading ? (
@@ -91,14 +106,16 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         <p className='text-muted-foreground mt-2 text-xs'>
           {t('Includes top-ups, rebates and gifts')}
         </p>
-        {(balanceLoading || props.balanceRefreshing) && (
-          <p role='status' className='text-muted-foreground mt-2 text-xs'>
-            {balanceLoading
-              ? t('Loading wallet balance...')
-              : t('Updating wallet balance...')}
-          </p>
-        )}
-        {props.user && !!props.balanceUpdatedAt && (
+        {!props.usage?.loading &&
+          !balanceFromSnapshot &&
+          (balanceLoading || props.balanceRefreshing) && (
+            <p role='status' className='text-muted-foreground mt-2 text-xs'>
+              {balanceLoading
+                ? t('Loading wallet balance...')
+                : t('Updating wallet balance...')}
+            </p>
+          )}
+        {!balanceFromSnapshot && props.user && !!props.balanceUpdatedAt && (
           <p className='text-muted-foreground mt-2 text-xs'>
             {t('Last updated:')}{' '}
             <time dateTime={new Date(props.balanceUpdatedAt).toISOString()}>
@@ -108,7 +125,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
             </time>
           </p>
         )}
-        {!!props.balanceError && (
+        {!balanceFromSnapshot && !!props.balanceError && (
           <WalletRequestError
             error={props.balanceError}
             errorUpdatedAt={props.balanceErrorUpdatedAt}
@@ -124,6 +141,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
             }
           />
         )}
+        {props.usage && <WalletUsageDetails usage={props.usage} showSettled />}
       </section>
       <section
         aria-label={t('Total paid top-ups')}
@@ -221,7 +239,9 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
           )}
         </div>
         <p className='text-muted-foreground mt-1.5 text-[11px]'>
-          {t('Deducted for actual usage')}
+          {props.usage?.enabled
+            ? t('Across wallet and membership usage')
+            : t('Deducted for actual usage')}
         </p>
       </div>
       <div className='wallet-metric wallet-request-count min-w-0'>

@@ -55,6 +55,7 @@ func TestWalletPaymentAccessScopesAndTenantBoundary(t *testing.T) {
 	}
 
 	for _, endpoint := range []struct{ method, path string }{
+		{"GET", "/api/user/topup/usage-overview"},
 		{"POST", "/api/user/topup/reconcile-runs/report"},
 		{"POST", "/api/user/topup/reconcile-runs"},
 		{"GET", "/api/user/topup/reconcile-runs/:run_id"},
@@ -64,7 +65,7 @@ func TestWalletPaymentAccessScopesAndTenantBoundary(t *testing.T) {
 		for _, legacy := range []bool{false, true} {
 			engine := gin.New()
 			engine.Handle(endpoint.method, endpoint.path, func(c *gin.Context) {
-				lookup := &accessTokenLookup{legacy: legacy, token: &model.UserAccessToken{Scopes: `["wallet:write","billing:write","ops:write"]`}}
+				lookup := &accessTokenLookup{legacy: legacy, token: &model.UserAccessToken{Scopes: `["wallet:read","wallet:write","billing:write","ops:write"]`}}
 				if enforceAccessTokenRoute(c, lookup, true) {
 					c.Status(http.StatusNoContent)
 				}

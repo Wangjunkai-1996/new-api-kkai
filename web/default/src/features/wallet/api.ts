@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { z } from 'zod'
+
 import { api } from '@/lib/api'
 
 import type {
@@ -79,6 +81,41 @@ export async function getWalletBalance(
     skipErrorHandler: true,
   })
   return res.data
+}
+
+const quotaNumber = z
+  .string()
+  .regex(/^-?(0|[1-9]\d*)$/)
+  .transform(Number)
+const nonnegativeQuota = quotaNumber.pipe(z.int().nonnegative())
+
+const walletUsageOverviewResponse = z.object({
+  success: z.literal(true),
+  data: z
+    .object({
+      as_of: z.int().positive().max(8_640_000_000_000),
+      available_quota: quotaNumber.pipe(z.int()),
+      member_wallet_reserved_quota: nonnegativeQuota,
+      member_wallet_reserved_count: z.int().nonnegative(),
+      member_wallet_settled_today_quota: nonnegativeQuota,
+      settlement_day: z.iso.date(),
+      settlement_timezone: z.literal('Asia/Shanghai'),
+    })
+    .refine(
+      (data) =>
+        data.member_wallet_reserved_count > 0 ===
+        data.member_wallet_reserved_quota > 0
+    ),
+})
+
+export async function getWalletUsageOverview(signal?: AbortSignal) {
+  const res = await api.get('/api/user/topup/usage-overview', {
+    timeout: WALLET_READ_TIMEOUT_MS,
+    signal,
+    disableDuplicate: true,
+    skipErrorHandler: true,
+  })
+  return walletUsageOverviewResponse.parse(res.data).data
 }
 
 /**

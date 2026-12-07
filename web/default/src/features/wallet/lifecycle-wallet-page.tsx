@@ -90,7 +90,12 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     ) {
       return
     }
-    for (const scope of ['balance', 'funding-summary', 'history']) {
+    for (const scope of [
+      'balance',
+      'funding-summary',
+      'history',
+      'usage-overview',
+    ]) {
       void client.invalidateQueries({
         queryKey: ['wallet-payment', ...identity, scope],
       })
