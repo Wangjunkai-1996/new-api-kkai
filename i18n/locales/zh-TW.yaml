@@ -10,6 +10,7 @@ image_error.response_format_b64_only: "這個工具選用的收圖方式暫時�
 image_error.image_local_file_required: "提示詞需要本機專案檔案。請在本機執行專案，或直接描述想要的畫面，需要時上傳參考圖。"
 image_error.image_text_only: "圖片服務只回覆了文字，沒有傳回圖片。請直接描述想要的畫面，並在需要時上傳參考圖。"
 image_error.image_result_missing: "上游有回報圖片生成活動，但沒有可交付的圖片。請先核對原請求，再決定是否重新提交。"
+image_error.image_upstream_quota_exhausted: "上游帳號回報圖片生成額度不足。"
 image_error.unknown: "暫時無法確定這次生圖遇到了什麼問題。請保留請求編號聯絡客服，先不要再次生成。"
 image_error.checking_outcome: "正在確認這次是否已產生圖片。請先不要再次生成，稍後到作品庫查看這次任務。"
 image_error.unknown_outcome: "目前無法確認這次是否已產生圖片。請保留請求編號聯絡客服，先不要再次生成。"

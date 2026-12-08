@@ -8536,6 +8536,7 @@
     "The two-factor setup has expired or changed. Start setup again.": "二段階認証の設定が期限切れか変更されています。設定をやり直してください。",
     "The unique identifier for this model": "このモデルの一意の識別子",
     "The unique name for this vendor": "このベンダーの一意の名前",
+    "The upstream account reported insufficient image generation quota.": "上流のアカウントから画像生成枠の不足が報告されました。",
     "The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.": "このプラグインがリクエストを送信する上流アドレスです。既定値が宣言されていないため、入力が必要です。",
     "The upstream channel that served the requests": "リクエストを処理した上流チャネル",
     "The upstream key has unlimited quota. Turn on \"Allow querying user quota\" for this key on the upstream to see the real balance.": "上流のキーはクォータが無制限です。上流でこのキーの「ユーザーのクォータ照会を許可」をオンにすると、実際の残高を確認できます。",

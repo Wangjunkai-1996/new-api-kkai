@@ -28,10 +28,11 @@ var imageErrorCatalog = map[string]struct {
 		attempt:        "On this attempt, the format label of a reference image did not match the file.",
 		indexedAttempt: "On this attempt, the format label of reference image {{index}} did not match the file.",
 	},
-	types.ImageErrorLocalFileRequired: {attempt: "The image service cannot access files on your device."},
-	types.ImageErrorTextOnly:          {attempt: "The image service replied with text and did not return an image."},
-	types.ImageErrorResultMissing:     {attempt: "The image service reported generation activity. No image was available to deliver."},
-	types.ImageErrorUnknown:           {attempt: "This image attempt did not finish. You can give the request ID to support."},
+	types.ImageErrorLocalFileRequired:      {attempt: "The image service cannot access files on your device."},
+	types.ImageErrorTextOnly:               {attempt: "The image service replied with text and did not return an image."},
+	types.ImageErrorResultMissing:          {attempt: "The image service reported generation activity. No image was available to deliver."},
+	types.ImageErrorUpstreamQuotaExhausted: {attempt: "The upstream account reported insufficient image generation quota."},
+	types.ImageErrorUnknown:                {attempt: "This image attempt did not finish. You can give the request ID to support."},
 }
 
 func imageAttemptMessage(d *types.ImageErrorDescription) *common.Message {

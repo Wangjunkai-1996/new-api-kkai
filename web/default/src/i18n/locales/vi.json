@@ -8536,6 +8536,7 @@
     "The two-factor setup has expired or changed. Start setup again.": "Thiết lập xác thực hai yếu tố đã hết hạn hoặc thay đổi. Vui lòng thiết lập lại.",
     "The unique identifier for this model": "Mã định danh duy nhất cho mô hình này",
     "The unique name for this vendor": "Tên duy nhất cho nhà cung cấp này",
+    "The upstream account reported insufficient image generation quota.": "Tài khoản thượng nguồn báo không đủ hạn mức tạo ảnh.",
     "The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.": "Địa chỉ upstream mà plugin gửi yêu cầu tới. Plugin không khai báo giá trị mặc định nên bắt buộc phải điền.",
     "The upstream channel that served the requests": "Kênh thượng nguồn đã phục vụ các yêu cầu",
     "The upstream key has unlimited quota. Turn on \"Allow querying user quota\" for this key on the upstream to see the real balance.": "Khóa thượng nguồn có hạn mức không giới hạn. Hãy bật “Cho phép tra cứu hạn mức người dùng” cho khóa này ở thượng nguồn để xem số dư thực tế.",

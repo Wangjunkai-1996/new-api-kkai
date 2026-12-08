@@ -8536,6 +8536,7 @@
     "The two-factor setup has expired or changed. Start setup again.": "The two-factor setup has expired or changed. Start setup again.",
     "The unique identifier for this model": "The unique identifier for this model",
     "The unique name for this vendor": "The unique name for this vendor",
+    "The upstream account reported insufficient image generation quota.": "The upstream account reported insufficient image generation quota.",
     "The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.": "The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.",
     "The upstream channel that served the requests": "The upstream channel that served the requests",
     "The upstream key has unlimited quota. Turn on \"Allow querying user quota\" for this key on the upstream to see the real balance.": "The upstream key has unlimited quota. Turn on \"Allow querying user quota\" for this key on the upstream to see the real balance.",

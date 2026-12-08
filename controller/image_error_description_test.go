@@ -167,6 +167,11 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 			message: "The upstream signaled an image result or tool activity, but no image was available to return.",
 			status:  http.StatusBadGateway,
 		},
+		{
+			code: "image_upstream_quota_exhausted", kind: "server_error",
+			message: "The upstream account reported insufficient image generation quota.",
+			status:  http.StatusBadGateway,
+		},
 	} {
 		for _, wire := range []struct {
 			name, outbound                   string
@@ -182,6 +187,8 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 				errorFields := gin.H{"type": result.kind, "code": result.code, "message": result.message}
 				if result.param != "" {
 					errorFields["param"] = result.param
+				} else if result.code == types.ImageErrorUpstreamQuotaExhausted && wire.name == "http" {
+					errorFields["param"] = nil
 				}
 				envelope := gin.H{"error": errorFields}
 				downstreamSSE := wire.name == "sse_keepalive"
@@ -231,6 +238,7 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 				if upstreamSSE || wire.upstreamStatus != http.StatusOK {
 					assert.True(t, types.IsSkipRetryError(apiErr))
 				}
+				assert.False(t, shouldRetry(c, &relaycommon.RelayInfo{}, apiErr, 1))
 				assert.False(t, service.IsDefinitiveImageProviderError(apiErr))
 				assert.False(t, service.IsDefinitiveImageRateLimit(apiErr))
 

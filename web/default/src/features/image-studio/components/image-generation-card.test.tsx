@@ -309,27 +309,35 @@ describe('image generation batch details', () => {
     }
   )
 
-  test('shows missing output as a cause while the task outcome is unknown', () => {
-    render(
-      <ImageGenerationCard
-        generation={{
-          ...generation('unknown'),
-          assets: [],
-          image_error: { reason: 'image_result_missing' },
-        }}
-        onDetails={vi.fn()}
-        onRegenerate={vi.fn()}
-      />
-    )
-    expect(
-      screen.getByText(
-        'The image service reported generation activity. No image was available to deliver.'
+  test.each([
+    [
+      'image_result_missing',
+      'The image service reported generation activity. No image was available to deliver.',
+    ],
+    [
+      'image_upstream_quota_exhausted',
+      'The upstream account reported insufficient image generation quota.',
+    ],
+  ] as const)(
+    'shows %s as a cause while the task outcome is unknown',
+    (reason, message) => {
+      render(
+        <ImageGenerationCard
+          generation={{
+            ...generation('unknown'),
+            assets: [],
+            image_error: { reason },
+          }}
+          onDetails={vi.fn()}
+          onRegenerate={vi.fn()}
+        />
       )
-    ).toBeVisible()
-    expect(
-      screen.getByText(/The generation result could not be confirmed/)
-    ).toBeVisible()
-  })
+      expect(screen.getByText(message)).toBeVisible()
+      expect(
+        screen.getByText(/The generation result could not be confirmed/)
+      ).toBeVisible()
+    }
+  )
 
   test('shows the safe failure reason and support request ID without raw upstream text', () => {
     render(

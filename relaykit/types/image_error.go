@@ -11,6 +11,7 @@ const (
 	ImageErrorLocalFileRequired               = "image_local_file_required"
 	ImageErrorTextOnly                        = "image_text_only"
 	ImageErrorResultMissing                   = "image_result_missing"
+	ImageErrorUpstreamQuotaExhausted          = "image_upstream_quota_exhausted"
 	ImageErrorUnknown                         = "unknown"
 )
 
@@ -34,7 +35,7 @@ func (d *ImageErrorDescription) Valid() bool {
 	switch d.Reason {
 	case ImageErrorUnknown, ImageErrorChatEndpointUnsupported, ImageErrorGenerationImageFieldUnsupported,
 		ImageErrorEditMaskUnsupported, ImageErrorEditStyleUnsupported, ImageErrorResponseFormatB64Only,
-		ImageErrorLocalFileRequired, ImageErrorTextOnly, ImageErrorResultMissing:
+		ImageErrorLocalFileRequired, ImageErrorTextOnly, ImageErrorResultMissing, ImageErrorUpstreamQuotaExhausted:
 		return p == nil
 	case ImageErrorReferenceFormatUnsupported, ImageErrorReferenceMIMEMismatch:
 	default:

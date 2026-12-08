@@ -141,7 +141,7 @@ func ImageGatewayResultDescription(resp *http.Response, body []byte) *types.Imag
 			detail["type"] != "invalid_request_error" || detail["param"] != "prompt" {
 			return nil
 		}
-	case types.ImageErrorTextOnly, types.ImageErrorResultMissing:
+	case types.ImageErrorTextOnly, types.ImageErrorResultMissing, types.ImageErrorUpstreamQuotaExhausted:
 		if (resp.StatusCode != http.StatusBadGateway && resp.StatusCode != http.StatusOK) ||
 			detail["type"] != "server_error" || detail["param"] != nil {
 			return nil

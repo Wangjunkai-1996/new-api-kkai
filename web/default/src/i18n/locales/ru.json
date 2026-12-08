@@ -8536,6 +8536,7 @@
     "The two-factor setup has expired or changed. Start setup again.": "Настройка двухфакторной аутентификации истекла или изменилась. Начните заново.",
     "The unique identifier for this model": "Уникальный идентификатор для этой модели",
     "The unique name for this vendor": "Уникальное имя для этого поставщика",
+    "The upstream account reported insufficient image generation quota.": "Внешняя учётная запись сообщила о недостаточной квоте на генерацию изображений.",
     "The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.": "Адрес вышестоящего сервиса, на который плагин отправляет запросы. Плагин не объявляет значение по умолчанию, поэтому поле обязательно.",
     "The upstream channel that served the requests": "Вышестоящий канал, обслуживший запросы",
     "The upstream key has unlimited quota. Turn on \"Allow querying user quota\" for this key on the upstream to see the real balance.": "У вышестоящего ключа неограниченная квота. Включите для него «Разрешить просмотр квоты пользователя» на вышестоящем сервере, чтобы увидеть реальный баланс.",

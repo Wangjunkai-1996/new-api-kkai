@@ -8536,6 +8536,7 @@
     "The two-factor setup has expired or changed. Start setup again.": "两步验证设置已过期或变更，请重新设置。",
     "The unique identifier for this model": "此模型的唯一标识符",
     "The unique name for this vendor": "此供应商的唯一名称",
+    "The upstream account reported insufficient image generation quota.": "上游账号报告生图额度不足。",
     "The upstream address this plugin sends requests to. The plugin declares no default, so it must be filled in.": "插件发送请求的上游地址。该插件未声明默认地址，必须手动填写。",
     "The upstream channel that served the requests": "处理请求的上游渠道",
     "The upstream key has unlimited quota. Turn on \"Allow querying user quota\" for this key on the upstream to see the real balance.": "上游令牌是无限额度，在上游为这个令牌开启“允许查询用户额度”后才能查到真实余额。",

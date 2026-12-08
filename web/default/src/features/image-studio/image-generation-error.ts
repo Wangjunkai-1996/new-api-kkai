@@ -56,6 +56,10 @@ export function getImageErrorReason(
       return t(
         'The image service reported generation activity. No image was available to deliver.'
       )
+    case 'image_upstream_quota_exhausted':
+      return t(
+        'The upstream account reported insufficient image generation quota.'
+      )
     case 'reference_format_unsupported': {
       const index = error.params?.reference_index
       if (error.params?.detected) {

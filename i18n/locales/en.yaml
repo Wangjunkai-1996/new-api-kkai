@@ -9,6 +9,7 @@ image_error.response_format_b64_only: "This tool requested a way of receiving th
 image_error.image_local_file_required: "The prompt requires local project files. Run the project on your device, or describe the image directly and upload a reference image if needed."
 image_error.image_text_only: "The image service replied with text and did not return an image. Describe the image you want and include any reference images it needs."
 image_error.image_result_missing: "The upstream signaled image activity, but no image was available to deliver. Check the original request before submitting again."
+image_error.image_upstream_quota_exhausted: "The upstream account reported insufficient image generation quota."
 image_error.unknown: "We couldn’t determine what happened to this image request. Contact support with the request ID before submitting again."
 image_error.checking_outcome: "We are checking whether images were saved. Please do not generate again yet. Check this task in your library later."
 image_error.unknown_outcome: "We could not confirm whether any image was generated. Please do not generate again yet. Contact support with the request ID."
