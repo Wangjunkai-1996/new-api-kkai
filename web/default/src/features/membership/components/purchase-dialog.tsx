@@ -266,13 +266,14 @@ export function MembershipPurchaseDialog(props: {
             }
             onClick={() => {
               if (selectedMethod) {
+                const expectedAccount = carriesQuota ? account : null
                 purchase.mutate({
                   tier_id: props.tier.id,
                   payment_provider: selectedMethod.provider,
                   payment_method: selectedMethod.method,
                   release_id: props.releaseId,
-                  expected_account_id: account?.id ?? 0,
-                  expected_revision: account?.revision ?? 0,
+                  expected_account_id: expectedAccount?.id ?? 0,
+                  expected_revision: expectedAccount?.revision ?? 0,
                 })
               }
             }}

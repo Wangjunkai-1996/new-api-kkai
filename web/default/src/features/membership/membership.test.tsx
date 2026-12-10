@@ -918,6 +918,52 @@ describe('membership publication validation', () => {
 })
 
 describe('membership payment safety', () => {
+  it.each([
+    { status: 'expired', expires_at: membership.server_time },
+    { status: 'exhausted', amount_used: tier.quota },
+  ] as const)(
+    'starts a new purchase after membership is $status',
+    async (inactiveAccount) => {
+      vi.mocked(createMembershipOrder).mockRejectedValue(
+        new Error('Test checkout')
+      )
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MembershipPurchaseDialog
+            tier={tier}
+            membership={{
+              ...membership,
+              account: membership.account && {
+                ...membership.account,
+                ...inactiveAccount,
+                amount_reserved: 0,
+              },
+            }}
+            releaseId={3}
+            salesEnabled
+            onClose={vi.fn()}
+            onOrderCreated={vi.fn()}
+          />
+        </QueryClientProvider>
+      )
+
+      const dialog = screen.getByRole('dialog', {
+        name: 'Confirm membership purchase Gold',
+      })
+      await userEvent.click(within(dialog).getByRole('checkbox'))
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Continue to payment' })
+      )
+      expect(createMembershipOrder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expected_account_id: 0,
+          expected_revision: 0,
+        }),
+        expect.anything()
+      )
+    }
+  )
+
   it('submits Epay checkout once as a same-tab POST with the frozen payment fields', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 Chrome/130 Safari/537.36'
