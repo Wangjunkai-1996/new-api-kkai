@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -58,7 +57,7 @@ func EnqueueTaskBillingRecovery(ctx context.Context, tx *gorm.DB, task *model.Ta
 	return EnqueueKKAIOutboxEvent(
 		ctx,
 		tx,
-		"task-billing-recovery:"+strconv.FormatInt(task.ID, 10),
+		model.TaskBillingRecoveryEventKey(task.ID),
 		KKAIOutboxTopicTaskBillingRecovery,
 		task.TaskID,
 		recoveryAt,
@@ -75,7 +74,7 @@ func StoreTaskBillingRecoveryAcceptanceReceipt(ctx context.Context, taskID int64
 		ctx = context.Background()
 	}
 
-	eventKey := "task-billing-recovery:" + strconv.FormatInt(taskID, 10)
+	eventKey := model.TaskBillingRecoveryEventKey(taskID)
 	return model.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var event model.KKAIOutboxEvent
 		if err := tx.Where("event_key = ? AND topic = ?", eventKey, KKAIOutboxTopicTaskBillingRecovery).First(&event).Error; err != nil {
@@ -191,6 +190,10 @@ func (TaskBillingRecoveryHandler) Handle(ctx context.Context, event model.KKAIOu
 			return nil
 		}
 		return err
+	}
+
+	if task.HasUnconfirmedVideoWalletBilling() {
+		return completeTaskBillingRecovery(ctx, task.ID)
 	}
 
 	if task.PrivateData.TargetQuota != nil &&

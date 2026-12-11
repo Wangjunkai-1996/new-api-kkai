@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,7 +14,10 @@ func TestTaskRecoveryOutboxBindsFirstReceiptAndIgnoresReplay(t *testing.T) {
 	truncate(t)
 	seedUser(t, 627, 900)
 	task := makeTask(627, 7, 100, 0, BillingSourceWallet, 0)
-	task.PrivateData.BillingState = model.TaskBillingStateDispatching
+	task.Action = constant.TaskActionImageToVideo
+	task.Status = model.TaskStatusUnknown
+	task.PrivateData.RecoveryAt = common.GetTimestamp() - 1
+	task.PrivateData.BillingState = model.TaskBillingStateAmbiguous
 	task.PrivateData.CredentialDigest = model.CredentialDigest("winning-key")
 	require.NoError(t, model.DB.Create(task).Error)
 	ctx := t.Context()
@@ -40,6 +44,8 @@ func TestTaskRecoveryOutboxBindsFirstReceiptAndIgnoresReplay(t *testing.T) {
 	assert.Equal(t, original, event.Payload)
 	assert.EqualValues(t, 900, getUserQuota(t, 627))
 	require.NoError(t, StoreTaskBillingRecoveryAcceptanceReceipt(ctx, task.ID, valid))
+	require.ErrorIs(t, (TaskBillingRecoveryHandler{}).Handle(ctx, event), model.ErrTaskAccountingNotReady)
+	assert.EqualValues(t, 900, getUserQuota(t, 627))
 	require.NoError(t, model.DB.First(&event, event.ID).Error)
 	acceptedPayload := event.Payload
 	require.NoError(t, (TaskBillingRecoveryHandler{}).Handle(ctx, event))

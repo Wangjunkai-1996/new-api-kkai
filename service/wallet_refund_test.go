@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/assert"
@@ -518,6 +520,75 @@ func TestWalletRefundUnsubmittedTaskHasNoReservationToSettle(t *testing.T) {
 	q, err := WalletAdminRefundQuote(t.Context(), f.scope)
 	require.NoError(t, err)
 	assert.True(t, q.Confirmable, "%v", q.Blockers)
+}
+
+func TestTaskBillingRecoveryReleasesUnconfirmedVideoWallet(t *testing.T) {
+	for _, state := range []string{model.TaskBillingStateAmbiguous, model.TaskBillingStateCompleted} {
+		t.Run(state, func(t *testing.T) {
+			f := newRefundTestWallet(t, 400, 0)
+			ctx := t.Context()
+			require.NoError(t, f.db.AutoMigrate(&model.Token{}))
+			token := model.Token{UserId: f.scope.UserID, Key: "video-wallet-token", RemainQuota: 200}
+			require.NoError(t, f.db.Create(&token).Error)
+			task := model.Task{
+				TaskID: "unconfirmed-video", UserId: f.scope.UserID, Action: constant.TaskActionImageToVideo,
+				Status: model.TaskStatusNotStart,
+				PrivateData: model.TaskPrivateData{
+					BillingState:      model.TaskBillingStatePending,
+					RecoveryAt:        time.Now().Add(time.Hour).Unix(),
+					AssetHostedResult: state == model.TaskBillingStateCompleted,
+				},
+			}
+			require.NoError(t, f.db.Create(&task).Error)
+			_, err := model.ReserveTaskBilling(ctx, task.ID, model.TaskBillingReservationRequest{
+				Source: model.TaskBillingSourceWallet, Quota: 100, TokenID: token.Id, TokenKey: token.Key,
+			})
+			require.NoError(t, err)
+			claimed, won, err := model.ClaimTaskSubmission(ctx, task.ID, nil)
+			require.NoError(t, err)
+			require.True(t, won)
+			claimed.Status = model.TaskStatusUnknown
+			claimed.PrivateData.BillingState = state
+			require.NoError(t, f.db.Save(claimed).Error)
+			require.NoError(t, EnqueueTaskBillingRecovery(ctx, f.db, claimed))
+			var event model.KKAIOutboxEvent
+			require.NoError(t, f.db.Where("event_key = ?", model.TaskBillingRecoveryEventKey(task.ID)).Take(&event).Error)
+			handler := TaskBillingRecoveryHandler{}
+			require.ErrorIs(t, handler.Handle(ctx, event), model.ErrTaskAccountingNotReady)
+			assert.EqualValues(t, 500, f.quota(t))
+
+			claimed.PrivateData.RecoveryAt = time.Now().Add(-time.Minute).Unix()
+			require.NoError(t, f.db.Save(claimed).Error)
+			for range 2 {
+				require.NoError(t, handler.Handle(ctx, event))
+			}
+			var updated model.Task
+			require.NoError(t, f.db.First(&updated, task.ID).Error)
+			assert.EqualValues(t, model.TaskStatusFailure, updated.Status)
+			require.NotNil(t, updated.FailureForDisplay())
+			assert.Equal(t, "submission_failure", updated.FailureForDisplay().Code)
+			assert.Equal(t, model.TaskBillingStateRefunded, updated.PrivateData.BillingState)
+			assert.Zero(t, updated.Quota)
+			assert.EqualValues(t, 600, f.quota(t))
+			require.NoError(t, f.db.First(&token, token.Id).Error)
+			assert.Equal(t, 200, token.RemainQuota)
+			assert.Zero(t, token.UsedQuota)
+			var usage model.WalletRefundUsage
+			require.NoError(t, f.db.Take(&usage, "request_id = ?", fmt.Sprintf("task:%d", task.ID)).Error)
+			assert.Equal(t, "release", usage.State)
+			assert.Zero(t, usage.Quota)
+			var audits []model.KKAIOutboxEvent
+			require.NoError(t, f.db.Where("topic = ? AND aggregate_id = ?", model.KKAIOutboxTopicTaskBillingAudit, task.TaskID).Find(&audits).Error)
+			require.Len(t, audits, 1)
+			var audit model.TaskBillingAuditPayload
+			require.NoError(t, common.UnmarshalJsonStr(audits[0].Payload, &audit))
+			assert.Equal(t, model.LogTypeRefund, audit.LogType)
+			assert.Equal(t, 100, audit.Quota)
+			require.ErrorIs(t, StoreTaskBillingRecoveryAcceptanceReceipt(ctx, task.ID, TaskBillingRecoveryAcceptanceReceipt{
+				UpstreamTaskID: "arrived-after-refund", Status: model.TaskStatusSubmitted, TargetQuota: 100,
+			}), model.ErrTaskBillingStateConflict)
+		})
+	}
 }
 
 func TestWalletRefundAdmissionPause(t *testing.T) {

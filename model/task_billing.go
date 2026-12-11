@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -359,7 +360,8 @@ func ValidateTaskSubmissionReceiptTx(tx *gorm.DB, taskID int64, acceptance TaskS
 	if err != nil {
 		return err
 	}
-	if !acceptance.matchesClaim(task, false) {
+	if task.PrivateData.BillingState == TaskBillingStateRefunded && task.PrivateData.UpstreamTaskID == "" ||
+		!acceptance.matchesClaim(task, false) {
 		return ErrTaskBillingStateConflict
 	}
 	return nil
@@ -678,35 +680,9 @@ func RefundTaskBillingWithAudit(ctx context.Context, taskID int64, audit TaskBil
 			return releaseTaskMembershipTx(tx, task, mutation)
 		}
 
-		fundingDelta := -task.Quota
 		tokenDelta := -task.PrivateData.TokenQuota
-		if err := adjustTaskFunding(tx, task, fundingDelta, "release"); err != nil {
+		if err := refundTaskBillingTx(tx, task, audit.Reason); err != nil {
 			return err
-		}
-		_, err = adjustTaskToken(tx, task, tokenDelta)
-		if err != nil {
-			return err
-		}
-
-		task.Quota = 0
-		task.PrivateData.TokenQuota = 0
-		task.PrivateData.TokenBilling = false
-		task.PrivateData.TargetQuota = nil
-		task.PrivateData.BillingState = TaskBillingStateRefunded
-		if err := persistTaskBillingMutation(tx, task); err != nil {
-			return err
-		}
-		if mutation.PreviousQuota > 0 {
-			if err := enqueueTaskBillingAudit(tx, task, TaskBillingAuditPayload{
-				Operation:     TaskBillingAuditOperationRefund,
-				LogType:       LogTypeRefund,
-				Quota:         mutation.PreviousQuota,
-				Reason:        audit.Reason,
-				PreviousQuota: mutation.PreviousQuota,
-				CurrentQuota:  0,
-			}); err != nil {
-				return err
-			}
 		}
 		mutation.Applied = mutation.PreviousQuota != 0 || tokenDelta != 0 || previousState != TaskBillingStatePending
 		mutation.CurrentQuota = 0
@@ -722,6 +698,49 @@ func RefundTaskBillingWithAudit(ctx context.Context, taskID int64, audit TaskBil
 	return mutation, nil
 }
 
+func refundTaskBillingTx(tx *gorm.DB, task *Task, reason string) error {
+	previousQuota := task.Quota
+	if err := adjustTaskFunding(tx, task, -previousQuota, "release"); err != nil {
+		return err
+	}
+	if _, err := adjustTaskToken(tx, task, -task.PrivateData.TokenQuota); err != nil {
+		return err
+	}
+	task.Quota = 0
+	task.PrivateData.TokenQuota = 0
+	task.PrivateData.TokenBilling = false
+	task.PrivateData.TargetQuota = nil
+	task.PrivateData.BillingState = TaskBillingStateRefunded
+	if err := persistTaskBillingMutation(tx, task); err != nil {
+		return err
+	}
+	if previousQuota == 0 {
+		return nil
+	}
+	return enqueueTaskBillingAudit(tx, task, TaskBillingAuditPayload{
+		Operation:     TaskBillingAuditOperationRefund,
+		LogType:       LogTypeRefund,
+		Quota:         previousQuota,
+		Reason:        reason,
+		PreviousQuota: previousQuota,
+	})
+}
+
+// HasUnconfirmedVideoWalletBilling also recognizes reservations closed by the
+// old recovery worker without either a settlement or a refund.
+func (task *Task) HasUnconfirmedVideoWalletBilling() bool {
+	pd := &task.PrivateData
+	return task.Status == TaskStatusUnknown && task.Quota > 0 &&
+		(pd.BillingState == TaskBillingStateAmbiguous || pd.BillingState == TaskBillingStateCompleted) &&
+		pd.BillingSource == TaskBillingSourceWallet && pd.MembershipBillingRequestID == "" &&
+		pd.RecoveryAt > 0 && pd.TargetQuota == nil && pd.UpstreamTaskID == "" && pd.ResultURL == "" &&
+		pd.ArchiveSource == "" && slices.Contains(constant.VideoTaskActions(), task.Action)
+}
+
+func TaskBillingRecoveryEventKey(taskID int64) string {
+	return fmt.Sprintf("task-billing-recovery:%d", taskID)
+}
+
 func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 	if taskID <= 0 {
 		return ErrTaskBillingInvalidRequest
@@ -729,10 +748,52 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	refunded := false
+	err := MembershipTransaction(ctx, func(tx *gorm.DB) error {
+		refunded = false
 		task, err := lockTaskBillingRow(tx, taskID)
 		if err != nil {
 			return err
+		}
+		if task.HasUnconfirmedVideoWalletBilling() {
+			if task.PrivateData.RecoveryAt > time.Now().Unix() {
+				return ErrTaskAccountingNotReady
+			}
+			// Receipt storage holds the same task lock. A worker with an older
+			// event payload must not refund a submission with a saved receipt.
+			var event KKAIOutboxEvent
+			err := tx.Select("payload").Where("event_key = ?", TaskBillingRecoveryEventKey(taskID)).Take(&event).Error
+			if err == nil {
+				var payload struct {
+					Acceptance *struct {
+						UpstreamTaskID string `json:"upstream_task_id"`
+					} `json:"acceptance"`
+				}
+				if err := common.UnmarshalJsonStr(event.Payload, &payload); err != nil {
+					return err
+				}
+				if payload.Acceptance != nil && payload.Acceptance.UpstreamTaskID != "" {
+					return ErrTaskAccountingNotReady
+				}
+			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			const reason = "upstream video submission could not be confirmed"
+			task.Status = TaskStatusFailure
+			task.FailReason = reason
+			if task.PrivateData.Failure == nil {
+				task.PrivateData.Failure = NewTaskFailureSnapshot("submission", "submission_failure", reason, nil)
+			}
+			if task.PrivateData.AccountingState == TaskAccountingStatePending {
+				// Preserve the precharge for the consume log. The refund is
+				// written separately, regardless of which worker runs first.
+				task.PrivateData.AccountingQuota = task.Quota
+			}
+			if err := refundTaskBillingTx(tx, task, reason); err != nil {
+				return err
+			}
+			refunded = true
+			return nil
 		}
 		if task.PrivateData.BillingState == TaskBillingStateRefunded || task.PrivateData.BillingState == TaskBillingStateCompleted {
 			return nil
@@ -754,8 +815,8 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 				return ErrTaskAccountingNotReady
 			}
 		}
-		// An unknown submission can still acquire a late receipt. Preserve its
-		// wallet reservation so the eventual charge or release remains possible.
+		// Submissions outside the video refund rule may still receive a late
+		// receipt. Settle the wallet here only after confirmed success.
 		if task.Status == TaskStatusSuccess && task.PrivateData.BillingSource == TaskBillingSourceWallet && task.PrivateData.MembershipBillingRequestID == "" {
 			if _, err := SetWalletRefundUsageTx(tx, task.UserId, fmt.Sprintf("task:%d", task.ID), int64(task.Quota), "settle"); err != nil {
 				return err
@@ -764,6 +825,10 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 		task.PrivateData.BillingState = TaskBillingStateCompleted
 		return tx.Save(task).Error
 	})
+	if err == nil && refunded {
+		reconcileTaskBillingCacheAfterCommit(ctx, taskID)
+	}
+	return err
 }
 
 // UpdateWithStatusPreservingBilling applies poller-owned fields only when the
