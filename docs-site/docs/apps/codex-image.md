@@ -14,7 +14,7 @@ outline: [2, 3]
 
 ## 1. 准备 Token 和模型
 
-在 KKRICH [令牌管理](https://api.kkrich.ltd/keys/)创建一个专供生图的 Token，分组选择 **image 图片**。不要复用 Codex 对话模型所用的其他分组 Token，也不要将 Token 写入 `SKILL.md`、脚本、项目文件或聊天记录。
+在 KKRICH [令牌管理](https://api.kkai.win/keys/)创建一个专供生图的 Token，分组选择 **image 图片**。不要复用 Codex 对话模型所用的其他分组 Token，也不要将 Token 写入 `SKILL.md`、脚本、项目文件或聊天记录。
 
 先在控制台确认可用的图片模型与价格。也可以用该 Token 查询当前可见模型：
 

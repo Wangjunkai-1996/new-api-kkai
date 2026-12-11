@@ -16,9 +16,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { SystemStatus } from '@/features/auth/types'
+
 /** The browser canonicalizes DNS case and IDNA and retains development ports. */
 export function getCurrentHost(): string {
   return typeof window === 'undefined'
     ? 'server'
     : window.location.host.toLowerCase()
+}
+
+// Migrate cached and configured API URLs while retaining custom paths and gateways.
+export function publicApiAddress(address: string): string {
+  return address.replace(
+    /^https?:\/\/api\.kkrich\.ltd\.?(?=(?::\d+)?(?:[/?#]|$))/i,
+    'https://api.kkai.win'
+  )
+}
+
+export function getConfiguredApiAddress(status: SystemStatus | null): string {
+  const address =
+    status?.server_address ??
+    status?.serverAddress ??
+    status?.data?.server_address ??
+    status?.data?.serverAddress
+  return typeof address === 'string' ? publicApiAddress(address.trim()) : ''
 }

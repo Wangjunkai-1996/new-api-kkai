@@ -14,7 +14,7 @@
 **提交示例**
 
 ```bash
-curl -i https://api.kkrich.ltd/v1/video/generations \
+curl -i https://api.kkai.win/v1/video/generations \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H 'Content-Type: application/json' \
   -H 'X-KKRICH-Webhook: terminal' \
@@ -54,7 +54,7 @@ curl -i https://api.kkrich.ltd/v1/video/generations \
   "model": "sd_2.5_special_720p",
   "status": "SUCCESS",
   "finished_at": 1795651240,
-  "result_url": "https://api.kkrich.ltd/v1/videos/task_example01/content"
+  "result_url": "https://api.kkai.win/v1/videos/task_example01/content"
 }
 ```
 

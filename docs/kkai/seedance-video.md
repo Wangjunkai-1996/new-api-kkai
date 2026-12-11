@@ -10,7 +10,7 @@
 > `last_image`。外置 adapter 尚在验收，本文的新建示例用于本地协议对照，不表示
 > 该新建链路已经上线。认证、查询和下载章节仍按现有公共接口说明。
 
-认证、查询和下载章节的公共接口统一使用 `https://api.kkrich.ltd`。新建章节的请求体
+认证、查询和下载章节的公共接口统一使用 `https://api.kkai.win`。新建章节的请求体
 是本地 Seedance relay 协议对照，不能据此判断外置 adapter 已经部署。示例中的素材 URL
 是客户自行托管的公开文件地址，不是 API 地址。
 
@@ -36,8 +36,8 @@ ID 并轮询，任务成功后再下载视频。任务和视频内容都按 Bear
 
 | 用途 | 提交 | 查询 | 下载 |
 | --- | --- | --- | --- |
-| 通用任务格式（推荐用于本平台） | `POST https://api.kkrich.ltd/v1/video/generations` | `GET https://api.kkrich.ltd/v1/video/generations/{task_id}` | `GET https://api.kkrich.ltd/v1/videos/{task_id}/content` |
-| OpenAI 视频兼容格式 | `POST https://api.kkrich.ltd/v1/videos` | `GET https://api.kkrich.ltd/v1/videos/{task_id}` | `GET https://api.kkrich.ltd/v1/videos/{task_id}/content` |
+| 通用任务格式（推荐用于本平台） | `POST https://api.kkai.win/v1/video/generations` | `GET https://api.kkai.win/v1/video/generations/{task_id}` | `GET https://api.kkai.win/v1/videos/{task_id}/content` |
+| OpenAI 视频兼容格式 | `POST https://api.kkai.win/v1/videos` | `GET https://api.kkai.win/v1/videos/{task_id}` | `GET https://api.kkai.win/v1/videos/{task_id}/content` |
 
 两套接口可以使用同一组 Seedance 模型和请求字段，但查询响应不能混用：通用任务
 查询返回 `{code, message, data}`，OpenAI 查询返回视频对象。客户端应根据实际
@@ -51,7 +51,7 @@ ID 并轮询，任务成功后再下载视频。任务和视频内容都按 Bear
 ### Base URL
 
 ```text
-https://api.kkrich.ltd
+https://api.kkai.win
 ```
 
 ### Headers
@@ -73,7 +73,7 @@ Token 必须属于可用的 `Seedance 视频` 分组。不要把 Token 写入前
 模型启用和分组权限可能随账号变化。正式提交前可用本站模型列表确认：
 
 ```bash
-curl "https://api.kkrich.ltd/v1/models" \
+curl "https://api.kkai.win/v1/models" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -187,11 +187,11 @@ curl "https://api.kkrich.ltd/v1/models" \
 | `reference_images[]`、`reference_videos[]`、`reference_audios[]` | `metadata.reference_assets[]` | 客户请求使用统一的 role/position/url；adapter 负责投影。 |
 | `first_image`、`last_image` | `metadata.reference_assets[]` 的 `first_frame`、`last_frame` | 仅由 adapter 生成供应商字段。 |
 | `seed`、`tools` | 不支持 | 不要改名后强行透传。 |
-| 渠道专用任务提交/查询路径 | 本文列出的本站 `/v1/...` 路径 | 客户只请求 `api.kkrich.ltd`。 |
+| 渠道专用任务提交/查询路径 | 本文列出的本站 `/v1/...` 路径 | 客户只请求 `api.kkai.win`。 |
 
 素材 URL 由客户自行托管。下文的 `your-public-host.example` 仅用于参考素材占位，不能作为
 KKRICH API Base URL，也不需要向该域名发送 API 请求；所有 API 请求仍只发送到
-`https://api.kkrich.ltd`。
+`https://api.kkai.win`。
 
 本站公共接口没有可依赖的幂等键。不要把 `Idempotency-Key` 当成去重保证；提交超时或
 收到 `task_submission_unknown` 时只保存任务上下文并 GET 查询，不能自动重发 POST。
@@ -201,7 +201,7 @@ KKRICH API Base URL，也不需要向该域名发送 API 请求；所有 API 请
 ### 2.0 文生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -216,7 +216,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.0 视频参考（完整请求）
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -239,7 +239,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.0 图生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -262,7 +262,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.5 文生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -278,7 +278,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.5 图生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -303,7 +303,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.5 1080p 文生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -324,7 +324,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 `1080p`。
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -400,7 +400,7 @@ adapter 验收通过前不要把它当作生产成功示例：
 ### OpenAI 兼容查询
 
 ```bash
-curl "https://api.kkrich.ltd/v1/videos/$TASK_ID" \
+curl "https://api.kkai.win/v1/videos/$TASK_ID" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -424,7 +424,7 @@ curl "https://api.kkrich.ltd/v1/videos/$TASK_ID" \
 ### 通用任务查询
 
 ```bash
-curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
+curl "https://api.kkai.win/v1/video/generations/$TASK_ID" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -437,7 +437,7 @@ curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
   "data": {
     "task_id": "task_01JVIDEOEXAMPLE",
     "status": "SUCCESS",
-    "result_url": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content",
+    "result_url": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content",
     "fail_reason": ""
   }
 }
@@ -460,7 +460,7 @@ curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
 ### 下载视频
 
 ```bash
-curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
+curl -L "https://api.kkai.win/v1/videos/$TASK_ID/content" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -o output.mp4
 ```
@@ -468,7 +468,7 @@ curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
 需要断点续传时，在同一个本站地址带标准 `Range` 请求头：
 
 ```bash
-curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
+curl -L "https://api.kkai.win/v1/videos/$TASK_ID/content" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Range: bytes=0-1048575" \
   -o first-megabyte.bin
@@ -494,7 +494,7 @@ from pathlib import Path
 
 import requests
 
-BASE_URL = "https://api.kkrich.ltd"
+BASE_URL = "https://api.kkai.win"
 TOKEN = os.environ["KKAI_API_KEY"]
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -588,7 +588,7 @@ import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-const baseUrl = "https://api.kkrich.ltd";
+const baseUrl = "https://api.kkai.win";
 const token = process.env.KKAI_API_KEY;
 const headers = { Authorization: `Bearer ${token}` };
 
@@ -772,4 +772,4 @@ if (!downloaded) {
 本文只覆盖带 Bearer Token 的本站公共 `/v1` 接口。控制台 Video Studio 使用的
 `/pg/videos`、`/api/video-studio/*` 是另一套会话、报价和资产流程，不能把它们的请求体、
 认证头或路径替换到本页的公共 API 示例中。客户接入时只使用本文列出的
-`https://api.kkrich.ltd/...` 地址，并以本站 `/v1/models` 和实际返回的字段为准。
+`https://api.kkai.win/...` 地址，并以本站 `/v1/models` 和实际返回的字段为准。

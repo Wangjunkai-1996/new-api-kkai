@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { API_KEY_STATUS } from '@/features/keys/constants'
+import { publicApiAddress } from '@/lib/host-scope'
 
 export type ChatLinkType = 'web' | 'custom-protocol' | 'fluent'
 
@@ -125,7 +126,7 @@ export function parseChatConfig(raw: RawChatConfig): ChatPreset[] {
         return null
       }
 
-      const url = value.trim()
+      const url = publicApiAddress(value.trim())
       if (!url) {
         return null
       }

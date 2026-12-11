@@ -547,7 +547,7 @@
       "post": {
         "summary": "创建视频",
         "deprecated": false,
-        "description": "OpenAI 兼容的视频生成接口。Seedance 2.0/2.5 特价版的新建请求采用本地统一的 metadata.reference_assets 结构，由本地插件投影为供应商字段；外置 adapter 尚待验收，本文不表示新建链路已上线。认证、查询和下载仍按现有公共接口约定。必须使用 JSON，并遵守本站模型、字段和参考素材约束。实际可用模型以本站 `/v1/models` 为准。不要将上游 API 地址、路径、鉴权方式或模型 ID 用于本站请求。\n\n完整文档：https://api.kkrich.ltd/docs/api/video-generation\n",
+        "description": "OpenAI 兼容的视频生成接口。Seedance 2.0/2.5 特价版的新建请求采用本地统一的 metadata.reference_assets 结构，由本地插件投影为供应商字段；外置 adapter 尚待验收，本文不表示新建链路已上线。认证、查询和下载仍按现有公共接口约定。必须使用 JSON，并遵守本站模型、字段和参考素材约束。实际可用模型以本站 `/v1/models` 为准。不要将上游 API 地址、路径、鉴权方式或模型 ID 用于本站请求。\n\n完整文档：https://api.kkai.win/docs/api/video-generation\n",
         "operationId": "createVideo",
         "tags": [
           "视频生成/Sora兼容格式"
@@ -846,7 +846,7 @@
                   "progress": 100,
                   "created_at": 1787587200,
                   "seconds": "5",
-                  "video_url": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content"
+                  "video_url": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content"
                 }
               }
             },
@@ -1405,7 +1405,7 @@
       "post": {
         "summary": "创建视频生成任务",
         "deprecated": false,
-        "description": "使用通用任务路径创建 Seedance 视频。新建请求采用本地统一的 metadata.reference_assets 结构，由本地插件投影为供应商字段；外置 adapter 尚待验收，本文不表示新建链路已上线。认证、查询和下载仍按现有公共接口约定。成功响应仍是视频对象；保存其中的本站公开 `id`，并配套使用通用查询路径。不要使用上游 API 地址、路径、模型 ID 或旧标量参考字段。\n\n完整文档：https://api.kkrich.ltd/docs/api/video-generation\n",
+        "description": "使用通用任务路径创建 Seedance 视频。新建请求采用本地统一的 metadata.reference_assets 结构，由本地插件投影为供应商字段；外置 adapter 尚待验收，本文不表示新建链路已上线。认证、查询和下载仍按现有公共接口约定。成功响应仍是视频对象；保存其中的本站公开 `id`，并配套使用通用查询路径。不要使用上游 API 地址、路径、模型 ID 或旧标量参考字段。\n\n完整文档：https://api.kkai.win/docs/api/video-generation\n",
         "operationId": "createVideoGeneration",
         "tags": [
           "视频生成"
@@ -1678,7 +1678,7 @@
                     "task_id": "task_01JVIDEOEXAMPLE",
                     "status": "SUCCESS",
                     "progress": "100%",
-                    "result_url": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content",
+                    "result_url": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content",
                     "fail_reason": ""
                   }
                 }
@@ -5027,7 +5027,7 @@
             "type": "string",
             "format": "uri",
             "description": "成功时的本站结果地址",
-            "example": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content"
+            "example": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content"
           },
           "fail_reason": {
             "type": "string",
@@ -5183,7 +5183,7 @@
             "type": "string",
             "format": "uri",
             "description": "可选的本站内容代理地址；客户端应固定使用 /v1/videos/{task_id}/content 下载",
-            "example": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content"
+            "example": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content"
           },
           "remixed_from_video_id": {
             "type": "string",
@@ -8081,7 +8081,7 @@
   },
   "servers": [
     {
-      "url": "https://api.kkrich.ltd",
+      "url": "https://api.kkai.win",
       "description": "KKRICH 公共 API"
     }
   ],

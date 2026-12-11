@@ -22,8 +22,7 @@ func networkProbeRouter(t *testing.T) *gin.Engine {
 }
 
 func networkProbeRequest(engine *gin.Engine, method, origin, ip string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(method, "https://api.kkrich.ltd/api/network-probe?n=1", nil)
-	request.Host = "api.kkrich.ltd"
+	request := httptest.NewRequest(method, "https://api.kkai.win/api/network-probe?n=1", nil)
 	request.RemoteAddr = ip + ":12345"
 	if origin != "" {
 		request.Header.Set("Origin", origin)
@@ -45,16 +44,15 @@ func TestNetworkProbeResponseAndCORS(t *testing.T) {
 		wantOrigin string
 	}{
 		{name: "same origin", method: http.MethodGet, wantStatus: http.StatusNoContent},
-		{name: "main console", method: http.MethodGet, origin: "https://api.kkrich.ltd", wantStatus: http.StatusNoContent, wantOrigin: "https://api.kkrich.ltd"},
-		{name: "backup console", method: http.MethodGet, origin: "https://api.kkai.win", wantStatus: http.StatusNoContent, wantOrigin: "https://api.kkai.win"},
+		{name: "retired console", method: http.MethodGet, origin: "https://api.kkrich.ltd", wantStatus: http.StatusForbidden},
+		{name: "main console", method: http.MethodGet, origin: "https://api.kkai.win", wantStatus: http.StatusNoContent, wantOrigin: "https://api.kkai.win"},
 		{name: "other origin", method: http.MethodGet, origin: "https://evil.example", wantStatus: http.StatusForbidden},
 		{name: "opaque origin", method: http.MethodGet, origin: "null", wantStatus: http.StatusForbidden},
 		{name: "preflight", method: http.MethodOptions, origin: "https://api.kkai.win", preflight: http.MethodGet, wantStatus: http.StatusNoContent, wantOrigin: "https://api.kkai.win"},
 		{name: "wrong preflight method", method: http.MethodOptions, origin: "https://api.kkai.win", preflight: http.MethodPost, wantStatus: http.StatusForbidden, wantOrigin: "https://api.kkai.win"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(test.method, "https://api.kkrich.ltd/api/network-probe?n=1", nil)
-			request.Host = "api.kkrich.ltd"
+			request := httptest.NewRequest(test.method, "https://api.kkai.win/api/network-probe?n=1", nil)
 			request.RemoteAddr = "203.0.113.247:12345"
 			if test.origin != "" {
 				request.Header.Set("Origin", test.origin)
@@ -117,7 +115,7 @@ func TestNetworkProbeIsUnavailableToTenants(t *testing.T) {
 func TestNetworkProbeUsesPlatformHostWithoutDatabase(t *testing.T) {
 	t.Setenv("FRONTEND_MODE", "external")
 	t.Setenv("TENANT_ROUTING_ENABLED", "false")
-	t.Setenv("TENANT_PLATFORM_HOSTS", "api.kkrich.ltd")
+	t.Setenv("TENANT_PLATFORM_HOSTS", "api.kkai.win")
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	SetRouter(engine, ThemeAssets{})

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { API } from './api';
+import { publicApiAddress } from './data';
 
 /**
  * 按需获取单个令牌的真实 key
@@ -76,23 +77,15 @@ export async function fetchTokenKeys() {
  * @returns {string} 服务器地址
  */
 export function getServerAddress() {
-  let status = localStorage.getItem('status');
-  let serverAddress = '';
-
-  if (status) {
-    try {
-      status = JSON.parse(status);
-      serverAddress = status.server_address || '';
-    } catch (error) {
-      console.error('Failed to parse status from localStorage:', error);
-    }
+  try {
+    const status = JSON.parse(localStorage.getItem('status'));
+    const configured =
+      typeof status?.server_address === 'string' && status.server_address.trim();
+    if (configured) return publicApiAddress(configured);
+  } catch {
+    // The local status snapshot may be missing, inaccessible or malformed.
   }
-
-  if (!serverAddress) {
-    serverAddress = window.location.origin;
-  }
-
-  return serverAddress;
+  return publicApiAddress(window.location.origin);
 }
 
 export const CHANNEL_CONN_CLIPBOARD_TYPE = 'newapi_channel_conn';

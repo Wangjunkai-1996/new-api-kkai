@@ -13,22 +13,22 @@ outline: [2, 3]
 通用 Base URL：
 
 ```text
-https://api.kkrich.ltd/v1
+https://api.kkai.win/v1
 ```
 
 | 功能 | 方法 | 路径 | 完整地址 |
 | --- | --- | --- | --- |
-| 模型列表 | `GET` | `/models` | `https://api.kkrich.ltd/v1/models` |
-| 对话补全 | `POST` | `/chat/completions` | `https://api.kkrich.ltd/v1/chat/completions` |
-| Responses | `POST` | `/responses` | `https://api.kkrich.ltd/v1/responses` |
-| 通用格式创建视频 | `POST` | `/video/generations` | `https://api.kkrich.ltd/v1/video/generations` |
-| 通用格式查询视频 | `GET` | `/video/generations/{task_id}` | `https://api.kkrich.ltd/v1/video/generations/{task_id}` |
-| OpenAI 兼容格式创建视频 | `POST` | `/videos` | `https://api.kkrich.ltd/v1/videos` |
-| OpenAI 兼容格式查询视频 | `GET` | `/videos/{task_id}` | `https://api.kkrich.ltd/v1/videos/{task_id}` |
-| 下载视频 | `GET` | `/videos/{task_id}/content` | `https://api.kkrich.ltd/v1/videos/{task_id}/content` |
+| 模型列表 | `GET` | `/models` | `https://api.kkai.win/v1/models` |
+| 对话补全 | `POST` | `/chat/completions` | `https://api.kkai.win/v1/chat/completions` |
+| Responses | `POST` | `/responses` | `https://api.kkai.win/v1/responses` |
+| 通用格式创建视频 | `POST` | `/video/generations` | `https://api.kkai.win/v1/video/generations` |
+| 通用格式查询视频 | `GET` | `/video/generations/{task_id}` | `https://api.kkai.win/v1/video/generations/{task_id}` |
+| OpenAI 兼容格式创建视频 | `POST` | `/videos` | `https://api.kkai.win/v1/videos` |
+| OpenAI 兼容格式查询视频 | `GET` | `/videos/{task_id}` | `https://api.kkai.win/v1/videos/{task_id}` |
+| 下载视频 | `GET` | `/videos/{task_id}/content` | `https://api.kkai.win/v1/videos/{task_id}/content` |
 
 ::: warning 只调用本站地址
-不要把上游渠道文档中的域名、路径或鉴权信息用在客户请求中。视频接口的完整地址始终以 `https://api.kkrich.ltd` 开头。
+不要把上游渠道文档中的域名、路径或鉴权信息用在客户请求中。视频接口的完整地址始终以 `https://api.kkai.win` 开头。
 :::
 
 ## 认证
@@ -60,12 +60,12 @@ Seedance 2.0 接受 4-15 秒整数；沿用 2.0 命名规则的四个 Seedance 2
 ## 示例
 
 ```bash
-curl "https://api.kkrich.ltd/v1/models" \
+curl "https://api.kkai.win/v1/models" \
   -H "Authorization: Bearer $KKRICH_API_KEY"
 ```
 
 ```bash
-curl "https://api.kkrich.ltd/v1/chat/completions" \
+curl "https://api.kkai.win/v1/chat/completions" \
   -H "Authorization: Bearer $KKRICH_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"<model-from-panel>","messages":[{"role":"user","content":"Hello"}]}'

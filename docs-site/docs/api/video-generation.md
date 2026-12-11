@@ -10,7 +10,7 @@ pageClass: kkr-seedance-page
 本文是 KKRICH Seedance 2.0 / 2.5 特价版的客户接口参考，覆盖模型选择、请求字段、提交响应、状态查询、视频下载和错误处理。
 
 ::: warning 只调用本站地址
-API Base URL 固定为 `https://api.kkrich.ltd`。不要使用其他平台或渠道文档中的请求域名、接口路径、模型名或鉴权方式。
+API Base URL 固定为 `https://api.kkai.win`。不要使用其他平台或渠道文档中的请求域名、接口路径、模型名或鉴权方式。
 :::
 
 > **协议范围**：2.0 与 2.5 新建流程均采用下方统一参考物结构，旧标量参考字段不再兼容。
@@ -31,11 +31,11 @@ API Base URL 固定为 `https://api.kkrich.ltd`。不要使用其他平台或渠
 
 | 用途 | 方法 | 本站地址 |
 | --- | --- | --- |
-| 通用格式提交 | `POST` | `https://api.kkrich.ltd/v1/video/generations` |
-| 通用格式查询 | `GET` | `https://api.kkrich.ltd/v1/video/generations/{task_id}` |
-| OpenAI 兼容格式提交 | `POST` | `https://api.kkrich.ltd/v1/videos` |
-| OpenAI 兼容格式查询 | `GET` | `https://api.kkrich.ltd/v1/videos/{task_id}` |
-| 下载视频 | `GET` | `https://api.kkrich.ltd/v1/videos/{task_id}/content` |
+| 通用格式提交 | `POST` | `https://api.kkai.win/v1/video/generations` |
+| 通用格式查询 | `GET` | `https://api.kkai.win/v1/video/generations/{task_id}` |
+| OpenAI 兼容格式提交 | `POST` | `https://api.kkai.win/v1/videos` |
+| OpenAI 兼容格式查询 | `GET` | `https://api.kkai.win/v1/videos/{task_id}` |
+| 下载视频 | `GET` | `https://api.kkai.win/v1/videos/{task_id}/content` |
 
 两套提交接口使用相同的 Seedance JSON 字段，但查询响应不同：
 
@@ -59,7 +59,7 @@ Token 需要能够使用 **Seedance 视频** 分组。查询和下载按用户�
 先检查当前 Token 可见的模型：
 
 ```bash
-curl "https://api.kkrich.ltd/v1/models" \
+curl "https://api.kkai.win/v1/models" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -163,7 +163,7 @@ curl "https://api.kkrich.ltd/v1/models" \
 ### 2.5 文生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -179,7 +179,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.5 图生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/videos" \
+curl -X POST "https://api.kkai.win/v1/videos" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -206,7 +206,7 @@ curl -X POST "https://api.kkrich.ltd/v1/videos" \
 将模型名和分辨率同时切换为 1080p；其余字段与普通 2.5 请求相同：
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -226,7 +226,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 `1080p`。
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -251,7 +251,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.0 文生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -266,7 +266,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.0 图生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -290,7 +290,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.0 视频参考
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -337,7 +337,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 通用任务格式
 
 ```bash
-curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
+curl "https://api.kkai.win/v1/video/generations/$TASK_ID" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -349,7 +349,7 @@ curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
     "task_id": "task_01JVIDEOEXAMPLE",
     "status": "SUCCESS",
     "progress": "100%",
-    "result_url": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content",
+    "result_url": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content",
     "fail_reason": ""
   }
 }
@@ -368,7 +368,7 @@ curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
 ### OpenAI 视频兼容格式
 
 ```bash
-curl "https://api.kkrich.ltd/v1/videos/$TASK_ID" \
+curl "https://api.kkai.win/v1/videos/$TASK_ID" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -396,7 +396,7 @@ curl "https://api.kkrich.ltd/v1/videos/$TASK_ID" \
 ## 下载视频
 
 ```bash
-curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
+curl -L "https://api.kkai.win/v1/videos/$TASK_ID/content" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -o output.mp4
 ```
@@ -404,7 +404,7 @@ curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
 下载入口要求任务已经完成，并且请求用户拥有该任务。需要断点读取时可以发送单段 `Range`：
 
 ```bash
-curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
+curl -L "https://api.kkai.win/v1/videos/$TASK_ID/content" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Range: bytes=0-1048575" \
   -o first-megabyte.bin
@@ -423,7 +423,7 @@ from pathlib import Path
 
 import requests
 
-BASE_URL = "https://api.kkrich.ltd"
+BASE_URL = "https://api.kkai.win"
 TOKEN = os.environ["KKAI_API_KEY"]
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -522,7 +522,7 @@ import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-const baseUrl = "https://api.kkrich.ltd";
+const baseUrl = "https://api.kkai.win";
 const token = process.env.KKAI_API_KEY;
 if (!token) throw new Error("KKAI_API_KEY is required");
 
@@ -690,7 +690,7 @@ if (!downloaded) {
 例如，先导出环境变量 `KKAI_API_KEY`，再提交一次任务。两套创建接口均使用以下回调请求头。加上 `-i` 可同时看到登记回执和任务 ID。
 
 ```bash
-curl -i 'https://api.kkrich.ltd/v1/video/generations' \
+curl -i 'https://api.kkai.win/v1/video/generations' \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H 'Content-Type: application/json' \
   -H 'X-KKRICH-Webhook: terminal' \
@@ -730,7 +730,7 @@ curl -i 'https://api.kkrich.ltd/v1/video/generations' \
   "model": "sd_2.5_special_720p",
   "status": "SUCCESS",
   "finished_at": 1795651240,
-  "result_url": "https://api.kkrich.ltd/v1/videos/task_example01/content"
+  "result_url": "https://api.kkai.win/v1/videos/task_example01/content"
 }
 ```
 
@@ -776,7 +776,7 @@ def verify(secret, timestamp, signature, raw_body):
 
 ## 上线前检查
 
-1. Base URL 是 `https://api.kkrich.ltd`，所有接口路径来自本文。
+1. Base URL 是 `https://api.kkai.win`，所有接口路径来自本文。
 2. Token 可以通过本站 `/v1/models` 看到所选客户模型名（四个 2.5 正式名称均以此结果为准）。
 3. 2.0 时长是 4-15 秒，2.5 正式名称和兼容别名的时长是 4-30 秒，且为整数。
 4. `ratio` 是 7 个支持值之一；2.5 分辨率必须与模型名匹配（`720p` 或 `1080p`）。

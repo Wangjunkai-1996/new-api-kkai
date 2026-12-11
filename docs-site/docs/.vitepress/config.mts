@@ -12,7 +12,7 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   sitemap: {
-    hostname: 'https://api.kkrich.ltd/docs/'
+    hostname: 'https://api.kkai.win/docs/'
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
@@ -21,7 +21,7 @@ export default defineConfig({
     ['meta', { property: 'og:site_name', content: 'KKRICH 文档' }],
     ['meta', { property: 'og:title', content: 'KKRICH 文档' }],
     ['meta', { property: 'og:description', content: '面向控制台、AI 应用与 API 接入的 KKRICH 技术文档。' }],
-    ['meta', { property: 'og:image', content: 'https://api.kkrich.ltd/docs/og.svg' }]
+    ['meta', { property: 'og:image', content: 'https://api.kkai.win/docs/og.svg' }]
   ],
   themeConfig: {
     logo: { src: '/logo.svg', alt: 'KKRICH' },
@@ -33,7 +33,7 @@ export default defineConfig({
       { text: 'AI 应用', link: '/apps/' },
       { text: 'API 接入', link: '/api/' },
       { text: '附加资源', link: '/resources/' },
-      { text: '前往官网', link: 'https://api.kkrich.ltd' },
+      { text: '前往官网', link: 'https://api.kkai.win' },
       { text: '帮助支持', link: '/support/' }
     ],
     sidebar: {
@@ -240,7 +240,7 @@ export default defineConfig({
     },
     docFooter: { prev: '上一篇', next: '下一篇' },
     footer: {
-      message: 'API Base URL: https://api.kkrich.ltd/v1',
+      message: 'API Base URL: https://api.kkai.win/v1',
       copyright: 'Copyright © KKRICH'
     }
   }

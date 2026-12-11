@@ -9,7 +9,7 @@ import (
 
 var networkProbeLimiter common.InMemoryRateLimiter
 
-// NetworkProbeCORS permits only the known first-party console origins to read
+// NetworkProbeCORS permits only the first-party console origin to read
 // the public, empty probe response. The primary console is same-origin.
 func NetworkProbeCORS() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -28,7 +28,7 @@ func NetworkProbeCORS() gin.HandlerFunc {
 			return
 		}
 		origin, err := common.NormalizeOrigin(origins[0])
-		if err != nil || (origin != "https://api.kkrich.ltd" && origin != "https://api.kkai.win") {
+		if err != nil || origin != "https://api.kkai.win" {
 			c.AbortWithStatus(http.StatusForbidden)
 			return
 		}

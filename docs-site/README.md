@@ -1,7 +1,7 @@
 # KKRICH documentation site
 
 This directory is the maintained VitePress source for
-`https://api.kkrich.ltd/docs/`.
+`https://api.kkai.win/docs/`.
 
 The original July 2026 source was built from a temporary, non-Git directory and
 was later deleted. The non-Seedance pages in this directory were recovered from

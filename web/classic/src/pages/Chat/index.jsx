@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
+import { publicApiAddress } from '../../helpers/data';
 import { useTokenKeys } from '../../hooks/chat/useTokenKeys';
 import { Spin } from '@douyinfe/semi-ui';
 import { useParams } from 'react-router-dom';
@@ -38,7 +39,7 @@ const ChatPage = () => {
         chats = JSON.parse(chats);
         if (Array.isArray(chats) && chats.length > 0) {
           for (let k in chats[id]) {
-            link = chats[id][k];
+            link = publicApiAddress(chats[id][k]);
             link = link.replaceAll(
               '{address}',
               encodeURIComponent(serverAddress),

@@ -27,7 +27,7 @@ func SetVideoRouter(router *gin.Engine) {
 		videoV1Router.POST("/videos/:video_id/remix", controller.RelayTask)
 	}
 	// openai compatible API video routes
-	// Customer-facing video protocol: https://api.kkrich.ltd/docs/apps/seedance
+	// Customer-facing video protocol: https://api.kkai.win/docs/apps/seedance
 	for _, operation := range []string{"create", "retrieve"} {
 		handlers, err := taskPluginProtocolHandlers("openai_video", operation)
 		if err != nil {

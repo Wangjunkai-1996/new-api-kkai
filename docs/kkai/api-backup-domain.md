@@ -1,8 +1,22 @@
-# 主站备用域名 api.kkai.win
+# 主站域名 api.kkai.win
 
-2026-11-01（北京时间）按用户授权启用，供用户验证真实模型请求及长会话。
+主站地址为 `https://api.kkai.win`。OpenAI 兼容客户端使用 `https://api.kkai.win/v1`。从新站令牌页导入 CC Switch 时，Codex 使用带 `/v1` 的地址，Claude 和 Gemini 使用根地址。已经导入的客户端可以在 Provider 中更新地址，也可以重新导入。
 
-## 接入方式
+## 控制台设置
+
+| 设置 | 主站配置 |
+| --- | --- |
+| `ServerAddress` | `https://api.kkai.win` |
+| `general_setting.docs_link` | `https://api.kkai.win/docs/`。先确认新域返回文档首页及 CC Switch 教程正文。 |
+| `HomePageContent` | 使用 KKAI 自定义首页时填写 `https://api.kkai.win/assets/kikai-home.html`。 |
+| `Logo` | 使用 KKAI 标志时填写 `https://api.kkai.win/assets/kikai-logo.png`。 |
+| `console_setting.api_info`、`Chats` | 核对公开 API 地址和客户端模板中指向主站的链接。绘图等独立线路按其实际用途配置。 |
+
+保存后用新域的 `/api/status` 核对 `server_address`、`docs_link`、`logo`，用 `/api/home_page_content` 核对首页地址。带有独立覆盖值的 `TaskPublicAddress`、支付通知地址及第三方登录回调还需在相应设置和服务商后台核对。Passkey 凭据与注册时的 RP ID 绑定，调整前通过后台的域名变更预览核对已有凭据。
+
+主站须继续映射到平台租户 `tenant_id=0`。部署配置中的 `TENANT_PLATFORM_HOSTS` 使用确切的平台主机名；`*.kkai.win` 下的代理站继续按各自的域名登记解析。
+
+## 2026-11-01 备用入口接入记录
 
 - Base URL：`https://api.kkai.win/v1`，复用主站 API Key、账户、余额。
 - 初次启用时复用既有 `*.kkai.win` DNS、有效通配证书和 business revision 2 Edge 入口。随后按用户授权切换到下述独立 SaaS 接入；Edge、Worker、镜像、运行环境和 schema 均未更改，没有重启服务。
@@ -53,7 +67,7 @@ dig +short _acme-challenge.api.kkai.win CNAME
 make -C ../kkai-infra newapi-status
 ```
 
-只撤回优选接入时，将 **`api.kkai.win` 这一条**改为 A → `51.81.109.154` 并开启橙云，保留平台域名登记、SaaS 回源和证书记录；不要改 `*.kkai.win` 或主域名。完全停用备用域名才使用下方 SQL。
+当时的 DNS 回退方案只调整 `api.kkai.win` 这一条记录，继续保留平台域名登记、SaaS 回源和证书记录。该域名承担主站流量后，变更入口需以当前部署配置为准。
 
 公网基础检查命令：
 
@@ -62,19 +76,4 @@ curl --proxy http://127.0.0.1:7897 -sS --max-time 15 https://api.kkai.win/api/si
 curl --proxy http://127.0.0.1:7897 -sS --max-time 15 https://api.kkai.win/v1/models
 curl --proxy http://127.0.0.1:7897 -sS --max-time 15 https://unregistered-probe.kkai.win/api/status
 make -C ../kkai-infra newapi-status
-```
-
-## 精确停用
-
-需要撤回时，经 `sys1` 对生产库执行以下事务。先核对返回行数为 1；不要修改代理站记录或关闭全局租户路由。停用后该域名恢复未知站点响应，主域继续使用。
-
-```sql
-BEGIN;
-SET LOCAL lock_timeout = '1s';
-SET LOCAL statement_timeout = '5s';
-UPDATE tenant_domains SET status='disabled', updated_at=CURRENT_TIMESTAMP
-WHERE id=5 AND tenant_id=0 AND hostname='api.kkai.win'
-  AND prefix='api' AND status='active'
-RETURNING id, tenant_id, hostname, status;
-COMMIT;
 ```

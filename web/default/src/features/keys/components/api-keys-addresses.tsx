@@ -23,20 +23,18 @@ import { LoadingState } from '@/components/loading-state'
 import { useApiInfo } from '@/features/dashboard/hooks/use-status-data'
 import { useStatus } from '@/hooks/use-status'
 import { getBgColorClass } from '@/lib/colors'
+import { getConfiguredApiAddress, publicApiAddress } from '@/lib/host-scope'
 
 export function ApiKeysAddresses() {
   const { t } = useTranslation()
   const { status, loading } = useStatus()
   const { items } = useApiInfo()
-  const serverAddress =
-    (typeof status?.server_address === 'string' &&
-      status.server_address.trim()) ||
-    ''
+  const serverAddress = getConfiguredApiAddress(status)
   const addresses = items.length
     ? items
     : [
         {
-          url: serverAddress || window.location.origin,
+          url: serverAddress || publicApiAddress(window.location.origin),
           route: serverAddress ? t('Default API address') : t('Current domain'),
           description: '',
           color: 'blue',

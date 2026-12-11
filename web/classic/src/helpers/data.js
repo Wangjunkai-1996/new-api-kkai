@@ -59,3 +59,12 @@ export function setStatusData(data) {
 export function setUserData(data) {
   localStorage.setItem('user', JSON.stringify(data));
 }
+
+// Migrate cached and configured API URLs while retaining custom paths and gateways.
+export function publicApiAddress(address) {
+  if (typeof address !== 'string') return address;
+  return address.replace(
+    /^https?:\/\/api\.kkrich\.ltd\.?(?=(?::\d+)?(?:[/?#]|$))/i,
+    'https://api.kkai.win',
+  );
+}

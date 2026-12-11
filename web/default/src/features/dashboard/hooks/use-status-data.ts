@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useStatus } from '@/hooks/use-status'
+import { publicApiAddress } from '@/lib/host-scope'
 
 import type { AnnouncementItem, ApiInfoItem, FAQItem } from '../types'
 
@@ -38,7 +39,16 @@ export function useStatusData<T = unknown>(
  * Get API info list
  */
 export function useApiInfo() {
-  return useStatusData<ApiInfoItem>('api_info_enabled', 'api_info')
+  const { items, loading } = useStatusData<ApiInfoItem>(
+    'api_info_enabled',
+    'api_info'
+  )
+  return {
+    items: items
+      .filter((item) => typeof item?.url === 'string' && item.url.trim())
+      .map((item) => ({ ...item, url: publicApiAddress(item.url) })),
+    loading,
+  }
 }
 
 /**

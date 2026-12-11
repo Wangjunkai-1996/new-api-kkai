@@ -41,6 +41,7 @@ import { Button } from '@/components/ui/button'
 import { useSiteConfig } from '@/features/site-config'
 
 import {
+  NETWORK_PROBE_HOST,
   runNetworkCheck,
   summarizeCheck,
   type CheckEnd,
@@ -570,7 +571,7 @@ export function NetworkDiagnosticWidget() {
                 {t('KKAI assistant')}
               </div>
               <h2 id={`${titleId}-title`}>{t('Network diagnostics')}</h2>
-              <span>api.kkrich.ltd</span>
+              <span>{NETWORK_PROBE_HOST}</span>
             </div>
             <button
               ref={closeRef}

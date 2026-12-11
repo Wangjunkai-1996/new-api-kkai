@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://api.kkrich.ltd/docs/sitemap.xml
+Sitemap: https://api.kkai.win/docs/sitemap.xml

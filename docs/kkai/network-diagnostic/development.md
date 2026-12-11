@@ -4,7 +4,7 @@
 
 ## 1. 目标与范围
 
-用户在控制台点击 KKAI 云朵悬浮入口，主动检测**当前浏览器访问 `https://api.kkrich.ltd` 的 HTTPS 响应耗时**。结果突出成功请求的平均延迟、五次采样反馈及审慎的连接判断。该功能不发送模型请求、不消耗额度、不读取用量日志，也不自动在用户打开页面时发起探测。
+用户在控制台点击 KKAI 云朵悬浮入口，主动检测**当前浏览器访问 `https://api.kkai.win` 的 HTTPS 响应耗时**。结果突出成功请求的平均延迟、五次采样反馈及审慎的连接判断。该功能不发送模型请求、不消耗额度、不读取用量日志，也不自动在用户打开页面时发起探测。
 
 浏览器不能执行 ICMP Ping；页面中的“延迟”不是 IP RTT、纯网络 RTT，也不能单独判断 VPN 节点、校园网、Cloudflare 或模型首字慢的根因。浏览器与用户的 API 客户端可能使用不同网络出口。本期只测主 API 域名，不将备用域名、DNS/IP 选择、测速上传下载或自动上报诊断记录纳入首版。
 
@@ -26,11 +26,11 @@
 
 ## 3. 探测接口契约
 
-新增 `GET /api/network-probe`，目标固定为 `https://api.kkrich.ltd/api/network-probe`。成功响应为 `204 No Content`、零长度正文及 `Cache-Control: no-store`；不查询数据库、不访问上游、不鉴权、不计费、不重定向，也不返回 IP、地理位置或服务器时间。可复用现有 [禁缓存中间件](../../../middleware/disable-cache.go)。CDN/Edge 对该路径也须绕过缓存与挑战；正式验收应检查公网实际响应，不能只测试 Gin handler。
+新增 `GET /api/network-probe`，目标固定为 `https://api.kkai.win/api/network-probe`。成功响应为 `204 No Content`、零长度正文及 `Cache-Control: no-store`；不查询数据库、不访问上游、不鉴权、不计费、不重定向，也不返回 IP、地理位置或服务器时间。可复用现有 [禁缓存中间件](../../../middleware/disable-cache.go)。CDN/Edge 对该路径也须绕过缓存与挑战；正式验收应检查公网实际响应，不能只测试 Gin handler。
 
 该公开端点独立限频，即使全局 API 限频被关闭也生效。当前按出口 IP 每进程 120 次/分钟限频，不依赖 Redis；多实例之间不共享计数预算，需在生产流量观察中复核阈值是否兼顾校园 NAT 共享出口。`429` 必须成为“检测受限”，不能误判成用户网络差。已有 `/api/status` 返回配置，`/api/status/test` 会查数据库且只对管理员开放，均不用于本功能。[路由中间件](../../../router/api-router.go)与[租户入口](../../../middleware/tenant_features.go)保持首版仅主站可用，不向代理租户放开端点。
 
-前端所在控制台域名可能与 `api.kkrich.ltd` 不同。[当前 `/api` 路由](../../../router/api-router.go)没有通用 CORS 中间件，因此只给**这个探测路径**允许 `https://api.kkrich.ltd` 与平台备用控制台 `https://api.kkai.win` 两个 Origin，并配置 `GET`/必要的 `OPTIONS` 与 `Vary: Origin`；`credentials: omit`，不返回通配凭据许可。必须使用可读取响应状态的 CORS 请求，禁止 `mode: no-cors`。若浏览器仍无法读取响应，显示“浏览器访问受限或连接失败，无法判断”，不能记录为有效延迟。
+主站控制台与探测目标同源。探针收到 Origin 请求头时只接受 `https://api.kkai.win`，支持 `GET` 和必要的 `OPTIONS`，并返回 `Vary: Origin`。前端使用 `credentials: omit`。必须使用可读取响应状态的 CORS 请求，禁止 `mode: no-cors`。若浏览器仍无法读取响应，显示“浏览器访问受限或连接失败，无法判断”，不能记录为有效延迟。
 
 请求示例：
 
@@ -85,6 +85,6 @@ const elapsedMs = Math.round(performance.now() - started)
 
 前端定向验证：5 次 `204` 的平均值与柱形顺序；单次超时、全部失败、`403/429/5xx`、CORS 失败；关闭/重开/重测与旧请求取消；拖动边界、窗口缩小后位置复位、键盘抓手、320px/390px 手机下滑收起；浅/深色、长翻译、减少动态效果、后台标签页暂停。测速断言使用受控时钟/请求替身，不依赖真实公网耗时或睡眠断言。
 
-后端定向验证：`204` 空正文、禁缓存、无数据库/模型调用；限频及 `429`；允许和拒绝的 Origin、非主站租户边界。集成验收须从实际控制台 Origin 打开页面，确认公网 `api.kkrich.ltd` 返回可读取的 `204` 且不被 Edge 缓存或挑战，再用两种明显不同的本机出口做人工对照。设计预览的按钮和数字不构成上述验收证据。
+后端定向验证：`204` 空正文、禁缓存、无数据库/模型调用；限频及 `429`；允许和拒绝的 Origin、非主站租户边界。集成验收须从实际控制台 Origin 打开页面，确认公网 `api.kkai.win` 返回可读取的 `204` 且不被 Edge 缓存或挑战，再用两种明显不同的本机出口做人工对照。设计预览的按钮和数字不构成上述验收证据。
 
 本文件不授权构建或部署。后续若执行发布，按届时已安装的 NewAPI 控制器能力与维护中的 [发布入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md)选择后端/联合路径；不得由本设计文档推断当前生产版本、槽位、CORS 或回滚状态。本地实现按受影响模块做定向验证；预览图和模拟数字不是产品验收证据。

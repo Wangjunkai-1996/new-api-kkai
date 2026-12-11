@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useContext, useEffect } from 'react';
 import { getRelativeTime } from '../../helpers';
+import { publicApiAddress } from '../../helpers/data';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 
@@ -119,7 +120,9 @@ const Dashboard = () => {
   };
 
   // ========== 数据准备 ==========
-  const apiInfoData = statusState?.status?.api_info || [];
+  const apiInfoData = (statusState?.status?.api_info || [])
+    .filter((item) => typeof item?.url === 'string' && item.url.trim())
+    .map((item) => ({ ...item, url: publicApiAddress(item.url) }));
   const announcementData = (statusState?.status?.announcements || []).map(
     (item) => {
       const pubDate = item?.publishDate ? new Date(item.publishDate) : null;

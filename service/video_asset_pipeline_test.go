@@ -221,7 +221,7 @@ func TestResolveVideoArchiveSourceScopesSoraProviderContentToConfiguredBase(t *t
 	task := model.Task{
 		TaskID: "task_public", UserId: 7, ChannelId: channel.Id, Status: model.TaskStatusSuccess,
 		PrivateData: model.TaskPrivateData{
-			ArchiveSource:     "https://api.kkrich.ltd/v1/videos/task_public/content",
+			ArchiveSource:     "https://gateway.example.test/v1/videos/task_public/content",
 			UpstreamTaskID:    "upstream-private",
 			CredentialDigest:  model.CredentialDigest("provider-key"),
 			AssetHostedResult: true,

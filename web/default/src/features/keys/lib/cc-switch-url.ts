@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { publicApiAddress } from '@/lib/host-scope'
+
 const CC_SWITCH_TOKEN_USAGE_SCRIPT = `({
   request: {
     url: "{{baseUrl}}/api/usage/token/",
@@ -104,7 +106,7 @@ export function getCCSwitchServerAddress(): string {
   ) {
     url.protocol = 'https:'
   }
-  return url.origin
+  return publicApiAddress(url.origin)
 }
 
 function appendPath(base: string, path: string): string {

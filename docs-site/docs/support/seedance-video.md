@@ -10,7 +10,7 @@ pageClass: kkr-seedance-page
 先保存任务 ID、HTTP 状态和完整错误响应。只要创建请求已经发出，网络超时或错误响应都不代表任务肯定没有创建；排查期间不要自动重新提交付费任务。
 
 ::: warning 只使用本站接口排查
-提交、查询和下载都必须请求 `https://api.kkrich.ltd`。不要用其他平台或渠道的地址测试本站 Token。
+提交、查询和下载都必须请求 `https://api.kkai.win`。不要用其他平台或渠道的地址测试本站 Token。
 :::
 
 ::: warning 新建参考物使用本地协议
@@ -41,7 +41,7 @@ Video Studio 新建请求只接受 `metadata.reference_assets` 的
 ### 1. 验证 Token 和模型
 
 ```bash
-curl "https://api.kkrich.ltd/v1/models" \
+curl "https://api.kkai.win/v1/models" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -70,7 +70,7 @@ curl "https://api.kkrich.ltd/v1/models" \
 先移除所有参考素材和可选字段，只保留本站协议中的最小 2.5 请求：
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -252,14 +252,14 @@ Authorization: Bearer $KKAI_API_KEY
 正确查询：
 
 ```bash
-curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
+curl "https://api.kkai.win/v1/video/generations/$TASK_ID" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
 正确下载：
 
 ```bash
-curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
+curl -L "https://api.kkai.win/v1/videos/$TASK_ID/content" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -o output.mp4
 ```

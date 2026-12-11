@@ -31,7 +31,7 @@ Cloudflare 边缘证书只证明客户端到 Cloudflare 的证书覆盖，不证
 
 ```dotenv
 TENANT_ROOT_DOMAIN=kkai.win
-TENANT_PLATFORM_HOSTS=api.kkrich.ltd
+TENANT_PLATFORM_HOSTS=api.kkai.win
 TENANT_ROUTING_ENABLED=false
 ```
 

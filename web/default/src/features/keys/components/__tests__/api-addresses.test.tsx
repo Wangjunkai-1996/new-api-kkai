@@ -61,10 +61,11 @@ it('shows every configured address and copies only the chosen visible URL', asyn
     server_address: 'https://console.example.com',
     api_info_enabled: true,
     api_info: [
+      { route: 'Incomplete legacy entry' },
       {
         route: 'Global',
         description: 'Worldwide access',
-        url: 'https://api.example.com/v1',
+        url: 'http://api.kkrich.ltd/v1',
         color: 'blue',
       },
       {
@@ -81,7 +82,7 @@ it('shows every configured address and copies only the chosen visible URL', asyn
   expect(rows).toHaveLength(2)
   expect(rows[0]).toHaveTextContent('Global')
   expect(rows[0]).toHaveTextContent('Worldwide access')
-  expect(within(rows[0]).getByText('https://api.example.com/v1')).toBeVisible()
+  expect(within(rows[0]).getByText('https://api.kkai.win/v1')).toBeVisible()
   expect(rows[1]).toHaveTextContent('Asia')
   expect(rows[1]).toHaveTextContent('Regional access')
   expect(
@@ -104,12 +105,20 @@ it('shows every configured address and copies only the chosen visible URL', asyn
   ).toHaveTextContent('Copied')
   expect(
     within(rows[0]).getByRole('button', {
-      name: 'Copy API URL: https://api.example.com/v1',
+      name: 'Copy API URL: https://api.kkai.win/v1',
     })
   ).toBeVisible()
 })
 
 it.each([
+  {
+    status: {
+      api_info: [],
+      server_address: 'https://api.kkrich.ltd:8443/proxy/',
+    },
+    label: 'Default API address',
+    url: 'https://api.kkai.win:8443/proxy/',
+  },
   {
     status: {
       api_info: [],

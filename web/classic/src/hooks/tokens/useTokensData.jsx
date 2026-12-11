@@ -27,6 +27,7 @@ import {
   showSuccess,
   encodeToBase64,
 } from '../../helpers';
+import { publicApiAddress } from '../../helpers/data';
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
 import {
@@ -225,15 +226,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
       openFluentNotification(fullKey);
       return;
     }
-    let status = localStorage.getItem('status');
-    let serverAddress = '';
-    if (status) {
-      status = JSON.parse(status);
-      serverAddress = status.server_address;
-    }
-    if (serverAddress === '') {
-      serverAddress = window.location.origin;
-    }
+    const serverAddress = getServerAddress();
     if (url.includes('{cherryConfig}') === true) {
       let cherryConfig = {
         id: 'new-api',
@@ -270,7 +263,7 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
       url = url.replaceAll('{key}', `sk-${fullKey}`);
     }
 
-    window.open(url, '_blank');
+    window.open(publicApiAddress(url), '_blank');
   };
 
   // Manage token function (delete, enable, disable)

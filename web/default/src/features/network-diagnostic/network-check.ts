@@ -42,7 +42,8 @@ export type ConnectionVerdict =
   | 'limited'
   | 'unavailable'
 
-const PROBE_URL = 'https://api.kkrich.ltd/api/network-probe'
+export const NETWORK_PROBE_HOST = 'api.kkai.win'
+const PROBE_URL = `https://${NETWORK_PROBE_HOST}/api/network-probe`
 const SAMPLE_COUNT = 5
 const REQUEST_TIMEOUT_MS = 4_000
 const SAMPLE_GAP_MS = 150

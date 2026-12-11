@@ -35,13 +35,13 @@ pageClass: kkr-seedance-page kkr-seedance-landing
 </div>
 
 <div class="seedance-facts" aria-label="Seedance 接入要点">
-  <div><span>Base URL</span><strong>https://api.kkrich.ltd</strong></div>
+  <div><span>Base URL</span><strong>https://api.kkai.win</strong></div>
   <div><span>认证</span><strong>Bearer Token</strong></div>
   <div><span>任务模式</span><strong>提交 → 查询 → 下载</strong></div>
 </div>
 
 ::: warning 地址以本站为准
-本文所有 API 地址都属于 `https://api.kkrich.ltd`。不要把其他平台或渠道文档中的域名、路径、模型名和鉴权方式复制到本站请求中。
+本文所有 API 地址都属于 `https://api.kkai.win`。不要把其他平台或渠道文档中的域名、路径、模型名和鉴权方式复制到本站请求中。
 :::
 
 > **协议范围**：2.0 与 2.5 新建流程均采用下方统一参考物结构，旧标量参考字段不再兼容。
@@ -56,14 +56,14 @@ pageClass: kkr-seedance-page kkr-seedance-landing
 
 ## 开始前准备
 
-1. 在 [令牌管理](https://api.kkrich.ltd/keys/) 创建或选择可调用 **Seedance 视频** 分组的 Token。
+1. 在 [令牌管理](https://api.kkai.win/keys/) 创建或选择可调用 **Seedance 视频** 分组的 Token。
 2. 把 Token 放入环境变量，不要写进前端代码、截图或代码仓库。
 3. 使用本站模型列表确认当前 Token 可以看到目标模型。
 
 ```bash
 export KKAI_API_KEY="你的 Token"
 
-curl "https://api.kkrich.ltd/v1/models" \
+curl "https://api.kkai.win/v1/models" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -128,7 +128,7 @@ curl "https://api.kkrich.ltd/v1/models" \
 ### 1. 提交 2.5 文生视频
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -165,7 +165,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ```bash
 TASK_ID="task_01JVIDEOEXAMPLE"
 
-curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
+curl "https://api.kkai.win/v1/video/generations/$TASK_ID" \
   -H "Authorization: Bearer $KKAI_API_KEY"
 ```
 
@@ -176,7 +176,7 @@ curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
   "data": {
     "task_id": "task_01JVIDEOEXAMPLE",
     "status": "SUCCESS",
-    "result_url": "https://api.kkrich.ltd/v1/videos/task_01JVIDEOEXAMPLE/content",
+    "result_url": "https://api.kkai.win/v1/videos/task_01JVIDEOEXAMPLE/content",
     "fail_reason": ""
   }
 }
@@ -189,7 +189,7 @@ curl "https://api.kkrich.ltd/v1/video/generations/$TASK_ID" \
 只有任务完成后才能下载，并且下载请求仍要携带同一个用户的有效 Token。
 
 ```bash
-curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
+curl -L "https://api.kkai.win/v1/videos/$TASK_ID/content" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -o seedance.mp4
 ```
@@ -201,7 +201,7 @@ curl -L "https://api.kkrich.ltd/v1/videos/$TASK_ID/content" \
 2.0 的分辨率由模型名决定。下面是 720p 快速版文生视频：
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -222,7 +222,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 2.5 单图参考示例（720p）：
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -264,7 +264,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 ### 2.5 视频参考示例（1080p）
 
 ```bash
-curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
+curl -X POST "https://api.kkai.win/v1/video/generations" \
   -H "Authorization: Bearer $KKAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -319,7 +319,7 @@ curl -X POST "https://api.kkrich.ltd/v1/video/generations" \
 | 通用任务格式 | `POST /v1/video/generations` | `GET /v1/video/generations/{task_id}` | `data.status === "SUCCESS"` |
 | OpenAI 视频兼容格式 | `POST /v1/videos` | `GET /v1/videos/{task_id}` | `status === "completed"` |
 
-两套格式共用下载接口：`GET /v1/videos/{task_id}/content`。所有路径都拼接在 `https://api.kkrich.ltd` 后面。
+两套格式共用下载接口：`GET /v1/videos/{task_id}/content`。所有路径都拼接在 `https://api.kkai.win` 后面。
 
 ## 接下来
 

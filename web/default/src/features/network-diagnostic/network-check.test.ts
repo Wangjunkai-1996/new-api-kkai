@@ -167,7 +167,7 @@ describe('network diagnosis', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0][0]).toMatch(
-      /^https:\/\/api\.kkrich\.ltd\/api\/network-probe\?n=/
+      /^https:\/\/api\.kkai\.win\/api\/network-probe\?n=/
     )
     expect(fetchMock.mock.calls[0][1]).toMatchObject({
       credentials: 'omit',

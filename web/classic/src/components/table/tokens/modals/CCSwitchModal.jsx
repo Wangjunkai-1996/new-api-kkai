@@ -28,6 +28,7 @@ import {
 } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
 import { selectFilter } from '../../../../helpers';
+import { getServerAddress } from '../../../../helpers/token';
 
 const APP_CONFIGS = {
   claude: {
@@ -130,19 +131,8 @@ const CC_SWITCH_TOKEN_USAGE_SCRIPT = `({
   }
 })`;
 
-function getServerAddress() {
-  try {
-    const raw = localStorage.getItem('status');
-    if (raw) {
-      const status = JSON.parse(raw);
-      if (status.server_address) return status.server_address;
-    }
-  } catch (_) {}
-  return window.location.origin;
-}
-
 function buildCCSwitchURL(app, name, models, apiKey) {
-  const serverAddress = getServerAddress();
+  const serverAddress = getServerAddress().replace(/\/+$/, '');
   const endpoint = app === 'codex' ? serverAddress + '/v1' : serverAddress;
   const params = new URLSearchParams();
   params.set('resource', 'provider');

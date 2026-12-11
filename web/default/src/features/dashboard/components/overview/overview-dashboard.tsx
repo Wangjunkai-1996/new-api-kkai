@@ -54,7 +54,7 @@ import { useSiteConfig } from '@/features/site-config'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { getUserModels } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
-import { getCurrentHost } from '@/lib/host-scope'
+import { getCurrentHost, publicApiAddress } from '@/lib/host-scope'
 import { MOTION_TRANSITION } from '@/lib/motion'
 import { privateUserQueryKey } from '@/lib/private-query-cache'
 import { ROLE } from '@/lib/roles'
@@ -147,7 +147,7 @@ function saveSetupGuideExpanded(expanded: boolean): void {
 
 function getCurrentOrigin(): string {
   if (typeof window === 'undefined') return ''
-  return window.location.origin
+  return publicApiAddress(window.location.origin)
 }
 
 function normalizeEndpoint(sourceUrl?: string): string {

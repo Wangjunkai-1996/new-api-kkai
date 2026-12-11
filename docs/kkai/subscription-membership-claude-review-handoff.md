@@ -18,10 +18,10 @@
 | GitHub 仓库 | <https://github.com/Wangjunkai-1996/new-api-kkai> |
 | 应用生产分支 | `production/kkrich`，upstream 为 `origin/production/kkrich` |
 | 会员实现审查基线 | `a58fb93c2e1dc1322dcfa75ac7883c6317b38aae`，不含后续控制器 pin 与文档归档提交 |
-| 在线站点 | <https://api.kkrich.ltd> |
-| 用户会员中心 | <https://api.kkrich.ltd/membership> |
-| 用户会员倍率说明页 | <https://api.kkrich.ltd/membership/ratios> |
-| 管理端入口 | <https://api.kkrich.ltd/subscriptions> → 会员管理；配置、异常订单、待核对调用等位于此功能内 |
+| 在线站点 | <https://api.kkai.win> |
+| 用户会员中心 | <https://api.kkai.win/membership> |
+| 用户会员倍率说明页 | <https://api.kkai.win/membership/ratios> |
+| 管理端入口 | <https://api.kkai.win/subscriptions> → 会员管理；配置、异常订单、待核对调用等位于此功能内 |
 | 配套基础设施仓库（需要查发布实现时再读） | `/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/kkai-infra` |
 | 生产发布入口手册 | `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md` |
 

@@ -9,7 +9,7 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 ## KKAI Manual Production Delivery (Mandatory)
 
 For every task involving KKAI production builds, releases, deployment status,
-blue-green slots, rollback, or `api.kkrich.ltd`:
+blue-green slots, rollback, or `api.kkai.win`:
 
 1. Read `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`.
    It defines the normal fast path and when exceptional runbooks are required.

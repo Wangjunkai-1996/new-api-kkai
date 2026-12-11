@@ -12,7 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 
-ORIGIN = "https://api.kkrich.ltd"
+ORIGIN = "https://api.kkai.win"
 BASE_PATH = "/docs/"
 CURATED_PATHS = {
     "index.md",
