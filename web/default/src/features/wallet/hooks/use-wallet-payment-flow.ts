@@ -549,6 +549,7 @@ export function useWalletPaymentFlow(
             'VALIDATION_FAILED',
             'QUOTE_EXPIRED',
             'QUOTE_STALE',
+            'CLIENT_UPGRADE_REQUIRED',
             'CREATE_DISABLED',
             'QUOTA_CAPACITY_EXCEEDED',
             'CURRENT_FLOW_ACTIVE',

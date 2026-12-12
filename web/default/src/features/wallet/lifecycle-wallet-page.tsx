@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -50,7 +50,11 @@ import {
   PAYMENT_STATUS_LABELS,
   preparePaymentWindow,
 } from './lib/payment-flow'
-import { quoteWalletPayment } from './payment-flow-api'
+import {
+  quoteWalletPayment,
+  WalletPaymentError,
+  walletRequestRetryAt,
+} from './payment-flow-api'
 import type { PaymentQuoteRequest } from './payment-flow-types'
 import type {
   PaymentMethod,
@@ -194,6 +198,16 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     flow.writesReady &&
     !flow.readError &&
     flow.wallet?.can_create === true
+  const isTenant = (site?.tenant_id ?? 0) > 0
+  const alipayBonus = isTenant ? undefined : topupInfo?.alipay_topup_bonus
+  const selectedAlipay =
+    !product && availableMethod?.type === PAYMENT_TYPES.ALIPAY
+  const alipayUnavailable =
+    selectedAlipay && alipayBonus?.status === 'unavailable'
+  const expectedBonusBps =
+    selectedAlipay && alipayBonus?.status === 'active'
+      ? (alipayBonus.tiers_bps[amount] ?? 0)
+      : undefined
   const quoteRequest = useMemo<PaymentQuoteRequest | null>(() => {
     if (product) {
       return {
@@ -204,6 +218,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     }
     if (
       !availableMethod ||
+      alipayUnavailable ||
       !topupInfo ||
       !Number.isSafeInteger(amount) ||
       amount < paymentMinimum(availableMethod, topupInfo)
@@ -219,17 +234,33 @@ export function LifecycleWalletPage(props: WalletPageProps) {
       payment_method: availableMethod.type,
       amount: String(amount),
     }
+    if (availableMethod.type === PAYMENT_TYPES.ALIPAY) {
+      request.promotion_capability = 1
+    }
     if (provider === 'waffo') {
       const method = topupInfo.waffo_pay_methods?.[activeWaffoIndex ?? 0]
       request.waffo_pay_method_type = method?.payMethodType
       request.waffo_pay_method_name = method?.payMethodName
     }
     return request
-  }, [product, availableMethod, amount, topupInfo, activeWaffoIndex])
+  }, [
+    product,
+    availableMethod,
+    amount,
+    topupInfo,
+    activeWaffoIndex,
+    alipayUnavailable,
+  ])
   const debouncedQuoteRequest = useDebounce(quoteRequest, 300)
   const quoteSettled = debouncedQuoteRequest === quoteRequest
   const quote = useQuery({
-    queryKey: ['wallet-payment', ...identity, 'quote', debouncedQuoteRequest],
+    queryKey: [
+      'wallet-payment',
+      ...identity,
+      'quote',
+      debouncedQuoteRequest,
+      expectedBonusBps,
+    ],
     queryFn: ({ signal }) => {
       if (!debouncedQuoteRequest) {
         throw new Error('Payment quote input unavailable')
@@ -250,18 +281,117 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     meta: { errorToast: false },
     refetchOnWindowFocus: false,
   })
-  const currentQuote = quoteSettled ? quote.data : undefined
+  const quoteMismatch =
+    quoteSettled &&
+    !!quote.data &&
+    expectedBonusBps !== undefined &&
+    quote.data.promotion?.bonus_bps !== expectedBonusBps
+  const currentQuote =
+    quoteSettled && !quoteMismatch && !quote.isError ? quote.data : undefined
   const [quoteChanged, setQuoteChanged] = useState(false)
   const [refreshingQuote, setRefreshingQuote] = useState(false)
   const quoteRefreshBusy = useRef(false)
   const activeQuoteRequest = useRef(quoteRequest)
+  const refreshedMismatch = useRef('')
+  const refreshedRejection = useRef<unknown>(undefined)
+  const refreshedUnavailable = useRef<unknown>(undefined)
+  const refreshTopupInfo = props.onRefreshTopupInfo
+  const { refetch: refetchQuote, error: quoteError, errorUpdatedAt } = quote
+  const refreshTerms = useCallback(async () => {
+    await Promise.all([
+      refreshTopupInfo?.(),
+      quoteRequest &&
+      (walletRequestRetryAt(quoteError, errorUpdatedAt) ?? 0) <= Date.now()
+        ? refetchQuote({ cancelRefetch: false })
+        : undefined,
+    ])
+  }, [refreshTopupInfo, quoteRequest, quoteError, errorUpdatedAt, refetchQuote])
+  const rejectedQuote =
+    flow.operationError instanceof WalletPaymentError &&
+    (flow.operationError.code === 'QUOTE_STALE' ||
+      flow.operationError.code === 'QUOTE_EXPIRED')
+      ? flow.operationError
+      : undefined
+  const upgradeRequired =
+    selectedAlipay &&
+    [flow.operationError, quoteError].some(
+      (error) =>
+        error instanceof WalletPaymentError &&
+        error.code === 'CLIENT_UPGRADE_REQUIRED'
+    )
+  const alipayQuoteUnavailable =
+    selectedAlipay &&
+    quoteError instanceof WalletPaymentError &&
+    quoteError.status === 503 &&
+    quoteError.code === 'WALLET_STATE_UNAVAILABLE'
+  let quoteErrorMessage = t(
+    'We could not obtain a valid payment quote. Please try again.'
+  )
+  if (upgradeRequired) {
+    quoteErrorMessage = t(
+      'This version cannot start this Alipay recharge. Refresh your wallet to continue.'
+    )
+  } else if (alipayUnavailable || alipayQuoteUnavailable) {
+    quoteErrorMessage = t(
+      'Alipay recharge is temporarily unavailable. Refresh to try again.'
+    )
+  } else if (quoteMismatch) {
+    quoteErrorMessage = t(
+      'Alipay recharge terms are being updated. Refresh to try again.'
+    )
+  }
   useEffect(() => {
     activeQuoteRequest.current = quoteRequest
   }, [quoteRequest])
+  useEffect(() => {
+    if (!quoteSettled || !canBuy) return
+    if (alipayQuoteUnavailable && refreshedUnavailable.current !== quoteError) {
+      refreshedUnavailable.current = quoteError
+      void refreshTopupInfo?.()
+    }
+    if (quoteMismatch) {
+      const mismatchKey = JSON.stringify([quoteRequest, expectedBonusBps])
+      if (refreshedMismatch.current !== mismatchKey) {
+        refreshedMismatch.current = mismatchKey
+        void refreshTerms()
+      }
+    } else if (quote.data && !quote.isFetching) {
+      refreshedMismatch.current = ''
+    }
+    if (rejectedQuote && refreshedRejection.current !== rejectedQuote) {
+      refreshedRejection.current = rejectedQuote
+      setQuoteChanged(true)
+      void refreshTerms()
+    }
+  }, [
+    quoteSettled,
+    canBuy,
+    alipayQuoteUnavailable,
+    quoteError,
+    refreshTopupInfo,
+    quoteMismatch,
+    quoteRequest,
+    expectedBonusBps,
+    quote.data,
+    quote.isFetching,
+    rejectedQuote,
+    refreshTerms,
+  ])
+  useEffect(() => {
+    if (
+      currentQuote?.promotion &&
+      !alipayBonus &&
+      !isTenant &&
+      refreshTopupInfo
+    ) {
+      void refreshTopupInfo()
+    }
+  }, [alipayBonus, currentQuote, isTenant, refreshTopupInfo])
   const submitPayment = async () => {
     if (
       !canBuy ||
       !currentQuote ||
+      upgradeRequired ||
       quote.isFetching ||
       quoteRefreshBusy.current
     ) {
@@ -277,7 +407,10 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     const target = preparePaymentWindow()
     const request = quoteRequest
     try {
-      const result = await quote.refetch()
+      const [result] = await Promise.all([
+        quote.refetch(),
+        selectedAlipay ? refreshTopupInfo?.() : undefined,
+      ])
       if (
         result.error ||
         !result.data ||
@@ -316,7 +449,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
             </Button>
           </div>
         )}
-        {!!flow.operationError && (
+        {!!flow.operationError && !rejectedQuote && !upgradeRequired && (
           <WalletRequestError
             error={flow.operationError}
             onRetry={flow.refresh}
@@ -370,7 +503,12 @@ export function LifecycleWalletPage(props: WalletPageProps) {
               }
             />
             {flow.returnedOrder.display_status === 'success' && (
-              <p>{t('Payment received and credits added to your wallet.')}</p>
+              <p>
+                {flow.returnedOrder.promotion &&
+                !flow.returnedOrder.received_payment
+                  ? t('Credits added')
+                  : t('Payment received and credits added to your wallet.')}
+              </p>
             )}
             <div className='flex flex-wrap gap-3'>
               {!flow.wallet?.flow.order &&
@@ -486,22 +624,36 @@ export function LifecycleWalletPage(props: WalletPageProps) {
                 </Button>
               </p>
             )}
-            {flow.notice && (
+            {flow.notice && !rejectedQuote && !upgradeRequired && (
               <p role='alert'>
                 {t(
                   'The request could not be confirmed. Refresh this order and try again.'
                 )}
               </p>
             )}
-            {quote.isError && quoteSettled && canBuy && (
-              <WalletRequestError
-                error={quote.error}
-                onRetry={() => void quote.refetch()}
-                message={t(
-                  'We could not obtain a valid payment quote. Please try again.'
-                )}
-              />
-            )}
+            {quoteSettled &&
+              canBuy &&
+              (quote.isError ||
+                quoteMismatch ||
+                alipayUnavailable ||
+                upgradeRequired) && (
+                <WalletRequestError
+                  error={quoteError}
+                  errorUpdatedAt={errorUpdatedAt}
+                  onRetry={
+                    upgradeRequired
+                      ? () => window.location.reload()
+                      : () => void refreshTerms()
+                  }
+                  retryLabel={
+                    upgradeRequired || alipayUnavailable || quoteMismatch
+                      ? t('Refresh')
+                      : undefined
+                  }
+                  retryDisabled={quote.isFetching}
+                  message={quoteErrorMessage}
+                />
+              )}
             {quoteChanged && (
               <p role='status'>
                 {t(
@@ -567,8 +719,9 @@ export function LifecycleWalletPage(props: WalletPageProps) {
                 setWaffoIndex(index)
               }}
               enableWaffoPancakeTopup={topupInfo?.enable_waffo_pancake_topup}
+              alipayTopupBonus={alipayBonus}
               quote={!product ? currentQuote : undefined}
-              purchaseDisabled={!canBuy}
+              purchaseDisabled={!canBuy || upgradeRequired}
             />
             {product && (
               <section className='bg-card space-y-4 rounded-lg border p-5'>

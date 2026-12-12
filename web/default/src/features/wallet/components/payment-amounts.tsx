@@ -23,7 +23,11 @@ import { Badge } from '@/components/ui/badge'
 import { MOTION_TRANSITION } from '@/lib/motion'
 
 import { formatPaymentMoney } from '../lib/payment-flow'
-import type { MoneyDTO, PaymentPricing } from '../payment-flow-types'
+import type {
+  MoneyDTO,
+  PaymentOrder,
+  PaymentPricing,
+} from '../payment-flow-types'
 
 function getDiscountBreakdown(
   payment: MoneyDTO | null,
@@ -53,7 +57,7 @@ function getDiscountBreakdown(
 }
 
 export function PaymentAmounts(props: {
-  pricing: PaymentPricing
+  pricing: PaymentPricing | PaymentOrder
   discountRate?: number
   variant?: 'default' | 'wallet'
 }) {
@@ -61,8 +65,39 @@ export function PaymentAmounts(props: {
   const reduceMotion = useReducedMotion()
   const pricing = props.pricing
   const payable = pricing.payable_payment
-  const displayedPayment = payable ?? pricing.expected_payment
-  const discount = getDiscountBreakdown(displayedPayment, props.discountRate)
+  const promotion = pricing.promotion
+  const order = promotion && 'display_status' in pricing ? pricing : undefined
+  const receipt = order?.received_payment
+  const displayedPayment = receipt ?? payable ?? pricing.expected_payment
+  const discount = promotion
+    ? null
+    : getDiscountBreakdown(displayedPayment, props.discountRate)
+  let paymentLabel = t('Order amount')
+  if (receipt) {
+    paymentLabel = t('Payment received')
+  } else if (payable && (!order || order.display_status === 'pending')) {
+    paymentLabel = t('Amount due')
+  }
+  const expectedCredit = order && order.display_status !== 'success'
+  const creditLabel = expectedCredit
+    ? t('Expected credited amount')
+    : t('Credited Amount')
+  const bonus =
+    promotion && BigInt(promotion.bonus_quota) > 0n
+      ? promotion.bonus_credit_display
+      : null
+  const bonusRow = bonus && (
+    <div className='flex flex-wrap justify-between gap-2 text-xs'>
+      <span className='text-muted-foreground'>
+        {expectedCredit
+          ? t('Expected bonus credits included')
+          : t('Bonus credits included')}
+      </span>
+      <span className='min-w-0 text-right font-medium break-all tabular-nums'>
+        {bonus.amount} {bonus.unit}
+      </span>
+    </div>
+  )
   if (props.variant === 'wallet') {
     const formattedPayment = formatPaymentMoney(displayedPayment, i18n.language)
     const currency =
@@ -70,9 +105,7 @@ export function PaymentAmounts(props: {
     return (
       <div className='flex flex-col gap-3'>
         <div className='border-b pb-[22px]'>
-          <span className='text-muted-foreground text-xs'>
-            {payable ? t('Amount due') : t('Order amount')}
-          </span>
+          <span className='text-muted-foreground text-xs'>{paymentLabel}</span>
           <div
             className='mt-2 flex flex-wrap items-baseline gap-x-2'
             aria-live='polite'
@@ -104,14 +137,15 @@ export function PaymentAmounts(props: {
             </Badge>
           )}
         </div>
-        <div className='flex justify-between gap-3 text-xs'>
-          <span className='text-muted-foreground'>{t('Credited Amount')}</span>
+        <div className='flex justify-between gap-3 text-xs' aria-live='polite'>
+          <span className='text-muted-foreground'>{creditLabel}</span>
           <span className='min-w-0 text-right font-medium break-all tabular-nums'>
             {pricing.credit_display
               ? `${pricing.credit_display.amount} ${pricing.credit_display.unit}`
               : t('Not available')}
           </span>
         </div>
+        {bonusRow}
         {discount && (
           <div className='flex justify-between gap-3 text-xs'>
             <span className='text-muted-foreground'>{t('Original Price')}</span>
@@ -138,9 +172,7 @@ export function PaymentAmounts(props: {
   return (
     <div className='space-y-3'>
       <div className='flex flex-wrap items-baseline justify-between gap-2'>
-        <span className='text-muted-foreground text-sm'>
-          {payable ? t('Amount due') : t('Order amount')}
-        </span>
+        <span className='text-muted-foreground text-sm'>{paymentLabel}</span>
         <strong className='text-2xl font-semibold break-all tabular-nums'>
           {formatPaymentMoney(displayedPayment, i18n.language)}
         </strong>
@@ -174,13 +206,14 @@ export function PaymentAmounts(props: {
         </p>
       )}
       <div className='flex flex-wrap justify-between gap-2 text-sm'>
-        <span className='text-muted-foreground'>{t('Credited Amount')}</span>
+        <span className='text-muted-foreground'>{creditLabel}</span>
         <span className='font-medium break-all'>
           {pricing.credit_display
             ? `${pricing.credit_display.amount} ${pricing.credit_display.unit}`
             : t('Not available')}
         </span>
       </div>
+      {bonusRow}
     </div>
   )
 }

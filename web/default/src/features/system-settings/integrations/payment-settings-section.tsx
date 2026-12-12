@@ -59,8 +59,18 @@ import {
 } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
+import { useSystemOptions } from '../hooks/use-system-options'
 import { useUpdateOption } from '../hooks/use-update-option'
+import type { SystemOptionsResponse } from '../types'
 import { safeNumberFieldProps } from '../utils/numeric-field'
+import {
+  ALIPAY_TOPUP_BONUS_OPTION,
+  getAlipayBonusOption,
+  parseAlipayBonusOption,
+  validateAlipayBonusDraft,
+  type AlipayBonusDraft,
+} from './alipay-bonus-config'
+import { AlipayBonusEditor } from './alipay-bonus-editor'
 import { AmountDiscountVisualEditor } from './amount-discount-visual-editor'
 import { AmountOptionsVisualEditor } from './amount-options-visual-editor'
 import { CreemProductsVisualEditor } from './creem-products-visual-editor'
@@ -233,6 +243,31 @@ export function PaymentSettingsSection({
   const topupDiscountsDisabled =
     membershipPolicy.data?.topup_discounts_disabled === true
   const updateOption = useUpdateOption()
+  const {
+    data: systemOptions,
+    isSuccess: systemOptionsReady,
+    refetch: refetchSystemOptions,
+  } = useSystemOptions()
+  const [epayOpen, setEpayOpen] = React.useState(false)
+  const [alipayBonusDraft, setAlipayBonusDraft] = React.useState<{
+    values: AlipayBonusDraft
+    original: NonNullable<ReturnType<typeof getAlipayBonusOption>>
+  } | null>(null)
+  const [alipayOptionsChecked, setAlipayOptionsChecked] = React.useState(false)
+  const [alipayOptionsLoading, setAlipayOptionsLoading] = React.useState(false)
+  const refreshAlipayOptions = React.useCallback(async () => {
+    setAlipayOptionsLoading(true)
+    try {
+      const result = await refetchSystemOptions()
+      setAlipayOptionsChecked(result.isSuccess)
+    } finally {
+      setAlipayOptionsLoading(false)
+    }
+  }, [refetchSystemOptions])
+  const alipayBonusOption =
+    alipayOptionsChecked && systemOptionsReady
+      ? getAlipayBonusOption(systemOptions)
+      : undefined
   const initialFormValues = React.useMemo<PaymentFormValues>(
     () => ({
       ...defaultValues,
@@ -433,6 +468,69 @@ export function PaymentSettingsSection({
   }, [defaultsSignature, form])
 
   const onSubmit = async (values: PaymentFormValues) => {
+    if (!complianceConfirmed) return
+
+    if (alipayBonusDraft) {
+      const { value } = validateAlipayBonusDraft(alipayBonusDraft.values)
+      if (value === null) {
+        toast.error(t('Check the Alipay bonus tiers before saving.'))
+        return
+      }
+
+      const latest = await refetchSystemOptions()
+      const option = latest.isSuccess
+        ? getAlipayBonusOption(latest.data)
+        : undefined
+      if (!option) {
+        setAlipayOptionsChecked(false)
+        toast.error(
+          t('Alipay bonus settings are unavailable. Refresh to try again.')
+        )
+        return
+      }
+      const existing = option.invalid
+        ? null
+        : parseAlipayBonusOption(option.raw)
+      if (!existing || validateAlipayBonusDraft(existing).value !== value) {
+        const { original } = alipayBonusDraft
+        if (
+          option.raw !== original.raw ||
+          Boolean(option.invalid) !== Boolean(original.invalid)
+        ) {
+          toast.error(
+            t(
+              'Alipay bonus settings changed. Reload the page before editing them again.'
+            )
+          )
+          return
+        }
+        try {
+          await updateOption.mutateAsync({
+            key: ALIPAY_TOPUP_BONUS_OPTION,
+            value,
+          })
+        } catch {
+          // The shared mutation displays the server error and the draft is kept.
+          return
+        }
+        queryClient.setQueryData<SystemOptionsResponse>(
+          ['system-options'],
+          (cached) =>
+            cached && {
+              ...cached,
+              alipay_topup_bonus_invalid: undefined,
+              data: cached.data.map((option) =>
+                option.key === ALIPAY_TOPUP_BONUS_OPTION
+                  ? { ...option, value }
+                  : option
+              ),
+            }
+        )
+        void queryClient.invalidateQueries({ queryKey: ['system-options'] })
+      }
+      setAlipayBonusDraft(null)
+    }
+
     const sanitized = {
       PayAddress: removeTrailingSlash(values.PayAddress),
       EpayId: values.EpayId.trim(),
@@ -725,7 +823,7 @@ export function PaymentSettingsSection({
       waffoPancakeSelection.productID !== waffoPancakeSavedBinding.productID
 
     if (updates.length === 0 && !hasWaffoPancakeChanges) {
-      toast.info(t('No changes to save'))
+      if (!alipayBonusDraft) toast.info(t('No changes to save'))
       return
     }
 
@@ -893,9 +991,21 @@ export function PaymentSettingsSection({
           <SettingsPageFormActions
             onSave={() => void form.handleSubmit(onSubmit)()}
             isSaving={updateOption.isPending || isSubmitting}
+            isSaveDisabled={!complianceConfirmed}
             saveLabel='Save all settings'
           />
-          <Tabs defaultValue='general' className='min-w-0'>
+          <Tabs
+            defaultValue='general'
+            onValueChange={(value) => {
+              const opened = value === 'epay'
+              setEpayOpen(opened)
+              if (opened) {
+                setAlipayOptionsChecked(false)
+                void refreshAlipayOptions()
+              }
+            }}
+            className='min-w-0'
+          >
             <div className='overflow-x-auto pb-1'>
               <TabsList className='grid min-w-[44rem] grid-cols-6'>
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
@@ -1270,6 +1380,32 @@ export function PaymentSettingsSection({
                     )}
                   />
                 </div>
+                {epayOpen && (
+                  <AlipayBonusEditor
+                    raw={alipayBonusOption?.raw}
+                    invalid={alipayBonusOption?.invalid}
+                    isLoading={alipayOptionsLoading}
+                    isSaving={updateOption.isPending || isSubmitting}
+                    canEdit={complianceConfirmed}
+                    draft={alipayBonusDraft?.values ?? null}
+                    amountOptions={currentFormValues.AmountOptions}
+                    savedDiscounts={
+                      systemOptions?.data.find(
+                        (option) =>
+                          option.key === 'payment_setting.amount_discount'
+                      )?.value
+                    }
+                    onChange={(values) => {
+                      if (alipayBonusOption) {
+                        setAlipayBonusDraft((draft) => ({
+                          values,
+                          original: draft?.original ?? alipayBonusOption,
+                        }))
+                      }
+                    }}
+                    onRetry={() => void refreshAlipayOptions()}
+                  />
+                )}
               </div>
             </TabsContent>
 

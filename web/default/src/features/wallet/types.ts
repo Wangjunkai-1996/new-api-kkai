@@ -136,6 +136,9 @@ export interface TopupInfo {
   amount_options: number[]
   /** Discount rates by amount */
   discount: Record<number, number>
+  alipay_topup_bonus?:
+    | { status: 'active'; tiers_bps: Record<string, number> }
+    | { status: 'unavailable' }
   /** Optional topup link for purchasing codes */
   topup_link?: string
   /** Whether Creem topup is enabled */
@@ -170,6 +173,7 @@ export interface WalletPageProps {
   topupLoading: boolean
   user: UserWalletData | null
   onRefreshUser: () => Promise<void>
+  onRefreshTopupInfo?: () => Promise<unknown>
   historyOpen: boolean
   historyUnfinished: boolean
   onHistoryOpenChange: (open: boolean, unfinished?: boolean) => void

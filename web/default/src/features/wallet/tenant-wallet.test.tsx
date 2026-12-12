@@ -26,17 +26,20 @@ import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { LifecycleWalletPage } from './lifecycle-wallet-page'
-import { quoteWalletPayment } from './payment-flow-api'
+import { quoteWalletPayment, WalletPaymentError } from './payment-flow-api'
 import {
+  alipayBonusPricing,
   paymentOrder,
   paymentQuote,
   paymentWallet,
 } from './payment-flow-fixtures'
-import type { PaymentQuote } from './payment-flow-types'
-import type { CreemProduct, TopupInfo, WalletPageProps } from './types'
+import type { TopupInfo, WalletPageProps } from './types'
 
 function Wallet(
-  props: Pick<WalletPageProps, 'topupInfo' | 'presetAmounts' | 'topupLoading'>
+  props: Pick<
+    WalletPageProps,
+    'topupInfo' | 'presetAmounts' | 'topupLoading' | 'onRefreshTopupInfo'
+  >
 ) {
   const [history, setHistory] = useState({ open: false, unfinished: false })
   return (
@@ -54,15 +57,21 @@ function Wallet(
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  topup.realCard = false
+  flow.operationError = undefined
+  vi.restoreAllMocks()
+})
 
 const site = vi.hoisted(() => ({ tenant_id: 0 }))
 const flow = vi.hoisted(() => ({
   wallet: undefined as import('./payment-flow-types').WalletState | undefined,
   create: vi.fn(),
+  operationError: undefined as unknown,
 }))
 const topup = vi.hoisted(() => ({
   info: null as import('./types').TopupInfo | null,
+  realCard: false,
 }))
 vi.mock('./hooks/use-wallet-payment-flow', () => ({
   useWalletPaymentIdentity: () => ['test', 0, 11, 'session'],
@@ -74,6 +83,7 @@ vi.mock('./hooks/use-wallet-payment-flow', () => ({
     busy: false,
     writesReady: true,
     notice: '',
+    operationError: flow.operationError,
     apply: vi.fn(),
     restore: vi.fn(),
     refresh: vi.fn(),
@@ -96,51 +106,48 @@ vi.mock('@/features/membership/components/wallet-summary', () => ({
 vi.mock('./components/subscription-plans-card', () => ({
   SubscriptionPlansCard: () => <p>Subscription benefits</p>,
 }))
-vi.mock('./components/recharge-form-card', () => ({
-  RechargeFormCard: (props: {
-    topupInfo: TopupInfo | null
-    topupAmount: number
-    onTopupAmountChange: (amount: number) => void
-    quote?: PaymentQuote
-    paymentQuoteValid: boolean
-    calculating: boolean
-    onPaymentSubmit: () => void
-    creemProducts?: CreemProduct[]
-    onCreemProductSelect: (product: CreemProduct) => void
-  }) => (
-    <>
-      <p>Customer topup</p>
-      {props.topupInfo && (
+vi.mock('./components/recharge-form-card', async (importOriginal) => {
+  const { RechargeFormCard } =
+    await importOriginal<typeof import('./components/recharge-form-card')>()
+  return {
+    RechargeFormCard: (props: React.ComponentProps<typeof RechargeFormCard>) =>
+      topup.realCard ? (
+        <RechargeFormCard {...props} />
+      ) : (
         <>
-          <input
-            aria-label='Top-up amount'
-            value={props.topupAmount}
-            onChange={(event) =>
-              props.onTopupAmountChange(Number(event.target.value))
-            }
-          />
-          {props.quote && <p>{props.quote.quote_token}</p>}
-          <button
-            type='button'
-            disabled={!props.paymentQuoteValid || props.calculating}
-            onClick={props.onPaymentSubmit}
-          >
-            Review and Pay
-          </button>
-          {props.creemProducts?.map((product) => (
-            <button
-              key={product.productId}
-              type='button'
-              onClick={() => props.onCreemProductSelect(product)}
-            >
-              {product.name}
-            </button>
-          ))}
+          <p>Customer topup</p>
+          {props.topupInfo && (
+            <>
+              <input
+                aria-label='Top-up amount'
+                value={props.topupAmount}
+                onChange={(event) =>
+                  props.onTopupAmountChange(Number(event.target.value))
+                }
+              />
+              {props.quote && <p>{props.quote.quote_token}</p>}
+              <button
+                type='button'
+                disabled={!props.paymentQuoteValid || props.calculating}
+                onClick={props.onPaymentSubmit}
+              >
+                Review and Pay
+              </button>
+              {props.creemProducts?.map((product) => (
+                <button
+                  key={product.productId}
+                  type='button'
+                  onClick={() => props.onCreemProductSelect?.(product)}
+                >
+                  {product.name}
+                </button>
+              ))}
+            </>
+          )}
         </>
-      )}
-    </>
-  ),
-}))
+      ),
+  }
+})
 vi.mock('./components/dialogs/billing-history-dialog', () => ({
   BillingHistoryDialog: (props: { open: boolean; unfinished?: boolean }) =>
     props.open ? (
@@ -167,6 +174,192 @@ vi.mock('./hooks', () => ({
     processWaffoPancakePayment: vi.fn(),
   }),
 }))
+
+it('uses the signed Alipay quote for the selected tier and the same custom amount', async () => {
+  topup.realCard = true
+  site.tenant_id = 0
+  flow.wallet = paymentWallet()
+  flow.create.mockReset()
+  const price = alipayBonusPricing()
+  const quoted = paymentQuote(price)
+  const quoteMock = vi.mocked(quoteWalletPayment)
+  quoteMock.mockReset().mockImplementation(async (request) =>
+    request.amount === '100'
+      ? quoted
+      : paymentQuote({
+          promotion: {
+            ...price.promotion,
+            bonus_bps: 0,
+            bonus_quota: '0',
+            bonus_credit_display: { amount: '0', unit: 'USD' },
+          },
+          quote_token: `QUOTE-${request.amount}`,
+        })
+  )
+  const info: TopupInfo = {
+    enable_online_topup: true,
+    enable_stripe_topup: false,
+    pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+    min_topup: 1,
+    stripe_min_topup: 1,
+    amount_options: [100],
+    discount: { 100: 0.98 },
+    alipay_topup_bonus: { status: 'active', tiers_bps: { '100': 200 } },
+  }
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <Wallet
+        topupInfo={info}
+        presetAmounts={[{ value: 100 }]}
+        topupLoading={false}
+      />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('102 USD')).toBeVisible()
+  expect(screen.getByText('2 USD')).toBeVisible()
+  expect(quoteMock).toHaveBeenLastCalledWith(
+    {
+      payment_provider: 'epay',
+      payment_method: 'alipay',
+      amount: '100',
+      promotion_capability: 1,
+    },
+    expect.any(AbortSignal)
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Review and Pay' }))
+  expect(flow.create).toHaveBeenCalledExactlyOnceWith(quoted)
+  flow.create.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: /Custom Amount/ }))
+  const input = screen.getByRole('spinbutton', { name: 'Custom Amount' })
+  fireEvent.change(input, { target: { value: '99' } })
+  expect(screen.getByRole('button', { name: 'Review and Pay' })).toBeDisabled()
+  await waitFor(() =>
+    expect(quoteMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: '99' }),
+      expect.any(AbortSignal)
+    )
+  )
+  fireEvent.change(input, { target: { value: '100' } })
+  expect(await screen.findByText('102 USD')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Review and Pay' }))
+  expect(flow.create).toHaveBeenCalledExactlyOnceWith(quoted)
+  client.clear()
+})
+
+it('refreshes a rejected unexpired quote and waits for a new pay click', async () => {
+  site.tenant_id = 0
+  flow.wallet = paymentWallet()
+  flow.create.mockReset()
+  const price = alipayBonusPricing()
+  const original = paymentQuote({ ...price, quote_token: 'ORIGINAL-QUOTE' })
+  const fresh = paymentQuote({ ...price, quote_token: 'UPDATED-QUOTE' })
+  const refreshInfo = vi.fn().mockResolvedValue(undefined)
+  vi.mocked(quoteWalletPayment)
+    .mockReset()
+    .mockResolvedValueOnce(original)
+    .mockResolvedValueOnce(fresh)
+  const info: TopupInfo = {
+    enable_online_topup: true,
+    enable_stripe_topup: false,
+    pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+    min_topup: 1,
+    stripe_min_topup: 1,
+    amount_options: [100],
+    discount: {},
+    alipay_topup_bonus: { status: 'active', tiers_bps: { '100': 200 } },
+  }
+  const client = new QueryClient()
+  const page = (
+    <QueryClientProvider client={client}>
+      <Wallet
+        topupInfo={info}
+        presetAmounts={[{ value: 100 }]}
+        topupLoading={false}
+        onRefreshTopupInfo={refreshInfo}
+      />
+    </QueryClientProvider>
+  )
+  const mounted = render(page)
+  await screen.findByText('ORIGINAL-QUOTE')
+  fireEvent.click(screen.getByRole('button', { name: 'Review and Pay' }))
+  expect(flow.create).toHaveBeenCalledExactlyOnceWith(original)
+  flow.operationError = new WalletPaymentError('QUOTE_STALE', undefined, {
+    status: 409,
+  })
+  mounted.rerender(
+    <QueryClientProvider client={client}>
+      <Wallet
+        topupInfo={info}
+        presetAmounts={[{ value: 100 }]}
+        topupLoading={false}
+        onRefreshTopupInfo={refreshInfo}
+      />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('UPDATED-QUOTE')).toBeVisible()
+  expect(
+    screen.getByText(
+      'The payment quote has changed. Review the updated amounts before paying.'
+    )
+  ).toBeVisible()
+  expect(refreshInfo).toHaveBeenCalledOnce()
+  expect(flow.create).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Review and Pay' }))
+  expect(flow.create).toHaveBeenLastCalledWith(fresh)
+  client.clear()
+})
+
+it('refreshes the Alipay directory after an unavailable quote and waits for manual retry', async () => {
+  topup.realCard = true
+  site.tenant_id = 0
+  flow.wallet = paymentWallet()
+  flow.create.mockReset()
+  const refreshInfo = vi.fn().mockResolvedValue(undefined)
+  const quoteMock = vi.mocked(quoteWalletPayment)
+  quoteMock
+    .mockReset()
+    .mockRejectedValueOnce(
+      new WalletPaymentError('WALLET_STATE_UNAVAILABLE', undefined, {
+        status: 503,
+      })
+    )
+    .mockResolvedValueOnce(paymentQuote(alipayBonusPricing()))
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <Wallet
+        topupInfo={{
+          enable_online_topup: true,
+          enable_stripe_topup: false,
+          pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+          min_topup: 1,
+          stripe_min_topup: 1,
+          amount_options: [100],
+          discount: {},
+          alipay_topup_bonus: { status: 'active', tiers_bps: { '100': 200 } },
+        }}
+        presetAmounts={[{ value: 100 }]}
+        topupLoading={false}
+        onRefreshTopupInfo={refreshInfo}
+      />
+    </QueryClientProvider>
+  )
+  expect(
+    await screen.findByText(
+      'Alipay recharge is temporarily unavailable. Refresh to try again.'
+    )
+  ).toBeVisible()
+  expect(refreshInfo).toHaveBeenCalledOnce()
+  expect(quoteMock).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: 'Review and Pay' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('102 USD')).toBeVisible()
+  expect(refreshInfo).toHaveBeenCalledTimes(2)
+  expect(quoteMock).toHaveBeenCalledTimes(2)
+  expect(flow.create).not.toHaveBeenCalled()
+  client.clear()
+})
 
 it.each([0, 12])(
   'Host tenant %s offers topup and only platform Hosts mount subscription modules',

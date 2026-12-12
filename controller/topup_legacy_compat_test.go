@@ -154,6 +154,12 @@ func TestWalletLegacyEpayCreatesExactCashSnapshotWithoutV18Objects(t *testing.T)
 	operation_setting.MinTopUp, operation_setting.Price, common.QuotaPerUnit = 1, 2.5, 500000
 	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
 	require.NoError(t, db.Create(&model.User{Id: 7, Username: "legacy-buyer", Group: "default", AffCode: "legacy-buyer"}).Error)
+	require.NoError(t, db.Create(&model.Option{
+		Key: operation_setting.AlipayTopUpBonusOptionKey, Value: `{"enabled":true,"tiers_bps":{"10":200}}`,
+	}).Error)
+	info := invokeWalletCompatibility(t, GetTopUpInfo, "")
+	require.Equal(t, http.StatusOK, info.Code)
+	assert.NotContains(t, info.Body.String(), "alipay_topup_bonus")
 	response := invokeWalletCompatibility(t, RequestEpay, `{"amount":10,"payment_method":"alipay"}`)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Contains(t, response.Body.String(), `"message":"success"`)

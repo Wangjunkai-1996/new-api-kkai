@@ -90,7 +90,7 @@ func TestMembershipLegacyFlagPreservesTopUpInfoAndCreemBonus(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/wallet/quote", nil)
 	ctx.Set("id", 7)
-	quote, _, err := walletQuote(ctx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderCreem, PaymentMethod: model.PaymentMethodCreem, ProductID: "prod_bonus"})
+	quote, _, err := walletQuote(ctx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderCreem, PaymentMethod: model.PaymentMethodCreem, ProductID: "prod_bonus"}, true)
 	require.NoError(t, err)
 	assert.EqualValues(t, 6000000, quote.CreditedQuota)
 	assert.EqualValues(t, 1000, quote.ExpectedMinor)

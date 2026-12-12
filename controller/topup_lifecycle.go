@@ -18,6 +18,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -29,22 +30,23 @@ import (
 )
 
 type walletQuoteClaims struct {
-	RefundTerms   *dto.WalletRefundTerms  `json:"refund_terms,omitempty"`
-	UserID        int                     `json:"user_id"`
-	TenantID      int64                   `json:"tenant_id"`
-	Input         dto.WalletQuoteRequest  `json:"input"`
-	ExpiresAt     int64                   `json:"expires_at"`
-	ExpectedMinor int64                   `json:"expected_minor"`
-	Currency      string                  `json:"currency"`
-	Exponent      int                     `json:"exponent"`
-	CreditedQuota int64                   `json:"credited_quota"`
-	StoredAmount  int64                   `json:"stored_amount"`
-	LegacyMoney   float64                 `json:"legacy_money"`
-	CreditDisplay dto.WalletCreditDisplay `json:"credit_display"`
-	PricingMode   string                  `json:"pricing_mode"`
-	ConfigDigest  string                  `json:"config_digest"`
-	AccountRef    string                  `json:"account_ref"`
-	Environment   string                  `json:"environment"`
+	RefundTerms   *dto.WalletRefundTerms    `json:"refund_terms,omitempty"`
+	Promotion     *dto.WalletTopUpPromotion `json:"promotion,omitempty"`
+	UserID        int                       `json:"user_id"`
+	TenantID      int64                     `json:"tenant_id"`
+	Input         dto.WalletQuoteRequest    `json:"input"`
+	ExpiresAt     int64                     `json:"expires_at"`
+	ExpectedMinor int64                     `json:"expected_minor"`
+	Currency      string                    `json:"currency"`
+	Exponent      int                       `json:"exponent"`
+	CreditedQuota int64                     `json:"credited_quota"`
+	StoredAmount  int64                     `json:"stored_amount"`
+	LegacyMoney   float64                   `json:"legacy_money"`
+	CreditDisplay dto.WalletCreditDisplay   `json:"credit_display"`
+	PricingMode   string                    `json:"pricing_mode"`
+	ConfigDigest  string                    `json:"config_digest"`
+	AccountRef    string                    `json:"account_ref"`
+	Environment   string                    `json:"environment"`
 }
 
 var walletKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
@@ -96,7 +98,14 @@ func walletSuccess(c *gin.Context, status int, data any) {
 }
 func walletError(c *gin.Context, status int, code string, wallet *dto.WalletState) {
 	walletHeaders(c)
-	out := gin.H{"success": false, "code": code, "message": code}
+	message := code
+	if code == "CLIENT_UPGRADE_REQUIRED" {
+		message = common.TranslateMessage(c, i18n.MsgPaymentClientUpgrade)
+		if message == i18n.MsgPaymentClientUpgrade {
+			message = "Refresh this page to continue with the latest wallet checkout."
+		}
+	}
+	out := gin.H{"success": false, "code": code, "message": message}
 	if wallet != nil {
 		out["data"] = gin.H{"wallet": wallet}
 	}
@@ -197,6 +206,9 @@ func WalletTopUpOrderDTO(order *model.TopUp, current bool) dto.WalletOrder {
 		q := strconv.FormatInt(order.CreditedQuota, 10)
 		out.CreditedQuota = &q
 		out.CreditDisplay = &dto.WalletCreditDisplay{Amount: order.CreditDisplayAmount, Unit: order.CreditDisplayUnit}
+		if order.WalletLifecycleVersion > 0 && order.TenantID == 0 && order.PaymentProvider == model.PaymentProviderEpay && order.PaymentMethod == "alipay" {
+			out.Promotion = walletTopUpOrderPromotion(order)
+		}
 	}
 	if order.WalletLifecycleVersion == 0 {
 		amount := strconv.FormatInt(order.Amount, 10)
@@ -417,7 +429,7 @@ func walletCurrencyExponent(currency string) (int, error) {
 	}
 	return 0, errors.New("unsupported currency")
 }
-func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClaims, *service.WalletGatewaySnapshot, error) {
+func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bool) (*walletQuoteClaims, *service.WalletGatewaySnapshot, error) {
 	scope := walletScope(c)
 	if !service.WalletPaymentSecretsReady() || !operation_setting.IsPaymentComplianceConfirmed() {
 		return nil, nil, errors.New("CREATE_DISABLED")
@@ -447,13 +459,44 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClai
 		return nil, nil, errors.New("CREATE_DISABLED")
 	}
 	var pay decimal.Decimal
+	var bonusPricing *service.EpayTopUpBonusPricing
 	switch input.PaymentProvider {
 	case model.PaymentProviderEpay:
 		if !isEpayTopUpEnabled() || input.ProductID != "" || amount < getMinTopup() || !operation_setting.ContainsPayMethod(input.PaymentMethod) || (scope.TenantID > 0 && input.PaymentMethod != "alipay" && input.PaymentMethod != "wxpay") {
 			return nil, nil, errors.New("VALIDATION_FAILED")
 		}
-		q.CreditedQuota, err = validateTopUpQuota(amount)
-		pay = getPayMoneyDecimal(amount, user.Group, scope.TenantID > 0).Round(2)
+		if scope.TenantID == 0 && input.PaymentMethod == "alipay" {
+			bonus, e := readAlipayTopUpBonus(c.Request.Context())
+			if e != nil {
+				return nil, nil, e
+			}
+			if bonus.Enabled {
+				if !allowPromotion {
+					return nil, nil, errors.New("CLIENT_UPGRADE_REQUIRED")
+				}
+				bps := bonus.TiersBPS[amount]
+				pricing, e := service.EpayTopUpBonusPrice(amount, user.Group, bps)
+				if e != nil {
+					return nil, nil, errors.New("VALIDATION_FAILED")
+				}
+				bonusPricing = &pricing
+				q.Promotion = &dto.WalletTopUpPromotion{
+					Mode: "bonus", BonusBPS: bps,
+					BaseQuota: strconv.FormatInt(pricing.BaseQuota, 10), BonusQuota: strconv.FormatInt(pricing.BonusQuota, 10),
+					BaseCreditDisplay:  walletCreditDisplay(pricing.BaseQuota, pricing.QuotaPerUnit, pricing.Tokens),
+					BonusCreditDisplay: walletCreditDisplay(pricing.BonusQuota, pricing.QuotaPerUnit, pricing.Tokens),
+				}
+				q.CreditedQuota, q.StoredAmount, pay = pricing.CreditedQuota, pricing.StoredAmount, pricing.Payable.Round(2)
+			}
+		}
+		if bonusPricing == nil {
+			q.CreditedQuota, err = validateTopUpQuota(amount)
+			pay = getPayMoneyDecimal(amount, user.Group, scope.TenantID > 0).Round(2)
+			q.StoredAmount = amount
+			if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
+				q.StoredAmount = decimal.NewFromInt(amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
+			}
+		}
 		s.Currency = "CNY"
 		s.MerchantID = operation_setting.EpayId
 		s.APIKey = operation_setting.EpayKey
@@ -463,10 +506,6 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClai
 		if scope.TenantID > 0 {
 			tenant, _ := middleware.GetTenantContext(c)
 			s.ReturnURL = "https://" + tenant.Hostname + "/wallet"
-		}
-		q.StoredAmount = amount
-		if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-			q.StoredAmount = decimal.NewFromInt(amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
 		}
 	case model.PaymentProviderStripe:
 		if !isStripeTopUpEnabled() || input.PaymentMethod != model.PaymentMethodStripe || input.ProductID != "" || amount < getStripeMinTopup() || amount > 10000 {
@@ -628,7 +667,19 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClai
 	}
 	q.ExpectedMinor = minor.IntPart()
 	q.Currency = s.Currency
-	if scope.TenantID == 0 {
+	if bonusPricing != nil {
+		price := bonusPricing.RegularUnit.Shift(int32(s.Exponent)).Rat()
+		price.Quo(price, bonusPricing.QuotaPerUnit.Rat())
+		q.RefundTerms = walletRefundTermsAtPrice(q.Currency, s.Exponent, price)
+		if q.RefundTerms == nil {
+			common.SysError("Alipay top-up bonus refund terms unavailable")
+			return nil, nil, errors.New("WALLET_STATE_UNAVAILABLE")
+		}
+		q.CreditDisplay = walletCreditDisplay(q.CreditedQuota, bonusPricing.QuotaPerUnit, bonusPricing.Tokens)
+	} else {
+		q.CreditDisplay = walletCreditDisplay(q.CreditedQuota, decimal.NewFromFloat(common.QuotaPerUnit), operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens)
+	}
+	if scope.TenantID == 0 && bonusPricing == nil {
 		q.RefundTerms = walletRefundTerms(q, s.Exponent, user.Group)
 	}
 	q.Exponent = s.Exponent
@@ -637,13 +688,15 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest) (*walletQuoteClai
 	if q.LegacyMoney == 0 {
 		q.LegacyMoney = pay.InexactFloat64()
 	}
-	q.CreditDisplay = dto.WalletCreditDisplay{Amount: decimal.NewFromInt(q.CreditedQuota).Div(decimal.NewFromFloat(common.QuotaPerUnit)).String(), Unit: "USD"}
-	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		q.CreditDisplay.Amount = strconv.FormatInt(q.CreditedQuota, 10)
-		q.CreditDisplay.Unit = "TOKENS"
-	}
 	q.ConfigDigest = walletHash(s)
 	return q, s, nil
+}
+
+func walletCreditDisplay(quota int64, quotaPerUnit decimal.Decimal, tokens bool) dto.WalletCreditDisplay {
+	if tokens {
+		return dto.WalletCreditDisplay{Amount: strconv.FormatInt(quota, 10), Unit: "TOKENS"}
+	}
+	return dto.WalletCreditDisplay{Amount: decimal.NewFromInt(quota).Div(quotaPerUnit).String(), Unit: "USD"}
 }
 
 // The original group and channel price survive a full-wallet refund. A Creem
@@ -674,14 +727,18 @@ func walletRefundTerms(q *walletQuoteClaims, exponent int, group string) *dto.Wa
 		price = decimal.NewFromFloat(unit).Mul(decimal.NewFromFloat(ratio)).Shift(int32(exponent)).Rat()
 		price.Quo(price, decimal.NewFromFloat(common.QuotaPerUnit).Rat())
 	}
+	return walletRefundTermsAtPrice(q.Currency, exponent, price)
+}
+
+func walletRefundTermsAtPrice(currency string, exponent int, price *big.Rat) *dto.WalletRefundTerms {
 	if price.Sign() <= 0 || !price.Num().IsInt64() || !price.Denom().IsInt64() {
 		return nil
 	}
-	return &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, FeeRateBPS: model.WalletRefundFeeBPS, PriceNumerator: price.Num().String(), PriceDenominator: price.Denom().String(), Currency: q.Currency, CurrencyExponent: exponent}
+	return &dto.WalletRefundTerms{Version: model.WalletRefundTermsVersion, FeeRateBPS: model.WalletRefundFeeBPS, PriceNumerator: price.Num().String(), PriceDenominator: price.Denom().String(), Currency: currency, CurrencyExponent: exponent}
 }
 func walletQuoteResponse(q *walletQuoteClaims, token string) dto.WalletQuote {
 	money := &dto.WalletMoney{AmountMinor: strconv.FormatInt(q.ExpectedMinor, 10), Currency: q.Currency, Exponent: q.Exponent}
-	out := dto.WalletQuote{RefundTerms: q.RefundTerms, QuoteToken: token, ExpiresAt: q.ExpiresAt, ExpectedPayment: money, PricingMode: q.PricingMode, CreditedQuota: strconv.FormatInt(q.CreditedQuota, 10), CreditDisplay: q.CreditDisplay, PaymentProvider: q.Input.PaymentProvider, PaymentMethod: q.Input.PaymentMethod, ServerTime: time.Now().Unix()}
+	out := dto.WalletQuote{RefundTerms: q.RefundTerms, Promotion: q.Promotion, QuoteToken: token, ExpiresAt: q.ExpiresAt, ExpectedPayment: money, PricingMode: q.PricingMode, CreditedQuota: strconv.FormatInt(q.CreditedQuota, 10), CreditDisplay: q.CreditDisplay, PaymentProvider: q.Input.PaymentProvider, PaymentMethod: q.Input.PaymentMethod, ServerTime: time.Now().Unix()}
 	if q.PricingMode == "fixed" {
 		out.PayablePayment = money
 	} else {
@@ -690,11 +747,14 @@ func walletQuoteResponse(q *walletQuoteClaims, token string) dto.WalletQuote {
 	return out
 }
 func QuoteWalletTopUp(c *gin.Context) {
-	var req dto.WalletQuoteRequest
+	var req struct {
+		dto.WalletQuoteRequest
+		PromotionCapability int `json:"promotion_capability"`
+	}
 	if !walletBind(c, &req) {
 		return
 	}
-	q, _, err := walletQuote(c, req)
+	q, _, err := walletQuote(c, req.WalletQuoteRequest, req.PromotionCapability == 1)
 	if err != nil {
 		walletQuoteError(c, err)
 		return
@@ -712,6 +772,8 @@ func walletQuoteError(c *gin.Context, err error) {
 		walletError(c, 400, "VALIDATION_FAILED", nil)
 	case "CREATE_DISABLED":
 		walletError(c, 409, "CREATE_DISABLED", nil)
+	case "CLIENT_UPGRADE_REQUIRED":
+		walletError(c, 409, "CLIENT_UPGRADE_REQUIRED", nil)
 	case "PAYMENT_PROVIDER_UNAVAILABLE":
 		walletError(c, 503, "PAYMENT_PROVIDER_UNAVAILABLE", nil)
 	default:
@@ -719,12 +781,12 @@ func walletQuoteError(c *gin.Context, err error) {
 	}
 }
 
-// walletRequestHash keeps the original v1 idempotency payload stable. Refund
-// terms are an optional signed extension and must not make old/new serving
-// slots reject the same quote during a rollout.
+// walletRequestHash keeps the original v1 idempotency payload stable when
+// serving slots support different optional signed quote terms.
 func walletRequestHash(q walletQuoteClaims) string {
 	q.ExpiresAt = 0
 	q.RefundTerms = nil
+	q.Promotion = nil
 	return walletHash(q)
 }
 func walletCreateResult(c *gin.Context, order *model.TopUp, status int) {
@@ -787,12 +849,14 @@ func CreateWalletTopUpOrder(c *gin.Context) {
 		walletError(c, 400, "VALIDATION_FAILED", nil)
 		return
 	}
-	fresh, gateway, err := walletQuote(c, quote.Input)
+	fresh, gateway, err := walletQuote(c, quote.Input, true)
 	if err != nil {
 		walletQuoteError(c, err)
 		return
 	}
-	if walletRequestHash(*fresh) != walletRequestHash(quote) {
+	if walletRequestHash(*fresh) != walletRequestHash(quote) ||
+		(fresh.Promotion == nil) != (quote.Promotion == nil) ||
+		fresh.Promotion != nil && *fresh.Promotion != *quote.Promotion {
 		walletError(c, 409, "QUOTE_STALE", nil)
 		return
 	}
@@ -1198,7 +1262,7 @@ func walletLegacyCreate(c *gin.Context, input dto.WalletQuoteRequest) {
 		walletModelError(c, err)
 		return
 	}
-	quote, gateway, err := walletQuote(c, input)
+	quote, gateway, err := walletQuote(c, input, false)
 	if err != nil {
 		walletQuoteError(c, err)
 		return

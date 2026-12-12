@@ -45,6 +45,7 @@ func InitOptionMap() {
 	// cannot retain display names that belonged to the previous option set.
 	setting.ResetGroupDisplayNames()
 	common.OptionMap = make(map[string]string)
+	common.OptionMap[operation_setting.AlipayTopUpBonusOptionKey] = operation_setting.DefaultAlipayTopUpBonus
 
 	// 添加原有的系统配置
 	common.OptionMap["FileUploadPermission"] = strconv.Itoa(common.FileUploadPermission)
@@ -308,9 +309,9 @@ func UpdateOption(key string, value string) error {
 	if key == "GroupRatio" {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
-	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption {
-		// The admission transaction locks this same row. An upsert also
-		// serializes the initial pause with the first refund confirmation.
+	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey {
+		// Publish the option value in one statement. Refund admission also
+		// locks its option row to serialize confirmation with an initial pause.
 		option := Option{Key: key, Value: value}
 		if err := DB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"value"})}).Create(&option).Error; err != nil {
 			return fmt.Errorf("save option %s: %w", key, err)
@@ -415,6 +416,11 @@ func UpdateOptionsBulk(values map[string]string) error {
 func updateOptionMap(key string, value string) (err error) {
 	if key == retiredThemeOptionKey {
 		return nil
+	}
+	if key == operation_setting.AlipayTopUpBonusOptionKey {
+		if err := validateOptionValue(key, value); err != nil {
+			return err
+		}
 	}
 	if key == "MaxTokenAutoGroups" {
 		if err := setting.ValidateMaxTokenAutoGroups(value); err != nil {
@@ -794,6 +800,9 @@ func updateOptionMap(key string, value string) (err error) {
 
 func validateOptionValue(key, value string) error {
 	switch key {
+	case operation_setting.AlipayTopUpBonusOptionKey:
+		_, err := operation_setting.ParseAlipayTopUpBonus(value)
+		return err
 	case WalletRefundNewEnabledOption, WalletRefundEnrollmentOption, MemberWalletUsageOverviewOption:
 		if value != "true" && value != "false" {
 			return fmt.Errorf("%s requires true or false", key)

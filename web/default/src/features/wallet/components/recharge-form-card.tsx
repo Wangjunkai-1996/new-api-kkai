@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toIntlLocale } from '@/i18n/languages'
 import { getCurrencyDisplay } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { MOTION_TRANSITION } from '@/lib/motion'
@@ -62,6 +63,7 @@ import { RefundTerms } from './refund-terms'
 
 interface RechargeFormCardProps {
   quote?: PaymentQuote
+  alipayTopupBonus?: TopupInfo['alipay_topup_bonus']
   purchaseDisabled?: boolean
   topupInfo: TopupInfo | null
   presetAmounts: PresetAmount[]
@@ -94,7 +96,7 @@ interface RechargeFormCardProps {
 }
 
 export function RechargeFormCard(props: RechargeFormCardProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [customOpen, setCustomOpen] = useState(false)
   const [localAmount, setLocalAmount] = useState('')
   const reduceMotion = useReducedMotion()
@@ -185,17 +187,36 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     props.paymentQuoteValid &&
     !props.calculating &&
     props.paymentAmount > 0
+  const alipaySelected =
+    props.selectedPaymentMethod?.type === PAYMENT_TYPES.ALIPAY
+  const alipayUnavailable = props.alipayTopupBonus?.status === 'unavailable'
+  const bonusTiers =
+    alipaySelected && props.alipayTopupBonus?.status === 'active'
+      ? props.alipayTopupBonus.tiers_bps
+      : undefined
+  const showPriceDiscount =
+    props.selectedPaymentMethod?.type !== PAYMENT_TYPES.STRIPE &&
+    !(alipaySelected && (props.alipayTopupBonus || props.quote?.promotion))
+  const formatBonusPercent = (bps: number) =>
+    new Intl.NumberFormat(toIntlLocale(i18n.language), {
+      maximumFractionDigits: 2,
+    }).format(bps / 100)
+  const maximumBonusBps = bonusTiers
+    ? Math.max(
+        0,
+        ...props.presetAmounts
+          .filter((preset) => preset.value >= methodMin)
+          .map((preset) => bonusTiers[preset.value] ?? 0)
+      )
+    : 0
+  const amountLabel = bonusTiers
+    ? t('Select base credit amount')
+    : t('Select credit amount')
   const discountRate = props.topupInfo?.discount?.[props.topupAmount] ?? 1
   const hasDiscount =
-    !props.quote &&
-    discountRate > 0 &&
-    discountRate < 1 &&
-    props.selectedPaymentMethod?.type !== PAYMENT_TYPES.STRIPE
+    !props.quote && discountRate > 0 && discountRate < 1 && showPriceDiscount
   const quoteDiscountRate =
-    props.quote &&
-    discountRate > 0 &&
-    discountRate < 1 &&
-    props.selectedPaymentMethod?.type !== PAYMENT_TYPES.STRIPE
+    props.quote && discountRate > 0 && discountRate < 1 && showPriceDiscount
       ? discountRate
       : undefined
   const originalPrice =
@@ -206,17 +227,16 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     quoteReady && hasDiscount
       ? Math.max(0, originalPrice - props.paymentAmount)
       : 0
-  const maximumDiscount =
-    props.selectedPaymentMethod?.type === PAYMENT_TYPES.STRIPE
-      ? 0
-      : Math.max(
-          0,
-          ...props.presetAmounts.map((preset) => {
-            const rate =
-              preset.discount ?? props.topupInfo?.discount?.[preset.value] ?? 1
-            return rate > 0 && rate < 1 ? Math.round((1 - rate) * 100) : 0
-          })
-        )
+  const maximumDiscount = !showPriceDiscount
+    ? 0
+    : Math.max(
+        0,
+        ...props.presetAmounts.map((preset) => {
+          const rate =
+            preset.discount ?? props.topupInfo?.discount?.[preset.value] ?? 1
+          return rate > 0 && rate < 1 ? Math.round((1 - rate) * 100) : 0
+        })
+      )
   const tokenDisplay = getCurrencyDisplay().config.quotaDisplayType === 'TOKENS'
   const creditAmount = (amount: number) =>
     formatTopupCreditAmount(amount, t('Tokens'))
@@ -264,12 +284,17 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
         >
           {t('Online Top-up')}
         </h2>
-        {hasConfigurableTopup && maximumDiscount > 0 && (
-          <span className='flex items-center gap-1.5 text-xs text-[var(--wallet-success)]'>
-            <BadgePercent className='size-4' aria-hidden='true' />
-            {t('Up to {{percent}}% off', { percent: maximumDiscount })}
-          </span>
-        )}
+        {hasConfigurableTopup &&
+          (maximumBonusBps > 0 || maximumDiscount > 0) && (
+            <span className='flex items-center gap-1.5 text-xs text-[var(--wallet-success)]'>
+              <BadgePercent className='size-4' aria-hidden='true' />
+              {maximumBonusBps > 0
+                ? t('Up to {{percent}}% bonus', {
+                    percent: formatBonusPercent(maximumBonusBps),
+                  })
+                : t('Up to {{percent}}% off', { percent: maximumDiscount })}
+            </span>
+          )}
       </div>
 
       {hasConfigurableTopup && (
@@ -281,9 +306,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
         >
           <div className='bg-card @container/amounts min-w-0 rounded-[16px] border p-[18px] @min-[920px]/recharge:p-[22px]'>
             <div className='mb-3.5 flex items-start justify-between gap-3'>
-              <h3 className='text-[13px] font-medium'>
-                {t('Select credit amount')}
-              </h3>
+              <h3 className='text-[13px] font-medium'>{amountLabel}</h3>
               <span className='text-muted-foreground text-right text-[11px]'>
                 {tokenDisplay ? t('Tokens') : 'USD'} · {t('For API usage')}
               </span>
@@ -292,7 +315,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
             <div
               className='grid grid-cols-2 gap-2.5 @min-[400px]/amounts:grid-cols-3 @min-[580px]/amounts:grid-cols-4'
               role='group'
-              aria-label={t('Select credit amount')}
+              aria-label={amountLabel}
             >
               {props.presetAmounts.map((preset) => {
                 const presetDiscount =
@@ -301,13 +324,21 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                   1
                 const selected =
                   props.selectedPreset === preset.value && !customActive
-                let discountLabel = ''
+                const bonusBps =
+                  preset.value >= methodMin
+                    ? bonusTiers?.[preset.value]
+                    : undefined
+                let promotionLabel = bonusBps
+                  ? t('{{percent}}% bonus', {
+                      percent: formatBonusPercent(bonusBps),
+                    })
+                  : ''
                 if (
                   presetDiscount > 0 &&
                   presetDiscount < 1 &&
-                  props.selectedPaymentMethod?.type !== PAYMENT_TYPES.STRIPE
+                  showPriceDiscount
                 ) {
-                  discountLabel = t('{{percent}}% OFF', {
+                  promotionLabel = t('{{percent}}% OFF', {
                     percent: Math.round((1 - presetDiscount) * 100),
                   })
                 }
@@ -338,12 +369,12 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                         />
                       )}
                     </span>
-                    {discountLabel ? (
+                    {promotionLabel ? (
                       <Badge
                         variant='secondary'
                         className='h-auto max-w-full rounded-[5px] bg-[var(--wallet-success-soft)] px-1.5 py-0.5 text-[11px] font-normal whitespace-normal text-[var(--wallet-success)] tabular-nums'
                       >
-                        {discountLabel}
+                        {promotionLabel}
                       </Badge>
                     ) : (
                       <span className='text-muted-foreground py-0.5 text-[11px]'>
@@ -435,16 +466,18 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
               >
                 {standardMethods.map((method) => {
                   const minimum = minimumForMethod(method)
-                  const disabled = props.topupAmount < minimum
+                  const unavailable =
+                    method.type === PAYMENT_TYPES.ALIPAY && alipayUnavailable
+                  const belowMinimum = props.topupAmount < minimum
                   const selected =
                     props.selectedPaymentMethod?.type === method.type
                   return (
                     <button
                       key={method.type}
                       type='button'
-                      disabled={disabled}
+                      disabled={unavailable || belowMinimum}
                       title={
-                        disabled
+                        !unavailable && belowMinimum
                           ? t('Minimum topup amount: {{amount}}', {
                               amount: creditAmount(minimum),
                             })
@@ -597,7 +630,10 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                       {t('Credited Amount')}
                     </span>
                     <strong className='min-w-0 text-right font-medium break-all tabular-nums'>
-                      {validAmount ? creditAmount(props.topupAmount) : '—'}
+                      {validAmount &&
+                      !(alipaySelected && props.alipayTopupBonus)
+                        ? creditAmount(props.topupAmount)
+                        : '—'}
                     </strong>
                   </div>
                   {hasDiscount && quoteReady && (
@@ -631,6 +667,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
               className='mt-6 h-[46px] w-full rounded-[9px] text-[13px] shadow-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:transform-none'
               disabled={
                 props.purchaseDisabled ||
+                (alipaySelected && alipayUnavailable) ||
                 !quoteReady ||
                 !props.selectedPaymentMethod ||
                 !!props.paymentLoading

@@ -27,6 +27,8 @@ export type SystemOptionsResponse = {
   success: boolean
   message: string
   data: SystemOption[]
+  alipay_topup_bonus_supported?: boolean
+  alipay_topup_bonus_invalid?: boolean
 }
 
 export type UpdateOptionRequest = {

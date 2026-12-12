@@ -10,6 +10,14 @@ type WalletCreditDisplay struct {
 	Amount string `json:"amount"`
 	Unit   string `json:"unit"`
 }
+type WalletTopUpPromotion struct {
+	Mode               string              `json:"mode"`
+	BonusBPS           int                 `json:"bonus_bps"`
+	BaseQuota          string              `json:"base_quota"`
+	BonusQuota         string              `json:"bonus_quota"`
+	BaseCreditDisplay  WalletCreditDisplay `json:"base_credit_display"`
+	BonusCreditDisplay WalletCreditDisplay `json:"bonus_credit_display"`
+}
 type WalletFundingSummary struct {
 	CashPayments          []WalletMoney       `json:"cash_payments"`
 	ConfirmedPaymentCount int64               `json:"confirmed_payment_count"`
@@ -39,33 +47,34 @@ type WalletLegacyDisplay struct {
 	Money  *string `json:"money"`
 }
 type WalletOrder struct {
-	TradeNo           string               `json:"trade_no"`
-	Version           string               `json:"version"`
-	DisplayStatus     string               `json:"display_status"`
-	StatusGroup       string               `json:"status_group"`
-	AllowedActions    []string             `json:"allowed_actions"`
-	ExpectedPayment   *WalletMoney         `json:"expected_payment"`
-	PricingMode       string               `json:"pricing_mode"`
-	PayablePayment    *WalletMoney         `json:"payable_payment"`
-	PricingNoticeCode *string              `json:"pricing_notice_code"`
-	CreditedQuota     *string              `json:"credited_quota"`
-	CreditDisplay     *WalletCreditDisplay `json:"credit_display"`
-	PaymentProvider   string               `json:"payment_provider"`
-	PaymentMethod     string               `json:"payment_method"`
-	CreatedAt         int64                `json:"created_at"`
-	DeadlineAt        *int64               `json:"deadline_at"`
-	DeadlineSource    string               `json:"deadline_source"`
-	LocalEndReason    *string              `json:"local_end_reason"`
-	LocalEndedAt      *int64               `json:"local_ended_at"`
-	CloseReason       *string              `json:"close_reason"`
-	ClosedAt          *int64               `json:"closed_at"`
-	CompletedAt       *int64               `json:"completed_at"`
-	LastCheckedAt     *int64               `json:"last_checked_at"`
-	ReasonCode        *string              `json:"reason_code"`
-	ReceivedPayment   *WalletMoney         `json:"received_payment"`
-	PaymentState      string               `json:"payment_state,omitempty"`
-	Review            *WalletReview        `json:"review"`
-	LegacyDisplay     *WalletLegacyDisplay `json:"legacy_display"`
+	TradeNo           string                `json:"trade_no"`
+	Version           string                `json:"version"`
+	DisplayStatus     string                `json:"display_status"`
+	StatusGroup       string                `json:"status_group"`
+	AllowedActions    []string              `json:"allowed_actions"`
+	ExpectedPayment   *WalletMoney          `json:"expected_payment"`
+	PricingMode       string                `json:"pricing_mode"`
+	PayablePayment    *WalletMoney          `json:"payable_payment"`
+	PricingNoticeCode *string               `json:"pricing_notice_code"`
+	CreditedQuota     *string               `json:"credited_quota"`
+	CreditDisplay     *WalletCreditDisplay  `json:"credit_display"`
+	Promotion         *WalletTopUpPromotion `json:"promotion,omitempty"`
+	PaymentProvider   string                `json:"payment_provider"`
+	PaymentMethod     string                `json:"payment_method"`
+	CreatedAt         int64                 `json:"created_at"`
+	DeadlineAt        *int64                `json:"deadline_at"`
+	DeadlineSource    string                `json:"deadline_source"`
+	LocalEndReason    *string               `json:"local_end_reason"`
+	LocalEndedAt      *int64                `json:"local_ended_at"`
+	CloseReason       *string               `json:"close_reason"`
+	ClosedAt          *int64                `json:"closed_at"`
+	CompletedAt       *int64                `json:"completed_at"`
+	LastCheckedAt     *int64                `json:"last_checked_at"`
+	ReasonCode        *string               `json:"reason_code"`
+	ReceivedPayment   *WalletMoney          `json:"received_payment"`
+	PaymentState      string                `json:"payment_state,omitempty"`
+	Review            *WalletReview         `json:"review"`
+	LegacyDisplay     *WalletLegacyDisplay  `json:"legacy_display"`
 }
 type WalletFlow struct {
 	ID       *string      `json:"id"`
@@ -107,18 +116,19 @@ type WalletRefundTerms struct {
 	CurrencyExponent int    `json:"currency_exponent"`
 }
 type WalletQuote struct {
-	RefundTerms       *WalletRefundTerms  `json:"refund_terms,omitempty"`
-	QuoteToken        string              `json:"quote_token"`
-	ExpiresAt         int64               `json:"expires_at"`
-	ExpectedPayment   *WalletMoney        `json:"expected_payment"`
-	PricingMode       string              `json:"pricing_mode"`
-	PayablePayment    *WalletMoney        `json:"payable_payment"`
-	PricingNoticeCode *string             `json:"pricing_notice_code"`
-	CreditedQuota     string              `json:"credited_quota"`
-	CreditDisplay     WalletCreditDisplay `json:"credit_display"`
-	PaymentProvider   string              `json:"payment_provider"`
-	PaymentMethod     string              `json:"payment_method"`
-	ServerTime        int64               `json:"server_time"`
+	RefundTerms       *WalletRefundTerms    `json:"refund_terms,omitempty"`
+	QuoteToken        string                `json:"quote_token"`
+	ExpiresAt         int64                 `json:"expires_at"`
+	ExpectedPayment   *WalletMoney          `json:"expected_payment"`
+	PricingMode       string                `json:"pricing_mode"`
+	PayablePayment    *WalletMoney          `json:"payable_payment"`
+	PricingNoticeCode *string               `json:"pricing_notice_code"`
+	CreditedQuota     string                `json:"credited_quota"`
+	CreditDisplay     WalletCreditDisplay   `json:"credit_display"`
+	Promotion         *WalletTopUpPromotion `json:"promotion,omitempty"`
+	PaymentProvider   string                `json:"payment_provider"`
+	PaymentMethod     string                `json:"payment_method"`
+	ServerTime        int64                 `json:"server_time"`
 }
 type WalletTimelineEvent struct {
 	EventType   string `json:"event_type"`

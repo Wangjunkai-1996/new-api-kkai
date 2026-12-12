@@ -196,6 +196,7 @@ const (
 	MsgPaymentPriceIdNotConfig   = "payment.price_id_not_configured"
 	MsgPaymentCreemNotConfig     = "payment.creem_not_configured"
 	MsgPaymentComplianceRequired = "payment.compliance_required"
+	MsgPaymentClientUpgrade      = "payment.client_upgrade_required"
 )
 
 // Topup related messages

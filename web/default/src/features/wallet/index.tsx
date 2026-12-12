@@ -135,6 +135,7 @@ function WalletPage(props: WalletProps) {
     topupLoading: topup.loading,
     user: balance.data ?? null,
     onRefreshUser: refreshUser,
+    onRefreshTopupInfo: topup.refreshPricing,
     historyOpen: history.open,
     historyUnfinished: history.unfinished,
     onHistoryOpenChange: openHistory,

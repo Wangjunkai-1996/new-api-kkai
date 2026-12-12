@@ -147,6 +147,13 @@ func GetTopUpInfo(c *gin.Context) {
 			}
 		}
 		data["pay_methods"] = methods
+	} else if lifecycleReady && isEpayTopUpEnabled() && operation_setting.ContainsPayMethod("alipay") {
+		bonus, err := readAlipayTopUpBonus(c.Request.Context())
+		if err != nil {
+			data["alipay_topup_bonus"] = gin.H{"status": "unavailable"}
+		} else if bonus.Enabled {
+			data["alipay_topup_bonus"] = gin.H{"status": "active", "tiers_bps": bonus.TiersBPS}
+		}
 	}
 	common.ApiSuccess(c, data)
 }

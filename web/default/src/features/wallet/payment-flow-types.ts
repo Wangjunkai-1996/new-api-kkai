@@ -43,13 +43,25 @@ export type PaymentStatusGroup =
   | 'review'
   | 'completed'
   | 'closed'
+interface CreditDisplay {
+  amount: string
+  unit: string
+}
 export interface PaymentPricing {
   expected_payment: MoneyDTO | null
   pricing_mode: 'fixed' | 'channel_adjusted' | 'unknown'
   payable_payment: MoneyDTO | null
   pricing_notice_code: string | null
   credited_quota: string | null
-  credit_display: { amount: string; unit: string } | null
+  credit_display: CreditDisplay | null
+  promotion?: {
+    mode: 'bonus'
+    bonus_bps: number
+    base_quota: string
+    bonus_quota: string
+    base_credit_display: CreditDisplay
+    bonus_credit_display: CreditDisplay
+  }
 }
 export interface PaymentOrder extends PaymentPricing {
   trade_no: string
@@ -116,6 +128,7 @@ export interface PaymentQuoteRequest {
   payment_provider: string
   payment_method: string
   amount?: string
+  promotion_capability?: 1
   product_id?: string
   waffo_pay_method_type?: string
   waffo_pay_method_name?: string

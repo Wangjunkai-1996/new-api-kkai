@@ -19,7 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { paymentOrder, paymentWallet } from '../payment-flow-fixtures'
+import {
+  alipayBonusPricing,
+  paymentOrder,
+  paymentWallet,
+} from '../payment-flow-fixtures'
 import { CurrentTopupOrder } from './current-topup-order'
 import { PaymentAmounts } from './payment-amounts'
 import { PaymentEvidence } from './payment-evidence'
@@ -111,6 +115,39 @@ describe('current top-up result and payment facts', () => {
     expect(screen.getByText('You save')).toBeVisible()
     expect(screen.getByText('CNY 12.50')).toBeVisible()
     expect(screen.getByText('CNY 2.50')).toBeVisible()
+  })
+
+  it('keeps verified cash and credited bonus status independent', () => {
+    const price = alipayBonusPricing()
+    const { rerender } = render(
+      <PaymentAmounts
+        pricing={paymentOrder({
+          ...price,
+          display_status: 'credit_review',
+          received_payment: price.expected_payment,
+        })}
+      />
+    )
+    expect(screen.getByText('Payment received')).toBeVisible()
+    expect(screen.getByText('CNY 100.00')).toBeVisible()
+    expect(screen.getByText('Expected credited amount')).toBeVisible()
+    expect(screen.getByText('Expected bonus credits included')).toBeVisible()
+    expect(screen.getByText('2 USD')).toBeVisible()
+
+    rerender(
+      <PaymentAmounts
+        pricing={paymentOrder({
+          ...price,
+          display_status: 'success',
+          received_payment: null,
+        })}
+      />
+    )
+    expect(screen.getByText('Order amount')).toBeVisible()
+    expect(screen.queryByText('Payment received')).not.toBeInTheDocument()
+    expect(screen.getByText('Credited Amount')).toBeVisible()
+    expect(screen.getByText('Bonus credits included')).toBeVisible()
+    expect(screen.getByText('102 USD')).toBeVisible()
   })
   it('offers a local end action without claiming to cancel the provider session', () => {
     const end = vi.fn()

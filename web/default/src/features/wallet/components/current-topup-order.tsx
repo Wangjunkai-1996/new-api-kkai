@@ -122,7 +122,11 @@ export function CurrentTopupOrder(props: {
           </p>
         )}
         {order.display_status === 'success' && (
-          <p>{t('Payment received and credits added to your wallet.')}</p>
+          <p>
+            {order.promotion && !order.received_payment
+              ? t('Credits added')
+              : t('Payment received and credits added to your wallet.')}
+          </p>
         )}
         {order.display_status === 'cancelled' && (
           <p>
@@ -364,7 +368,7 @@ export function PaymentOrderDetails(props: {
             </dd>
           </div>
         )}
-        {order.received_payment && (
+        {order.received_payment && !order.promotion && (
           <div className='flex flex-wrap justify-between gap-2'>
             <dt className='text-muted-foreground'>{t('Payment received')}</dt>
             <dd>{formatPaymentMoney(order.received_payment, i18n.language)}</dd>

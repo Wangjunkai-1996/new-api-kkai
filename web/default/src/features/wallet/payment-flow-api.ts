@@ -40,6 +40,7 @@ const money = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/),
   exponent: z.number().int().min(0).max(12),
 })
+const creditDisplay = z.object({ amount: z.string(), unit: z.string() })
 const orderSchema = z.object({
   trade_no: z.string().min(1),
   version: decimal,
@@ -82,7 +83,17 @@ const orderSchema = z.object({
   pricing_mode: z.enum(['fixed', 'channel_adjusted', 'unknown']),
   pricing_notice_code: z.string().nullable(),
   credited_quota: decimal.nullable(),
-  credit_display: z.object({ amount: z.string(), unit: z.string() }).nullable(),
+  credit_display: creditDisplay.nullable(),
+  promotion: z
+    .object({
+      mode: z.literal('bonus'),
+      bonus_bps: z.number().int().min(0).max(10_000),
+      base_quota: decimal,
+      bonus_quota: decimal,
+      base_credit_display: creditDisplay,
+      bonus_credit_display: creditDisplay,
+    })
+    .optional(),
   payment_provider: z.string(),
   payment_method: z.string(),
   payment_state: z.enum(['notification_received', 'confirmed']).optional(),
@@ -333,6 +344,7 @@ export async function quoteWalletPayment(
       pricing_notice_code: true,
       credited_quota: true,
       credit_display: true,
+      promotion: true,
       payment_provider: true,
       payment_method: true,
     })
@@ -357,7 +369,19 @@ export async function quoteWalletPayment(
         value.pricing_mode !== 'unknown' &&
         value.expected_payment !== null &&
         value.credited_quota !== null &&
-        BigInt(value.credited_quota) > 0n
+        BigInt(value.credited_quota) > 0n &&
+        (!value.promotion ||
+          (value.payment_provider === 'epay' &&
+            value.payment_method === 'alipay' &&
+            value.credit_display !== null &&
+            BigInt(value.promotion.base_quota) > 0n &&
+            BigInt(value.promotion.base_quota) +
+              BigInt(value.promotion.bonus_quota) ===
+              BigInt(value.credited_quota) &&
+            value.promotion.base_credit_display.unit ===
+              value.credit_display.unit &&
+            value.promotion.bonus_credit_display.unit ===
+              value.credit_display.unit))
     )
     .parse(quote)
 }

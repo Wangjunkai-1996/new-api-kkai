@@ -20,7 +20,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState, type ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { paymentQuote } from '../payment-flow-fixtures'
+import { alipayBonusPricing, paymentQuote } from '../payment-flow-fixtures'
 import { RechargeFormCard } from './recharge-form-card'
 
 function rechargeProps(): ComponentProps<typeof RechargeFormCard> {
@@ -160,6 +160,91 @@ describe('wallet recharge design interactions', () => {
         'The final amount includes any valid discounts and taxes shown on the payment page.'
       )
     ).toBeVisible()
+  })
+
+  it('shows Alipay bonus tiers and uses the signed quote for cash and credits', () => {
+    const props: ComponentProps<typeof RechargeFormCard> = {
+      ...rechargeProps(),
+      topupInfo: {
+        enable_online_topup: true,
+        enable_stripe_topup: false,
+        pay_methods: [
+          { name: 'Alipay', type: 'alipay' },
+          { name: 'WeChat Pay', type: 'wxpay' },
+        ],
+        min_topup: 1,
+        stripe_min_topup: 1,
+        amount_options: [10, 50, 100, 200, 500, 800, 1000],
+        discount: { 100: 0.98, 200: 0.96, 500: 0.94, 800: 0.92, 1000: 0.9 },
+      },
+      presetAmounts: [
+        { value: 10 },
+        { value: 50 },
+        { value: 100 },
+        { value: 200 },
+        { value: 500 },
+        { value: 800 },
+        { value: 1000 },
+      ],
+      alipayTopupBonus: {
+        status: 'active',
+        tiers_bps: { 100: 200, 200: 400, 500: 600, 800: 800, 1000: 1000 },
+      },
+      selectedPreset: 100,
+      topupAmount: 100,
+      quote: paymentQuote(alipayBonusPricing()),
+    }
+    const { rerender } = render(<RechargeFormCard {...props} />)
+    const amounts = screen.getByRole('group', {
+      name: 'Select base credit amount',
+    })
+    for (const name of [
+      /^\$10\s*Standard price$/,
+      /^\$50\s*Standard price$/,
+      /^\$100\s*2% bonus$/,
+      /^\$200\s*4% bonus$/,
+      /^\$500\s*6% bonus$/,
+      /^\$800\s*8% bonus$/,
+      /^\$1,000\s*10% bonus$/,
+    ]) {
+      expect(within(amounts).getByRole('button', { name })).toBeVisible()
+    }
+    expect(screen.getByText('Up to 10% bonus')).toBeVisible()
+    const summary = within(
+      screen.getByRole('complementary', { name: 'Payment Summary' })
+    )
+    expect(summary.getByText('CNY')).toBeVisible()
+    expect(summary.getByText('100.00')).toBeVisible()
+    expect(summary.getByText('102 USD')).toBeVisible()
+    expect(summary.getByText('2 USD')).toBeVisible()
+    expect(summary.queryByText('Original Price')).not.toBeInTheDocument()
+    expect(summary.queryByText(/^You save/)).not.toBeInTheDocument()
+
+    const discountedPayment = {
+      amount_minor: '9800',
+      currency: 'CNY',
+      exponent: 2,
+    }
+    rerender(
+      <RechargeFormCard
+        {...props}
+        selectedPaymentMethod={{ name: 'WeChat Pay', type: 'wxpay' }}
+        quote={paymentQuote({
+          payment_method: 'wxpay',
+          expected_payment: discountedPayment,
+          payable_payment: discountedPayment,
+          credit_display: { amount: '100', unit: 'USD' },
+        })}
+      />
+    )
+    expect(screen.queryByText(/% bonus/)).not.toBeInTheDocument()
+    expect(screen.getByText('Up to 10% off')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^\$100\s*2% OFF$/ })
+    ).toBeVisible()
+    expect(summary.getByText('98.00')).toBeVisible()
+    expect(summary.getByText('100 USD')).toBeVisible()
+    expect(summary.getByText('You save CNY 2.00')).toBeVisible()
   })
 
   it('keeps redemption collapsed until requested and preserves the redeem action', () => {

@@ -86,7 +86,7 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
+		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" || k == operation_setting.AlipayTopUpBonusOptionKey {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -132,11 +132,19 @@ func GetOptions(c *gin.Context) {
 		Key:   image_pricing_setting.HashOptionKey,
 		Value: image_pricing_setting.PolicyHash(),
 	})
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    options,
-	})
+	result := gin.H{
+		"success":                      true,
+		"message":                      "",
+		"alipay_topup_bonus_supported": true,
+	}
+	if bonusOption, err := model.ReadAlipayTopUpBonusOption(c.Request.Context()); err == nil {
+		options = append(options, &bonusOption)
+		if _, err := operation_setting.ParseAlipayTopUpBonus(bonusOption.Value); err != nil {
+			result["alipay_topup_bonus_invalid"] = true
+		}
+	}
+	result["data"] = options
+	c.JSON(http.StatusOK, result)
 }
 
 type OptionUpdateRequest struct {

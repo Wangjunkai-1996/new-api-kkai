@@ -84,7 +84,7 @@ func TestStripeTopUpPromotionCodesIgnoreHistoricalMembershipFlag(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/wallet/quote", nil)
 			ctx.Set("id", 7)
-			quote, snapshot, err := walletQuote(ctx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderStripe, PaymentMethod: model.PaymentMethodStripe, Amount: "10"})
+			quote, snapshot, err := walletQuote(ctx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderStripe, PaymentMethod: model.PaymentMethodStripe, Amount: "10"}, true)
 			require.NoError(t, err)
 			assert.Equal(t, tc.enabled, snapshot.AllowPromotionCodes)
 			assert.Equal(t, tc.pricingMode, quote.PricingMode)

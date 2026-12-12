@@ -71,7 +71,9 @@ export function paymentWallet(
     ...overrides,
   }
 }
-export function paymentQuote(): PaymentQuote {
+export function paymentQuote(
+  overrides: Partial<PaymentQuote> = {}
+): PaymentQuote {
   const {
     expected_payment,
     payable_payment,
@@ -94,5 +96,24 @@ export function paymentQuote(): PaymentQuote {
     quote_token: 'QUOTE-1',
     expires_at: 4_000_000_000,
     server_time: 1_790_000_000,
+    ...overrides,
+  }
+}
+
+export function alipayBonusPricing() {
+  const amount = { amount_minor: '10000', currency: 'CNY', exponent: 2 }
+  return {
+    expected_payment: amount,
+    payable_payment: amount,
+    credited_quota: '51000000',
+    credit_display: { amount: '102', unit: 'USD' },
+    promotion: {
+      mode: 'bonus' as const,
+      bonus_bps: 200,
+      base_quota: '50000000',
+      bonus_quota: '1000000',
+      base_credit_display: { amount: '100', unit: 'USD' },
+      bonus_credit_display: { amount: '2', unit: 'USD' },
+    },
   }
 }

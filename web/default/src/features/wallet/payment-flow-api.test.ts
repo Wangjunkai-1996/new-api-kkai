@@ -30,6 +30,7 @@ import {
   walletRequestRetryAt,
 } from './payment-flow-api'
 import {
+  alipayBonusPricing,
   paymentOrder,
   paymentQuote,
   paymentWallet,
@@ -151,6 +152,36 @@ it('preserves the quoted refund fee for display before payment', async () => {
     amount: '10',
   })
   expect(quote.refund_terms).toEqual(terms)
+})
+it('preserves the signed Alipay breakdown in quote and order responses', async () => {
+  const price = alipayBonusPricing()
+  const signed = paymentQuote(price)
+  const order = paymentOrder(price)
+  api.request
+    .mockResolvedValueOnce({ data: { success: true, data: signed } })
+    .mockResolvedValueOnce({
+      data: { success: true, data: { order, wallet: paymentWallet(order) } },
+    })
+    .mockResolvedValueOnce({
+      data: { success: true, data: { ...signed, credited_quota: '50000000' } },
+    })
+  const request = {
+    payment_provider: 'epay',
+    payment_method: 'alipay',
+    amount: '100',
+    promotion_capability: 1 as const,
+  }
+  await expect(quoteWalletPayment(request)).resolves.toEqual(signed)
+  expect(api.request).toHaveBeenCalledWith(
+    expect.objectContaining({ data: request })
+  )
+  await expect(
+    createWalletPayment('signed-quote', '1', 'idempotency-key')
+  ).resolves.toMatchObject({
+    order: { credited_quota: price.credited_quota, promotion: price.promotion },
+    wallet: { flow: { order: { promotion: price.promotion } } },
+  })
+  await expect(quoteWalletPayment(request)).rejects.toThrow()
 })
 it('does not allow an unknown legacy pricing snapshot to confirm a new quote', async () => {
   api.request.mockResolvedValue({

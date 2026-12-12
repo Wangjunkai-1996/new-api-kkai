@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { type Query, useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
+import { useCallback, useMemo } from 'react'
+import { z } from 'zod'
 
 import { getTopupInfo } from '../api'
 import {
@@ -173,6 +175,22 @@ interface WalletConfiguration {
   confirmedLifecycle: boolean
 }
 
+const alipayBonus = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('active'),
+    tiers_bps: z
+      .record(
+        z
+          .string()
+          .regex(/^[1-9][0-9]*$/)
+          .refine((key) => Number.isSafeInteger(Number(key))),
+        z.number().int().min(1).max(10_000)
+      )
+      .refine((tiers) => Object.keys(tiers).length > 0),
+  }),
+  z.object({ status: z.literal('unavailable') }),
+])
+
 function canRefreshWalletConfiguration(query: Query<WalletConfiguration>) {
   const error = query.state.error
   const limited =
@@ -189,7 +207,10 @@ export function useTopupInfo() {
   const identityReady = identity.every(
     (part) => part !== undefined && part !== null && part !== ''
   )
-  const queryKey = ['wallet-payment', ...identity, 'info']
+  const queryKey = useMemo(
+    () => ['wallet-payment', ...identity, 'info'],
+    [identity]
+  )
   const query = useQuery({
     queryKey,
     enabled: identityReady,
@@ -202,6 +223,7 @@ export function useTopupInfo() {
       let capability: 'legacy' | 'lifecycle' | 'invalid' = 'invalid'
       if (ready === undefined || ready === false) capability = 'legacy'
       if (ready === true) capability = 'lifecycle'
+      const bonus = alipayBonus.safeParse(response.data.alipay_topup_bonus)
       const topupInfo: TopupInfo = {
         ...response.data,
         wallet_lifecycle_ready: typeof ready === 'boolean' ? ready : undefined,
@@ -211,6 +233,10 @@ export function useTopupInfo() {
         ),
         amount_options: parseAmountOptions(response.data.amount_options),
         discount: parseDiscountMap(response.data.discount),
+        alipay_topup_bonus:
+          ready === true && response.data.alipay_topup_bonus !== undefined
+            ? (bonus.data ?? { status: 'unavailable' })
+            : undefined,
         creem_products: parseCreemProducts(response.data.creem_products),
         waffo_pay_methods: parseWaffoPayMethods(
           response.data.waffo_pay_methods
@@ -246,6 +272,15 @@ export function useTopupInfo() {
     refetchIntervalInBackground: false,
   })
 
+  const { refetch } = query
+  const refreshPricing = useCallback(async () => {
+    const config = client
+      .getQueryCache()
+      .find<WalletConfiguration>({ queryKey, exact: true })
+    if (config && canRefreshWalletConfiguration(config)) {
+      await refetch({ cancelRefetch: false })
+    }
+  }, [client, queryKey, refetch])
   return {
     topupInfo: query.data?.topupInfo ?? null,
     presetAmounts: query.data?.presetAmounts ?? [],
@@ -256,7 +291,8 @@ export function useTopupInfo() {
     fresh: query.isFetchedAfterMount && query.isSuccess,
     error: query.error,
     errorUpdatedAt: query.errorUpdatedAt,
-    refetch: query.refetch,
+    refetch,
+    refreshPricing,
     identityReady,
   }
 }
