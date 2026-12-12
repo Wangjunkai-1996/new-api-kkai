@@ -29,9 +29,6 @@ func RegisterImageGenerationBackgroundJobs(registry *service.BackgroundJobRegist
 	if err := processor.Register(service.ImageGenerateTopic, runImageGenerationEvent); err != nil {
 		return err
 	}
-	if err := processor.Register(service.ImageGenerateSlotsTopic, runImageGenerationEvent); err != nil {
-		return err
-	}
 	return registry.Register(service.BackgroundJob{
 		Name: "image-studio-generation", Interval: 2 * time.Second, RunOnStart: true, WritesData: true, RequiresLeaderLease: true,
 		Run: func(ctx context.Context) error {
@@ -83,9 +80,6 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 		return nil
 	}
 	ctx = service.WithImageExecutionFence(ctx, id, fence)
-	if event.Topic == service.ImageGenerateSlotsTopic {
-		return runImageSlotExecution(ctx, generation, execution, fence)
-	}
 	if execution.State == model.ImageGenerationExecutionResultReady || execution.State == model.ImageGenerationExecutionDispatching || execution.State == model.ImageGenerationExecutionUnknown {
 		// An interrupted request is never automatically submitted again, even if the
 		// provider has not supplied a request ID or an API for retrieving its result.
@@ -114,7 +108,7 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 	runCtx, cancel := context.WithDeadline(ctx, time.Unix(execution.ExecutionDeadlineAt, 0))
 	defer cancel()
 	response := &imageWorkerResponse{header: make(http.Header)}
-	err = executeAsyncImage(runCtx, ctx, generation, execution, &payload, fence, response, -1)
+	err = executeAsyncImage(runCtx, ctx, generation, execution, &payload, fence, response)
 	if err == nil {
 		return nil
 	}
@@ -165,7 +159,7 @@ func (w *imageWorkerResponse) Header() http.Header         { return w.header }
 func (w *imageWorkerResponse) Write(p []byte) (int, error) { return len(p), nil }
 func (w *imageWorkerResponse) WriteHeader(int)             {}
 
-func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAIImageGeneration, execution *model.KKAIImageExecution, payload *service.ImageExecutionPayload, fence model.ImageExecutionFence, response *imageWorkerResponse, slotPosition int) error {
+func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAIImageGeneration, execution *model.KKAIImageExecution, payload *service.ImageExecutionPayload, fence model.ImageExecutionFence, response *imageWorkerResponse) error {
 	settings := image_studio_setting.Get()
 	// Match an incoming server request: adapters append this path to their base URL.
 	request, err := http.NewRequestWithContext(service.WithImageStudioResponseLimit(runCtx, settings.MaxResponseBytes), http.MethodPost, "/v1/images/generations", http.NoBody)
@@ -243,11 +237,7 @@ func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAI
 	} else if err := replaceImageStudioRelayBody(c, payload.Submission.RelayRequest); err != nil {
 		return err
 	}
-	if slotPosition >= 0 {
-		if err := prepareImageSlotSubmit(c, payload, slotPosition); err != nil {
-			return err
-		}
-	} else if err := selectAsyncImageChannel(c, payload.Submission.Model); err != nil {
+	if err := selectAsyncImageChannel(c, payload.Submission.Model); err != nil {
 		return err
 	}
 	relayRequest, err := helper.GetAndValidateRequest(c, relaytypes.RelayFormatOpenAIImage)
@@ -273,20 +263,6 @@ func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAI
 	}
 	if err := service.RestoreImageGenerationBilling(c, model.DB, generation, info, fence); err != nil {
 		return err
-	}
-	if slotPosition >= 0 {
-		if info.ImagePricingSnapshot != nil {
-			// Restoring a membership reservation reloads the full batch quote.
-			pricing := *info.ImagePricingSnapshot
-			pricing.RequestedCount = 1
-			info.ImagePricingSnapshot = &pricing
-		}
-		relayErr := relay.ImageHelper(c, info)
-		perfmetrics.RecordRelayResult(c.Request.Context(), info, relayErr)
-		if relayErr != nil {
-			return relayErr
-		}
-		return nil
 	}
 	capture, err := newImageRelayCaptureWriter(c.Writer, service.ImageStudioTempDirectory(), settings.MaxResponseBytes)
 	if err != nil {

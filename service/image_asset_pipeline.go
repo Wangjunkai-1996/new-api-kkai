@@ -83,7 +83,7 @@ func (pipeline *ImageAssetPipeline) ArchiveGeneration(
 	}
 	archiveResult := &ImageArchiveResult{Assets: make([]model.KKAIImageAsset, 0, len(results))}
 	for position := range results {
-		asset, err := pipeline.archiveResult(ctx, generation, position, results[position], false)
+		asset, err := pipeline.archiveResult(ctx, generation, position, results[position])
 		results[position].Base64 = ""
 		results[position].URL = ""
 		results[position].RevisedPrompt = ""
@@ -100,21 +100,11 @@ func (pipeline *ImageAssetPipeline) ArchiveGeneration(
 	return archiveResult, nil
 }
 
-func (pipeline *ImageAssetPipeline) ArchiveImageSlot(ctx context.Context, generation model.KKAIImageGeneration, position int, result ImageRelayResult) (model.KKAIImageAsset, error) {
-	boundID, _, fenced := ImageExecutionFenceFromContext(ctx)
-	if pipeline == nil || !fenced || boundID != generation.ID || generation.ID <= 0 || generation.UserID <= 0 ||
-		generation.Status != model.ImageGenerationStatusSubmitting || position < 0 || position >= generation.RequestedCount {
-		return model.KKAIImageAsset{}, ErrInvalidImageAssetPipeline
-	}
-	return pipeline.archiveResult(ctx, generation, position, result, true)
-}
-
 func (pipeline *ImageAssetPipeline) archiveResult(
 	ctx context.Context,
 	generation model.KKAIImageGeneration,
 	position int,
 	result ImageRelayResult,
-	resume bool,
 ) (model.KKAIImageAsset, error) {
 	now := time.Now().Unix()
 	objectKey := fmt.Sprintf("image-studio/users/%d/generations/%d/%03d-original", generation.UserID, generation.ID, position)
@@ -131,7 +121,6 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 		State: model.ImageAssetStateStaging, Position: position, ObjectKey: objectKey,
 		ThumbnailState: model.ImageThumbnailStatePending, CreatedAt: now, UpdatedAt: now,
 	}
-	reused := false
 	if err := pipeline.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := requireImageExecutionOwnershipTx(ctx, tx, generation.ID); err != nil {
 			return err
@@ -139,42 +128,9 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 		if err := requireSubmittingImageGeneration(tx, generation.ID); err != nil {
 			return err
 		}
-		if resume {
-			var previous model.KKAIImageAsset
-			err := tx.Where("generation_id = ? AND position = ?", generation.ID, position).Take(&previous).Error
-			if err == nil {
-				if previous.Kind != model.ImageAssetKindOutput || previous.OwnerUserID != generation.UserID {
-					return ErrInvalidImageAssetPipeline
-				}
-				if previous.State == model.ImageAssetStateReady && previous.DeletedAt == 0 {
-					asset, reused = previous, true
-					return nil
-				}
-				if asset.ObjectKey == previous.ObjectKey {
-					// A repeat in this claim must never reuse an object still
-					// subject to the previous asset's compensation event.
-					return ErrImageGenerationConflict
-				}
-				if err := tx.Model(&previous).Updates(map[string]any{
-					"generation_id": nil, "state": model.ImageAssetStateDeleted, "deleted_at": now, "updated_at": now,
-				}).Error; err != nil {
-					return err
-				}
-				if err := EnqueueKKAIOutboxEvent(ctx, tx, "image-delete:"+strconv.FormatInt(previous.ID, 10)+":v1",
-					ImageAssetDeleteTopic, strconv.FormatInt(previous.ID, 10), time.Now(),
-					imageAssetDeletePayload{AssetID: previous.ID, ObjectKey: previous.ObjectKey, ThumbnailObjectKey: previous.ThumbnailObjectKey}); err != nil {
-					return err
-				}
-			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-		}
 		return tx.Create(&asset).Error
 	}); err != nil {
 		return model.KKAIImageAsset{}, fmt.Errorf("create staging image asset: %w", err)
-	}
-	if reused {
-		return asset, nil
 	}
 
 	archive, err := pipeline.fetchResult(ctx, result)

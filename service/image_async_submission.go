@@ -35,7 +35,6 @@ type ImageExecutionPayload struct {
 	Quote         ImageStudioQuoteClaims          `json:"quote"`
 	AssetIDs      []int64                         `json:"asset_ids"`
 	ClientIP      string                          `json:"client_ip"`
-	SlotExecution *ImageSlotExecution             `json:"slot_execution,omitempty"`
 }
 
 func (request ImageAsyncSubmissionRequest) IdentityHash() (string, error) {
@@ -215,21 +214,13 @@ func AcceptAsyncImageSubmission(ctx context.Context, db *gorm.DB, request ImageA
 			}
 		}
 		payload := ImageExecutionPayload{Version: 1, ReservedQuota: generation.ReservedQuota, Submission: *normalized, Quote: quote, AssetIDs: request.AssetIDs, ClientIP: clientIP}
-		topic := ImageGenerateTopic
-		if channelID := ImageSlotChannelID(normalized.Model); normalized.RequestedCount > 1 && channelID > 0 {
-			payload.SlotExecution = NewImageSlotExecution(normalized.RequestedCount)
-			if payload.SlotExecution != nil {
-				payload.SlotExecution.ChannelID = channelID
-				topic = ImageGenerateSlotsTopic
-			}
-		}
 		payload.Submission.QuoteToken = ""
 		encoded, err := common.Marshal(payload)
 		if err != nil {
 			return err
 		}
 		eventKey := "image-generate:" + strconv.FormatInt(generation.ID, 10)
-		if err := EnqueueKKAIOutboxEvent(ctx, tx, eventKey, topic, strconv.FormatInt(generation.ID, 10), now, map[string]int64{"generation_id": generation.ID}); err != nil {
+		if err := EnqueueKKAIOutboxEvent(ctx, tx, eventKey, ImageGenerateTopic, strconv.FormatInt(generation.ID, 10), now, map[string]int64{"generation_id": generation.ID}); err != nil {
 			return err
 		}
 		var event model.KKAIOutboxEvent

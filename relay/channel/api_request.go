@@ -741,10 +741,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		}
 	}
 	common2.SetContextKey(c, systemconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
-	if err := service.MarkImageSlotBeforeSend(req, service.ImageStudioGenerationID(c), info.ChannelId); err != nil {
-		cancelDispatch()
-		return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
-	}
 	resp, err := relayClient.Do(req)
 	if info.HasDurableBilling() && err != nil {
 		info.BillingOutcomeUnknown = possiblySent.Load()
