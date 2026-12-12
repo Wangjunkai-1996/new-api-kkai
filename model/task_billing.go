@@ -730,11 +730,13 @@ func refundTaskBillingTx(tx *gorm.DB, task *Task, reason string) error {
 // old recovery worker without either a settlement or a refund.
 func (task *Task) HasUnconfirmedVideoWalletBilling() bool {
 	pd := &task.PrivateData
+	// Studio creates this marker for video tasks even when the plugin leaves Action blank.
+	isVideo := pd.StudioSpecificationVersion > 0 || slices.Contains(constant.VideoTaskActions(), task.Action)
 	return task.Status == TaskStatusUnknown && task.Quota > 0 &&
 		(pd.BillingState == TaskBillingStateAmbiguous || pd.BillingState == TaskBillingStateCompleted) &&
 		pd.BillingSource == TaskBillingSourceWallet && pd.MembershipBillingRequestID == "" &&
 		pd.RecoveryAt > 0 && pd.TargetQuota == nil && pd.UpstreamTaskID == "" && pd.ResultURL == "" &&
-		pd.ArchiveSource == "" && slices.Contains(constant.VideoTaskActions(), task.Action)
+		pd.ArchiveSource == "" && isVideo
 }
 
 func TaskBillingRecoveryEventKey(taskID int64) string {

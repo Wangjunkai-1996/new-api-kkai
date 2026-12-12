@@ -523,20 +523,32 @@ func TestWalletRefundUnsubmittedTaskHasNoReservationToSettle(t *testing.T) {
 }
 
 func TestTaskBillingRecoveryReleasesUnconfirmedVideoWallet(t *testing.T) {
-	for _, state := range []string{model.TaskBillingStateAmbiguous, model.TaskBillingStateCompleted} {
-		t.Run(state, func(t *testing.T) {
+	cases := []struct {
+		name          string
+		state         string
+		action        string
+		studioVersion int
+	}{
+		{name: "video action", state: model.TaskBillingStateAmbiguous, action: constant.TaskActionImageToVideo},
+		{name: "previously completed", state: model.TaskBillingStateCompleted, action: constant.TaskActionImageToVideo},
+		{name: "studio with blank action", state: model.TaskBillingStateAmbiguous, studioVersion: 4},
+		{name: "previously completed studio with blank action", state: model.TaskBillingStateCompleted, studioVersion: 4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newRefundTestWallet(t, 400, 0)
 			ctx := t.Context()
 			require.NoError(t, f.db.AutoMigrate(&model.Token{}))
 			token := model.Token{UserId: f.scope.UserID, Key: "video-wallet-token", RemainQuota: 200}
 			require.NoError(t, f.db.Create(&token).Error)
 			task := model.Task{
-				TaskID: "unconfirmed-video", UserId: f.scope.UserID, Action: constant.TaskActionImageToVideo,
+				TaskID: "unconfirmed-video", UserId: f.scope.UserID, Action: tc.action,
 				Status: model.TaskStatusNotStart,
 				PrivateData: model.TaskPrivateData{
-					BillingState:      model.TaskBillingStatePending,
-					RecoveryAt:        time.Now().Add(time.Hour).Unix(),
-					AssetHostedResult: state == model.TaskBillingStateCompleted,
+					BillingState:               model.TaskBillingStatePending,
+					RecoveryAt:                 time.Now().Add(time.Hour).Unix(),
+					AssetHostedResult:          tc.studioVersion > 0 || tc.state == model.TaskBillingStateCompleted,
+					StudioSpecificationVersion: tc.studioVersion,
 				},
 			}
 			require.NoError(t, f.db.Create(&task).Error)
@@ -548,7 +560,7 @@ func TestTaskBillingRecoveryReleasesUnconfirmedVideoWallet(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, won)
 			claimed.Status = model.TaskStatusUnknown
-			claimed.PrivateData.BillingState = state
+			claimed.PrivateData.BillingState = tc.state
 			require.NoError(t, f.db.Save(claimed).Error)
 			require.NoError(t, EnqueueTaskBillingRecovery(ctx, f.db, claimed))
 			var event model.KKAIOutboxEvent
