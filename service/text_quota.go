@@ -54,6 +54,7 @@ type textQuotaSummary struct {
 	ModelName                string
 	TokenName                string
 	UseTimeSeconds           int64
+	DurationMs               *int64
 	CompletionRatio          float64
 	CacheRatio               float64
 	ImageRatio               float64
@@ -267,10 +268,11 @@ func composeTieredTextQuota(relayInfo *relaycommon.RelayInfo, summary textQuotaS
 // the result with tiered billing, affinity observation and logging.
 func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage) textQuotaSummary {
 	frtMs, _ := firstSSELatencyMs(relayInfo)
+	finishedAt := time.Now()
 	summary := textQuotaSummary{
 		ModelName:             relayInfo.GetBillingModelName(),
 		TokenName:             ctx.GetString("token_name"),
-		UseTimeSeconds:        elapsedSeconds(relayInfo.StartTime, time.Now(), frtMs),
+		UseTimeSeconds:        elapsedSeconds(relayInfo.StartTime, finishedAt, frtMs),
 		CompletionRatio:       relayInfo.PriceData.CompletionRatio,
 		CacheRatio:            relayInfo.PriceData.CacheRatio,
 		ImageRatio:            relayInfo.PriceData.ImageRatio,
@@ -282,6 +284,10 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		CacheCreationRatio1h:  relayInfo.PriceData.CacheCreation1hRatio,
 		UsageSemantic:         usageSemanticFromUsage(relayInfo, usage),
 		CacheCreationRatio12h: relayInfo.PriceData.CacheCreation12hRatio,
+	}
+	if relayInfo.RelayFormat == types.RelayFormatOpenAIImage && !relayInfo.StartTime.IsZero() && !finishedAt.Before(relayInfo.StartTime) {
+		durationMs := finishedAt.Sub(relayInfo.StartTime).Milliseconds()
+		summary.DurationMs = &durationMs
 	}
 	quotaPerUnit := common.QuotaPerUnit
 	if snapshot := relayInfo.RequestBudget(); snapshot != nil {
@@ -730,6 +736,9 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 
 	attachQuotaSaturation(ctx, relayInfo, other)
+	if summary.DurationMs != nil {
+		other.SetPublic("duration_ms", *summary.DurationMs)
+	}
 
 	consumeLog := model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,

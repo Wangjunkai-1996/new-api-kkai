@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -22,10 +23,14 @@ func IsImageOutcomeGateway(resp *http.Response) bool {
 }
 
 func IsImageOutcomeGatewayRequest(req *http.Request) bool {
-	if !isImageGatewayOrigin(req) {
+	return isImageGatewayOrigin(req) && isImageOutcomeGatewayPath(req.URL)
+}
+
+func isImageOutcomeGatewayPath(u *url.URL) bool {
+	if u == nil {
 		return false
 	}
-	path := req.URL.EscapedPath()
+	path := u.EscapedPath()
 	return path == "/v1/images/generations" || path == "/v1/images/edits"
 }
 
@@ -51,27 +56,48 @@ func ImageStudioGatewayError(ctx context.Context, resp *http.Response, body []by
 	apiErr.ImageSourceMetadata = sourceMetadata
 	apiErr.ImageDescription = gatewayImageErrorDescription(resp, body)
 	if apiErr.ImageDescription == nil {
-		apiErr.ImageDescription = ImageGatewayResultDescription(resp, body)
+		applyImageGatewayResult(resp, body, apiErr, false)
 	}
-	if (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK) ||
-		!IsImageOutcomeGateway(resp) || !imageGatewayRejectedRateLimit(body) {
+	if (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusOK) || !IsImageOutcomeGateway(resp) {
+		return apiErr
+	}
+	proven, exhausted := imageGatewayRejectedRateLimit(body, resp.StatusCode)
+	if !proven {
 		return apiErr
 	}
 	apiErr.ImageGatewayRateLimit = true
 	_, _, apiErr.ImageRateLimitRejected = ImageExecutionFenceFromContext(ctx)
+	if exhausted {
+		types.ErrOptionWithSkipRetry()(apiErr)
+	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		apiErr.RetryAfter = imageGatewayRetryAfter(resp.Header)
 	}
 	return apiErr
 }
 
-func imageGatewayRejectedRateLimit(body []byte) bool {
+// ImageGatewayStreamError keeps the wire status alongside the adapter's error.
+// SSE cannot provide the legacy Studio rejection proof.
+func ImageGatewayStreamError(resp *http.Response, body []byte, upstream types.OpenAIError) *types.NewAPIError {
+	sourceMetadata := upstream.Metadata
+	upstream.Metadata = nil
+	apiErr := types.WithOpenAIError(upstream, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+	apiErr.ImageSourceMetadata = sourceMetadata
+	apiErr.ImageStreamStatusCode = http.StatusBadGateway
+	if resp != nil {
+		types.ErrOptionWithOriginalStatusCode(resp.StatusCode)(apiErr)
+	}
+	applyImageGatewayResult(resp, body, apiErr, true)
+	return apiErr
+}
+
+func imageGatewayRejectedRateLimit(body []byte, status int) (bool, bool) {
 	if len(body) > 64<<10 || !utf8.Valid(body) || !bytes.Contains(body, []byte(`"kkai_image_outcome"`)) {
-		return false
+		return false, false
 	}
 	var envelope map[string]any
 	if common.UnmarshalStrict(body, &envelope) != nil || len(envelope) != 1 {
-		return false
+		return false, false
 	}
 	detail, _ := envelope["error"].(map[string]any)
 	// Only the gateway's error envelope can carry proof. Unknown fields may
@@ -81,10 +107,10 @@ func imageGatewayRejectedRateLimit(body []byte) bool {
 		case "type", "code", "message", "metadata":
 		case "param":
 			if _, ok := field.(string); !ok && field != nil {
-				return false
+				return false, false
 			}
 		default:
-			return false
+			return false, false
 		}
 	}
 	kind, _ := detail["type"].(string)
@@ -93,18 +119,24 @@ func imageGatewayRejectedRateLimit(body []byte) bool {
 	meta, _ := detail["metadata"].(map[string]any)
 	if kind == "" || strings.TrimSpace(message) == "" || (detail["code"] != nil && !stringCode) ||
 		meta["kkai_image_outcome"] != "rejected" {
-		return false
+		return false, false
 	}
 	reason, present := meta["kkai_image_reason"]
 	if present && reason != "rate_limit" {
-		return false
+		return false, false
+	}
+	retryStatus, exhausted := meta["kkai_image_retry_status"]
+	if exhausted {
+		if status != http.StatusOK || !present || retryStatus != "exhausted" || len(meta) != 3 {
+			return false, false
+		}
 	}
 	rateLimitType := imageGenerationErrorCode(kind) == "image_rate_limited"
 	if code == "" {
-		return rateLimitType || kind == "upstream_error" && reason == "rate_limit"
+		return rateLimitType || kind == "upstream_error" && reason == "rate_limit", exhausted
 	}
 	genericType := kind == "upstream_error" || kind == "invalid_request_error" || kind == "api_error"
-	return (rateLimitType || genericType) && imageGenerationErrorCode(code) == "image_rate_limited"
+	return (rateLimitType || genericType) && imageGenerationErrorCode(code) == "image_rate_limited", exhausted
 }
 
 func imageGatewayRetryAfter(headers http.Header) string {
@@ -235,7 +267,19 @@ func IsDefinitiveImageProviderError(err error) bool {
 	}
 	oaiErr := apiErr.ToOpenAIError()
 	code, ok := oaiErr.Code.(string)
-	return ok && strings.EqualFold(strings.TrimSpace(code), ImageExecutionFailureProviderError) && strings.TrimSpace(oaiErr.Type) != ""
+	if !ok || !strings.EqualFold(strings.TrimSpace(code), ImageExecutionFailureProviderError) || strings.TrimSpace(oaiErr.Type) == "" {
+		return false
+	}
+	metadata := apiErr.ImageSourceMetadata
+	if len(metadata) == 0 {
+		metadata = oaiErr.Metadata
+	}
+	var fields map[string]any
+	if len(metadata) > 64<<10 || len(metadata) != 0 && common.UnmarshalStrict(metadata, &fields) != nil {
+		return false
+	}
+	_, hasStopMarker := fields["kkai_image_retry_status"]
+	return !hasStopMarker
 }
 
 func imageGenerationErrorCode(code string) string {

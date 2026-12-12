@@ -181,10 +181,14 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 		AppendResponseModelLogInfo(relayInfo, other)
 		AppendTaskPluginContextAuditInfo(c, other)
 		startTime := common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime)
-		if startTime.IsZero() {
-			startTime = time.Now()
+		useTimeSeconds := 0
+		if !startTime.IsZero() {
+			elapsed := time.Since(startTime)
+			useTimeSeconds = int(elapsed / time.Second)
+			if imageAttempt && elapsed >= 0 {
+				other.SetPublic("duration_ms", elapsed.Milliseconds())
+			}
 		}
-		useTimeSeconds := int(time.Since(startTime).Seconds())
 		if requestCancelled {
 			model.RecordCancelledLog(c, userId, channelError.ChannelId, modelName, tokenName, "request cancelled", tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 		} else {

@@ -30,18 +30,21 @@ func TestRelayExhaustedPoolIsNotReplayed(t *testing.T) {
 		backup                                   bool
 		intermediateFailure, disableMemoryCache  bool
 		requestRetryExhausted                    bool
+		wire                                     string
 	}{
-		{"single exhausted pool", "account_pool_exhausted", "api_error", 503, 2, 1, 503, false, false, false, false},
-		{"single exhausted egress", "egress_capacity_exhausted", "rate_limit_error", 429, 2, 1, 429, false, false, false, false},
-		{"single cooling pool", "account_pool_rate_limited", "rate_limit_error", 429, 2, 1, 429, false, false, false, false},
-		{"healthy backup", "account_pool_exhausted", "api_error", 503, 2, 1, 200, true, false, false, false},
-		{"retries disabled", "account_pool_exhausted", "api_error", 503, 0, 1, 503, true, false, false, false},
-		{"ordinary key limit", "rate_limit_exceeded", "rate_limit_error", 429, 2, 3, 429, false, false, false, false},
-		{"pool then ordinary failure cached", "account_pool_exhausted", "api_error", 503, 2, 1, 200, true, true, false, false},
-		{"pool then ordinary failure database", "account_pool_exhausted", "api_error", 503, 2, 1, 200, true, true, true, false},
-		{"request budget exhausted before output", "upstream_error", "upstream_error", 502, 2, 1, 502, false, false, false, true},
-		{"request budget does not reset on backup", "upstream_error", "upstream_error", 502, 2, 1, 502, true, false, false, true},
-		{"ordinary 502 retains retries", "upstream_error", "upstream_error", 502, 2, 3, 502, false, false, false, false},
+		{"single exhausted pool", "account_pool_exhausted", "api_error", 503, 2, 1, 503, false, false, false, false, ""},
+		{"single exhausted egress", "egress_capacity_exhausted", "rate_limit_error", 429, 2, 1, 429, false, false, false, false, ""},
+		{"single cooling pool", "account_pool_rate_limited", "rate_limit_error", 429, 2, 1, 429, false, false, false, false, ""},
+		{"healthy backup", "account_pool_exhausted", "api_error", 503, 2, 1, 200, true, false, false, false, ""},
+		{"retries disabled", "account_pool_exhausted", "api_error", 503, 0, 1, 503, true, false, false, false, ""},
+		{"ordinary key limit", "rate_limit_exceeded", "rate_limit_error", 429, 2, 3, 429, false, false, false, false, ""},
+		{"pool then ordinary failure cached", "account_pool_exhausted", "api_error", 503, 2, 1, 200, true, true, false, false, ""},
+		{"pool then ordinary failure database", "account_pool_exhausted", "api_error", 503, 2, 1, 200, true, true, true, false, ""},
+		{"request budget exhausted before output", "upstream_error", "upstream_error", 502, 2, 1, 502, false, false, false, true, ""},
+		{"request budget does not reset on backup", "upstream_error", "upstream_error", 502, 2, 1, 502, true, false, false, true, ""},
+		{"ordinary 502 retains retries", "upstream_error", "upstream_error", 502, 2, 3, 502, false, false, false, false, ""},
+		{"terminal JSON after committed heartbeat", "image_request_timeout", "server_error", 200, 2, 1, 200, true, false, false, true, "json"},
+		{"terminal event after committed SSE heartbeat", "upstream_outcome_unknown", "upstream_error", 200, 2, 1, 502, true, false, false, true, "sse"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			gin.SetMode(gin.TestMode)
@@ -61,6 +64,18 @@ func TestRelayExhaustedPoolIsNotReplayed(t *testing.T) {
 			firstUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				firstCalls.Add(1)
 				w.Header().Set("Content-Type", "application/json")
+				if tt.wire != "" {
+					eventPrefix, heartbeat, eventType := "", " \n", ""
+					if tt.wire == "sse" {
+						w.Header().Set("Content-Type", "text/event-stream")
+						eventPrefix, heartbeat, eventType = "event: error\ndata: ", ": ping\n\n", `"type":"error",`
+					}
+					w.WriteHeader(tt.status)
+					_, _ = fmt.Fprint(w, heartbeat)
+					w.(http.Flusher).Flush()
+					_, _ = fmt.Fprintf(w, `%s{%s"error":{"code":%q,"type":%q,"message":"capacity unavailable","metadata":{"kkai_image_retry_status":"exhausted"}}}`+"\n\n", eventPrefix, eventType, tt.code, tt.errType)
+					return
+				}
 				w.Header().Set("Retry-After", "90")
 				if tt.requestRetryExhausted {
 					w.Header().Set("X-Sub2-Retry-Status", "exhausted")
@@ -69,6 +84,9 @@ func TestRelayExhaustedPoolIsNotReplayed(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"type":%q,"message":"capacity unavailable"}}`, tt.code, tt.errType)
 			}))
 			t.Cleanup(firstUpstream.Close)
+			if tt.requestRetryExhausted {
+				t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", firstUpstream.URL)
+			}
 			var first model.Channel
 			require.NoError(t, db.First(&first).Error)
 			require.NoError(t, db.Model(&first).Updates(map[string]any{"base_url": firstUpstream.URL, "priority": 30}).Error)
@@ -119,7 +137,11 @@ func TestRelayExhaustedPoolIsNotReplayed(t *testing.T) {
 			if tt.intermediateFailure {
 				assert.EqualValues(t, 1, intermediateCalls.Load(), "ordinary errors still advance to a lower-priority backup")
 			}
-			if tt.finalStatus == http.StatusOK {
+			if tt.wire != "" {
+				assert.Zero(t, backupCalls.Load())
+				assert.Contains(t, response.Body.String(), `"reason":"`+tt.code+`"`)
+				assert.NotContains(t, response.Body.String(), "kkai_image_retry_status")
+			} else if tt.finalStatus == http.StatusOK {
 				assert.EqualValues(t, 1, backupCalls.Load())
 				assert.Empty(t, response.Header().Get("Retry-After"), "a recovered request must not inherit failed-attempt headers")
 			} else {

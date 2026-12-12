@@ -61,8 +61,13 @@ func kkaiPublicOpenAIError(c *gin.Context, apiErr *types.NewAPIError) (int, type
 		// The reserved field is server-owned even if an untrusted upstream supplied it.
 		var meta map[string]json.RawMessage
 		if len(openAIError.Metadata) == 0 || common.UnmarshalStrict(openAIError.Metadata, &meta) == nil {
-			_, forged := meta["image_error"]
-			delete(meta, "image_error")
+			forged := false
+			for _, name := range []string{"image_error", "kkai_image_retry_status", "kkai_image_outcome", "kkai_image_reason"} {
+				if _, exists := meta[name]; exists {
+					forged = true
+					delete(meta, name)
+				}
+			}
 			if d != nil {
 				if meta == nil {
 					meta = make(map[string]json.RawMessage)

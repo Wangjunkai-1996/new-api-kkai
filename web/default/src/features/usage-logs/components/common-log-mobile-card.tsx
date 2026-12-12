@@ -222,6 +222,7 @@ export function CommonLogMobileCard<TData>(props: {
               {props.cells.has('use_time') && (
                 <TimingMetricsCell
                   useTimeSec={log.use_time}
+                  durationMs={other?.duration_ms}
                   completionTokens={log.completion_tokens}
                   frtMs={other?.frt}
                   isStream={log.is_stream}

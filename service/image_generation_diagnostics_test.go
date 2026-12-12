@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -205,6 +206,7 @@ func TestImageErrorDescriptionAttemptLogs(t *testing.T) {
 	c.Set("id", 7)
 	c.Set("token_id", 17)
 	c.Set(common.RequestIdKey, "image-attempts")
+	common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now().Add(-449*time.Millisecond))
 	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIImage}
 	const providerMessage = "Reference image 2 has an unsupported format (image/gif). Use PNG, JPEG or WebP."
 	body, err := common.Marshal(map[string]any{"error": types.OpenAIError{
@@ -226,6 +228,7 @@ func TestImageErrorDescriptionAttemptLogs(t *testing.T) {
 	var other struct {
 		Description types.ImageErrorDescription `json:"image_error"`
 		Parts       []common.Message            `json:"content_parts"`
+		DurationMs  int64                       `json:"duration_ms"`
 	}
 	require.NoError(t, common.UnmarshalJsonStr(rows[0].Other, &other))
 	require.Equal(t, types.ImageErrorReferenceFormatUnsupported, other.Description.Reason)
@@ -234,6 +237,7 @@ func TestImageErrorDescriptionAttemptLogs(t *testing.T) {
 	require.Len(t, other.Parts, 1)
 	assert.Equal(t, "This attempt could not read reference image 2 because its format is unsupported.", rows[0].Content)
 	assert.Equal(t, rows[0].Content, other.Parts[0].Error())
+	assert.GreaterOrEqual(t, other.DurationMs, int64(449))
 	assert.NotContains(t, rows[1].Other, types.ImageErrorReferenceFormatUnsupported)
 	assert.NotContains(t, rows[1].Content, providerMessage)
 

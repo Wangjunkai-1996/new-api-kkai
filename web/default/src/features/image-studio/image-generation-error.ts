@@ -60,6 +60,10 @@ export function getImageErrorReason(
       return t(
         'The upstream account reported insufficient image generation quota.'
       )
+    case 'upstream_outcome_unknown':
+      return t('The result of this image request could not be confirmed.')
+    case 'image_request_timeout':
+      return t('The image request timed out.')
     case 'reference_format_unsupported': {
       const index = error.params?.reference_index
       if (error.params?.detected) {

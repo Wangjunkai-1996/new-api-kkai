@@ -123,3 +123,21 @@ test('does not show diagnostic controls for an older log without the field', () 
     screen.queryByRole('button', { name: 'Copy error details' })
   ).not.toBeInTheDocument()
 })
+
+test('shows transport and logical status separately for a terminal image stream', () => {
+  const streamFailure = {
+    code: 'image_request_timeout',
+    status_code: 200,
+    logical_status_code: 502,
+    phase: 'poll',
+    truncated: false,
+  } as const
+  renderDetails(true, streamFailure)
+  expect(screen.getByText('200')).toBeVisible()
+  expect(screen.getByText('502')).toBeVisible()
+  expect(screen.getByText('Waiting for image result')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy error details' }))
+  expect(copyToClipboard).toHaveBeenCalledWith(
+    JSON.stringify(streamFailure, null, 2)
+  )
+})

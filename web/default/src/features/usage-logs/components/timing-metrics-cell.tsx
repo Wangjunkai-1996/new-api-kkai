@@ -33,7 +33,11 @@ import {
 import { formatUseTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { getFirstResponseTimeColor, getResponseTimeColor } from '../lib/format'
+import {
+  formatLogDuration,
+  getFirstResponseTimeColor,
+  getResponseTimeColor,
+} from '../lib/format'
 import type { LogOtherData } from '../types'
 
 /**
@@ -52,6 +56,7 @@ const barColorMap: Record<StatusVariant, string> = {
 
 interface TimingMetricsCellProps {
   useTimeSec: number
+  durationMs?: number
   completionTokens: number
   frtMs?: number
   isStream: boolean
@@ -76,13 +81,21 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
     firstTokenSeconds == null
       ? 'neutral'
       : getFirstResponseTimeColor(firstTokenSeconds)
-  const totalTimeVariant = getResponseTimeColor(
-    props.useTimeSec,
-    props.completionTokens
-  )
   const firstTokenLabel =
     firstTokenSeconds == null ? t('N/A') : formatUseTime(firstTokenSeconds)
-  const totalTimeLabel = formatUseTime(props.useTimeSec)
+  const totalTimeLabel = formatLogDuration(
+    t,
+    props.useTimeSec,
+    props.durationMs,
+    props.frtMs
+  )
+  const totalTimeVariant =
+    totalTimeLabel === '—'
+      ? 'neutral'
+      : getResponseTimeColor(
+          props.durationMs != null ? props.durationMs / 1000 : props.useTimeSec,
+          props.completionTokens
+        )
 
   const labels = (
     <div

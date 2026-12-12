@@ -206,6 +206,8 @@ describe('durable image submissions', () => {
       'image_text_only',
       'image_result_missing',
       'image_upstream_quota_exhausted',
+      'upstream_outcome_unknown',
+      'image_request_timeout',
     ].map((reason) => ({ ...task, image_error: { reason } }))
     vi.mocked(api.get).mockResolvedValueOnce({
       data: {

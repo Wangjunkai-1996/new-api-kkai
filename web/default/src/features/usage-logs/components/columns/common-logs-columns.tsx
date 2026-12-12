@@ -847,6 +847,7 @@ export function useCommonLogsColumns(
           return (
             <TimingMetricsCell
               useTimeSec={useTime}
+              durationMs={other?.duration_ms}
               completionTokens={log.completion_tokens}
               frtMs={other?.frt}
               isStream={log.is_stream}

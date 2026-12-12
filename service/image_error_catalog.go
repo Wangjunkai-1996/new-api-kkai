@@ -32,6 +32,8 @@ var imageErrorCatalog = map[string]struct {
 	types.ImageErrorTextOnly:               {attempt: "The image service replied with text and did not return an image."},
 	types.ImageErrorResultMissing:          {attempt: "The image service reported generation activity. No image was available to deliver."},
 	types.ImageErrorUpstreamQuotaExhausted: {attempt: "The upstream account reported insufficient image generation quota."},
+	types.ImageErrorOutcomeUnknown:         {attempt: "The result of this image request could not be confirmed."},
+	types.ImageErrorRequestTimeout:         {attempt: "The image request timed out."},
 	types.ImageErrorUnknown:                {attempt: "This image attempt did not finish. You can give the request ID to support."},
 }
 
@@ -58,6 +60,9 @@ func ImageErrorMessage(c *gin.Context, d *types.ImageErrorDescription) string {
 		return ""
 	}
 	key := "image_error." + d.Reason
+	if d.Reason == types.ImageErrorOutcomeUnknown {
+		key = "image_error.unknown_outcome"
+	}
 	args := map[string]any{}
 	if p := d.Params; p != nil {
 		if p.ReferenceIndex != 0 {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -212,6 +213,7 @@ func TestOpenaiImageStreamHandlerRejectsNoCompletedImages(t *testing.T) {
 }
 
 func TestOpenaiImageStreamHandlerSettlesCompletedImagesAfterUpstreamFailure(t *testing.T) {
+	require.NoError(t, i18n.Init())
 	oldTimeout, oldMaxMB := constant.StreamingTimeout, constant.StreamScannerMaxBufferMB
 	constant.StreamingTimeout = 30
 	constant.StreamScannerMaxBufferMB = 1
@@ -221,17 +223,23 @@ func TestOpenaiImageStreamHandlerSettlesCompletedImagesAfterUpstreamFailure(t *t
 	})
 
 	for _, tc := range []struct {
-		name string
-		tail string
+		name        string
+		tail        string
+		trustedStop bool
 	}{
-		{"ordinary error", `data: {"type":"upstream_error","error":{"message":"generation failed"}}` + "\n\n"},
-		{"truncated JSON", `data: {"type":"image_edit.completed","b64_json":"`},
-		{"scanner limit", "data: " + strings.Repeat("a", 1<<20)},
+		{"ordinary error", `data: {"type":"upstream_error","error":{"message":"private reason","metadata":{"kkai_image_retry_status":"exhausted"}}}` + "\n\n", false},
+		{"truncated JSON", `data: {"type":"image_edit.completed","b64_json":"`, false},
+		{"scanner limit", "data: " + strings.Repeat("a", 1<<20), false},
+		{"trusted terminal error", `event: error` + "\n" + `data: {"type":"error","error":{"type":"server_error","code":"image_request_timeout","message":"private reason","metadata":{"kkai_image_retry_status":"exhausted"}}}` + "\n\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// The old edit envelope has no type and carries the image in data.
 			body := `data: {"data":{"b64_json":"completed"}}` + "\n\n" + tc.tail
 			c, recorder, resp, info := newImageTestContext(t, body, "text/event-stream", true)
+			if tc.trustedStop {
+				t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", "http://images.test")
+				resp.Request = httptest.NewRequest(http.MethodPost, "http://images.test/v1/images/edits", nil)
+			}
 			info.ImageRequestCount = 3
 			info.PriceData.UsePrice = true
 			info.PriceData.AddOtherRatio("n", 3)
@@ -246,6 +254,12 @@ func TestOpenaiImageStreamHandlerSettlesCompletedImagesAfterUpstreamFailure(t *t
 			assert.Equal(t, 1, info.ImageOutputCount)
 			assert.Equal(t, 1.0, info.PriceData.OtherRatios()["n"])
 			assert.Contains(t, recorder.Body.String(), `"b64_json":"completed"`)
+			assert.NotContains(t, recorder.Body.String(), "kkai_image_retry_status")
+			assert.NotContains(t, recorder.Body.String(), "private reason")
+			if tc.trustedStop {
+				assert.Contains(t, recorder.Body.String(), `"reason":"image_request_timeout"`)
+				assert.Contains(t, recorder.Body.String(), "data: [DONE]")
+			}
 		})
 	}
 }

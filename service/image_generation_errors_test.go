@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/stretchr/testify/assert"
@@ -104,6 +105,71 @@ func TestImageGatewayProofRequiresOriginalVirtualHost(t *testing.T) {
 	require.NotNil(t, apiErr)
 	assert.Empty(t, apiErr.RetryAfter)
 	assert.False(t, IsDefinitiveImageRateLimit(apiErr))
+}
+
+func TestImageGatewayTerminalRetryMarkerIsScopedAndStopOnly(t *testing.T) {
+	const origin = "http://image.test"
+	const path = "/v1/images/edits"
+	const terminal = `{"error":{"type":"upstream_error","code":"image_provider_error","message":"busy","metadata":{"kkai_image_retry_status":"exhausted"}}}`
+	const combined = `{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"busy","metadata":{"kkai_image_retry_status":"exhausted","kkai_image_outcome":"rejected","kkai_image_reason":"rate_limit"}}}`
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	ctx := WithImageExecutionFence(t.Context(), 7, model.ImageExecutionFence{})
+	for _, tc := range []struct {
+		name, target, body string
+		stop, rejected     bool
+	}{
+		{"stop only", origin + path, terminal, true, false},
+		{"other origin", "http://other.test" + path, terminal, false, false},
+		{"other endpoint", origin + "/v1/chat/completions", terminal, false, false},
+		{"duplicate marker", origin + path, strings.Replace(terminal, `"kkai_image_retry_status":`, `"kkai_image_retry_status":"pending","kkai_image_retry_status":`, 1), false, false},
+		{"invalid marker enum", origin + path, strings.Replace(terminal, "exhausted", "pending", 1), false, false},
+		{"contradictory output", origin + path, strings.Replace(terminal, `"error":`, `"data":[{"url":"image"}],"error":`, 1), false, false},
+		{"truncated envelope", origin + path, terminal[:len(terminal)-1], false, false},
+		{"established rejection with stop", origin + path, combined, true, true},
+		{"rejection with unexpected metadata", origin + path, strings.Replace(combined, `"kkai_image_outcome":`, `"task_id":"running","kkai_image_outcome":`, 1), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{Request: httptest.NewRequest(http.MethodPost, tc.target, nil), StatusCode: http.StatusOK}
+			upstream := types.OpenAIError{Type: "upstream_error", Code: "image_provider_error", Message: "busy"}
+			var envelope struct {
+				Error types.OpenAIError `json:"error"`
+			}
+			if err := common.Unmarshal([]byte(tc.body), &envelope); err == nil {
+				upstream = envelope.Error
+			} else {
+				upstream.Code = "upstream_error"
+			}
+			apiErr := ImageStudioGatewayError(ctx, resp, []byte(tc.body), upstream)
+			assert.Equal(t, tc.stop, types.IsSkipRetryError(apiErr))
+			assert.Equal(t, tc.rejected, IsDefinitiveImageRateLimit(apiErr))
+			assert.False(t, IsDefinitiveImageProviderError(apiErr))
+			assert.Empty(t, apiErr.ToOpenAIError().Metadata)
+		})
+	}
+
+	req := httptest.NewRequest(http.MethodPost, origin+path, nil)
+	req.Response = &http.Response{StatusCode: http.StatusTemporaryRedirect}
+	for _, tc := range []struct {
+		name    string
+		request *http.Request
+		values  []string
+		stop    bool
+	}{
+		{"trusted", httptest.NewRequest(http.MethodPost, origin+path, nil), []string{"exhausted"}, true},
+		{"other origin", httptest.NewRequest(http.MethodPost, "http://other.test"+path, nil), []string{"exhausted"}, false},
+		{"redirected", req, []string{"exhausted"}, false},
+		{"duplicate header", httptest.NewRequest(http.MethodPost, origin+path, nil), []string{"exhausted", "pending"}, false},
+	} {
+		t.Run(tc.name+"_header", func(t *testing.T) {
+			resp := &http.Response{Request: tc.request, StatusCode: http.StatusBadGateway, Header: http.Header{
+				"X-Sub2-Retry-Status": tc.values,
+			}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"upstream_error","code":"upstream_outcome_unknown","message":"unknown"}}`))}
+			apiErr := ImageRelayErrorHandler(ctx, resp)
+			assert.Equal(t, tc.stop, types.IsSkipRetryError(apiErr))
+			assert.False(t, IsDefinitiveImageRateLimit(apiErr))
+			assert.False(t, IsDefinitiveImageProviderError(apiErr))
+		})
+	}
 }
 
 func TestClassifyImageGenerationErrorUsesStructuredDiagnostics(t *testing.T) {

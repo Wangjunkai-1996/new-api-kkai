@@ -20,11 +20,13 @@ var (
 )
 
 type imageUpstreamErrorDiagnostic struct {
-	Message    string `json:"message,omitempty"`
-	Type       string `json:"type,omitempty"`
-	Code       string `json:"code,omitempty"`
-	StatusCode int    `json:"status_code,omitempty"`
-	Truncated  bool   `json:"truncated"`
+	Message           string `json:"message,omitempty"`
+	Type              string `json:"type,omitempty"`
+	Code              string `json:"code,omitempty"`
+	StatusCode        int    `json:"status_code,omitempty"`
+	LogicalStatusCode int    `json:"logical_status_code,omitempty"`
+	Phase             string `json:"phase,omitempty"`
+	Truncated         bool   `json:"truncated"`
 }
 
 // imageGenerationDiagnostic is an admin-only projection, never evidence for
@@ -36,6 +38,9 @@ func imageGenerationDiagnostic(apiErr *types.NewAPIError, usingKey string, upstr
 	}
 	if status := apiErr.GetOriginalStatusCode(); status >= 100 && status <= 599 {
 		diagnostic.StatusCode = status
+		if status == 200 {
+			diagnostic.LogicalStatusCode = apiErr.ImageStreamStatusCode
+		}
 	}
 	if upstream, ok := apiErr.RelayError.(types.OpenAIError); ok {
 		diagnostic.Type = imageDiagnosticTag(upstream.Type, usingKey)
@@ -48,6 +53,15 @@ func imageGenerationDiagnostic(apiErr *types.NewAPIError, usingKey string, upstr
 		imageGenerationErrorCode(string(apiErr.GetOriginalErrorCode())) == ImageExecutionFailureContentPolicy {
 		diagnostic.Message = "image request was rejected by a policy check"
 		return diagnostic
+	}
+	if description := apiErr.ImageDescription; description.Valid() {
+		switch description.Reason {
+		case types.ImageErrorRequestTimeout:
+			diagnostic.Phase = "poll"
+			return diagnostic
+		case types.ImageErrorOutcomeUnknown:
+			return diagnostic
+		}
 	}
 	message := apiErr.Error()
 	// Avoid interpreting large response documents or malformed encodings as a

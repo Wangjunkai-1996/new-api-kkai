@@ -1,6 +1,7 @@
 package service
 
 import (
+	"mime"
 	"net/http"
 	"regexp"
 	"strings"
@@ -99,57 +100,88 @@ func gatewayImageErrorDescription(resp *http.Response, body []byte) *types.Image
 	return description
 }
 
-// ImageGatewayResultDescription recognizes Sub2API's post-submission display
-// errors in HTTP JSON or in an error event after a heartbeat committed HTTP 200.
-func ImageGatewayResultDescription(resp *http.Response, body []byte) *types.ImageErrorDescription {
+// applyImageGatewayResult reads Sub2API's terminal display and retry contract.
+// The closed envelope cannot also report images, tasks or usage.
+func applyImageGatewayResult(resp *http.Response, body []byte, apiErr *types.NewAPIError, streamEvent bool) {
 	if !IsImageOutcomeGateway(resp) || len(body) > 64<<10 || !utf8.Valid(body) {
-		return nil
-	}
-	switch resp.StatusCode {
-	case http.StatusUnprocessableEntity, http.StatusBadGateway, http.StatusOK:
-	default:
-		return nil
+		return
 	}
 	var envelope map[string]any
 	if common.UnmarshalStrict(body, &envelope) != nil {
-		return nil
+		return
 	}
-	if len(envelope) != 1 {
-		if len(envelope) != 2 || resp.StatusCode != http.StatusOK || envelope["type"] != "error" {
-			return nil
-		}
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if streamEvent != (mediaType == "text/event-stream") || streamEvent && resp.StatusCode != http.StatusOK {
+		return
+	}
+	if len(envelope) != 1 && (len(envelope) != 2 || !streamEvent || envelope["type"] != "error") {
+		return
 	}
 	detail, ok := envelope["error"].(map[string]any)
 	if !ok {
-		return nil
+		return
 	}
 	for key := range detail {
 		switch key {
-		case "code", "type", "message", "param":
+		case "code", "type", "message", "param", "metadata":
 		default:
-			return nil
+			return
 		}
 	}
 	message, _ := detail["message"].(string)
-	if strings.TrimSpace(message) == "" {
-		return nil
-	}
+	kind, _ := detail["type"].(string)
 	code, _ := detail["code"].(string)
+	if strings.TrimSpace(message) == "" || !imageDiagnosticIdentifier.MatchString(code) {
+		return
+	}
+	switch kind {
+	case "invalid_request_error", "server_error", "upstream_error":
+	default:
+		return
+	}
+	if _, ok := detail["param"].(string); !ok && detail["param"] != nil {
+		return
+	}
+	if metadata, present := detail["metadata"]; present {
+		meta, valid := metadata.(map[string]any)
+		if !valid || len(meta) == 0 {
+			return
+		}
+		for key, value := range meta {
+			switch key {
+			case "kkai_image_retry_status":
+				if resp.StatusCode != http.StatusOK || value != "exhausted" {
+					return
+				}
+			default:
+				return
+			}
+		}
+		if meta["kkai_image_retry_status"] == "exhausted" {
+			types.ErrOptionWithSkipRetry()(apiErr)
+		}
+	}
+
 	switch code {
 	case types.ImageErrorLocalFileRequired:
 		if (resp.StatusCode != http.StatusUnprocessableEntity && resp.StatusCode != http.StatusOK) ||
-			detail["type"] != "invalid_request_error" || detail["param"] != "prompt" {
-			return nil
+			kind != "invalid_request_error" || detail["param"] != "prompt" {
+			return
 		}
 	case types.ImageErrorTextOnly, types.ImageErrorResultMissing, types.ImageErrorUpstreamQuotaExhausted:
 		if (resp.StatusCode != http.StatusBadGateway && resp.StatusCode != http.StatusOK) ||
-			detail["type"] != "server_error" || detail["param"] != nil {
-			return nil
+			kind != "server_error" || detail["param"] != nil {
+			return
+		}
+	case types.ImageErrorOutcomeUnknown, types.ImageErrorRequestTimeout:
+		if (resp.StatusCode != http.StatusBadGateway && resp.StatusCode != http.StatusOK) ||
+			(kind != "server_error" && kind != "upstream_error") || detail["param"] != nil {
+			return
 		}
 	default:
-		return nil
+		return
 	}
-	return &types.ImageErrorDescription{Reason: code}
+	apiErr.ImageDescription = &types.ImageErrorDescription{Reason: code}
 }
 
 func imageDiagnosticFormat(mime string) string {

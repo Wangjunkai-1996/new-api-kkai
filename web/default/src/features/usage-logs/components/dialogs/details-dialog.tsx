@@ -72,6 +72,7 @@ import { AuditDetailFields } from '../../audit/components/audit-detail-fields'
 import type { UsageLog } from '../../data/schema'
 import {
   parseLogOther,
+  formatLogDuration,
   getParamOverrideActionLabel,
   parseAuditLine,
   decodeBillingExprB64,
@@ -589,6 +590,8 @@ export function DetailsDialog(props: DetailsDialogProps) {
           type: imageUpstreamError.type,
           code: imageUpstreamError.code,
           status_code: imageUpstreamError.status_code,
+          logical_status_code: imageUpstreamError.logical_status_code,
+          phase: imageUpstreamError.phase,
           truncated: imageUpstreamError.truncated,
         },
         null,
@@ -815,7 +818,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
 
-          {showTiming && props.log.use_time > 0 && (
+          {showTiming && (
             <DetailRow
               label={t('Response Time')}
               value={
@@ -824,13 +827,20 @@ export function DetailsDialog(props: DetailsDialogProps) {
                     'font-medium',
                     timingTextColorClass(
                       getResponseTimeColor(
-                        props.log.use_time,
+                        other?.duration_ms != null
+                          ? other.duration_ms / 1000
+                          : props.log.use_time,
                         props.log.completion_tokens
                       )
                     )
                   )}
                 >
-                  {formatUseTime(props.log.use_time)}
+                  {formatLogDuration(
+                    t,
+                    props.log.use_time,
+                    other?.duration_ms,
+                    other?.frt
+                  )}
                   {props.log.is_stream &&
                     other?.frt != null &&
                     other.frt > 0 && (
@@ -965,6 +975,19 @@ export function DetailsDialog(props: DetailsDialogProps) {
                 label={t('Status Code')}
                 value={String(imageUpstreamError.status_code)}
                 mono
+              />
+            ) : null}
+            {imageUpstreamError.logical_status_code != null ? (
+              <DetailRow
+                label={t('Stream error status')}
+                value={String(imageUpstreamError.logical_status_code)}
+                mono
+              />
+            ) : null}
+            {imageUpstreamError.phase === 'poll' ? (
+              <DetailRow
+                label={t('Failure stage')}
+                value={t('Waiting for image result')}
               />
             ) : null}
             {imageUpstreamError.truncated ? (

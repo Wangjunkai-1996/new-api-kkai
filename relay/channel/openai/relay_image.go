@@ -212,20 +212,6 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			return
 		}
 		lastStreamData = raw
-		errorEvent := isOpenAIImageStreamErrorEvent(raw)
-		if errorEvent {
-			if completedImages == 0 {
-				streamErr = openAIImageJSONBridgeUpstreamError(resp, raw)
-				sr.Stop(streamErr)
-				return
-			}
-			// Preserve the upstream error frame and settle the images already delivered.
-			sr.Error(fmt.Errorf("%s", extractOpenAIImageStreamErrorMessage(raw)))
-		}
-		var eventType string
-		if event := ojson.Get(data, "type"); event.Type == ojson.String {
-			eventType = strings.TrimSpace(event.String())
-		}
 		var chunk struct {
 			Usage dto.Usage `json:"usage"`
 		}
@@ -234,6 +220,34 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			if service.ValidUsage(&chunk.Usage) {
 				usage = &chunk.Usage
 			}
+		}
+		errorEvent := isOpenAIImageStreamErrorEvent(raw)
+		if errorEvent {
+			apiErr := openAIImageJSONBridgeUpstreamError(resp, raw)
+			if completedImages == 0 {
+				streamErr = apiErr
+				sr.Stop(streamErr)
+				return
+			}
+			// Keep completed images and usage. Upstream error frames can
+			// carry private metadata even when an image was delivered.
+			data = publicPartialImageStreamError(c, apiErr)
+			partialErr := fmt.Errorf("upstream image generation ended after partial output")
+			if service.IsImageOutcomeGateway(resp) {
+				if err := writeOpenaiImageStreamChunk(c, "error", data); err != nil {
+					downstreamWriteFailed = true
+					sr.Stop(err)
+					return
+				}
+				sr.Stop(partialErr)
+				helper.Done(c)
+				return
+			}
+			sr.Error(partialErr)
+		}
+		var eventType string
+		if event := ojson.Get(data, "type"); event.Type == ojson.String {
+			eventType = strings.TrimSpace(event.String())
 		}
 		if !errorEvent {
 			completedImages += openAIImageStreamCompletedCount(data, eventType)
@@ -275,6 +289,28 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 		updateOpenAIImageCount(info, completedImages)
 	}
 	return usage, nil
+}
+
+func publicPartialImageStreamError(c *gin.Context, apiErr *types.NewAPIError) string {
+	description := service.PublicImageErrorDescription(c, apiErr, false)
+	if !description.Valid() {
+		description = &types.ImageErrorDescription{Reason: types.ImageErrorUnknown}
+	}
+	message := service.ImageErrorMessage(c, description)
+	if id := c.GetString(common.RequestIdKey); id != "" {
+		message = common.MessageWithRequestId(message, id)
+	}
+	return common.GetJsonString(gin.H{
+		"type": "error",
+		"error": gin.H{
+			"code":    description.Reason,
+			"type":    "upstream_error",
+			"message": message,
+			"metadata": gin.H{
+				"image_error": description,
+			},
+		},
+	})
 }
 
 func openAIImageStreamCompletedCount(data, eventType string) int64 {

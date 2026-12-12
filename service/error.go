@@ -85,13 +85,26 @@ func ClaudeErrorWrapperLocal(err error, code string, statusCode int) *relaydto.C
 }
 
 func RelayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFail bool) (newApiErr *types.NewAPIError) {
+	image := resp.Request != nil && isImageOutcomeGatewayPath(resp.Request.URL)
+	return relayErrorHandler(ctx, resp, showBodyWhenFail, image)
+}
+
+func ImageRelayErrorHandler(ctx context.Context, resp *http.Response) *types.NewAPIError {
+	return relayErrorHandler(ctx, resp, false, true)
+}
+
+func relayErrorHandler(ctx context.Context, resp *http.Response, showBodyWhenFail, image bool) (newApiErr *types.NewAPIError) {
 	defer func() {
 		// A gateway that already exhausted this request's account/retry budget
 		// owns its terminal failure. Re-entering it would reset that budget.
 		// Preserve the original error and status; this says nothing about the
 		// health or remaining capacity of the channel as a whole.
-		if newApiErr != nil && resp.StatusCode >= 400 && resp.StatusCode <= 599 &&
-			resp.Header.Get("X-Sub2-Retry-Status") == "exhausted" {
+		retryStatus := resp.Header.Values("X-Sub2-Retry-Status")
+		exhausted := resp.Header.Get("X-Sub2-Retry-Status") == "exhausted"
+		if image {
+			exhausted = IsImageOutcomeGateway(resp) && len(retryStatus) == 1 && retryStatus[0] == "exhausted"
+		}
+		if newApiErr != nil && resp.StatusCode >= 400 && resp.StatusCode <= 599 && exhausted {
 			types.ErrOptionWithSkipRetry()(newApiErr)
 		}
 		if !IsUpstreamPoolExhausted(newApiErr) || newApiErr.ImageGatewayRateLimit {

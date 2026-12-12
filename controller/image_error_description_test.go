@@ -172,6 +172,16 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 			message: "The upstream account reported insufficient image generation quota.",
 			status:  http.StatusBadGateway,
 		},
+		{
+			code: types.ImageErrorOutcomeUnknown, kind: "upstream_error",
+			message: "Image outcome could not be confirmed.",
+			status:  http.StatusBadGateway,
+		},
+		{
+			code: types.ImageErrorRequestTimeout, kind: "server_error",
+			message: "Timed out waiting for image files.",
+			status:  http.StatusBadGateway,
+		},
 	} {
 		for _, wire := range []struct {
 			name, outbound                   string
@@ -189,6 +199,9 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 					errorFields["param"] = result.param
 				} else if result.code == types.ImageErrorUpstreamQuotaExhausted && wire.name == "http" {
 					errorFields["param"] = nil
+				}
+				if wire.upstreamStatus == http.StatusOK && (result.code == types.ImageErrorOutcomeUnknown || result.code == types.ImageErrorRequestTimeout) {
+					errorFields["metadata"] = gin.H{"kkai_image_retry_status": "exhausted"}
 				}
 				envelope := gin.H{"error": errorFields}
 				downstreamSSE := wire.name == "sse_keepalive"
@@ -235,10 +248,14 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 					apiErr = service.RelayErrorHandler(c.Request.Context(), resp, false)
 				}
 				require.NotNil(t, apiErr)
-				if upstreamSSE || wire.upstreamStatus != http.StatusOK {
-					assert.True(t, types.IsSkipRetryError(apiErr))
+				if wire.name == "untrusted_origin" {
+					assert.False(t, types.IsSkipRetryError(apiErr))
+				} else {
+					if upstreamSSE || wire.upstreamStatus != http.StatusOK || errorFields["metadata"] != nil {
+						assert.True(t, types.IsSkipRetryError(apiErr))
+					}
+					assert.False(t, shouldRetry(c, &relaycommon.RelayInfo{}, apiErr, 1))
 				}
-				assert.False(t, shouldRetry(c, &relaycommon.RelayInfo{}, apiErr, 1))
 				assert.False(t, service.IsDefinitiveImageProviderError(apiErr))
 				assert.False(t, service.IsDefinitiveImageRateLimit(apiErr))
 
@@ -261,6 +278,7 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 				assert.Equal(t, result.kind, gjson.Get(body, "error.type").Str)
 				assert.Equal(t, result.param, gjson.Get(body, "error.param").Str)
 				assert.False(t, gjson.Get(body, "error.metadata.kkai_image_outcome").Exists())
+				assert.False(t, gjson.Get(body, "error.metadata.kkai_image_retry_status").Exists())
 				reason := gjson.Get(body, "error.metadata.image_error.reason")
 				if wire.name == "untrusted_origin" {
 					assert.False(t, reason.Exists())
@@ -270,7 +288,7 @@ func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 				message := gjson.Get(body, "error.message").Str
 				assert.NotContains(t, message, result.message)
 				assert.NotContains(t, message, "image_error."+result.code)
-				assert.Equal(t, common.MessageWithRequestId(i18n.T(c, "image_error."+result.code), "public-image-request"), message)
+				assert.Equal(t, common.MessageWithRequestId(service.ImageErrorMessage(c, &types.ImageErrorDescription{Reason: result.code}), "public-image-request"), message)
 			})
 		}
 	}

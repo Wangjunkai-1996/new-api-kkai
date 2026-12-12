@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { TFunction } from 'i18next'
+
 import type { StatusBadgeProps } from '@/components/status-badge'
 import {
   BILLING_PRICING_VARS,
@@ -24,6 +26,7 @@ import {
   splitBillingExprAndRequestRules,
   type ParsedTier,
 } from '@/features/pricing/lib/billing-expr'
+import { formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 
 import type { UsageLog } from '../data/schema'
@@ -31,6 +34,29 @@ import type { LogOtherData } from '../types'
 import { buildQuotaAuditOperation } from './quota-audit-operation'
 
 export { normalizeTierLabel }
+
+export function formatLogDuration(
+  t: TFunction,
+  seconds: number,
+  durationMs?: number,
+  firstResponseMs?: number
+): string {
+  if (durationMs != null && Number.isFinite(durationMs) && durationMs >= 0) {
+    if (durationMs === 0) return '<1 ms'
+    if (durationMs < 1000) return `${durationMs} ms`
+    return formatUseTime(durationMs / 1000)
+  }
+  if (seconds > 0) return formatUseTime(seconds)
+  if (
+    seconds === 0 &&
+    firstResponseMs != null &&
+    firstResponseMs > 0 &&
+    firstResponseMs < 1000
+  ) {
+    return t('<1 second')
+  }
+  return '—'
+}
 
 const PARAM_OVERRIDE_ACTION_MAP: Record<string, string> = {
   set: 'Set',

@@ -331,6 +331,19 @@ it.each([false, true])(
   }
 )
 
+it.each([
+  [{ duration_ms: 449 }, '449 ms'],
+  [{ duration_ms: 0 }, '<1 ms'],
+  [{ frt: 449 }, '<1 second'],
+  [{}, '—'],
+])('renders measured and historical subsecond durations', (other, expected) => {
+  renderLogs({
+    logs: [{ ...log, use_time: 0, other: JSON.stringify(other) }],
+  })
+  const duration = screen.getByText('Duration').parentElement as HTMLElement
+  expect(within(duration).getByText(expected)).toBeVisible()
+})
+
 it('retains the user avatar and model badge in the mobile summary', () => {
   renderLogs()
   expect(screen.getByText('P')).toBeVisible()

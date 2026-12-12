@@ -108,6 +108,7 @@ type NewAPIError struct {
 	ImageGatewayRateLimit  bool                   `json:"-"` // Trusted whole-request evidence owns the public Retry-After.
 	ImageDescription       *ImageErrorDescription `json:"-"`
 	ImageSourceMetadata    json.RawMessage        `json:"-"` // Inspection only; never included in the public envelope.
+	ImageStreamStatusCode  int                    `json:"-"` // Adapter code before relay status mapping.
 	originalStatusCode     int
 	originalErrorCode      ErrorCode
 	policyEvidence         string

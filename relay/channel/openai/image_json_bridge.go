@@ -193,9 +193,7 @@ func openAIImageJSONBridgeUpstreamError(resp *http.Response, data []byte) *types
 		}
 		openAIError.Type = eventType
 	}
-	apiErr := types.WithOpenAIError(openAIError, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
-	apiErr.ImageDescription = service.ImageGatewayResultDescription(resp, data)
-	return apiErr
+	return service.ImageGatewayStreamError(resp, data, openAIError)
 }
 
 func newOpenAIImageJSONBridgeError(err error, code types.ErrorCode) *types.NewAPIError {

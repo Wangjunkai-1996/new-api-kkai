@@ -169,6 +169,8 @@ export const imageErrorSchema = z.discriminatedUnion('reason', [
       'image_text_only',
       'image_result_missing',
       'image_upstream_quota_exhausted',
+      'upstream_outcome_unknown',
+      'image_request_timeout',
       'unknown',
     ]),
     params: z.strictObject({}).optional(),
