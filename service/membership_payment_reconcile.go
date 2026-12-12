@@ -144,12 +144,13 @@ func reconcileMembershipPayment(ctx context.Context, orderID int64, client *http
 		}
 		return result.Status, model.FinishMembershipPaymentCheck(ctx, orderID, check.ClaimToken, result)
 	}
-	if err := WaitEpayQueryBudget(ctx, model.DB, snapshot.APIURL, snapshot.MerchantID); err != nil {
-		return "failed", err
-	}
-	queried, err := queryMembershipEpay(ctx, client, &order, snapshot)
+	query := newEpayQueryClient(client, model.DB)
+	queried, err := queryMembershipEpay(ctx, query, &order, snapshot)
 	if contextErr := ctx.Err(); contextErr != nil {
 		return "failed", contextErr
+	}
+	if errors.Is(err, ErrEpayQueryBudgetUnavailable) {
+		return "failed", err
 	}
 	if err != nil {
 		result.Reason = "PAYMENT_PROVIDER_UNAVAILABLE"

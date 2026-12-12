@@ -294,6 +294,13 @@ export function MembershipCenter(props: {
                     <Alert>
                       <AlertDescription className='flex flex-wrap items-center justify-between gap-3'>
                         <MembershipOrderStatus order={returnedOrder.data} />
+                        {returnedOrder.data.payment_state === 'verifying' && (
+                          <p role='status'>
+                            {t(
+                              'Payment notification received. We are verifying this order. Please do not pay again.'
+                            )}
+                          </p>
+                        )}
                         <Button
                           variant='outline'
                           size='sm'

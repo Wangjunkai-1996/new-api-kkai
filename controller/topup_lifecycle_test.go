@@ -200,6 +200,49 @@ func TestWalletExpiredAttemptsRejectEveryManualRecoveryRoute(t *testing.T) {
 	assert.Empty(t, order.CloseEvidenceRef)
 }
 
+func TestWalletSignedPaymentRemainsCheckableAfterLocalTimeout(t *testing.T) {
+	db := walletCallbackDB(t)
+	require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+	now := common.GetTimestamp()
+	order := model.TopUp{UserId: 61, TradeNo: "WT-late-notification", Status: "pending", CreateTime: now - 3600, WalletLifecycleVersion: 1, CreateState: "ready", Version: 3, PaymentProvider: model.PaymentProviderEpay, ProviderAccountRef: "original-account", ProviderEnvironment: "prod", PaidMinor: 1000, Currency: "CNY", CurrencyExponent: 2, NextCheckAt: now + 600}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&model.WalletTopUpFlow{UserID: order.UserId, TopUpID: &order.Id, FlowID: "late-flow", Revision: 2}).Error)
+	_, err := model.SaveWalletPaymentReceipt(&model.WalletPaymentReceipt{
+		TopUpID: &order.Id, Provider: order.PaymentProvider, ProviderAccountRef: order.ProviderAccountRef,
+		ProviderEnvironment: order.ProviderEnvironment, TransactionID: "late-payment", AmountMinor: order.PaidMinor,
+		Currency: order.Currency, CurrencyExponent: order.CurrencyExponent, EvidenceSource: "verified_callback",
+		EvidenceRef: "signed-late-payment", VerificationStatus: "verified", PricingVerified: true,
+	})
+	require.NoError(t, err)
+	response := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(response)
+	ctx.Set("id", order.UserId)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/wallet/current", nil)
+	GetWalletTopUpCurrent(ctx)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var result struct {
+		Data dto.WalletState `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+	assert.Equal(t, "review", result.Data.Flow.Phase)
+	assert.False(t, result.Data.CanCreate)
+	require.NotNil(t, result.Data.Flow.Order)
+	assert.Equal(t, "payment_processing", result.Data.Flow.Order.DisplayStatus)
+	assert.Equal(t, "notification_received", result.Data.Flow.Order.PaymentState)
+	assert.Equal(t, []string{"reconcile"}, result.Data.Flow.Order.AllowedActions)
+	assert.Nil(t, result.Data.Flow.Order.ReceivedPayment)
+
+	response = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(response)
+	ctx.Set("id", order.UserId)
+	ctx.Params = gin.Params{{Key: "trade_no", Value: order.TradeNo}}
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/wallet/reconcile", strings.NewReader(`{}`))
+	ReconcileWalletTopUpOrder(ctx)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.NoError(t, db.First(&order, order.Id).Error)
+	assert.Less(t, order.NextCheckAt, now+600)
+}
+
 func TestWalletEndReturnsResultBeforeExactAcknowledgement(t *testing.T) {
 	db := walletCallbackDB(t)
 	order := model.TopUp{UserId: 62, TradeNo: "WT-local-end", Status: "pending", CreateTime: time.Now().Unix(), WalletLifecycleVersion: 1, CreateState: "ready", Version: 3, PaymentProvider: "epay"}

@@ -599,8 +599,7 @@ func AdminCompleteTopUp(c *gin.Context) {
 		walletModelError(c, model.ErrTopUpNotFound)
 		return
 	}
-	if !walletManualReconciliationAllowed(&order) {
-		walletModelError(c, model.ErrWalletAttemptEnded)
+	if !walletRequireManualReconciliation(c, &order) {
 		return
 	}
 	if _, err := model.ScheduleWalletTopUpCheck(model.WalletTopUpScope{TenantID: order.TenantID, UserID: order.UserId}, order.TradeNo); err != nil {

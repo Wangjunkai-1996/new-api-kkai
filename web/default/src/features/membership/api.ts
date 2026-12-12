@@ -50,14 +50,17 @@ export async function getMembershipSelf(): Promise<MembershipSelf> {
 
 export async function getMembershipOrders(
   admin = false,
-  status?: 'paid_exception',
+  status?: 'paid_exception' | 'payment_follow_up',
   beforeId?: number
 ): Promise<MembershipOrder[]> {
   const path = admin ? '/api/membership/admin/orders' : '/api/membership/orders'
   // A refresh after a payment update must not join a pre-update HTTP request.
   const response = admin
     ? await api.get<MembershipResponse<MembershipOrder[]>>(path, {
-        params: { status, before_id: beforeId },
+        params:
+          status === 'payment_follow_up'
+            ? { payment_follow_up: true, before_id: beforeId }
+            : { status, before_id: beforeId },
         disableDuplicate: true,
       })
     : await api.get<MembershipResponse<MembershipOrder[]>>(path)

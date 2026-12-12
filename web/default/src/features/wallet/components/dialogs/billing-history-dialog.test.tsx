@@ -155,6 +155,34 @@ it.each([
     expect(actOnWalletOrder).not.toHaveBeenCalled()
   }
 )
+it('checks a notified order from history after the site deadline', async () => {
+  const order = paymentOrder({
+    display_status: 'payment_processing',
+    status_group: 'processing',
+    payment_state: 'notification_received',
+    local_end_reason: 'timeout',
+    local_ended_at: 1_790_000_050,
+    allowed_actions: ['reconcile'],
+  })
+  history.records = [order]
+  vi.mocked(actOnWalletOrder).mockResolvedValue({
+    order,
+    wallet: paymentWallet(),
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <BillingHistoryDialog open onOpenChange={vi.fn()} onRestore={vi.fn()} />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('Awaiting payment confirmation')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Continue payment' })
+  ).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Check this order' }))
+  await waitFor(() =>
+    expect(actOnWalletOrder).toHaveBeenCalledWith(order, 'reconcile', '')
+  )
+})
 it('ends an active historical top-up without restoring it over the current order', async () => {
   const original = paymentOrder()
   history.records = [original]

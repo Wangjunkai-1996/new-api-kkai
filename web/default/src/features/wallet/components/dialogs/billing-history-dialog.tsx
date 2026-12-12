@@ -85,7 +85,9 @@ export function BillingHistoryDialog(props: BillingHistoryDialogProps) {
   })
   let description = t('Recent 30-day records and all unfinished orders.')
   if (props.unfinished) description = t('Unfinished orders from all dates.')
-  else if (history.exact) description = t('Exact order number, any date')
+  else if (history.paymentFollowUp) {
+    description = t('Payments still awaiting completion after 2 minutes.')
+  } else if (history.exact) description = t('Exact order number, any date')
   else if (history.period === 'all') {
     description = t('All-time top-up records and unfinished orders.')
   }
@@ -111,9 +113,15 @@ export function BillingHistoryDialog(props: BillingHistoryDialogProps) {
             {Object.entries(GROUPS).map(([group, label]) => (
               <Button
                 key={group}
-                variant={history.status === group ? 'default' : 'outline'}
+                variant={
+                  !history.paymentFollowUp && history.status === group
+                    ? 'default'
+                    : 'outline'
+                }
                 size='sm'
-                aria-pressed={history.status === group}
+                aria-pressed={
+                  !history.paymentFollowUp && history.status === group
+                }
                 onClick={() =>
                   history.handleStatusChange(group as PaymentStatusGroup)
                 }
@@ -126,6 +134,16 @@ export function BillingHistoryDialog(props: BillingHistoryDialogProps) {
                 )}
               </Button>
             ))}
+            {admin && (
+              <Button
+                variant={history.paymentFollowUp ? 'default' : 'outline'}
+                size='sm'
+                aria-pressed={history.paymentFollowUp}
+                onClick={history.togglePaymentFollowUp}
+              >
+                {t('Payment follow-up')}
+              </Button>
+            )}
           </div>
           <div className='flex flex-wrap gap-2'>
             <Input
@@ -135,7 +153,7 @@ export function BillingHistoryDialog(props: BillingHistoryDialogProps) {
               onChange={(event) => history.handleSearch(event.target.value)}
               className='min-w-0 flex-1 basis-48'
             />
-            {!props.unfinished && (
+            {!props.unfinished && !history.paymentFollowUp && (
               <select
                 aria-label={t('Order time range')}
                 className='bg-background min-h-9 rounded-md border px-2 text-sm'
@@ -288,6 +306,7 @@ function HistoryOrder(props: {
   const order = details.data?.order ?? props.order
   const ended = isLocallyEnded(order)
   const received =
+    !!order.payment_state ||
     order.display_status === 'success' ||
     order.display_status === 'credit_review'
   const mutation = useMutation({
@@ -342,6 +361,7 @@ function HistoryOrder(props: {
     props.admin &&
     hasPermission(user, 'billing', 'write')
   const awaitingPayment =
+    !order.payment_state &&
     !order.received_payment &&
     !ended &&
     ['creating', 'pending', 'payment_processing'].includes(order.display_status)
@@ -349,12 +369,24 @@ function HistoryOrder(props: {
     ? (order.payable_payment ?? order.expected_payment)
     : order.received_payment
   let credited = t('Unconfirmed')
-  if (awaitingPayment || order.display_status === 'credit_review') {
+  if (
+    awaitingPayment ||
+    order.payment_state ||
+    order.display_status === 'credit_review'
+  ) {
     credited = t('Not yet credited')
   } else if (order.display_status === 'success' && order.credit_display) {
     credited = `${order.credit_display.amount} ${order.credit_display.unit}`
   }
   let statusClass = 'bg-muted text-muted-foreground'
+  let statusLabel = t(
+    PAYMENT_STATUS_LABELS[order.display_status] ?? 'Payment status unavailable'
+  )
+  if (order.payment_state === 'notification_received') {
+    statusLabel = t('Awaiting payment confirmation')
+  } else if (order.payment_state === 'confirmed') {
+    statusLabel = t('Payment confirmed, adding wallet credits')
+  }
   if (order.status_group === 'completed') {
     statusClass = 'bg-success/10 text-success'
   } else if (order.status_group === 'pending') {
@@ -364,10 +396,7 @@ function HistoryOrder(props: {
     <article className='rounded-lg border px-4 py-3.5'>
       <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
         <span className={`rounded px-2 py-0.5 font-medium ${statusClass}`}>
-          {t(
-            PAYMENT_STATUS_LABELS[order.display_status] ??
-              'Payment status unavailable'
-          )}
+          {statusLabel}
         </span>
         <span>
           {order.created_at > 0
@@ -450,7 +479,9 @@ function HistoryOrder(props: {
                 disabled={props.writesEnabled === false || mutation.isPending}
                 onClick={() => mutation.mutate('reconcile')}
               >
-                {t('Check payment')}
+                {order.payment_state
+                  ? t('Check this order')
+                  : t('Check payment')}
               </Button>
             )}
           {canOperate && (

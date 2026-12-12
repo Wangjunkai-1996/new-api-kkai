@@ -17,16 +17,16 @@ import (
 
 func membershipEpayQueryFixture() (*model.MembershipOrder, *MembershipEpaySnapshot, map[string]any) {
 	return &model.MembershipOrder{
-			TradeNo: "MEMBER-query", Provider: model.PaymentProviderEpay,
-			PaymentMethod: "wxpay", Currency: "CNY", AmountMinor: 188800, CreatedAt: 1699999940,
-		}, &MembershipEpaySnapshot{
-			MerchantID: "123", APIKey: "original-merchant-key", PaymentMethod: "wxpay",
-		}, map[string]any{
-			"code": 1, "status": 1, "pid": 123,
-			"out_trade_no": "MEMBER-query", "trade_no": "provider-receipt",
-			"money": "1888.00", "currency": "CNY", "type": "wxpay",
-			"endtime": "2023-11-15 06:13:20",
-		}
+		TradeNo: "MEMBER-query", Provider: model.PaymentProviderEpay,
+		PaymentMethod: "wxpay", Currency: "CNY", AmountMinor: 188800, CreatedAt: 1699999940,
+	}, &MembershipEpaySnapshot{
+		MerchantID: "123", APIKey: "original-merchant-key", PaymentMethod: "wxpay",
+	}, map[string]any{
+		"code": 1, "status": 1, "pid": 123,
+		"out_trade_no": "MEMBER-query", "trade_no": "provider-receipt",
+		"money": "1888.00", "currency": "CNY", "type": "wxpay",
+		"endtime": "2023-11-15 06:13:20",
+	}
 }
 
 func TestQueryMembershipEpayEvidence(t *testing.T) {
@@ -86,7 +86,7 @@ func TestQueryMembershipEpayEvidence(t *testing.T) {
 			defer server.Close()
 			snapshot.APIURL = server.URL + "/merchant"
 
-			got, err := queryMembershipEpay(context.Background(), server.Client(), order, snapshot)
+			got, err := queryMembershipEpay(context.Background(), epayQueryClient{client: server.Client()}, order, snapshot)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.NotContains(t, err.Error(), snapshot.APIKey)
@@ -148,7 +148,7 @@ func TestQueryMembershipEpayPaidEvidenceRequiringReview(t *testing.T) {
 			defer server.Close()
 			snapshot.APIURL = server.URL
 
-			got, err := queryMembershipEpay(context.Background(), server.Client(), order, snapshot)
+			got, err := queryMembershipEpay(context.Background(), epayQueryClient{client: server.Client()}, order, snapshot)
 			require.NoError(t, err)
 			want := membershipEpayQuery{
 				Paid: true, ReceiptID: "provider-receipt", AmountMinor: 188800,
@@ -181,7 +181,7 @@ func TestQueryMembershipEpayDoesNotFollowRedirects(t *testing.T) {
 	defer server.Close()
 	snapshot.APIURL = server.URL
 
-	got, err := queryMembershipEpay(context.Background(), server.Client(), order, snapshot)
+	got, err := queryMembershipEpay(context.Background(), epayQueryClient{client: server.Client()}, order, snapshot)
 	require.ErrorIs(t, err, ErrMembershipPaymentUnavailable)
 	var failure *membershipQueryFailure
 	require.ErrorAs(t, err, &failure)
@@ -209,7 +209,7 @@ func TestQueryMembershipEpayResponseLimit(t *testing.T) {
 			defer server.Close()
 			snapshot.APIURL = server.URL
 
-			got, err := queryMembershipEpay(context.Background(), server.Client(), order, snapshot)
+			got, err := queryMembershipEpay(context.Background(), epayQueryClient{client: server.Client()}, order, snapshot)
 			if size > 64<<10 {
 				require.ErrorIs(t, err, ErrMembershipPaymentUnavailable)
 				assert.Equal(t, membershipEpayQuery{}, got)
@@ -235,7 +235,7 @@ func TestQueryMembershipEpayCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	got, err := queryMembershipEpay(ctx, server.Client(), order, snapshot)
+	got, err := queryMembershipEpay(ctx, epayQueryClient{client: server.Client()}, order, snapshot)
 	require.ErrorIs(t, err, ErrMembershipPaymentUnavailable)
 	var failure *membershipQueryFailure
 	require.ErrorAs(t, err, &failure)

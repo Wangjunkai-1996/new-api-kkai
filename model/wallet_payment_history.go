@@ -7,15 +7,18 @@ import (
 	"gorm.io/gorm"
 )
 
+const PaymentFollowUpDelaySeconds = 120
+
 type WalletTopUpHistoryQuery struct {
-	Scope        WalletTopUpScope
-	AllUsers     bool
-	QueryScope   string
-	StatusGroup  string
-	Keyword      string
-	ExactTradeNo string
-	Offset       int
-	Limit        int
+	Scope           WalletTopUpScope
+	AllUsers        bool
+	QueryScope      string
+	StatusGroup     string
+	Keyword         string
+	ExactTradeNo    string
+	PaymentFollowUp bool
+	Offset          int
+	Limit           int
 }
 type WalletTopUpHistoryResult struct {
 	Orders     []*TopUp
@@ -43,6 +46,9 @@ func QueryWalletTopUps(input WalletTopUpHistoryQuery) (*WalletTopUpHistoryResult
 		return nil, ErrWalletPaymentSchema
 	}
 	if !input.AllUsers {
+		if input.PaymentFollowUp {
+			return nil, ErrResellerFinanceInvalidInput
+		}
 		if err := validateWalletScope(input.Scope); err != nil {
 			return nil, err
 		}
@@ -84,11 +90,17 @@ func QueryWalletTopUps(input WalletTopUpHistoryQuery) (*WalletTopUpHistoryResult
 		} else {
 			q = walletScopeQuery(q, input.Scope)
 		}
+		if input.PaymentFollowUp {
+			q = q.Where("top_ups.status <> ?", common.TopUpStatusSuccess).
+				Where("EXISTS (SELECT 1 FROM wallet_payment_receipts AS r WHERE "+walletEpayProgressReceiptSQL+
+					" AND r.received_at > 0 AND r.received_at <= ?)", true, now, now-PaymentFollowUpDelaySeconds)
+			result.QueryScope = "all"
+		}
 		if input.ExactTradeNo != "" {
 			q = q.Where("trade_no = ?", input.ExactTradeNo)
 			result.QueryScope = "exact"
 		} else {
-			switch input.QueryScope {
+			switch result.QueryScope {
 			case "recent":
 				q = q.Where("create_time >= ?", now-topUpQueryWindowSeconds)
 			case "wallet":

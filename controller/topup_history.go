@@ -54,8 +54,13 @@ func walletLegacyHistory(topups []*model.TopUp) ([]any, error) {
 // New filters select the explicit union; old callers retain their existing
 // response and default time window during the frontend rollout.
 func walletFilteredHistory(c *gin.Context, allUsers bool) bool {
-	if c.Query("scope") == "" && c.Query("status_group") == "" && c.Query("exact_trade_no") == "" {
+	followUp := c.Query("payment_follow_up")
+	if c.Query("scope") == "" && c.Query("status_group") == "" && c.Query("exact_trade_no") == "" && followUp == "" {
 		return false
+	}
+	if followUp != "" && (followUp != "true" || !allUsers) {
+		walletError(c, http.StatusBadRequest, "VALIDATION_FAILED", nil)
+		return true
 	}
 	if !walletSchemaReady(c) {
 		return true
@@ -77,7 +82,11 @@ func walletFilteredHistory(c *gin.Context, allUsers bool) bool {
 			scope.UserID = id
 		}
 	}
-	result, err := model.QueryWalletTopUps(model.WalletTopUpHistoryQuery{Scope: scope, AllUsers: allUsers, QueryScope: c.Query("scope"), StatusGroup: c.Query("status_group"), Keyword: c.Query("keyword"), ExactTradeNo: c.Query("exact_trade_no"), Offset: page.GetStartIdx(), Limit: page.PageSize})
+	result, err := model.QueryWalletTopUps(model.WalletTopUpHistoryQuery{
+		Scope: scope, AllUsers: allUsers, QueryScope: c.Query("scope"), StatusGroup: c.Query("status_group"),
+		Keyword: c.Query("keyword"), ExactTradeNo: c.Query("exact_trade_no"), Offset: page.GetStartIdx(),
+		Limit: page.PageSize, PaymentFollowUp: followUp == "true",
+	})
 	if err != nil {
 		if err == model.ErrResellerFinanceInvalidInput {
 			walletError(c, 400, "VALIDATION_FAILED", nil)
@@ -86,11 +95,21 @@ func walletFilteredHistory(c *gin.Context, allUsers bool) bool {
 		}
 		return true
 	}
-	ids := make([]int, 0, len(result.Orders))
+	creditedIDs := make([]int, 0, len(result.Orders))
+	var checkingIDs []int
 	for _, order := range result.Orders {
-		ids = append(ids, order.Id)
+		if order.Status == common.TopUpStatusSuccess {
+			creditedIDs = append(creditedIDs, order.Id)
+		} else if order.PaymentProvider == model.PaymentProviderEpay {
+			checkingIDs = append(checkingIDs, order.Id)
+		}
 	}
-	receipts, err := model.GetWalletCreditedReceipts(ids)
+	receipts, err := model.GetWalletCreditedReceipts(creditedIDs)
+	if err != nil {
+		walletModelError(c, err)
+		return true
+	}
+	progress, err := model.GetWalletEpayPaymentProgress(checkingIDs)
 	if err != nil {
 		walletModelError(c, err)
 		return true
@@ -102,6 +121,7 @@ func walletFilteredHistory(c *gin.Context, allUsers bool) bool {
 	orders := make([]historyOrder, 0, len(result.Orders))
 	for _, order := range result.Orders {
 		projected := WalletTopUpOrderDTO(order, false)
+		walletApplyEpayProgress(&projected, order, progress[order.Id])
 		if receipt, ok := receipts[order.Id]; ok {
 			projected.ReceivedPayment = &dto.WalletMoney{AmountMinor: strconv.FormatInt(receipt.AmountMinor, 10), Currency: receipt.Currency, Exponent: receipt.CurrencyExponent}
 		}

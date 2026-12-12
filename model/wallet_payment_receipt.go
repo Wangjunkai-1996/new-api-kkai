@@ -241,19 +241,35 @@ func FinalizeVerifiedWalletTopUp(input FinalizeVerifiedWalletTopUpInput) (*Final
 		if errors.Is(err, ErrWalletPaymentEvidence) {
 			reason = "PAYMENT_EVIDENCE_MISMATCH"
 		}
-		if errors.Is(err, ErrWalletPaymentProofIncomplete) {
+		proofIncomplete := errors.Is(err, ErrWalletPaymentProofIncomplete)
+		if proofIncomplete {
 			reason = "PAYMENT_PROOF_INCOMPLETE"
 		}
+		now := common.GetTimestamp()
 		// A failed credit cannot roll back the committed paid fact. Never overwrite
 		// another worker's completed settlement while recording this exception.
-		saved := DB.Model(&WalletPaymentReceipt{}).Where("id = ? AND processing_status <> ?", receipt.ID, "credited").Updates(map[string]any{"processing_status": "review", "exception_reason": reason, "review_owner": "payment-operations", "next_retry_at": common.GetTimestamp() + 300})
+		saved := DB.Model(&WalletPaymentReceipt{}).Where("id = ? AND processing_status <> ?", receipt.ID, "credited").Updates(map[string]any{"processing_status": "review", "exception_reason": reason, "review_owner": "payment-operations", "next_retry_at": now + 300})
 		if saved.Error != nil {
 			return nil, errors.Join(err, saved.Error)
 		}
 		if receipt.TopUpID != nil {
-			marked := DB.Model(&TopUp{}).Where("id = ? AND status <> ?", *receipt.TopUpID, common.TopUpStatusSuccess).Updates(map[string]any{"status": "credit_review", "review_owner": "payment-operations", "reason_code": "CREDIT_REVIEW", "review_started_at": common.GetTimestamp(), "next_check_at": common.GetTimestamp() + 300, "version": gorm.Expr("COALESCE(version,0) + 1")})
+			target := DB.Model(&TopUp{}).Where("id = ? AND status <> ?", *receipt.TopUpID, common.TopUpStatusSuccess)
+			updates := map[string]any{"status": "credit_review", "review_owner": "payment-operations", "reason_code": "CREDIT_REVIEW", "review_started_at": now, "next_check_at": now + 300, "version": gorm.Expr("COALESCE(version,0) + 1")}
+			if proofIncomplete {
+				// A local retry cannot obtain provider evidence. Keep the provider's
+				// schedule and any active claim while recording the receipt hold.
+				target = target.Where("status <> ?", "credit_review")
+				updates["next_check_at"] = gorm.Expr("CASE WHEN next_check_at > 0 THEN next_check_at ELSE ? END", now)
+				updates["version"] = gorm.Expr("COALESCE(version,0) + CASE WHEN COALESCE(check_claim_until,0) <= ? THEN 1 ELSE 0 END", now)
+			}
+			marked := target.Updates(updates)
 			if marked.Error != nil {
 				return nil, errors.Join(err, marked.Error)
+			}
+			if proofIncomplete && marked.RowsAffected == 0 {
+				if seedErr := DB.Model(&TopUp{}).Where("id = ? AND status = ? AND COALESCE(next_check_at,0) <= 0", *receipt.TopUpID, "credit_review").Update("next_check_at", now).Error; seedErr != nil {
+					return nil, errors.Join(err, seedErr)
+				}
 			}
 		}
 		return nil, err

@@ -67,8 +67,17 @@ export function CurrentTopupOrder(props: {
     order.allowed_actions.includes('acknowledge')
   const ended = isLocallyEnded(order)
   const received =
+    !!order.payment_state ||
     order.display_status === 'success' ||
     order.display_status === 'credit_review'
+  let title = t(
+    PAYMENT_STATUS_LABELS[order.display_status] ?? 'Payment status unavailable'
+  )
+  if (order.payment_state === 'notification_received') {
+    title = t('Awaiting payment confirmation')
+  } else if (order.payment_state === 'confirmed') {
+    title = t('Payment confirmed, adding wallet credits')
+  }
   return (
     <section
       className='bg-card mx-auto w-full max-w-2xl rounded-xl border p-5 shadow-sm sm:p-8'
@@ -84,10 +93,7 @@ export function CurrentTopupOrder(props: {
         id='current-payment-title'
         className='mb-6 text-2xl font-semibold outline-none'
       >
-        {t(
-          PAYMENT_STATUS_LABELS[order.display_status] ??
-            'Payment status unavailable'
-        )}
+        {title}
       </h2>
       <PaymentOrderDetails
         order={order}
@@ -123,24 +129,32 @@ export function CurrentTopupOrder(props: {
             {t('The order was cancelled and its payment session is closed.')}
           </p>
         )}
-        {order.display_status === 'pending' && (
+        {order.display_status === 'pending' && !order.payment_state && (
           <p className='text-muted-foreground text-sm'>
             {t(
               'Closing the payment page does not end this top-up. Continue payment before its deadline or end this top-up.'
             )}
           </p>
         )}
-        {[
-          'creating',
-          'payment_processing',
-          'cancel_processing',
-          'expiry_processing',
-          'review_required',
-          'credit_review',
-        ].includes(order.display_status) && (
+        {!order.payment_state &&
+          [
+            'creating',
+            'payment_processing',
+            'cancel_processing',
+            'expiry_processing',
+            'review_required',
+            'credit_review',
+          ].includes(order.display_status) && (
+            <p className='text-muted-foreground text-sm'>
+              {t(
+                'We are verifying this order. Please do not pay again or create another order.'
+              )}
+            </p>
+          )}
+        {order.payment_state === 'notification_received' && (
           <p className='text-muted-foreground text-sm'>
             {t(
-              'We are verifying this order. Please do not pay again or create another order.'
+              'Payment notification received. We are verifying this order. Please do not pay again.'
             )}
           </p>
         )}
@@ -202,7 +216,7 @@ export function CurrentTopupOrder(props: {
             onClick={props.onReconcile}
           >
             <RefreshCw aria-hidden='true' />
-            {t('Check payment')}
+            {order.payment_state ? t('Check this order') : t('Check payment')}
           </Button>
         )}
         <Button variant='ghost' onClick={props.onHistory}>

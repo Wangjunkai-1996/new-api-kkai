@@ -119,7 +119,7 @@ export interface MembershipOrder {
   can_retry_activation?: boolean
   checkout_state?: 'creating' | 'ready'
   can_check_payment?: boolean
-  payment_state?: 'checking' | 'processing' | 'review'
+  payment_state?: 'checking' | 'verifying' | 'processing' | 'review'
   payments?: Array<{
     receipt_id: string
     status: string

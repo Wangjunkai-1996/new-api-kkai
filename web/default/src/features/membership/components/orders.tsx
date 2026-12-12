@@ -22,6 +22,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -31,6 +32,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSiteConfig } from '@/features/site-config'
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { toIntlLocale } from '@/i18n/languages'
 import { handleServerError } from '@/lib/handle-server-error'
 import { useAuthStore } from '@/stores/auth-store'
@@ -58,10 +60,12 @@ export function MembershipOrderStatus(props: { order: MembershipOrder }) {
   } else if (props.order.status === 'success') {
     label = t('Membership activated')
   } else if (
-    props.order.status === 'pending' ||
-    props.order.payment_state === 'checking'
+    props.order.payment_state === 'checking' ||
+    props.order.payment_state === 'verifying'
   ) {
     label = t('Awaiting payment confirmation')
+  } else if (props.order.status === 'pending') {
+    label = t('Awaiting payment')
   } else if (props.order.status === 'closed') label = t('Order closed')
   else if (props.order.status === 'paid_exception') {
     label = t('Payment received, needs review')
@@ -87,9 +91,13 @@ export function MembershipOrders(props: { admin?: boolean }) {
   const client = useQueryClient()
   const previous = useRef<string | null>(null)
   const [reviewing, setReviewing] = useState<MembershipOrder | null>(null)
-  const [adminView, setAdminView] = useState<'recent' | 'exceptions'>('recent')
-  const status =
-    props.admin && adminView === 'exceptions' ? 'paid_exception' : undefined
+  const { copyToClipboard } = useCopyToClipboard()
+  const [adminView, setAdminView] = useState<
+    'recent' | 'exceptions' | 'follow-up'
+  >('recent')
+  let status: 'paid_exception' | 'payment_follow_up' | undefined
+  if (adminView === 'exceptions') status = 'paid_exception'
+  if (adminView === 'follow-up') status = 'payment_follow_up'
   const check = useMutation({
     mutationFn: (tradeNo: string) =>
       checkMembershipPayment(tradeNo, !!props.admin),
@@ -106,7 +114,10 @@ export function MembershipOrders(props: { admin?: boolean }) {
     onSuccess: (checkout) => {
       openMembershipCheckout(checkout)
     },
-    onError: (error) => handleServerError(error, t('Payment request failed')),
+    onError: (error) => {
+      void client.invalidateQueries({ queryKey: ['membership', userId] })
+      handleServerError(error, t('Payment request failed'))
+    },
   })
   const queryKey = [
     'membership',
@@ -137,6 +148,7 @@ export function MembershipOrders(props: { admin?: boolean }) {
     getNextPageParam: (lastPage) =>
       props.admin && lastPage?.length === 50 ? lastPage.at(-1)?.id : undefined,
     refetchInterval: (query) =>
+      (props.admin && adminView === 'follow-up') ||
       query.state.data?.pages.some((page) =>
         page?.some(isMembershipOrderPending)
       )
@@ -179,7 +191,7 @@ export function MembershipOrders(props: { admin?: boolean }) {
       </div>
       {props.admin && (
         <div
-          className='flex gap-2'
+          className='flex flex-wrap gap-2'
           role='group'
           aria-label={t('Membership orders')}
         >
@@ -200,6 +212,15 @@ export function MembershipOrders(props: { admin?: boolean }) {
             onClick={() => setAdminView('exceptions')}
           >
             {t('Payment exceptions')}
+          </Button>
+          <Button
+            type='button'
+            size='sm'
+            variant={adminView === 'follow-up' ? 'default' : 'outline'}
+            aria-pressed={adminView === 'follow-up'}
+            onClick={() => setAdminView('follow-up')}
+          >
+            {t('Payment follow-up')}
           </Button>
         </div>
       )}
@@ -244,13 +265,22 @@ export function MembershipOrders(props: { admin?: boolean }) {
         {orderList.map((order) => (
           <article key={order.id} className='bg-card rounded-xl border p-4'>
             <div className='flex flex-wrap items-center justify-between gap-3'>
-              <div>
+              <div className='min-w-0'>
                 <p className='font-medium'>
                   {order.tier_name || order.tier_id}
                 </p>
-                <p className='text-muted-foreground mt-1 text-xs break-all'>
-                  {order.trade_no}
-                </p>
+                <div className='text-muted-foreground flex items-center gap-1 text-xs'>
+                  <span className='break-all'>{order.trade_no}</span>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon-sm'
+                    aria-label={t('Copy order number')}
+                    onClick={() => void copyToClipboard(order.trade_no)}
+                  >
+                    <Copy aria-hidden='true' />
+                  </Button>
+                </div>
               </div>
               <MembershipOrderStatus order={order} />
             </div>
@@ -277,6 +307,13 @@ export function MembershipOrders(props: { admin?: boolean }) {
                   )}
                 </p>
               )}
+            {order.payment_state === 'verifying' && (
+              <p className='mt-3 text-sm' role='status'>
+                {t(
+                  'Payment notification received. We are verifying this order. Please do not pay again.'
+                )}
+              </p>
+            )}
             {order.checkout_state === 'creating' &&
               order.status === 'pending' && (
                 <p className='text-muted-foreground mt-2 text-sm'>
@@ -321,26 +358,30 @@ export function MembershipOrders(props: { admin?: boolean }) {
                 disabled={check.isPending || resume.isPending}
                 onClick={() => check.mutate(order.trade_no)}
               >
-                {t('Check payment')}
+                {!props.admin && order.payment_state === 'verifying'
+                  ? t('Check this order')
+                  : t('Check payment')}
               </Button>
             )}
-            {!props.admin && order.status === 'pending' && (
-              <Button
-                variant='outline'
-                size='sm'
-                className='mt-3'
-                disabled={
-                  resume.isPending ||
-                  check.isPending ||
-                  order.checkout_state === 'creating' ||
-                  order.payment_state === 'processing' ||
-                  order.payment_state === 'review'
-                }
-                onClick={() => resume.mutate(order.trade_no)}
-              >
-                {t('Continue payment')}
-              </Button>
-            )}
+            {!props.admin &&
+              order.status === 'pending' &&
+              order.payment_state !== 'verifying' && (
+                <Button
+                  variant='outline'
+                  size='sm'
+                  className='mt-3'
+                  disabled={
+                    resume.isPending ||
+                    check.isPending ||
+                    order.checkout_state === 'creating' ||
+                    order.payment_state === 'processing' ||
+                    order.payment_state === 'review'
+                  }
+                  onClick={() => resume.mutate(order.trade_no)}
+                >
+                  {t('Continue payment')}
+                </Button>
+              )}
             {props.admin &&
               (order.status === 'paid_exception' ||
                 order.payments?.some(

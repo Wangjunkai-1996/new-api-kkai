@@ -85,6 +85,7 @@ const orderSchema = z.object({
   credit_display: z.object({ amount: z.string(), unit: z.string() }).nullable(),
   payment_provider: z.string(),
   payment_method: z.string(),
+  payment_state: z.enum(['notification_received', 'confirmed']).optional(),
   created_at: z.number(),
   deadline_at: z.number().nullable(),
   deadline_source: z.enum(['provider', 'local_policy', 'unknown']),
@@ -464,6 +465,7 @@ export async function listWalletOrders(
     exactTradeNo: string
     status: PaymentStatusGroup
     scope: 'wallet' | 'unfinished' | 'all'
+    paymentFollowUp?: boolean
   },
   signal?: AbortSignal
 ) {
@@ -475,6 +477,9 @@ export async function listWalletOrders(
   })
   if (options.exactTradeNo) params.set('exact_trade_no', options.exactTradeNo)
   else if (options.keyword) params.set('keyword', options.keyword)
+  if (options.admin && options.paymentFollowUp) {
+    params.set('payment_follow_up', 'true')
+  }
   const result = await paymentRequest<PaymentHistory>(
     'get',
     `/api/user/topup${options.admin ? '' : '/self'}?${params}`,

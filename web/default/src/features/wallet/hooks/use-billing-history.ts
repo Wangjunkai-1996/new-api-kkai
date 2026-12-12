@@ -40,8 +40,10 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
   const [exact, setExact] = useState(false)
   const [status, setStatus] = useState<PaymentStatusGroup>('all')
   const [period, setPeriod] = useState<'recent' | 'all'>('recent')
+  const [paymentFollowUp, setPaymentFollowUp] = useState(false)
   const debouncedKeyword = useDebounce(keyword)
   const admin = options.scope === 'admin'
+  const followingUp = admin && paymentFollowUp
   let scope: 'wallet' | 'unfinished' | 'all' = 'wallet'
   if (options.unfinished) scope = 'unfinished'
   else if (period === 'all') scope = 'all'
@@ -57,6 +59,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
       pageSize,
       debouncedKeyword,
       exact,
+      followingUp,
     ],
     queryFn: ({ signal }) =>
       listWalletOrders(
@@ -68,6 +71,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
           exactTradeNo: exact ? debouncedKeyword : '',
           status,
           scope,
+          paymentFollowUp: followingUp,
         },
         signal
       ),
@@ -89,6 +93,7 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
     status,
     exact,
     period,
+    paymentFollowUp: followingUp,
     isAdmin: admin,
     loading: query.isFetching,
     error: query.isError,
@@ -103,6 +108,12 @@ export function useBillingHistory(options: UseBillingHistoryOptions = {}) {
     },
     handleStatusChange: (value: PaymentStatusGroup) => {
       setStatus(value)
+      setPaymentFollowUp(false)
+      setPage(1)
+    },
+    togglePaymentFollowUp: () => {
+      setStatus('all')
+      setPaymentFollowUp(!followingUp)
       setPage(1)
     },
     handleExactChange: (value: boolean) => {

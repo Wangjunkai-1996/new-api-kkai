@@ -72,7 +72,17 @@ func ReconcileWalletTopUp(ctx context.Context, tradeNo string) (string, error) {
 	if original.Status == common.TopUpStatusSuccess {
 		return "credited", nil
 	}
-	if model.WalletTopUpReliableTerminal(original) {
+	terminal := model.WalletTopUpReliableTerminal(original)
+	uncertainCreation := original.CreateState == "unknown" || original.CreateState == "creating"
+	hasEpayReceipt := false
+	if original.PaymentProvider == model.PaymentProviderEpay && (terminal || uncertainCreation) {
+		progress, err := model.GetWalletEpayPaymentProgress([]int{original.Id})
+		if err != nil {
+			return "retry_failed", err
+		}
+		hasEpayReceipt = progress[original.Id] != ""
+	}
+	if terminal && !hasEpayReceipt {
 		return "closed", nil
 	}
 	order, err := model.ClaimWalletTopUpCheck(tradeNo, time.Now().Unix())
@@ -80,7 +90,7 @@ func ReconcileWalletTopUp(ctx context.Context, tradeNo string) (string, error) {
 		return "retry_failed", err
 	}
 	result := model.WalletTopUpCheckResult{ClaimToken: order.CheckClaimToken, ExpectedVersion: order.Version, EvidenceSource: "local_reconciliation", ProviderPaymentState: "unknown", NextCheckAt: time.Now().Add(time.Duration(1<<min(order.CheckAttempts, 6)) * 5 * time.Second).Unix()}
-	localEnded := model.WalletTopUpLocalEnded(order, time.Now().Unix())
+	localEnded := !hasEpayReceipt && model.WalletTopUpLocalEnded(order, time.Now().Unix())
 	var snapshot WalletGatewaySnapshot
 	if order.WalletLifecycleVersion != 1 || OpenWalletPayment(order.CheckoutPayload, WalletPaymentScope(order), &snapshot) != nil {
 		result.ReasonCode = "REVIEW_REQUIRED"
@@ -91,7 +101,7 @@ func ReconcileWalletTopUp(ctx context.Context, tradeNo string) (string, error) {
 		applied, err := model.ApplyWalletTopUpCheck(tradeNo, result)
 		return walletTopUpCheckOutcome(applied, err, "review_required")
 	}
-	if order.CreateState == "unknown" || order.CreateState == "creating" {
+	if !hasEpayReceipt && (order.CreateState == "unknown" || order.CreateState == "creating") {
 		deadline := model.WalletTopUpDeadline(order)
 		if localEnded || order.LocalEndedAt > 0 || deadline > 0 && deadline <= time.Now().Unix() {
 			// Ending an attempt cannot create a fresh payable session while
@@ -176,10 +186,8 @@ func ReconcileWalletTopUp(ctx context.Context, tradeNo string) (string, error) {
 	case model.PaymentProviderEpay:
 		// The existing merchant query proves paid facts only. A non-success
 		// response or missing order never proves a pending session is closed.
-		if e := WaitEpayQueryBudget(ctx, model.DB, snapshot.APIURL, snapshot.MerchantID); e != nil {
-			return walletCheckFailed(order, result, e)
-		}
-		receipt, paidAt, e := queryInvoiceEpayPayment(ctx, http.DefaultClient, snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey, *order)
+		query := newEpayQueryClient(http.DefaultClient, model.DB)
+		receipt, paidAt, e := queryInvoiceEpayPayment(ctx, query, snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey, *order)
 		if errors.Is(e, errEpayOrderUnpaid) {
 			result.ProviderPaymentState = "unpaid"
 			result.ReasonCode = ""

@@ -86,6 +86,22 @@ describe('membership order list transport', () => {
     )
   })
 
+  it('passes the admin payment follow-up filter and cursor', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: { success: true, data: [] },
+    })
+    await expect(
+      getMembershipOrders(true, 'payment_follow_up', 42)
+    ).resolves.toEqual([])
+    expect(api.get).toHaveBeenCalledExactlyOnceWith(
+      '/api/membership/admin/orders',
+      {
+        params: { payment_follow_up: true, before_id: 42 },
+        disableDuplicate: true,
+      }
+    )
+  })
+
   it('keeps the personal list request unchanged', async () => {
     vi.mocked(api.get).mockResolvedValue({
       data: { success: true, data: [] },

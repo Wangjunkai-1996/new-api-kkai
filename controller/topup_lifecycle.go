@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -146,8 +147,9 @@ func walletModelError(c *gin.Context, err error) {
 	var wallet *dto.WalletState
 	if status == 409 || status == 429 {
 		if state, e := model.GetWalletTopUpState(walletScope(c)); e == nil {
-			projected := walletStateDTO(state)
-			wallet = &projected
+			if projected, e := walletStateWithReceipt(state); e == nil {
+				wallet = &projected
+			}
 		}
 	}
 	walletError(c, status, code, wallet)
@@ -228,16 +230,40 @@ func WalletTopUpOrderDTO(order *model.TopUp, current bool) dto.WalletOrder {
 	return out
 }
 
-// Only committed accounting receipts supply the user-facing actual amount.
-func walletAttachReceivedPayment(order *dto.WalletOrder, id int) error {
+func walletApplyEpayProgress(order *dto.WalletOrder, source *model.TopUp, state string) {
+	if state == "" || order.DisplayStatus == "success" {
+		return
+	}
+	order.PaymentState = state
+	if order.DisplayStatus != "credit_review" {
+		order.DisplayStatus = "payment_processing"
+		order.StatusGroup = "processing"
+	}
+	order.AllowedActions = slices.DeleteFunc(order.AllowedActions, func(action string) bool {
+		return action == "resume" || action == "end" || action == "acknowledge"
+	})
+	if source.WalletLifecycleVersion == 1 && !slices.Contains(order.AllowedActions, "reconcile") {
+		order.AllowedActions = append(order.AllowedActions, "reconcile")
+	}
+}
+
+func walletAttachPaymentEvidence(order *dto.WalletOrder, source *model.TopUp) error {
 	if order.DisplayStatus != "success" {
+		if order.PaymentProvider == model.PaymentProviderEpay {
+			progress, err := model.GetWalletEpayPaymentProgress([]int{source.Id})
+			if err != nil {
+				return err
+			}
+			walletApplyEpayProgress(order, source, progress[source.Id])
+		}
 		return nil
 	}
-	receipts, err := model.GetWalletCreditedReceipts([]int{id})
+	// Only committed accounting receipts supply the actual payment amount.
+	receipts, err := model.GetWalletCreditedReceipts([]int{source.Id})
 	if err != nil {
 		return err
 	}
-	if receipt, ok := receipts[id]; ok {
+	if receipt, ok := receipts[source.Id]; ok {
 		order.ReceivedPayment = &dto.WalletMoney{AmountMinor: strconv.FormatInt(receipt.AmountMinor, 10), Currency: receipt.Currency, Exponent: receipt.CurrencyExponent}
 	}
 	return nil
@@ -332,8 +358,11 @@ func walletStateDTO(state *model.WalletTopUpState) dto.WalletState {
 func walletStateWithReceipt(state *model.WalletTopUpState) (dto.WalletState, error) {
 	out := walletStateDTO(state)
 	if out.Flow.Order != nil && state.Order != nil {
-		if err := walletAttachReceivedPayment(out.Flow.Order, state.Order.Id); err != nil {
+		if err := walletAttachPaymentEvidence(out.Flow.Order, state.Order); err != nil {
 			return out, err
+		}
+		if out.Flow.Order.PaymentState != "" {
+			out.Flow.Phase = "review"
 		}
 	}
 	return out, nil
@@ -706,7 +735,7 @@ func walletCreateResult(c *gin.Context, order *model.TopUp, status int) {
 	}
 	current := state.Order != nil && state.Order.Id == order.Id
 	out := WalletTopUpOrderDTO(order, current)
-	if err := walletAttachReceivedPayment(&out, order.Id); err != nil {
+	if err := walletAttachPaymentEvidence(&out, order); err != nil {
 		walletModelError(c, err)
 		return
 	}
@@ -867,7 +896,7 @@ func GetWalletTopUpOrder(c *gin.Context) {
 	}
 	current := state.Order != nil && state.Order.Id == order.Id
 	out := WalletTopUpOrderDTO(order, current)
-	if err := walletAttachReceivedPayment(&out, order.Id); err != nil {
+	if err := walletAttachPaymentEvidence(&out, order); err != nil {
 		walletModelError(c, err)
 		return
 	}
@@ -908,13 +937,7 @@ func ResumeWalletTopUpOrder(c *gin.Context) {
 		walletError(c, 409, "FLOW_CHANGED", &wallet)
 		return
 	}
-	projected := WalletTopUpOrderDTO(state.Order, true)
-	allowed := false
-	for _, action := range projected.AllowedActions {
-		if action == "resume" {
-			allowed = true
-		}
-	}
+	allowed := wallet.Flow.Order != nil && slices.Contains(wallet.Flow.Order.AllowedActions, "resume")
 	var gateway service.WalletGatewaySnapshot
 	if !allowed || service.OpenWalletPayment(state.Order.CheckoutPayload, service.WalletPaymentScope(state.Order), &gateway) != nil || !gateway.CanResume || !service.ValidWalletCheckout(gateway.Checkout) || gateway.TokenExpiresAt > 0 && gateway.TokenExpiresAt <= time.Now().Unix() {
 		walletError(c, 409, "PAYMENT_NOT_RESUMABLE", &wallet)
@@ -1001,8 +1024,7 @@ func ReconcileWalletTopUpOrder(c *gin.Context) {
 		walletModelError(c, err)
 		return
 	}
-	if !walletManualReconciliationAllowed(order) {
-		walletModelError(c, model.ErrWalletAttemptEnded)
+	if !walletRequireManualReconciliation(c, order) {
 		return
 	}
 	order, err = model.ScheduleWalletTopUpCheck(walletScope(c), order.TradeNo)
@@ -1063,7 +1085,7 @@ func GetAdminWalletTopUpOrder(c *gin.Context) {
 		return
 	}
 	out := WalletTopUpOrderDTO(order, false)
-	if err := walletAttachReceivedPayment(&out, order.Id); err != nil {
+	if err := walletAttachPaymentEvidence(&out, order); err != nil {
 		walletModelError(c, err)
 		return
 	}
@@ -1111,8 +1133,7 @@ func AdminReconcileWalletTopUpOrder(c *gin.Context) {
 		return
 	}
 	order := &target
-	if !walletManualReconciliationAllowed(order) {
-		walletModelError(c, model.ErrWalletAttemptEnded)
+	if !walletRequireManualReconciliation(c, order) {
 		return
 	}
 	_, err := model.ScheduleWalletTopUpCheck(model.WalletTopUpScope{TenantID: order.TenantID, UserID: order.UserId}, order.TradeNo)
@@ -1129,8 +1150,22 @@ func AdminReconcileWalletTopUpOrder(c *gin.Context) {
 	GetAdminWalletTopUpOrder(c)
 }
 
-func walletManualReconciliationAllowed(order *model.TopUp) bool {
-	return !model.WalletTopUpLocalEnded(order, time.Now().Unix()) && !model.WalletTopUpReliableTerminal(order) && (model.WalletTopUpDeadline(order) > 0 || order.Status == "credit_review" || order.ProviderPaymentState == "paid")
+func walletRequireManualReconciliation(c *gin.Context, order *model.TopUp) bool {
+	if !model.WalletTopUpLocalEnded(order, time.Now().Unix()) && !model.WalletTopUpReliableTerminal(order) && (model.WalletTopUpDeadline(order) > 0 || order.Status == "credit_review" || order.ProviderPaymentState == "paid") {
+		return true
+	}
+	if order.PaymentProvider == model.PaymentProviderEpay && order.Status != common.TopUpStatusSuccess && order.WalletLifecycleVersion == 1 {
+		progress, err := model.GetWalletEpayPaymentProgress([]int{order.Id})
+		if err != nil {
+			walletModelError(c, err)
+			return false
+		}
+		if progress[order.Id] != "" {
+			return true
+		}
+	}
+	walletModelError(c, model.ErrWalletAttemptEnded)
+	return false
 }
 
 // All five historical purchase routes share this guard and creation service.

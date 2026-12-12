@@ -79,10 +79,15 @@ func loadMembershipPaymentProgress(ctx context.Context, views []*membershipOrder
 		view.CanCheckPayment = service.MembershipPaymentReconcileEnabled() && (view.Status == model.MembershipOrderPending || view.Status == model.MembershipOrderClosed) && view.PaymentState != "review"
 	}
 	var checks []struct {
-		OrderID int64
-		Status  string
+		OrderID            int64
+		Status             string
+		LastSource         string
+		LastError          string
+		CallbackReceivedAt int64
 	}
-	if err := model.DB.WithContext(ctx).Model(&model.MembershipPaymentCheck{}).Select("order_id", "status").Where("order_id IN ?", ids).Find(&checks).Error; err != nil {
+	if err := model.DB.WithContext(ctx).Model(&model.MembershipPaymentCheck{}).
+		Select("order_id", "status", "last_source", "last_error", "callback_received_at").
+		Where("order_id IN ?", ids).Find(&checks).Error; err != nil {
 		return err
 	}
 	for _, check := range checks {
@@ -93,7 +98,11 @@ func loadMembershipPaymentProgress(ctx context.Context, views []*membershipOrder
 				view.PaymentState = "review"
 			}
 		} else if check.Status == model.MembershipPaymentPending {
-			view.PaymentState = "checking"
+			if check.CallbackReceivedAt > 0 {
+				view.PaymentState = "verifying"
+			} else if check.LastError != "PAYMENT_NOT_CONFIRMED" && (check.LastSource == "self" || check.LastSource == "admin" || check.LastError != "") {
+				view.PaymentState = "checking"
+			}
 		}
 	}
 	var evidence []struct {

@@ -592,6 +592,13 @@ func EndWalletTopUpAttempt(scope WalletTopUpScope, trade string, expectedVersion
 			return nil
 		}
 		now := common.GetTimestamp()
+		hasReceipt, err := walletHasMatchingEpayReceipt(tx, order, now)
+		if err != nil {
+			return err
+		}
+		if hasReceipt {
+			return ErrTopUpStatusInvalid
+		}
 		endedAt := now
 		deadline := WalletTopUpDeadline(order)
 		if deadline > 0 && deadline <= now {
@@ -641,10 +648,18 @@ func AcknowledgeWalletTopUp(scope WalletTopUpScope, flowID string, revision int6
 		if order.Id != *flow.TopUpID || order.UserId != scope.UserID || order.TenantID != scope.TenantID {
 			return ErrWalletFlowChanged
 		}
-		if !WalletTopUpReliableTerminal(order) && !WalletTopUpLocalEnded(order, common.GetTimestamp()) {
+		now := common.GetTimestamp()
+		if !WalletTopUpReliableTerminal(order) && !WalletTopUpLocalEnded(order, now) {
 			return ErrTopUpStatusInvalid
 		}
-		changed := tx.Model(&WalletTopUpFlow{}).Where("id = ? AND revision = ? AND top_up_id = ?", flow.ID, revision, order.Id).Updates(map[string]any{"top_up_id": nil, "revision": revision + 1, "flow_id": "", "last_acknowledged_flow_id": flowID, "last_acknowledged_trade_no": trade, "updated_at": common.GetTimestamp()})
+		hasReceipt, err := walletHasMatchingEpayReceipt(tx, order, now)
+		if err != nil {
+			return err
+		}
+		if hasReceipt {
+			return ErrTopUpStatusInvalid
+		}
+		changed := tx.Model(&WalletTopUpFlow{}).Where("id = ? AND revision = ? AND top_up_id = ?", flow.ID, revision, order.Id).Updates(map[string]any{"top_up_id": nil, "revision": revision + 1, "flow_id": "", "last_acknowledged_flow_id": flowID, "last_acknowledged_trade_no": trade, "updated_at": now})
 		if changed.Error != nil {
 			return changed.Error
 		}

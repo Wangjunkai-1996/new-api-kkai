@@ -101,6 +101,8 @@ const serverErrorMessageKeys = {
     'Payment eligibility has changed. Review the selected orders again.',
   membership_payment_review:
     'Payment is recorded. An administrator will review this order; do not pay again.',
+  membership_payment_checking:
+    'Payment notification received. We are verifying this order. Please do not pay again.',
   membership_not_found: 'Content not found.',
   membership_internal_error: 'Please try again later.',
 } as const

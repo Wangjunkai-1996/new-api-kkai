@@ -54,6 +54,7 @@ export interface PaymentPricing {
 export interface PaymentOrder extends PaymentPricing {
   trade_no: string
   version: string
+  payment_state?: 'notification_received' | 'confirmed'
   display_status: PaymentDisplayStatus
   status_group: PaymentStatusGroup
   allowed_actions: (

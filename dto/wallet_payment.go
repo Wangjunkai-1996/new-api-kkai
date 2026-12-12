@@ -63,6 +63,7 @@ type WalletOrder struct {
 	LastCheckedAt     *int64               `json:"last_checked_at"`
 	ReasonCode        *string              `json:"reason_code"`
 	ReceivedPayment   *WalletMoney         `json:"received_payment"`
+	PaymentState      string               `json:"payment_state,omitempty"`
 	Review            *WalletReview        `json:"review"`
 	LegacyDisplay     *WalletLegacyDisplay `json:"legacy_display"`
 }

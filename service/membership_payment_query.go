@@ -2,10 +2,6 @@ package service
 
 import (
 	"context"
-	"io"
-	"net/http"
-	"net/url"
-	"path"
 	"strings"
 	"time"
 
@@ -29,41 +25,17 @@ func (failure *membershipQueryFailure) Unwrap() error { return ErrMembershipPaym
 
 // queryMembershipEpay uses only the authenticated original merchant query.
 // Query payment-method aliases are not callback signatures or order identity.
-func queryMembershipEpay(ctx context.Context, client *http.Client, order *model.MembershipOrder, snapshot *MembershipEpaySnapshot) (membershipEpayQuery, error) {
+func queryMembershipEpay(ctx context.Context, query epayQueryClient, order *model.MembershipOrder, snapshot *MembershipEpaySnapshot) (membershipEpayQuery, error) {
 	var result membershipEpayQuery
 	if order == nil || snapshot == nil || order.Provider != model.PaymentProviderEpay || order.Currency != "CNY" || snapshot.MerchantID == "" || snapshot.APIKey == "" {
 		return result, ErrMembershipPaymentEvidence
 	}
-	base, err := url.Parse(snapshot.APIURL)
-	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-		return result, &membershipQueryFailure{"PAYMENT_QUERY_CONFIG_INVALID"}
+	body, err := query.fetchOrder(ctx, snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey, order.TradeNo)
+	if category, ok := err.(epayQueryError); ok {
+		return result, &membershipQueryFailure{string(category)}
 	}
-	base.Path = path.Join(base.Path, "api.php")
-	base.RawPath = ""
-	base.RawQuery = url.Values{"act": {"order"}, "pid": {snapshot.MerchantID}, "key": {snapshot.APIKey}, "out_trade_no": {order.TradeNo}}.Encode()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
 	if err != nil {
-		return result, &membershipQueryFailure{"PAYMENT_QUERY_CONFIG_INVALID"}
-	}
-	request.Header.Set("Accept", "application/json")
-	if client == nil {
-		client = http.DefaultClient
-	}
-	bounded := *client
-	bounded.Timeout = 10 * time.Second
-	bounded.Jar = nil
-	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := bounded.Do(request)
-	if err != nil {
-		return result, &membershipQueryFailure{"PAYMENT_QUERY_TRANSPORT_UNAVAILABLE"}
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return result, &membershipQueryFailure{"PAYMENT_QUERY_HTTP_UNAVAILABLE"}
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
-	if err != nil || len(body) > 64<<10 {
-		return result, &membershipQueryFailure{"PAYMENT_QUERY_RESPONSE_INVALID"}
+		return result, err
 	}
 	if common.GetJsonType(body) == "string" {
 		var inner string

@@ -1183,7 +1183,7 @@ describe('membership payment safety', () => {
         <RouterProvider router={router} />
       </QueryClientProvider>
     )
-    const pending = await screen.findByText('Awaiting payment confirmation')
+    const pending = await screen.findByText('Awaiting payment')
     expect(pending).toBeVisible()
     expect(
       screen.queryByRole('dialog', { name: 'Membership activated' })
@@ -1214,7 +1214,8 @@ describe('membership payment safety', () => {
   })
 
   it.each([
-    ['pending', undefined, 'Awaiting payment confirmation'],
+    ['pending', undefined, 'Awaiting payment'],
+    ['pending', 'verifying', 'Awaiting payment confirmation'],
     ['closed', 'checking', 'Awaiting payment confirmation'],
     ['closed', 'processing', 'Payment confirmed, activating membership'],
   ] as const)(
@@ -1467,7 +1468,7 @@ describe('membership payment safety', () => {
         quota: tier.quota,
         created_at: 1000,
         can_check_payment: true,
-        payment_state: 'checking',
+        payment_state: 'verifying',
       }
       const processing: MembershipOrder = {
         ...order,
@@ -1492,8 +1493,16 @@ describe('membership payment safety', () => {
         </QueryClientProvider>
       )
       const button = await screen.findByRole('button', {
-        name: 'Check payment',
+        name: admin ? 'Check payment' : 'Check this order',
       })
+      expect(
+        screen.getByText(
+          'Payment notification received. We are verifying this order. Please do not pay again.'
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('button', { name: 'Continue payment' })
+      ).not.toBeInTheDocument()
       expect(checkMembershipPayment).not.toHaveBeenCalled()
       await userEvent.click(button)
       expect(checkMembershipPayment).toHaveBeenCalledExactlyOnceWith(

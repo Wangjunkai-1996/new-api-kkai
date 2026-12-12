@@ -191,7 +191,7 @@ func WakeMembershipPaymentCheck(ctx context.Context, orderID int64, source strin
 	now := common.GetTimestamp()
 	updates := map[string]any{"last_source": source, "updated_at": now, "next_check_at": gorm.Expr("CASE WHEN last_checked_at + 30 > ? THEN last_checked_at + 30 ELSE ? END", now, now)}
 	if source == "callback" {
-		updates["callback_received_at"] = now
+		updates["callback_received_at"] = gorm.Expr("CASE WHEN callback_received_at = 0 THEN ? ELSE callback_received_at END", now)
 	}
 	result := DB.WithContext(ctx).Model(&MembershipPaymentCheck{}).Where("order_id = ? AND status = ?", orderID, MembershipPaymentPending).Updates(updates)
 	if result.Error != nil {

@@ -94,6 +94,7 @@ export function isMembershipOrderPending(order: MembershipOrder): boolean {
   return (
     order.status === 'pending' ||
     order.payment_state === 'checking' ||
+    order.payment_state === 'verifying' ||
     order.payment_state === 'processing'
   )
 }

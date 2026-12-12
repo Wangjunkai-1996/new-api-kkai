@@ -52,9 +52,13 @@ export const PAYMENT_BLOCK_LABELS: Record<string, string> = {
     'Restore your unfinished order before starting another.',
 }
 export function isLocallyEnded(
-  order: Pick<PaymentOrder, 'display_status' | 'local_ended_at'>
+  order: Pick<
+    PaymentOrder,
+    'display_status' | 'local_ended_at' | 'payment_state'
+  >
 ): boolean {
   if (
+    order.payment_state ||
     order.display_status === 'success' ||
     order.display_status === 'credit_review'
   ) {

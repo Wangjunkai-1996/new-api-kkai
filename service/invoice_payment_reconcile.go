@@ -3,10 +3,7 @@ package service
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
-	"net/url"
-	"path"
 	"strings"
 	"time"
 
@@ -59,10 +56,8 @@ func (s InvoiceService) verifyPayment(ctx context.Context, scope InvoiceScope, i
 	}
 	// HTTPS authenticates the configured single merchant gateway; credentials and
 	// raw provider responses must never reach logs, error messages or the browser.
-	if err := WaitEpayQueryBudget(ctx, db, operation_setting.PayAddress, operation_setting.EpayId); err != nil {
-		return invoiceError(503, "PAYMENT_VERIFICATION_UNAVAILABLE")
-	}
-	receipt, paidAt, err := queryInvoiceEpayPayment(ctx, client, operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, order)
+	query := newEpayQueryClient(client, db)
+	receipt, paidAt, err := queryInvoiceEpayPayment(ctx, query, operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, order)
 	if err != nil {
 		return err
 	}
@@ -82,36 +77,12 @@ var errEpayOrderUnpaid = errors.New("epay order unpaid")
 // https://zpayz.cn/doc.html#d5. Like the signed CNY checkout callback, status=1
 // establishes successful payment. External refunds still require the existing
 // financial reconciliation/hold workflow; this protocol has no refund ledger.
-func queryInvoiceEpayPayment(ctx context.Context, client *http.Client, address, merchantID, key string, order model.TopUp) (model.TopUpPaymentReceipt, int64, error) {
+func queryInvoiceEpayPayment(ctx context.Context, query epayQueryClient, address, merchantID, key string, order model.TopUp) (model.TopUpPaymentReceipt, int64, error) {
 	var receipt model.TopUpPaymentReceipt
 	unavailable := invoiceError(503, "PAYMENT_VERIFICATION_UNAVAILABLE")
 	failed := invoiceError(409, "PAYMENT_VERIFICATION_FAILED")
-	base, err := url.Parse(address)
-	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || merchantID == "" || key == "" {
-		return receipt, 0, unavailable
-	}
-	base.Path = path.Join(base.Path, "api.php")
-	base.RawPath = ""
-	base.RawQuery = url.Values{"act": {"order"}, "pid": {merchantID}, "key": {key}, "out_trade_no": {order.TradeNo}}.Encode()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
+	body, err := query.fetchOrder(ctx, address, merchantID, key, order.TradeNo)
 	if err != nil {
-		return receipt, 0, unavailable
-	}
-	request.Header.Set("Accept", "application/json")
-	bounded := *client
-	bounded.Timeout = 10 * time.Second
-	bounded.Jar = nil
-	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := bounded.Do(request)
-	if err != nil {
-		return receipt, 0, unavailable
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return receipt, 0, unavailable
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
-	if err != nil || len(body) > 64<<10 {
 		return receipt, 0, unavailable
 	}
 	// Some Epay gateways serialize the order object as a JSON string.

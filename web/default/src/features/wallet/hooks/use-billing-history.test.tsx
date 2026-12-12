@@ -96,6 +96,18 @@ describe('explicit billing history scope', () => {
       '/api/user/topup?p=1&page_size=10&status_group=all&scope=wallet'
     )
   })
+  it('queries overdue payment follow-up across dates from the admin history', async () => {
+    const { result } = renderHook(() => useBillingHistory({ scope: 'admin' }), {
+      wrapper,
+    })
+    await waitFor(() => expect(result.current.total).toBe(12))
+    act(() => result.current.togglePaymentFollowUp())
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2))
+    expect(api.request.mock.calls[1]?.[0].url).toBe(
+      '/api/user/topup?p=1&page_size=10&status_group=all&scope=wallet&payment_follow_up=true'
+    )
+    expect(result.current.paymentFollowUp).toBe(true)
+  })
   it('does not query a closed history dialog', () => {
     renderHook(() => useBillingHistory({ enabled: false }), { wrapper })
     expect(api.request).not.toHaveBeenCalled()

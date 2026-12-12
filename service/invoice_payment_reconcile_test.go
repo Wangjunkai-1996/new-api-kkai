@@ -61,7 +61,7 @@ func TestInvoiceEpayMerchantQueryValidatesEvidenceAndProtectsCredentials(t *test
 			}))
 			defer server.Close()
 			order := model.TopUp{TradeNo: "legacy-order", CompleteTime: 1_700_000_000}
-			receipt, paidAt, err := queryInvoiceEpayPayment(context.Background(), server.Client(), server.URL+"/merchant", "123", "test-secret", order)
+			receipt, paidAt, err := queryInvoiceEpayPayment(context.Background(), epayQueryClient{client: server.Client()}, server.URL+"/merchant", "123", "test-secret", order)
 			if tc.patch == nil {
 				require.NoError(t, err)
 				assert.EqualValues(t, 25001, receipt.AmountMinor)
@@ -80,7 +80,7 @@ func TestInvoiceEpayMerchantQueryValidatesEvidenceAndProtectsCredentials(t *test
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(body))
 			}))
-			_, _, err := queryInvoiceEpayPayment(context.Background(), server.Client(), server.URL, "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
+			_, _, err := queryInvoiceEpayPayment(context.Background(), epayQueryClient{client: server.Client()}, server.URL, "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
 			server.Close()
 			invoiceRequireCode(t, err, "PAYMENT_VERIFICATION_UNAVAILABLE")
 		}
@@ -93,18 +93,18 @@ func TestInvoiceEpayMerchantQueryValidatesEvidenceAndProtectsCredentials(t *test
 			http.Redirect(w, r, destination.URL, http.StatusFound)
 		}))
 		defer server.Close()
-		_, _, err := queryInvoiceEpayPayment(context.Background(), server.Client(), server.URL, "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
+		_, _, err := queryInvoiceEpayPayment(context.Background(), epayQueryClient{client: server.Client()}, server.URL, "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
 		invoiceRequireCode(t, err, "PAYMENT_VERIFICATION_UNAVAILABLE")
 		assert.Zero(t, calls)
 	})
 	t.Run("insecure gateway is rejected before request", func(t *testing.T) {
-		_, _, err := queryInvoiceEpayPayment(context.Background(), http.DefaultClient, "http://pay.example.com", "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
+		_, _, err := queryInvoiceEpayPayment(context.Background(), epayQueryClient{client: http.DefaultClient}, "http://pay.example.com", "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
 		invoiceRequireCode(t, err, "PAYMENT_VERIFICATION_UNAVAILABLE")
 	})
 	t.Run("oversized response", func(t *testing.T) {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(strings.Repeat("x", 65537))) }))
 		defer server.Close()
-		_, _, err := queryInvoiceEpayPayment(context.Background(), server.Client(), server.URL, "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
+		_, _, err := queryInvoiceEpayPayment(context.Background(), epayQueryClient{client: server.Client()}, server.URL, "123", "test-secret", model.TopUp{TradeNo: "legacy-order"})
 		invoiceRequireCode(t, err, "PAYMENT_VERIFICATION_UNAVAILABLE")
 	})
 }

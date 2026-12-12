@@ -5,6 +5,60 @@ import (
 	"gorm.io/gorm"
 )
 
+const walletEpayProgressReceiptSQL = `
+	r.top_up_id = top_ups.id AND r.provider = 'epay' AND top_ups.payment_provider = 'epay'
+	AND r.verification_status = 'verified' AND r.pricing_verified = ? AND r.evidence_ref <> ''
+	AND r.provider_account_ref = top_ups.provider_account_ref AND r.provider_account_ref <> ''
+	AND r.provider_environment = top_ups.provider_environment AND r.provider_environment <> ''
+	AND r.currency = top_ups.currency AND r.currency = 'CNY'
+	AND r.currency_exponent = top_ups.currency_exponent AND r.currency_exponent = 2
+	AND r.amount_minor = top_ups.paid_minor AND r.amount_minor > 0
+	AND COALESCE(r.exception_reason, '') IN ('', 'CREDIT_REVIEW', 'PAYMENT_PROOF_INCOMPLETE')
+	AND ((r.evidence_source = 'verified_callback' AND COALESCE(r.paid_at, 0) = 0)
+	     OR (r.paid_at > 0 AND top_ups.create_time > 0 AND r.paid_at >= top_ups.create_time AND r.paid_at <= ?))`
+
+func walletHasMatchingEpayReceipt(tx *gorm.DB, order *TopUp, now int64) (bool, error) {
+	if order.Status == common.TopUpStatusSuccess || order.PaymentProvider != PaymentProviderEpay {
+		return false, nil
+	}
+	var matches int64
+	err := tx.Model(&TopUp{}).Where("top_ups.id = ?", order.Id).
+		Where("EXISTS (SELECT 1 FROM wallet_payment_receipts AS r WHERE "+walletEpayProgressReceiptSQL+")", true, now).
+		Count(&matches).Error
+	return matches != 0, err
+}
+
+// GetWalletEpayPaymentProgress returns the best attested Epay progress for
+// already scoped order IDs. A callback without a provider paid time is only a
+// notification. Neither result represents an accounting credit.
+func GetWalletEpayPaymentProgress(ids []int) (map[int]string, error) {
+	progress := make(map[int]string, len(ids))
+	if len(ids) == 0 {
+		return progress, nil
+	}
+	if len(ids) > 100 {
+		return nil, ErrResellerFinanceInvalidInput
+	}
+	var rows []struct {
+		TopUpID   int
+		Confirmed int
+	}
+	err := DB.Model(&TopUp{}).
+		Select("top_ups.id AS top_up_id, MAX(CASE WHEN r.paid_at > 0 THEN 1 ELSE 0 END) AS confirmed").
+		Joins("JOIN wallet_payment_receipts AS r ON "+walletEpayProgressReceiptSQL, true, common.GetTimestamp()).
+		Where("top_ups.id IN ?", ids).Group("top_ups.id").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		progress[row.TopUpID] = "notification_received"
+		if row.Confirmed == 1 {
+			progress[row.TopUpID] = "confirmed"
+		}
+	}
+	return progress, nil
+}
+
 type walletConfirmedPayment struct {
 	TopUpID          int
 	AmountMinor      *int64

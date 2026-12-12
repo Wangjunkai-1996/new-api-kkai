@@ -142,6 +142,9 @@ func membershipAPIError(c *gin.Context, err error) {
 	case errors.Is(err, model.ErrMembershipPaymentReview):
 		status, code = http.StatusConflict, "membership_payment_review"
 		message = "Payment is recorded. An administrator will review this order; do not pay again."
+	case errors.Is(err, model.ErrMembershipPaymentChecking):
+		status, code = http.StatusConflict, "membership_payment_checking"
+		message = "Payment notification received. We are verifying this order. Please do not pay again."
 	case errors.Is(err, model.ErrMembershipNotFound):
 		status, code = http.StatusNotFound, "membership_not_found"
 		message = "Content not found."
@@ -302,7 +305,15 @@ func listMembershipOrders(c *gin.Context, userID int, beforeID int64) {
 	if limit < 1 || limit > 100 {
 		limit = 50
 	}
-	orders, err := model.ListMembershipOrdersBefore(userID, c.Query("status"), limit, beforeID)
+	status := c.Query("status")
+	if values, found := c.GetQueryArray("payment_follow_up"); found {
+		if userID != 0 || len(values) != 1 || values[0] != "true" || status != "" {
+			membershipAPIError(c, model.ErrMembershipInvalidInput)
+			return
+		}
+		status = model.MembershipOrderPaymentFollowUp
+	}
+	orders, err := model.ListMembershipOrdersBefore(userID, status, limit, beforeID)
 	if err != nil {
 		membershipAPIError(c, err)
 		return

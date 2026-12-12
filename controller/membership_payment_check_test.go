@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
@@ -161,4 +163,113 @@ func TestMembershipPaymentProgressShowsLegacyCredentialReviewWithoutPaidClaim(t 
 	// Once original credentials are restored, recovery clears the marker and
 	// the order can be checked again without treating it as paid.
 	assert.False(t, body.Data.CanCheckPayment)
+}
+
+func TestMembershipPaymentCallbackUpdatesProgressAndBlocksCheckoutReuse(t *testing.T) {
+	db, order := membershipEpayFixture(t)
+	router := gin.New()
+	owner := func(c *gin.Context) { c.Set("id", order.UserID) }
+	router.GET("/orders/:trade_no", owner, GetMembershipOrder)
+	router.POST("/orders/:trade_no/pay", owner, ResumeMembershipPayment)
+	router.GET("/notify", MembershipEpayNotify)
+	getOrder := func() membershipOrderView {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/orders/"+order.TradeNo, nil))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		var body struct {
+			Data membershipOrderView `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
+		return body.Data
+	}
+	assert.Empty(t, getOrder().PaymentState)
+	ready := httptest.NewRecorder()
+	router.ServeHTTP(ready, httptest.NewRequest(http.MethodPost, "/orders/"+order.TradeNo+"/pay", nil))
+	require.Equal(t, http.StatusOK, ready.Code, ready.Body.String())
+	assert.Contains(t, ready.Body.String(), "form_fields")
+
+	params, err := epay.GenerateParamsWithError(map[string]string{"pid": "merchant", "type": "alipay", "out_trade_no": order.TradeNo, "trade_no": "provider-payment", "trade_status": epay.StatusTradeSuccess, "money": "99.00"}, "test-secret")
+	require.NoError(t, err)
+	values := url.Values{}
+	for key, value := range params {
+		values.Set(key, value)
+	}
+	callback := func() {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/notify?"+values.Encode(), nil))
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, "success", response.Body.String())
+	}
+	callback()
+	view := getOrder()
+	assert.Equal(t, "verifying", view.PaymentState)
+	assert.True(t, view.CanCheckPayment)
+	assert.Zero(t, view.PaidAt)
+	firstCallbackAt := common.GetTimestamp() - (2 * model.PaymentFollowUpDelaySeconds)
+	require.NoError(t, db.Model(&model.MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Update("callback_received_at", firstCallbackAt).Error)
+	callback()
+	check, err := model.GetMembershipPaymentCheck(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, firstCallbackAt, check.CallbackReceivedAt)
+
+	blocked := httptest.NewRecorder()
+	router.ServeHTTP(blocked, httptest.NewRequest(http.MethodPost, "/orders/"+order.TradeNo+"/pay", nil))
+	assert.Equal(t, http.StatusConflict, blocked.Code, blocked.Body.String())
+	assert.Contains(t, blocked.Body.String(), "membership_payment_checking")
+	assert.NotContains(t, blocked.Body.String(), "form_fields")
+}
+
+func TestAdminMembershipPaymentFollowUpOnlyListsOverdueUnresolvedEvidence(t *testing.T) {
+	db, first := membershipEpayFixture(t)
+	add := func(suffix string, status string, resolvedAt int64) *model.MembershipOrder {
+		copy := *first
+		copy.ID, copy.TradeNo, copy.Status, copy.ResolvedAt = 0, first.TradeNo+"-"+suffix, status, resolvedAt
+		require.NoError(t, db.Create(&copy).Error)
+		return &copy
+	}
+	now := common.GetTimestamp()
+	old := now - 2*model.PaymentFollowUpDelaySeconds
+	confirmed := add("verified", model.MembershipOrderPending, 0)
+	recent := add("recent", model.MembershipOrderPending, 0)
+	unpaid := add("unpaid", model.MembershipOrderPending, 0)
+	resolved := add("resolved", model.MembershipOrderException, now)
+	completed := add("completed", model.MembershipOrderSuccess, 0)
+	for _, evidence := range []struct {
+		orderID int64
+		at      int64
+	}{
+		{first.ID, old}, {recent.ID, now}, {unpaid.ID, 0}, {resolved.ID, old}, {completed.ID, old},
+	} {
+		if evidence.orderID == first.ID {
+			require.NoError(t, db.Model(&model.MembershipPaymentCheck{}).Where("order_id = ?", first.ID).Update("callback_received_at", evidence.at).Error)
+			continue
+		}
+		require.NoError(t, db.Create(&model.MembershipPaymentCheck{OrderID: evidence.orderID, TradeNo: fmt.Sprintf("evidence-%d", evidence.orderID), Status: model.MembershipPaymentPending, CallbackReceivedAt: evidence.at}).Error)
+	}
+	require.NoError(t, db.Create(&model.MembershipPaymentEvidence{OrderID: confirmed.ID, ReceiptKey: "verified-operator-test", VerifiedAt: old, Status: model.MembershipPaymentPending}).Error)
+
+	router := gin.New()
+	router.GET("/admin/orders", AdminGetMembershipOrders)
+	router.GET("/orders", func(c *gin.Context) { c.Set("id", first.UserID) }, GetMembershipOrders)
+	read := func(cursor string) []membershipOrderView {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/admin/orders?payment_follow_up=true&limit=1"+cursor, nil))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		var body struct {
+			Data []membershipOrderView `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
+		return body.Data
+	}
+	page1 := read("")
+	require.Len(t, page1, 1)
+	assert.Equal(t, confirmed.TradeNo, page1[0].TradeNo)
+	page2 := read(fmt.Sprintf("&before_id=%d", page1[0].ID))
+	require.Len(t, page2, 1)
+	assert.Equal(t, first.TradeNo, page2[0].TradeNo)
+	assert.Empty(t, read(fmt.Sprintf("&before_id=%d", page2[0].ID)))
+
+	personal := httptest.NewRecorder()
+	router.ServeHTTP(personal, httptest.NewRequest(http.MethodGet, "/orders?payment_follow_up=true", nil))
+	assert.Equal(t, http.StatusBadRequest, personal.Code)
 }

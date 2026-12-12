@@ -3,14 +3,85 @@ package service
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWalletReconcileVisitsEpayAfterSignedNotification(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		createState string
+		closed      bool
+		amount      int64
+		want        string
+	}{
+		{name: "uncertain checkout creation", createState: "unknown", amount: 100, want: "credited"},
+		{name: "previous closure", createState: "ready", closed: true, amount: 100, want: "credited"},
+		{name: "previous closure with mismatched receipt", createState: "ready", closed: true, amount: 99, want: "closed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := walletReceiptRecoveryDB(t)
+			t.Setenv("WALLET_PAYMENT_SECRET", strings.Repeat("e", 32))
+			user := model.User{Id: 41, Username: "epay-user", AffCode: "epay-user", Group: "default", Quota: 10}
+			require.NoError(t, db.Create(&user).Error)
+			now := common.GetTimestamp()
+			order := model.TopUp{
+				UserId: user.Id, TradeNo: "WT-epay-signed", Status: common.TopUpStatusPending, CreateTime: now - 3600,
+				WalletLifecycleVersion: 1, CreateState: tc.createState, PaymentProvider: model.PaymentProviderEpay,
+				PaymentMethod: "alipay", ProviderAccountRef: "merchant-account", ProviderEnvironment: "test",
+				PaidMinor: 100, Currency: "CNY", CurrencyExponent: 2, PricingMode: "fixed", CreditedQuota: 500,
+			}
+			if tc.closed {
+				order.Status, order.ClosedAt, order.CloseEvidenceRef, order.ProviderPaymentState = common.TopUpStatusExpired, now-60, "recorded-closure", "unpaid"
+			}
+			body, err := common.Marshal(map[string]any{
+				"code": 1, "status": 1, "pid": "merchant", "trade_no": "provider-receipt", "out_trade_no": order.TradeNo,
+				"money": "1.00", "currency": "CNY", "endtime": time.Unix(now-1, 0).In(time.FixedZone("Asia/Shanghai", 8*3600)).Format("2006-01-02 15:04:05"),
+			})
+			require.NoError(t, err)
+			queries := 0
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				queries++
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api.php", r.URL.Path)
+				assert.Equal(t, order.TradeNo, r.URL.Query().Get("out_trade_no"))
+				_, _ = w.Write(body)
+			}))
+			t.Cleanup(server.Close)
+			previousClient := http.DefaultClient
+			http.DefaultClient = server.Client()
+			t.Cleanup(func() { http.DefaultClient = previousClient })
+			order.CheckoutPayload, err = SealWalletPayment(WalletGatewaySnapshot{Provider: model.PaymentProviderEpay, APIURL: server.URL, MerchantID: "merchant", APIKey: "key", Environment: "test"}, WalletPaymentScope(&order))
+			require.NoError(t, err)
+			require.NoError(t, db.Create(&order).Error)
+			_, err = model.SaveWalletPaymentReceipt(&model.WalletPaymentReceipt{
+				TopUpID: &order.Id, Provider: order.PaymentProvider, ProviderAccountRef: order.ProviderAccountRef, ProviderEnvironment: order.ProviderEnvironment,
+				TransactionID: "provider-receipt", AmountMinor: tc.amount, Currency: order.Currency, CurrencyExponent: order.CurrencyExponent,
+				PricingVerified: true, VerificationStatus: "verified", EvidenceSource: "verified_callback", EvidenceRef: "notify",
+			})
+			require.NoError(t, err)
+
+			category, err := ReconcileWalletTopUp(context.Background(), order.TradeNo)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, category)
+			require.NoError(t, db.First(&user, user.Id).Error)
+			if tc.want == "closed" {
+				assert.Zero(t, queries)
+				assert.EqualValues(t, 10, user.Quota)
+				return
+			}
+			assert.Equal(t, 1, queries)
+			assert.EqualValues(t, 510, user.Quota)
+		})
+	}
+}
 
 func TestWalletStripeClosureRequiresAuthenticatedRecheckAndPaymentWins(t *testing.T) {
 	for _, tc := range []struct {

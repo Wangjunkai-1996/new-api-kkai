@@ -13,6 +13,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+var ErrMembershipPaymentChecking = errors.New("membership payment verification in progress")
+
+const MembershipOrderPaymentFollowUp = "payment_follow_up"
+
 // lockMembershipUserTx is the common lock order for checkout, activation and
 // billing: user, member state, order/request, then quota account and token.
 func lockMembershipUserTx(tx *gorm.DB, userID int) (*User, *MembershipUserState, error) {
@@ -271,7 +275,21 @@ func ListMembershipOrdersBefore(userID int, status string, limit int, beforeID i
 	if userID > 0 {
 		query = query.Where("user_id = ?", userID)
 	}
-	if status != "" {
+	if status == MembershipOrderPaymentFollowUp {
+		if userID != 0 {
+			return nil, ErrMembershipInvalidInput
+		}
+		if !paymentSchemaReady {
+			return nil, ErrMembershipPaymentSchema
+		}
+		cutoff := common.GetTimestamp() - PaymentFollowUpDelaySeconds
+		callbacks := DB.Model(&MembershipPaymentCheck{}).Select("order_id").
+			Where("callback_received_at > 0 AND callback_received_at <= ?", cutoff)
+		evidence := DB.Model(&MembershipPaymentEvidence{}).Select("order_id").
+			Where("verified_at > 0 AND verified_at <= ?", cutoff)
+		query = query.Where("provider = ? AND status <> ? AND resolved_at = 0 AND (id IN (?) OR id IN (?))",
+			PaymentProviderEpay, MembershipOrderSuccess, callbacks, evidence)
+	} else if status != "" {
 		if status == MembershipOrderException {
 			if paymentSchemaReady {
 				query = query.Where("((status = ? AND resolved_at = 0) OR id IN (?) OR (resolved_at = 0 AND id IN (?)) OR (provider = ? AND paid_at = 0 AND status IN ? AND exception_reason = ?))", status, DB.Model(&MembershipPaymentReceipt{}).Select("order_id").Where("status = ?", MembershipOrderException), DB.Model(&MembershipPaymentCheck{}).Select("order_id").Where("status = ?", MembershipPaymentReview), PaymentProviderEpay, []string{MembershipOrderPending, MembershipOrderClosed}, MembershipLegacyCredentialReview)
@@ -763,12 +781,18 @@ func ClaimMembershipCheckout(tradeNo string, userID int) (*MembershipOrder, bool
 			if paid > 0 {
 				return ErrMembershipPaymentReview
 			}
-			var blocked int64
-			if err := tx.Model(&MembershipPaymentCheck{}).Where("order_id = ? AND status <> ?", result.ID, MembershipPaymentPending).Count(&blocked).Error; err != nil {
+			var check MembershipPaymentCheck
+			err := lockForUpdate(tx).Select("status", "callback_received_at").Where("order_id = ?", result.ID).Take(&check).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
-			if blocked > 0 {
-				return ErrMembershipConflict
+			if err == nil {
+				if check.CallbackReceivedAt > 0 {
+					return ErrMembershipPaymentChecking
+				}
+				if check.Status != MembershipPaymentPending {
+					return ErrMembershipConflict
+				}
 			}
 		}
 		if result.CheckoutState == "ready" {

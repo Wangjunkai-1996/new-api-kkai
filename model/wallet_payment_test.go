@@ -260,6 +260,9 @@ func TestWalletIncompletePaidProofIsDurableAndCanBeEnriched(t *testing.T) {
 	scope := WalletTopUpScope{UserID: 41}
 	order, _, _, err := CreateWalletTopUp(scope, strings.Repeat("a", 64), strings.Repeat("b", 64), 0, walletTestOrder("incomplete-proof"))
 	require.NoError(t, err)
+	now := common.GetTimestamp()
+	checkDue := now - 1
+	require.NoError(t, db.Model(order).Update("next_check_at", checkDue).Error)
 	receipt := walletReceiptFor(order, "incomplete-transaction")
 	receipt.PaidAt = 0
 	_, err = FinalizeVerifiedWalletTopUp(FinalizeVerifiedWalletTopUpInput{TradeNo: order.TradeNo, Receipt: receipt})
@@ -270,16 +273,33 @@ func TestWalletIncompletePaidProofIsDurableAndCanBeEnriched(t *testing.T) {
 	assert.Equal(t, "PAYMENT_PROOF_INCOMPLETE", stored.ExceptionReason)
 	claim, err := ClaimWalletTopUpCheck(order.TradeNo, common.GetTimestamp())
 	require.NoError(t, err)
-	held, err := ApplyWalletTopUpCheck(order.TradeNo, WalletTopUpCheckResult{ClaimToken: claim.CheckClaimToken, ExpectedVersion: claim.Version, ProviderPaymentState: "unpaid", ReliableClosed: true, CloseEvidenceRef: "stale-negative-query", TerminalStatus: "expired"})
+	assert.Equal(t, checkDue, claim.NextCheckAt)
+	_, err = RetryVerifiedWalletTopUpReceipt(stored.ID)
+	require.ErrorIs(t, err, ErrWalletPaymentProofIncomplete, "a retry must not invent pricing or payment time")
+	require.NoError(t, db.First(order, order.Id).Error)
+	assert.Equal(t, checkDue, order.NextCheckAt, "local settlement must not delay a due provider query")
+	nextCheck := now + 30
+	held, err := ApplyWalletTopUpCheck(order.TradeNo, WalletTopUpCheckResult{ClaimToken: claim.CheckClaimToken, ExpectedVersion: claim.Version, ProviderPaymentState: "unpaid", ReliableClosed: true, CloseEvidenceRef: "stale-negative-query", TerminalStatus: "expired", NextCheckAt: nextCheck})
 	require.NoError(t, err)
 	assert.Equal(t, "credit_review", held.Status)
 	assert.Zero(t, held.ClosedAt)
 	_, err = RetryVerifiedWalletTopUpReceipt(stored.ID)
-	require.ErrorIs(t, err, ErrWalletPaymentProofIncomplete, "a retry must not invent pricing or payment time")
+	require.ErrorIs(t, err, ErrWalletPaymentProofIncomplete)
+	require.NoError(t, db.First(order, order.Id).Error)
+	assert.Equal(t, nextCheck, order.NextCheckAt, "local settlement must preserve the provider's backoff")
+	var user User
+	require.NoError(t, db.First(&user, 41).Error)
+	assert.EqualValues(t, 10, user.Quota)
 	receipt.PaidAt = common.GetTimestamp()
-	result, err := FinalizeVerifiedWalletTopUp(FinalizeVerifiedWalletTopUpInput{TradeNo: order.TradeNo, Receipt: receipt, PricingVerified: true})
+	input := FinalizeVerifiedWalletTopUpInput{TradeNo: order.TradeNo, Receipt: receipt, PricingVerified: true}
+	result, err := FinalizeVerifiedWalletTopUp(input)
 	require.NoError(t, err)
 	assert.Equal(t, "success", result.TopUp.Status)
+	result, err = FinalizeVerifiedWalletTopUp(input)
+	require.NoError(t, err)
+	assert.True(t, result.AlreadyCompleted)
+	require.NoError(t, db.First(&user, 41).Error)
+	assert.EqualValues(t, 510, user.Quota)
 	require.NoError(t, db.First(&stored).Error)
 	assert.True(t, stored.PricingVerified)
 	assert.Equal(t, "credited", stored.ProcessingStatus)
@@ -291,6 +311,71 @@ func TestWalletIncompletePaidProofIsDurableAndCanBeEnriched(t *testing.T) {
 	assert.Equal(t, "UNMATCHED_PAYMENT", saved.ExceptionReason)
 	assert.Equal(t, "payment-operations", saved.ReviewOwner)
 	assert.Zero(t, saved.NextRetryAt)
+}
+
+func TestWalletIncompleteReceiptRecoverySchedulesMissingProviderCheck(t *testing.T) {
+	db := setupWalletPaymentDB(t)
+	order, _, _, err := CreateWalletTopUp(WalletTopUpScope{UserID: 41}, strings.Repeat("a", 64), strings.Repeat("b", 64), 0, walletTestOrder("unscheduled-proof"))
+	require.NoError(t, err)
+	require.NoError(t, db.Model(order).Update("next_check_at", 0).Error)
+	receipt := walletReceiptFor(order, "committed-before-credit")
+	receipt.PaidAt = 0
+	stored, err := SaveWalletPaymentReceipt(&receipt)
+	require.NoError(t, err)
+
+	now := common.GetTimestamp()
+	claim, err := ClaimWalletTopUpCheck(order.TradeNo, now)
+	require.NoError(t, err)
+	_, err = RetryVerifiedWalletTopUpReceipt(stored.ID)
+	require.ErrorIs(t, err, ErrWalletPaymentProofIncomplete)
+	require.NoError(t, db.First(order, order.Id).Error)
+	assert.Equal(t, "credit_review", order.Status)
+	assert.Equal(t, claim.CheckClaimToken, order.CheckClaimToken)
+	assert.Equal(t, claim.Version, order.Version)
+	assert.GreaterOrEqual(t, order.NextCheckAt, now)
+	assert.LessOrEqual(t, order.NextCheckAt, common.GetTimestamp())
+	require.NoError(t, db.First(stored, stored.ID).Error)
+	assert.Equal(t, "PAYMENT_PROOF_INCOMPLETE", stored.ExceptionReason)
+	assert.Greater(t, stored.NextRetryAt, order.NextCheckAt)
+
+	version := order.Version
+	require.NoError(t, db.Model(order).Update("next_check_at", 0).Error)
+	_, err = RetryVerifiedWalletTopUpReceipt(stored.ID)
+	require.ErrorIs(t, err, ErrWalletPaymentProofIncomplete)
+	require.NoError(t, db.First(order, order.Id).Error)
+	assert.GreaterOrEqual(t, order.NextCheckAt, now)
+	assert.LessOrEqual(t, order.NextCheckAt, common.GetTimestamp())
+	assert.Equal(t, version, order.Version)
+}
+
+func TestWalletSignedEpayReceiptProtectsOrderUntilSettlement(t *testing.T) {
+	db := setupWalletPaymentDB(t)
+	scope := WalletTopUpScope{UserID: 41}
+	order, flow, _, err := CreateWalletTopUp(scope, strings.Repeat("a", 64), strings.Repeat("b", 64), 0, walletTestOrder("awaiting-paid-time"))
+	require.NoError(t, err)
+	receipt := walletReceiptFor(order, "signed-epay-payment")
+	receipt.EvidenceSource, receipt.PaidAt, receipt.PricingVerified = "verified_callback", 0, true
+	_, err = SaveWalletPaymentReceipt(&receipt)
+	require.NoError(t, err)
+
+	_, err = EndWalletTopUpAttempt(scope, order.TradeNo, order.Version, "user_ended")
+	require.ErrorIs(t, err, ErrTopUpStatusInvalid)
+	require.NoError(t, db.First(order, order.Id).Error)
+	assert.Zero(t, order.LocalEndedAt)
+	require.NoError(t, db.Model(order).Update("pay_deadline_at", common.GetTimestamp()-1).Error)
+	_, err = AcknowledgeWalletTopUp(scope, flow.FlowID, flow.Revision, order.TradeNo)
+	require.ErrorIs(t, err, ErrTopUpStatusInvalid)
+	state, err := GetWalletTopUpState(scope)
+	require.NoError(t, err)
+	require.NotNil(t, state.Order)
+	assert.Equal(t, order.TradeNo, state.Order.TradeNo)
+
+	receipt.PaidAt = common.GetTimestamp()
+	_, err = FinalizeVerifiedWalletTopUp(FinalizeVerifiedWalletTopUpInput{TradeNo: order.TradeNo, Receipt: receipt, PricingVerified: true})
+	require.NoError(t, err)
+	state, err = AcknowledgeWalletTopUp(scope, flow.FlowID, flow.Revision, order.TradeNo)
+	require.NoError(t, err)
+	assert.Nil(t, state.Order)
 }
 
 func TestWalletRunUnknownScopeAndCheckpointAreBounded(t *testing.T) {
