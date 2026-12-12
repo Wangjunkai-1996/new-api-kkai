@@ -54,6 +54,7 @@ import { isImageGenerationCheckingOutcome } from '../image-domain'
 import { getImageGenerationErrorKey } from '../image-generation-error'
 import type { ImageAsset, ImageGeneration } from '../types'
 import { CreationImage } from './creation-image'
+import type { ImageComposerActivity } from './image-composer'
 import { ImageLightField } from './image-darkroom'
 import { ImageGenerationNotice } from './image-generation-notice'
 import type { ImageLightFieldState } from './image-light-field'
@@ -77,10 +78,7 @@ export type ImageCreationResultsProps = {
   onExploreSamples?: () => void
   pendingEdit?: boolean
   checkingStatus?: boolean
-  activity?: {
-    phase: 'idle' | 'preparing' | 'uploading' | 'validating' | 'submitting'
-    progress?: number
-  }
+  activity?: ImageComposerActivity
 }
 
 function GenerationClock(props: { startedAt?: number }) {
@@ -230,7 +228,7 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
       ) ?? []
   const selectedAsset =
     assets.find((asset) => asset.id === props.selectedAssetId) ?? assets[0]
-  const activeSubmission = !!props.activity && props.activity.phase !== 'idle'
+  const activeSubmission = props.activity?.phase === 'submitting'
   const previousGeneration =
     activeSubmission && selectedAsset ? generation : props.previousGeneration
   const previousAssets = previousGeneration?.assets
@@ -342,28 +340,13 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
   let description = t(
     'Describe an idea. Your results will appear here, ready for the next step.'
   )
-  if (activeSubmission) {
+  if (props.activity?.phase === 'submitting') {
     state = 'submitting'
-    description = ''
-    switch (props.activity?.phase) {
-      case 'preparing':
-        title = t('Preparing reference images')
-        break
-      case 'validating':
-        title = t('Validating generation settings')
-        break
-      case 'uploading': {
-        title = t('Uploading reference images')
-        const progress = props.activity.progress
-        if (typeof progress === 'number' && Number.isFinite(progress)) {
-          title += ` · ${Math.round(Math.max(0, Math.min(100, progress)))}%`
-        }
-        break
-      }
-      default:
-        title = t('Submitting generation')
-        description = t('Your image request is being processed')
-    }
+    title =
+      props.activity.mode === 'edit'
+        ? t('Submitting edit task')
+        : t('Submitting generation')
+    description = t('Your image request is being processed')
   } else if (checkingOutcome || unknown) {
     state = 'checking'
     title = checkingOutcome

@@ -29,7 +29,14 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -71,7 +78,10 @@ import {
 import { getImageGeneration, lookupImageSubmission } from '../api'
 import { useImageComposerSchema } from '../hooks/use-image-composer-schema'
 import { useImageDirectReferences } from '../hooks/use-image-direct-references'
-import { useImageEditReferences } from '../hooks/use-image-edit-references'
+import {
+  getImageEditReferenceScopeKey,
+  useImageEditReferences,
+} from '../hooks/use-image-edit-references'
 import type { ImageTokenGateState } from '../hooks/use-image-token-gate'
 import {
   buildCreateImageEditRequest,
@@ -105,6 +115,7 @@ import {
 } from '../image-parameters'
 import { parseImagePromptSize } from '../image-prompt-size'
 import { IMAGE_REFERENCE_DEFAULT_MAX_BYTES } from '../image-reference-metadata'
+import { getImageUploadErrorCode } from '../image-upload-api'
 import {
   useCreateAsyncImageGeneration,
   useAsyncImageQuote,
@@ -181,10 +192,9 @@ export type ImageComposerLoadRequest =
       expectedEditorRevision?: number
     }
 
-export type ImageComposerActivity = {
-  phase: 'idle' | 'preparing' | 'uploading' | 'validating' | 'submitting'
-  progress?: number
-}
+export type ImageComposerActivity =
+  | { phase: 'idle' }
+  | { phase: 'submitting'; mode?: ImageStudioComposerMode }
 
 export type ImageComposerSubmissionSnapshot = {
   mode: ImageStudioComposerMode
@@ -218,6 +228,7 @@ export function ImageComposer(props: {
   const clearDraft = useImageStudioDraftStore((state) => state.clear)
   const persistDraft = props.persistDraft ?? !props.reuseGeneration
   const workbench = props.presentation === 'workbench'
+  const submitHintId = useId()
   const [reuseContext, setReuseContext] = useState(() =>
     props.reuseGeneration && props.reuseInput
       ? { generation: props.reuseGeneration, input: props.reuseInput }
@@ -228,6 +239,8 @@ export function ImageComposer(props: {
   const [pendingLoad, setPendingLoad] =
     useState<ImageComposerLoadRequest | null>(null)
   const [loadingRequest, setLoadingRequest] = useState(false)
+  const [rejectedSavedReferences, setRejectedSavedReferences] = useState('')
+  const submissionInFlight = useRef(false)
   const [canRestoreDraft, setCanRestoreDraft] = useState(false)
   const ordinaryDraftRef = useRef<ImageComposerSubmissionSnapshot | null>(null)
   const pristineValuesRef = useRef<ImageComposerValues | null>(null)
@@ -354,8 +367,15 @@ export function ImageComposer(props: {
     promptSize.kind === 'size' &&
     currentSizeValid &&
     currentSize === promptSize.size
-  const { maxImages: maxReferenceImages, references: reference } =
-    useImageEditReferences(selectedProfile, props.tokenGate.capability)
+  const {
+    maxImages: maxReferenceImages,
+    references: reference,
+    scopeKey: referenceScopeKey,
+  } = useImageEditReferences(
+    selectedProfile,
+    props.tokenGate.capability,
+    userId
+  )
   const asyncEnabled = Boolean(
     props.tokenGate.capability?.async_submission_enabled &&
     selectedProfile &&
@@ -382,7 +402,9 @@ export function ImageComposer(props: {
   const maxReferenceTotalBytes =
     props.tokenGate.capability?.max_reference_total_bytes ??
     IMAGE_REFERENCE_DEFAULT_MAX_BYTES
+  const savedReferenceKey = imageRequestFingerprint([userId, savedReferenceIds])
   const savedReferencesUsable = Boolean(
+    savedReferenceKey !== rejectedSavedReferences &&
     reuseInput?.references_available &&
     asyncEnabled &&
     savedReferences.length > 0 &&
@@ -403,6 +425,8 @@ export function ImageComposer(props: {
     userId,
     files: reference.files,
     metadata: reference.metadata,
+    fileIds: reference.fileIds,
+    scopeKey: referenceScopeKey,
   })
   const outputParameter = selectedProfile
     ? getImageOutputParameter(selectedProfile)
@@ -460,6 +484,7 @@ export function ImageComposer(props: {
     mode,
     usingSavedReferences,
     savedReferenceIds,
+    rowIds: reference.rows.map((row) => row.id),
     metadata: reference.metadata,
     referenceScope: [
       selectedProfile?.id,
@@ -621,7 +646,8 @@ export function ImageComposer(props: {
       !selectedProfile ||
       promptSizeError ||
       !reuseModeConfirmed ||
-      reuseSettingsBlocked
+      reuseSettingsBlocked ||
+      (mode === 'edit' && !usingSavedReferences && reference.processing)
     ) {
       return null
     }
@@ -676,6 +702,7 @@ export function ImageComposer(props: {
     props.tokenGate.tokenId,
     promptSizeError,
     reference.metadata,
+    reference.processing,
     reuseModeConfirmed,
     reuseSettingsBlocked,
     savedReferenceIds,
@@ -710,16 +737,52 @@ export function ImageComposer(props: {
     imageRequestFingerprint(debouncedRequest) ===
       imageRequestFingerprint(quoteRequest)
   const currentQuote =
-    quoteMatchesRequest && quoteQuery.data?.quote_token !== staleQuoteToken
+    quoteMatchesRequest &&
+    !quoteQuery.isError &&
+    quoteQuery.data?.quote_token !== staleQuoteToken
       ? quoteQuery.data
       : undefined
-  const submitPending =
-    loadingRequest ||
+  const taskSubmitting =
     editMutation.isPending ||
     generationMutation.isPending ||
-    asyncMutation.isPending ||
+    asyncMutation.isPending
+  const submitPending =
+    loadingRequest ||
+    taskSubmitting ||
     checkingSubmission ||
     form.formState.isSubmitting
+
+  const checkConflictedReferences = (error: unknown): boolean => {
+    if (
+      mode !== 'edit' ||
+      !asyncEnabled ||
+      !quoteRequest ||
+      !('asset_ids' in quoteRequest) ||
+      getImageUploadErrorCode(error) !== 'image_upload_conflict'
+    ) {
+      return false
+    }
+    if (usingSavedReferences) setRejectedSavedReferences(savedReferenceKey)
+    else directReferences.reconcile(quoteRequest.asset_ids)
+    return true
+  }
+  const handledQuoteConflict = useRef<unknown>(undefined)
+  const checkQuoteConflict = useEffectEvent(() => {
+    if (
+      quoteMatchesRequest &&
+      !quoteQuery.isFetching &&
+      quoteQuery.error !== handledQuoteConflict.current &&
+      checkConflictedReferences(quoteQuery.error)
+    ) {
+      handledQuoteConflict.current = quoteQuery.error
+    }
+  })
+  useEffect(() => {
+    checkQuoteConflict()
+  }, [quoteQuery.error, quoteQuery.isFetching, quoteMatchesRequest])
+
+  const latestQuoteFingerprint = useRef('')
+  latestQuoteFingerprint.current = imageRequestFingerprint(quoteRequest)
   let quoteDisplay = '—'
   let quoteBusy = false
   if (quoteRequest && (!quoteMatchesRequest || quoteQuery.isFetching)) {
@@ -731,11 +794,16 @@ export function ImageComposer(props: {
     quoteDisplay = currentQuote.display_amount
   }
 
+  const quoteNeedsRefresh =
+    quoteMatchesRequest &&
+    !quoteBusy &&
+    (quoteQuery.isError || quoteQuery.data?.quote_token === staleQuoteToken)
+
   const hasDraftInputs = (): boolean => {
     const current = form.getValues()
     return Boolean(
       current.prompt.trim() ||
-      reference.files.length > 0 ||
+      reference.rows.length > 0 ||
       usingSavedReferences ||
       mode !== 'generation' ||
       form.formState.isDirty ||
@@ -781,7 +849,7 @@ export function ImageComposer(props: {
         return
       }
       nextMode = mode
-      nextFiles = mode === 'edit' ? [...reference.files] : []
+      nextFiles = mode === 'edit' ? reference.rows.map((row) => row.file) : []
       nextContext = mode === 'edit' ? reuseContext : null
       nextUsingSavedReferences = mode === 'edit' && usingSavedReferences
       nextSavedReferenceIds = nextUsingSavedReferences
@@ -838,7 +906,7 @@ export function ImageComposer(props: {
         ...form.getValues(),
         parameters: { ...form.getValues('parameters') },
       },
-      referenceFiles: [...reference.files],
+      referenceFiles: reference.rows.map((row) => row.file),
       referenceIds: usingSavedReferences ? [...savedReferenceIds] : [],
     }
     setLoadingRequest(true)
@@ -850,13 +918,13 @@ export function ImageComposer(props: {
       const accepted = await reference.replace(nextFiles, {
         limits: nextProfile
           ? {
-              scopeKey: [
-                nextProfile.id,
-                nextProfile.specification_version,
+              scopeKey: getImageEditReferenceScopeKey(
+                nextProfile,
                 targetMaxImages,
                 maxReferenceBytes,
                 maxReferenceTotalBytes,
-              ].join(':'),
+                userId
+              ),
               maxReferenceImages: targetMaxImages,
               maxReferenceBytes,
               maxReferenceTotalBytes,
@@ -883,6 +951,7 @@ export function ImageComposer(props: {
           setMode(nextMode)
           setReuseModeConfirmed(nextModeConfirmed)
           setUsingSavedReferences(nextUsingSavedReferences)
+          setRejectedSavedReferences('')
           setSavedReferenceIds(nextSavedReferenceIds)
           setSettingsReviewed(request.kind === 'sample')
           setStaleQuoteToken(null)
@@ -923,7 +992,7 @@ export function ImageComposer(props: {
     }
     const needsConfirmation =
       request.kind === 'edit-output'
-        ? reference.files.length > 0 ||
+        ? reference.rows.length > 0 ||
           (usingSavedReferences && savedReferenceIds.length > 0)
         : hasDraftInputs()
     if (needsConfirmation) {
@@ -950,13 +1019,13 @@ export function ImageComposer(props: {
     }
     const maxImages = getImageProfileMaxReferenceImages(profile)
     const targetLimits = {
-      scopeKey: [
-        profile.id,
-        profile.specification_version,
+      scopeKey: getImageEditReferenceScopeKey(
+        profile,
         maxImages,
         maxReferenceBytes,
         maxReferenceTotalBytes,
-      ].join(':'),
+        userId
+      ),
       maxReferenceImages: maxImages,
       maxReferenceBytes,
       maxReferenceTotalBytes,
@@ -989,25 +1058,14 @@ export function ImageComposer(props: {
     }
   }
 
-  let activityPhase: ImageComposerActivity['phase'] = 'idle'
-  let activityProgress: number | undefined
-  if (loadingRequest || reference.processing) activityPhase = 'preparing'
-  else if (directReferences.processing) {
-    activityPhase =
-      directReferences.progress.phase === 'validating'
-        ? 'validating'
-        : 'uploading'
-    activityProgress = directReferences.progress.progress
-  } else if (submitPending) activityPhase = 'submitting'
   const reportActivity = useEffectEvent(() => {
-    props.onActivityChange?.({
-      phase: activityPhase,
-      progress: activityProgress,
-    })
+    props.onActivityChange?.(
+      taskSubmitting ? { phase: 'submitting', mode } : { phase: 'idle' }
+    )
   })
   useEffect(() => {
     reportActivity()
-  }, [activityPhase, activityProgress])
+  }, [taskSubmitting, mode])
 
   const changeModel = (profileId: number): void => {
     const profile = modelsQuery.data?.find(
@@ -1056,7 +1114,16 @@ export function ImageComposer(props: {
   }
 
   const submit = form.handleSubmit(async () => {
-    if (!quoteRequest || !currentQuote) return
+    if (
+      !quoteRequest ||
+      !currentQuote ||
+      loadingRequest ||
+      quoteQuery.isFetching
+    ) {
+      return
+    }
+    const submittedQuoteFingerprint = imageRequestFingerprint(quoteRequest)
+    if (submittedQuoteFingerprint !== latestQuoteFingerprint.current) return
     setLastFailure(undefined)
     if (
       mode === 'edit' &&
@@ -1201,7 +1268,7 @@ export function ImageComposer(props: {
       if (!generation) {
         if (existing || isImageQuoteExpiring(quote.expires_at)) {
           const refreshed = await quoteQuery.refetch()
-          if (!refreshed.data) return
+          if (refreshed.isError || !refreshed.data) return
           if (
             refreshed.data.quota !== quote.quota ||
             refreshed.data.display_amount !== quote.display_amount
@@ -1219,7 +1286,13 @@ export function ImageComposer(props: {
           )
           return
         }
-        if (!mountedRef.current || activeUserRef.current !== userId) return
+        if (
+          !mountedRef.current ||
+          activeUserRef.current !== userId ||
+          submittedQuoteFingerprint !== latestQuoteFingerprint.current
+        ) {
+          return
+        }
         if (!markImageStudioSubmissionStarted(userId, requestFingerprint)) {
           toast.error(
             t(
@@ -1373,6 +1446,18 @@ export function ImageComposer(props: {
         return
       }
       if (!mountedRef.current || activeUserRef.current !== userId) return
+      // The explicit asset conflict is returned before task acceptance.
+      if (sentSubmission && checkConflictedReferences(error)) {
+        if (!existing) {
+          clearImageStudioSubmissionKey(
+            userId,
+            requestFingerprint,
+            idempotencyKey ?? undefined
+          )
+        }
+        setStaleQuoteToken(quote.quote_token)
+        return
+      }
       const payload =
         sentSubmission && isAxiosError(error) ? error.response?.data : undefined
       const failure = imageSubmitFailureSchema.safeParse(payload)
@@ -1411,6 +1496,16 @@ export function ImageComposer(props: {
       setSubmissionRevision((value) => value + 1)
     }
   })
+  const handleSubmit: typeof submit = async (event) => {
+    event?.preventDefault()
+    if (submissionInFlight.current || submitPending) return
+    submissionInFlight.current = true
+    try {
+      await submit(event)
+    } finally {
+      submissionInFlight.current = false
+    }
+  }
 
   const failure = lastFailure?.userId === userId ? lastFailure : undefined
   const description = failure?.description
@@ -1468,7 +1563,7 @@ export function ImageComposer(props: {
   let submitLabel = t('imageStudio.generateCount', { count: outputCount })
   let submitIcon = <Sparkles aria-hidden='true' />
   if (mode === 'edit') {
-    submitLabel = t('imageStudio.edit')
+    submitLabel = workbench ? t('Start editing') : t('imageStudio.edit')
     submitIcon = <Pencil aria-hidden='true' />
   }
   if (submitPending) {
@@ -1486,15 +1581,20 @@ export function ImageComposer(props: {
       />
     )
   }
-  if (asyncEnabled && directReferences.processing) {
+  if (asyncEnabled && taskSubmitting) {
     submitLabel =
-      directReferences.progress.phase === 'validating'
-        ? t('Validating reference images...')
-        : t('Uploading reference images: {{progress}}%', {
-            progress: directReferences.progress.progress,
-          })
-  } else if (asyncEnabled && submitPending) {
-    submitLabel = t('Submitting image task...')
+      mode === 'edit'
+        ? t('Submitting edit task')
+        : t('Submitting image task...')
+  }
+
+  let referenceHint: string | undefined
+  if (mode === 'edit' && selectedProfile && !usingSavedReferences) {
+    if (reference.rows.length === 0) {
+      referenceHint = t('Add at least one reference image to continue.')
+    } else if (asyncEnabled && !directReferences.ready) {
+      referenceHint = t('All reference images must be ready before editing.')
+    }
   }
   let displayedQuote = quoteDisplay
   if (mode === 'generation') {
@@ -1518,7 +1618,7 @@ export function ImageComposer(props: {
             ? 'image-create-editor image-create-form'
             : 'flex min-h-0 flex-1 flex-col'
         }
-        onSubmit={submit}
+        onSubmit={handleSubmit}
         noValidate
       >
         <div
@@ -1881,7 +1981,11 @@ export function ImageComposer(props: {
               <ImageReferenceField
                 controller={reference}
                 maxReferenceImages={maxReferenceImages}
-                disabled={submitPending || reference.processing}
+                disabled={submitPending}
+                maxReferenceBytes={maxReferenceBytes}
+                maxReferenceTotalBytes={maxReferenceTotalBytes}
+                uploadRows={asyncEnabled ? directReferences.rows : undefined}
+                onRetryUpload={directReferences.retry}
                 submissionErrorId={
                   showReferenceFailure
                     ? 'image-studio-submission-error'
@@ -1895,24 +1999,6 @@ export function ImageComposer(props: {
               />
             )}
             {showReferenceFailure && failureNotice}
-            {asyncEnabled &&
-              mode === 'edit' &&
-              !usingSavedReferences &&
-              directReferences.error && (
-                <Alert variant='destructive'>
-                  <AlertDescription>
-                    <p>{directReferences.error}</p>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='sm'
-                      onClick={directReferences.retry}
-                    >
-                      {t('Retry upload')}
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              )}
           </div>
           {workbench && selectedProfile ? (
             <>
@@ -2069,6 +2155,18 @@ export function ImageComposer(props: {
               )}
             </span>
           </div>
+          {quoteNeedsRefresh && (
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              className='w-full'
+              disabled={submitPending}
+              onClick={() => void quoteQuery.refetch()}
+            >
+              {t('Refresh quote')}
+            </Button>
+          )}
           <Button
             type='submit'
             className='image-create-submit w-full'
@@ -2078,9 +2176,9 @@ export function ImageComposer(props: {
               !currentQuote ||
               quoteQuery.isFetching ||
               reference.processing ||
-              directReferences.processing ||
               submitPending
             }
+            aria-describedby={referenceHint ? submitHintId : undefined}
           >
             {submitIcon}
             <span>{submitLabel}</span>
@@ -2097,11 +2195,15 @@ export function ImageComposer(props: {
                 {t('imageStudio.token.createAndContinue')}
               </Button>
             )}
-          {workbench && (
-            <p className='image-create-submit-hint text-muted-foreground text-center text-xs'>
-              {t(
-                'Each generation creates a new task. Your previous work is kept.'
-              )}
+          {(referenceHint || workbench) && (
+            <p
+              id={submitHintId}
+              className='image-create-submit-hint text-muted-foreground text-center text-xs'
+            >
+              {referenceHint ??
+                t(
+                  'Each generation creates a new task. Your previous work is kept.'
+                )}
             </p>
           )}
         </div>

@@ -21,27 +21,45 @@ import { IMAGE_REFERENCE_DEFAULT_MAX_BYTES } from '../image-reference-metadata'
 import type { ImageModelProfile, ImageTokenCapability } from '../types'
 import { useImageReferences } from './use-image-references'
 
+export function getImageEditReferenceScopeKey(
+  profile: ImageModelProfile | undefined,
+  maxImages: number,
+  maxReferenceBytes: number,
+  maxReferenceTotalBytes: number,
+  userId = 0
+): string {
+  return [
+    profile?.id ?? 0,
+    profile?.specification_version ?? 0,
+    maxImages,
+    maxReferenceBytes,
+    maxReferenceTotalBytes,
+    userId,
+  ].join(':')
+}
+
 export function useImageEditReferences(
   profile: ImageModelProfile | undefined,
-  capability: ImageTokenCapability | undefined
+  capability: ImageTokenCapability | undefined,
+  userId = 0
 ) {
   const maxImages = getImageProfileMaxReferenceImages(profile)
   const maxReferenceBytes =
     capability?.max_reference_bytes ?? IMAGE_REFERENCE_DEFAULT_MAX_BYTES
   const maxReferenceTotalBytes =
     capability?.max_reference_total_bytes ?? IMAGE_REFERENCE_DEFAULT_MAX_BYTES
-  const scopeKey = [
-    profile?.id ?? 0,
-    profile?.specification_version ?? 0,
+  const scopeKey = getImageEditReferenceScopeKey(
+    profile,
     maxImages,
     maxReferenceBytes,
     maxReferenceTotalBytes,
-  ].join(':')
+    userId
+  )
   const references = useImageReferences({
     scopeKey,
     maxReferenceImages: maxImages,
     maxReferenceBytes,
     maxReferenceTotalBytes,
   })
-  return { maxImages, references }
+  return { maxImages, references, scopeKey }
 }

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isAxiosError } from 'axios'
 import { z } from 'zod'
 
 import { api } from '@/lib/api'
@@ -54,6 +55,12 @@ const uploadReservationSchema = z.object({
 
 export type ImageReferenceAsset = z.infer<typeof uploadAssetSchema>
 export type ImageUploadReservation = z.infer<typeof uploadReservationSchema>
+
+export function getImageUploadErrorCode(error: unknown): string | undefined {
+  if (!isAxiosError<{ code?: unknown }>(error)) return undefined
+  const code = error.response?.data?.code
+  return typeof code === 'string' ? code : undefined
+}
 
 export const createImageUpload = async (
   request: ImageReferenceMetadata & { mime_type: string },

@@ -411,6 +411,20 @@ function ImageCreationWorkbench(props: {
               {t('View results')}
               <ChevronDown aria-hidden='true' />
             </Button>
+            {loadError && (
+              <Alert variant='destructive' className='image-create-load-error'>
+                <AlertDescription>{t(loadError)}</AlertDescription>
+              </Alert>
+            )}
+            {pendingLoad && (
+              <p className='image-create-loading' role='status'>
+                <LoaderCircle
+                  aria-hidden='true'
+                  className='animate-spin motion-reduce:animate-none'
+                />
+                {t('Preparing your settings...')}
+              </p>
+            )}
             <ImageComposer
               presentation='workbench'
               tokenGate={tokenGate}
@@ -442,20 +456,6 @@ function ImageCreationWorkbench(props: {
               {t('Back to settings')}
               <ChevronDown aria-hidden='true' className='rotate-180' />
             </Button>
-            {loadError && (
-              <Alert variant='destructive' className='image-create-load-error'>
-                <AlertDescription>{t(loadError)}</AlertDescription>
-              </Alert>
-            )}
-            {pendingLoad && (
-              <p className='image-create-loading' role='status'>
-                <LoaderCircle
-                  aria-hidden='true'
-                  className='animate-spin motion-reduce:animate-none'
-                />
-                {t('Preparing your settings...')}
-              </p>
-            )}
             {recentQuery.isError && !selectedQuery?.isError && (
               <Alert variant='destructive'>
                 <AlertDescription>

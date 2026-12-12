@@ -24,6 +24,7 @@ import {
   completeImageUpload,
   createImageUpload,
   getImageUpload,
+  getImageUploadErrorCode,
   listImageUploadParts,
   signImageUploadPart,
   type ImageReferenceAsset,
@@ -32,14 +33,29 @@ import {
 import type { ImageReferenceMetadata } from './types'
 
 export type ImageUploadProgress = {
-  phase: 'uploading' | 'validating'
-  progress: number
+  phase: 'preparing' | 'uploading' | 'validating'
+  progress?: number
+  assetId?: number
 }
-type UploadMeta = { assetId: number; partSize: number }
+
+export type ImageUploadAction = 'resume' | 'check' | 'replace' | 'restart'
+export type ImageUploadFailure =
+  | 'upload_failed'
+  | 'validation_pending'
+  | 'validation_failed'
+  | 'expired'
+  | 'unavailable'
+
+type UploadMeta = { assetId: number }
 type UploadBody = { [key: string]: unknown; location: string }
+type UploadReceipt = { key: string; expiresAt: number; assetId?: number }
 
 export class ImageUploadError extends Error {
-  constructor(readonly reason: 'failed' | 'validation_pending') {
+  constructor(
+    readonly reason: ImageUploadFailure,
+    readonly action: ImageUploadAction,
+    readonly assetId?: number
+  ) {
     super(reason)
   }
 }
@@ -47,7 +63,7 @@ export class ImageUploadError extends Error {
 const uploadKey = (userId: number, reference: ImageReferenceMetadata): string =>
   `image-studio-upload:v1:${userId}:${reference.sha256}:${reference.size_bytes}`
 
-const getUploadAttemptKey = (storageKey: string): string => {
+function readReceipt(storageKey: string): UploadReceipt | undefined {
   try {
     const saved: unknown = JSON.parse(
       localStorage.getItem(storageKey) || 'null'
@@ -62,21 +78,29 @@ const getUploadAttemptKey = (storageKey: string): string => {
       typeof saved.expiresAt === 'number' &&
       saved.expiresAt > Date.now()
     ) {
-      return saved.key
+      return {
+        key: saved.key,
+        expiresAt: saved.expiresAt,
+        assetId:
+          'assetId' in saved &&
+          typeof saved.assetId === 'number' &&
+          Number.isSafeInteger(saved.assetId) &&
+          saved.assetId > 0
+            ? saved.assetId
+            : undefined,
+      }
     }
   } catch {
-    // Upload receipts are best-effort; generation submission receipts are separate.
+    // Resume in the current page when browser storage is unavailable.
   }
-  const key = crypto.randomUUID()
+}
+
+function writeReceipt(storageKey: string, receipt: UploadReceipt): void {
   try {
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({ key, expiresAt: Date.now() + 24 * 60 * 60 * 1000 })
-    )
+    localStorage.setItem(storageKey, JSON.stringify(receipt))
   } catch {
-    // The current upload can continue without cross-page resumption.
+    // The row still keeps its asset ID for in-page recovery.
   }
-  return key
 }
 
 const validationDelay = (signal: AbortSignal): Promise<void> =>
@@ -93,172 +117,380 @@ const validationDelay = (signal: AbortSignal): Promise<void> =>
     if (signal.aborted) abort()
   })
 
-export const uploadImageReferences = async (
-  userId: number,
-  files: readonly File[],
-  metadata: readonly ImageReferenceMetadata[],
-  onProgress: (progress: ImageUploadProgress) => void,
+let reservationQueue = Promise.resolve()
+function reserveImageUpload(
+  request: Parameters<typeof createImageUpload>[0],
+  key: string,
   signal: AbortSignal
-): Promise<ImageReferenceAsset[]> => {
-  if (files.length !== metadata.length || files.length === 0) {
-    throw new ImageUploadError('failed')
-  }
-  signal.throwIfAborted()
-  const reservations: ImageUploadReservation[] = []
-  // Small control requests are serialized; Uppy limits storage traffic to two parts globally.
-  for (const [index, file] of files.entries()) {
-    const storageKey = uploadKey(userId, metadata[index])
-    let reservation: ImageUploadReservation
+): Promise<ImageUploadReservation> {
+  // The server serializes reservations under its storage-capacity lock.
+  const reservation = reservationQueue.then(() => {
+    signal.throwIfAborted()
+    return new Promise<ImageUploadReservation>((resolve, reject) => {
+      const abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, { once: true })
+      void createImageUpload(request, key, signal)
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', abort))
+    })
+  })
+  reservationQueue = reservation.then(
+    () => undefined,
+    () => undefined
+  )
+  return reservation
+}
+
+// Each row owns its Uppy instance. Only its actual PUTs use the shared slots.
+const waitingForPart = new Set<() => void>()
+let partsInFlight = 0
+async function uploadPartWithSharedLimit(
+  options: Parameters<typeof AwsS3.uploadPartBytes>[0]
+): ReturnType<typeof AwsS3.uploadPartBytes> {
+  options.signal?.throwIfAborted()
+  await new Promise<void>((resolve, reject) => {
+    const start = () => {
+      waitingForPart.delete(start)
+      options.signal?.removeEventListener('abort', cancel)
+      partsInFlight += 1
+      resolve()
+    }
+    const cancel = () => {
+      waitingForPart.delete(start)
+      reject(options.signal?.reason)
+    }
+    if (partsInFlight < 2) start()
+    else {
+      waitingForPart.add(start)
+      options.signal?.addEventListener('abort', cancel, { once: true })
+    }
+  })
+  try {
+    options.signal?.throwIfAborted()
+    const { signature } = options
+    const expiresAt = 'expiresAt' in signature ? signature.expiresAt : undefined
+    const expires =
+      typeof expiresAt === 'number' ? expiresAt - Date.now() / 1000 : 0
+    // Uppy recognizes this error and asks for a fresh signature.
+    const expired = () =>
+      Object.assign(new Error('Request has expired'), {
+        source: { status: 403 },
+      })
+    if (expires <= 0) throw expired()
+    const request = new AbortController()
+    const abort = () => request.abort(options.signal?.reason)
+    const deadline = setTimeout(() => request.abort(expired()), expires * 1000)
+    options.signal?.addEventListener('abort', abort, { once: true })
+    // Uppy leaves its PUT promise open if a succeeded response has no ETag.
+    // A removed row or expired signature must still return its slot.
     try {
-      reservation = await createImageUpload(
-        { ...metadata[index], mime_type: file.type },
-        getUploadAttemptKey(storageKey),
-        signal
-      )
-    } catch (error) {
-      if (
-        isAxiosError(error) &&
-        (error.response?.status === 409 || error.response?.status === 410)
-      ) {
-        try {
-          localStorage.removeItem(storageKey)
-        } catch {
-          /* Explicit retry can allocate a fresh upload. */
-        }
-      }
-      throw error
+      return await new Promise((resolve, reject) => {
+        request.signal.addEventListener(
+          'abort',
+          () => reject(request.signal.reason),
+          { once: true }
+        )
+        void AwsS3.uploadPartBytes({
+          ...options,
+          signal: request.signal,
+          signature: { ...signature, expires },
+        }).then(resolve, reject)
+      })
+    } finally {
+      clearTimeout(deadline)
+      options.signal?.removeEventListener('abort', abort)
     }
-    if (
-      reservation.asset.state === 'failed' ||
-      reservation.asset.state === 'deleted' ||
-      reservation.asset.state === 'deleting'
-    ) {
-      try {
-        localStorage.removeItem(storageKey)
-      } catch {
-        /* Best-effort upload receipt cleanup. */
-      }
-      throw new ImageUploadError('failed')
-    }
-    if (
-      reservation.asset.size_bytes !== file.size ||
-      reservation.asset.sha256 !== metadata[index].sha256 ||
-      reservation.asset.mime_type !== file.type ||
-      file.size > reservation.max_size_bytes
-    ) {
-      throw new ImageUploadError('failed')
-    }
-    reservations.push(reservation)
+  } finally {
+    partsInFlight -= 1
+    waitingForPart.values().next().value?.()
   }
+}
+
+const rejectedImageReasons = new Set([
+  'image_validation_failed',
+  'image_size_limit',
+  'image_content_mismatch',
+])
+
+function isUnavailableAsset(error: unknown): boolean {
+  if (!isAxiosError(error)) return false
+  const status = error.response?.status
+  return (
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    getImageUploadErrorCode(error) === 'image_studio_resource_not_found'
+  )
+}
+
+async function runMultipartUpload(input: {
+  file: File
+  assetId: number
+  partSize: number
+  onProgress: (progress: ImageUploadProgress) => void
+  signal: AbortSignal
+}): Promise<ImageReferenceAsset> {
+  const { file, assetId, partSize, onProgress, signal } = input
   signal.throwIfAborted()
   const uppy = new Uppy<UploadMeta, UploadBody>({ autoProceed: false })
+  let completed: ImageReferenceAsset | undefined
+  let controlError: unknown
+  let previousProgress = -1
+  let completing = false
+  const reportBytes = (uploaded: number): void => {
+    const progress = Math.min(100, Math.floor((uploaded / file.size) * 100))
+    if (completing || uploaded <= 0 || progress <= previousProgress) return
+    previousProgress = progress
+    onProgress({ phase: 'uploading', progress, assetId })
+  }
   const options: AwsS3Options<UploadMeta, UploadBody> = {
     limit: 2,
     allowedMetaFields: [],
     shouldUseMultipart: true,
-    getChunkSize: (data) => {
-      const index = files.indexOf(data as File)
-      if (index < 0) throw new ImageUploadError('failed')
-      return reservations[index].part_size
-    },
-    createMultipartUpload: (file) => ({
-      uploadId: String(file.meta.assetId),
-      key: String(file.meta.assetId),
+    getChunkSize: () => partSize,
+    uploadPartBytes: uploadPartWithSharedLimit,
+    createMultipartUpload: () => ({
+      uploadId: String(assetId),
+      key: String(assetId),
     }),
-    signPart: async (file, options) => {
-      const signed = await signImageUploadPart(
-        file.meta.assetId,
-        options.partNumber,
-        options.signal
-      )
-      // Browsers set this forbidden header from the Blob; signed values must still match its size.
-      const headers = Object.fromEntries(
-        Object.entries(signed.headers).filter(
-          ([key]) => key.toLowerCase() !== 'content-length'
+    signPart: async (_file, options) => {
+      try {
+        const signed = await signImageUploadPart(
+          assetId,
+          options.partNumber,
+          options.signal
         )
-      )
-      return { method: signed.method, url: signed.url, headers }
+        // The browser sets Content-Length from the signed part's Blob.
+        const headers = Object.fromEntries(
+          Object.entries(signed.headers).filter(
+            ([key]) => key.toLowerCase() !== 'content-length'
+          )
+        )
+        return {
+          method: signed.method,
+          url: signed.url,
+          headers,
+          expiresAt: signed.expires_at,
+        }
+      } catch (error) {
+        controlError = error
+        throw error
+      }
     },
-    listParts: async (file, options) =>
-      (await listImageUploadParts(file.meta.assetId, options.signal)).map(
-        (part) => ({
+    listParts: async (_file, options) => {
+      try {
+        const parts = await listImageUploadParts(assetId, options.signal)
+        const bytes = parts.reduce((sum, part) => sum + part.size_bytes, 0)
+        if (bytes < file.size) reportBytes(bytes)
+        return parts.map((part) => ({
           PartNumber: part.part_number,
           ETag: part.etag,
           Size: part.size_bytes,
-        })
-      ),
-    completeMultipartUpload: async (file, options) => {
+        }))
+      } catch (error) {
+        controlError = error
+        throw error
+      }
+    },
+    completeMultipartUpload: async (_file, options) => {
       const parts = options.parts.map((part) => {
-        if (!part.PartNumber || !part.ETag) throw new ImageUploadError('failed')
+        if (!part.PartNumber || !part.ETag) {
+          throw new ImageUploadError('upload_failed', 'resume', assetId)
+        }
         return { part_number: part.PartNumber, etag: part.ETag }
       })
-      await completeImageUpload(file.meta.assetId, parts, options.signal)
-      return { location: `/api/image-studio/uploads/${file.meta.assetId}` }
+      completing = true
+      onProgress({ phase: 'validating', assetId })
+      try {
+        completed = await completeImageUpload(assetId, parts, options.signal)
+      } catch (error) {
+        controlError = error
+        throw error
+      }
+      return { location: `/api/image-studio/uploads/${assetId}` }
     },
-    // Leaving the page must preserve uploaded parts so the same file can resume later.
+    // Retain confirmed parts when the browser cancels an in-flight row.
     abortMultipartUpload: async () => undefined,
   }
   uppy.use(AwsS3<UploadMeta, UploadBody>, options)
-  uppy.on('progress', (progress) =>
-    onProgress({ phase: 'uploading', progress })
+  uppy.on('upload-progress', (_file, progress) =>
+    reportBytes(progress.bytesUploaded)
   )
   const cancel = () => uppy.cancelAll()
   signal.addEventListener('abort', cancel, { once: true })
   try {
-    for (const [index, reservation] of reservations.entries()) {
-      if (reservation.asset.state !== 'pending_upload') continue
-      const file = files[index]
-      const id = uppy.addFile({
-        name: `${index}-${file.name}`,
-        type: file.type,
-        data: file,
-        meta: {
-          assetId: reservation.asset.id,
-          partSize: reservation.part_size,
-        },
-      })
-      const resumedState = {
-        ...uppy.getFile(id),
-        s3Multipart: {
-          uploadId: String(reservation.asset.id),
-          key: String(reservation.asset.id),
-        },
-      }
-      uppy.setFileState(id, resumedState)
+    const fileId = uppy.addFile({
+      name: file.name,
+      type: file.type,
+      data: file,
+      meta: { assetId },
+    })
+    uppy.setFileState(fileId, {
+      s3Multipart: { uploadId: String(assetId), key: String(assetId) },
+    } as Partial<ReturnType<typeof uppy.getFile>>)
+    await uppy.upload()
+    signal.throwIfAborted()
+    if (completed) return completed
+    if (
+      completing ||
+      getImageUploadErrorCode(controlError) === 'image_upload_conflict'
+    ) {
+      // Complete can be accepted even if the HTTP response never arrives.
+      return (await getImageUpload(assetId, signal)).asset
     }
-    if (uppy.getFiles().length > 0) {
-      onProgress({ phase: 'uploading', progress: 0 })
-      const result = await uppy.upload()
-      signal.throwIfAborted()
-      if (!result || result.failed?.length) throw new ImageUploadError('failed')
-    }
+    throw (
+      controlError ?? new ImageUploadError('upload_failed', 'resume', assetId)
+    )
   } finally {
     signal.removeEventListener('abort', cancel)
     uppy.destroy()
   }
-  onProgress({ phase: 'validating', progress: 100 })
-  const deadline = Date.now() + 10 * 60 * 1000
-  let assets = reservations.map((reservation) => reservation.asset)
-  while (assets.some((asset) => asset.state !== 'ready')) {
-    signal.throwIfAborted()
-    assets = await Promise.all(
-      assets.map(async (asset) =>
-        asset.state === 'ready'
-          ? asset
-          : (await getImageUpload(asset.id, signal)).asset
-      )
-    )
-    if (
-      assets.some(
-        (asset) =>
-          !['pending_upload', 'validating', 'ready'].includes(asset.state)
-      )
-    ) {
-      throw new ImageUploadError('failed')
-    }
-    if (assets.every((asset) => asset.state === 'ready')) break
-    if (Date.now() >= deadline) throw new ImageUploadError('validation_pending')
-    await validationDelay(signal)
+}
+
+export async function uploadImageReference(input: {
+  userId: number
+  file: File
+  metadata: ImageReferenceMetadata
+  assetId?: number
+  checkOnly?: boolean
+  onProgress: (progress: ImageUploadProgress) => void
+  signal: AbortSignal
+}): Promise<ImageReferenceAsset> {
+  const { userId, file, metadata, checkOnly, onProgress, signal } = input
+  const storageKey = uploadKey(userId, metadata)
+  const saved = readReceipt(storageKey)
+  const receipt = saved ?? {
+    key: crypto.randomUUID(),
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
   }
-  return assets
+  let assetId = input.assetId
+  let validating = Boolean(checkOnly)
+  const progress = (next: ImageUploadProgress) => {
+    validating = next.phase === 'validating'
+    onProgress({ ...next, assetId: next.assetId ?? assetId })
+  }
+  const restart = (reason: ImageUploadFailure): never => {
+    const current = readReceipt(storageKey)
+    if (
+      current?.key === receipt.key &&
+      (!assetId || !current.assetId || current.assetId === assetId)
+    ) {
+      try {
+        localStorage.removeItem(storageKey)
+      } catch {
+        // The row can still recover when storage is blocked.
+      }
+    }
+    throw new ImageUploadError(reason, 'restart', assetId)
+  }
+  const requireUsableAsset = (asset: ImageReferenceAsset): void => {
+    if (
+      asset.id !== assetId ||
+      asset.size_bytes !== file.size ||
+      asset.sha256 !== metadata.sha256 ||
+      asset.mime_type !== file.type
+    ) {
+      throw new ImageUploadError('unavailable', 'replace', assetId)
+    }
+    if (
+      asset.state === 'deleted' ||
+      asset.state === 'deleting' ||
+      asset.failure_reason === 'upload_expired'
+    ) {
+      restart('expired')
+    }
+    if (asset.state === 'failed') {
+      if (rejectedImageReasons.has(asset.failure_reason ?? '')) {
+        throw new ImageUploadError('validation_failed', 'replace', assetId)
+      }
+      restart('validation_failed')
+    }
+  }
+
+  try {
+    signal.throwIfAborted()
+    let reservation: ImageUploadReservation
+    if (assetId) {
+      reservation = await getImageUpload(assetId, signal)
+    } else {
+      if (!saved) writeReceipt(storageKey, receipt)
+      try {
+        reservation = await reserveImageUpload(
+          { ...metadata, mime_type: file.type },
+          receipt.key,
+          signal
+        )
+      } catch (error) {
+        if (
+          getImageUploadErrorCode(error) !== 'image_upload_conflict' ||
+          !saved?.assetId
+        ) {
+          throw error
+        }
+        assetId = saved.assetId
+        reservation = await getImageUpload(assetId, signal)
+      }
+      assetId ??= reservation.asset.id
+      signal.throwIfAborted()
+      // A successful reservation can be located by ID if its state later changes.
+      const current = readReceipt(storageKey)
+      if (current?.key === receipt.key) {
+        writeReceipt(storageKey, { ...receipt, assetId })
+      }
+    }
+    signal.throwIfAborted()
+    let asset = reservation.asset
+    requireUsableAsset(asset)
+    if (asset.state === 'ready') return asset
+    if (asset.state === 'pending_upload') {
+      if (reservation.expires_at <= Date.now() / 1000) restart('expired')
+      if (file.size > reservation.max_size_bytes) {
+        throw new ImageUploadError('validation_failed', 'replace', assetId)
+      }
+      if (checkOnly) {
+        throw new ImageUploadError('upload_failed', 'resume', assetId)
+      }
+      progress({ phase: 'preparing' })
+      asset = await runMultipartUpload({
+        file,
+        assetId,
+        partSize: reservation.part_size,
+        onProgress: progress,
+        signal,
+      })
+      requireUsableAsset(asset)
+      if (asset.state === 'ready') return asset
+      if (asset.state === 'pending_upload') {
+        throw new ImageUploadError('upload_failed', 'resume', assetId)
+      }
+    }
+    progress({ phase: 'validating' })
+    const deadline = Date.now() + 10 * 60 * 1000
+    while (true) {
+      signal.throwIfAborted()
+      asset = (await getImageUpload(assetId, signal)).asset
+      requireUsableAsset(asset)
+      if (asset.state === 'ready') return asset
+      if (asset.state === 'pending_upload') {
+        throw new ImageUploadError('upload_failed', 'resume', assetId)
+      }
+      if (Date.now() >= deadline) {
+        throw new ImageUploadError('validation_pending', 'check', assetId)
+      }
+      await validationDelay(signal)
+    }
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof ImageUploadError) throw error
+    if (getImageUploadErrorCode(error) === 'image_upload_expired') {
+      restart('expired')
+    }
+    if (isUnavailableAsset(error)) {
+      throw new ImageUploadError('unavailable', 'replace', assetId)
+    }
+    if (validating && assetId) {
+      throw new ImageUploadError('validation_pending', 'check', assetId)
+    }
+    throw new ImageUploadError('upload_failed', 'resume', assetId)
+  }
 }

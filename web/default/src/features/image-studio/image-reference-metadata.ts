@@ -61,12 +61,12 @@ export const getImageReferenceMetadata = async (
   }
 }
 
-export const getImageReferenceBatchMetadata = async (
+export const validateImageReferenceBatchSizes = (
   images: readonly Blob[],
   maxBytes: number,
   maxTotalBytes: number,
   existingSizeBytes = 0
-): Promise<ImageReferenceMetadata[]> => {
+): void => {
   for (const image of images) {
     if (image.size <= 0) throw new ImageReferenceEmptyError()
     if (image.size > maxBytes) {
@@ -80,7 +80,20 @@ export const getImageReferenceBatchMetadata = async (
   if (totalSizeBytes > maxTotalBytes) {
     throw new ImageReferenceTotalTooLargeError(totalSizeBytes, maxTotalBytes)
   }
+}
 
+export const getImageReferenceBatchMetadata = async (
+  images: readonly Blob[],
+  maxBytes: number,
+  maxTotalBytes: number,
+  existingSizeBytes = 0
+): Promise<ImageReferenceMetadata[]> => {
+  validateImageReferenceBatchSizes(
+    images,
+    maxBytes,
+    maxTotalBytes,
+    existingSizeBytes
+  )
   const metadata: ImageReferenceMetadata[] = []
   for (const image of images) {
     metadata.push(await getImageReferenceMetadata(image, maxBytes))

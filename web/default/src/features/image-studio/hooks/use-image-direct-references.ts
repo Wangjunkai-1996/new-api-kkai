@@ -16,101 +16,248 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import type { ImageUploadProgress } from '../image-upload'
-import type { ImageReferenceAsset } from '../image-upload-api'
+import type {
+  ImageUploadAction,
+  ImageUploadFailure,
+  ImageUploadProgress,
+} from '../image-upload'
 import type { ImageReferenceMetadata } from '../types'
 
-const EMPTY_ASSETS: ImageReferenceAsset[] = []
+export type ImageDirectReferenceRow = {
+  phase: ImageUploadProgress['phase'] | 'ready' | 'failed' | 'delayed'
+  progress?: number
+  assetId?: number
+  action?: ImageUploadAction
+  error?: ImageUploadFailure
+}
+
+type UploadRow = {
+  id: number
+  scope: string
+  file: File
+  metadata: ImageReferenceMetadata
+  duplicate: boolean
+  state: ImageDirectReferenceRow
+  attempt?: AbortController
+}
+
+type RowSnapshot = {
+  scope: string
+  file: File
+  state: ImageDirectReferenceRow
+}
+
+const preparing: ImageDirectReferenceRow = { phase: 'preparing' }
 
 export function useImageDirectReferences(input: {
   enabled: boolean
   userId: number
   files: readonly File[]
   metadata: readonly ImageReferenceMetadata[]
+  fileIds: readonly number[]
+  scopeKey?: string
 }) {
-  const { t } = useTranslation()
-  const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{
-    key: string
-    assets: ImageReferenceAsset[]
-    error: string | null
-  }>({ key: '', assets: [], error: null })
-  const [progress, setProgress] = useState<
-    ImageUploadProgress & { key: string }
-  >({
-    key: '',
-    phase: 'uploading',
-    progress: 0,
-  })
-  const key = JSON.stringify([
-    input.userId,
-    input.enabled,
-    input.metadata,
-    attempt,
-  ])
-  const enabled =
-    input.enabled &&
-    input.userId > 0 &&
-    input.files.length > 0 &&
-    input.files.length === input.metadata.length
+  const { enabled, userId, files, fileIds, metadata, scopeKey } = input
+  const scope = JSON.stringify([userId, enabled, scopeKey])
+  const active = enabled && userId > 0
+  const jobs = useRef(new Map<number, UploadRow>())
+  const [snapshots, setSnapshots] = useState(new Map<number, RowSnapshot>())
 
-  useEffect(() => {
-    if (!enabled) return
-    const controller = new AbortController()
-    void import('../image-upload')
-      .then(async ({ uploadImageReferences, ImageUploadError }) => {
-        try {
-          const assets = await uploadImageReferences(
-            input.userId,
-            input.files,
-            input.metadata,
-            (next) => {
-              if (!controller.signal.aborted) setProgress({ ...next, key })
-            },
-            controller.signal
-          )
-          if (!controller.signal.aborted) {
-            setResult({ key, assets, error: null })
+  const publish = useCallback(() => {
+    setSnapshots(
+      new Map(
+        Array.from(jobs.current, ([id, job]) => [
+          id,
+          { scope: job.scope, file: job.file, state: job.state },
+        ])
+      )
+    )
+  }, [])
+
+  const start = useCallback(
+    (job: UploadRow, action?: ImageUploadAction) => {
+      if (job.attempt || action === 'replace') return
+      const controller = new AbortController()
+      job.attempt = controller
+      const assetId = action === 'restart' ? undefined : job.state.assetId
+      const checkOnly = action === 'check'
+      job.state = { phase: checkOnly ? 'validating' : 'preparing', assetId }
+      const current = () =>
+        jobs.current.get(job.id) === job &&
+        job.attempt === controller &&
+        !controller.signal.aborted
+      void import('../image-upload')
+        .then(async ({ uploadImageReference, ImageUploadError }) => {
+          if (!current()) return
+          try {
+            const asset = await uploadImageReference({
+              userId,
+              file: job.file,
+              metadata: job.metadata,
+              assetId,
+              checkOnly,
+              onProgress: (progress) => {
+                if (!current()) return
+                job.state = progress
+                publish()
+              },
+              signal: controller.signal,
+            })
+            if (current()) job.state = { phase: 'ready', assetId: asset.id }
+          } catch (error) {
+            if (!current()) return
+            const failure =
+              error instanceof ImageUploadError ? error : undefined
+            job.state = {
+              phase: failure?.action === 'check' ? 'delayed' : 'failed',
+              action: failure?.action ?? 'resume',
+              error: failure?.reason ?? 'upload_failed',
+              assetId: failure?.assetId ?? job.state.assetId,
+              progress: job.state.progress,
+            }
           }
-        } catch (error) {
-          if (controller.signal.aborted) return
-          const message =
-            error instanceof ImageUploadError &&
-            error.reason === 'validation_pending'
-              ? t(
-                  'Reference image validation is taking longer. Check again to continue.'
-                )
-              : t('Reference image upload failed. Retry to resume the upload.')
-          setResult({ key, assets: [], error: message })
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setResult({
-            key,
-            assets: [],
-            error: t(
-              'Reference image upload failed. Retry to resume the upload.'
-            ),
-          })
-        }
-      })
-    return () => controller.abort()
-  }, [enabled, input.files, input.metadata, input.userId, key, attempt, t])
+        })
+        .catch(() => {
+          if (!current()) return
+          job.state = {
+            phase: checkOnly ? 'delayed' : 'failed',
+            action: checkOnly ? 'check' : 'resume',
+            error: checkOnly ? 'validation_pending' : 'upload_failed',
+            assetId,
+          }
+        })
+        .finally(() => {
+          if (!current()) return
+          job.attempt = undefined
+          publish()
+        })
+    },
+    [publish, userId]
+  )
 
-  const assets = result.key === key ? result.assets : EMPTY_ASSETS
-  const assetIds = useMemo(() => assets.map((asset) => asset.id), [assets])
-  const error = enabled && result.key === key ? result.error : null
+  useLayoutEffect(() => {
+    const currentJobs = jobs.current
+    return () => {
+      for (const job of currentJobs.values()) job.attempt?.abort()
+      currentJobs.clear()
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const nextRows = new Map<number, Omit<UploadRow, 'state' | 'attempt'>>()
+    if (
+      active &&
+      files.length === metadata.length &&
+      files.length === fileIds.length
+    ) {
+      const contents = new Set<string>()
+      for (const [index, file] of files.entries()) {
+        const id = fileIds[index]
+        const reference = metadata[index]
+        const content = JSON.stringify([reference.sha256, reference.size_bytes])
+        const duplicate = contents.has(content)
+        contents.add(content)
+        nextRows.set(id, { id, scope, file, metadata: reference, duplicate })
+      }
+    }
+    let changed = false
+    for (const [id, job] of jobs.current) {
+      const next = nextRows.get(id)
+      if (
+        next &&
+        next.scope === job.scope &&
+        next.file === job.file &&
+        next.metadata.sha256 === job.metadata.sha256 &&
+        next.metadata.size_bytes === job.metadata.size_bytes &&
+        next.duplicate === job.duplicate
+      ) {
+        continue
+      }
+      jobs.current.delete(id)
+      job.attempt?.abort()
+      changed = true
+    }
+    for (const [id, row] of nextRows) {
+      if (jobs.current.has(id)) continue
+      const job: UploadRow = { ...row, state: preparing }
+      jobs.current.set(id, job)
+      if (row.duplicate) {
+        // The selector normally filters these before handing off to the uploader.
+        job.state = {
+          phase: 'failed',
+          error: 'upload_failed',
+          action: 'replace',
+        }
+      } else {
+        start(job)
+      }
+      changed = true
+    }
+    if (changed) publish()
+  }, [active, fileIds, files, metadata, publish, scope, start])
+
+  const rows = useMemo(() => {
+    const currentRows = new Map<number, ImageDirectReferenceRow>()
+    if (!active) return currentRows
+    for (const [index, id] of fileIds.entries()) {
+      const snapshot = snapshots.get(id)
+      currentRows.set(
+        id,
+        snapshot?.scope === scope && snapshot.file === files[index]
+          ? snapshot.state
+          : preparing
+      )
+    }
+    return currentRows
+  }, [active, fileIds, files, scope, snapshots])
+  const readyIds = fileIds.flatMap((id) => {
+    const state = rows.get(id)
+    return state?.phase === 'ready' && state.assetId ? [state.assetId] : []
+  })
+  const ready =
+    readyIds.length > 0 &&
+    readyIds.length === files.length &&
+    new Set(readyIds).size === readyIds.length
+  // Keep the ordered ID list stable through progress updates.
+  const readyKey = ready ? readyIds.join(',') : ''
+  const assetIds = useMemo(
+    () => (readyKey ? readyKey.split(',').map(Number) : []),
+    [readyKey]
+  )
+  const retry = (id: number): void => {
+    const job = jobs.current.get(id)
+    const action = job?.state.action
+    if (!job || !action || action === 'replace' || job.attempt) return
+    start(job, action)
+    publish()
+  }
+  const reconcile = useCallback(
+    (knownAssetIds: readonly number[]) => {
+      const wanted = new Set(knownAssetIds)
+      let changed = false
+      for (const job of jobs.current.values()) {
+        if (job.state.phase === 'ready' && wanted.has(job.state.assetId ?? 0)) {
+          start(job, 'check')
+          changed = true
+        }
+      }
+      if (changed) publish()
+    },
+    [publish, start]
+  )
   return {
+    rows,
     assetIds,
-    ready: enabled && assets.length === input.files.length,
-    processing: enabled && !error && assets.length !== input.files.length,
-    error,
-    progress:
-      progress.key === key ? progress : { phase: 'uploading', progress: 0 },
-    retry: () => setAttempt((value) => value + 1),
+    ready,
+    processing: [...rows.values()].some(
+      (row) =>
+        row.phase === 'preparing' ||
+        row.phase === 'uploading' ||
+        row.phase === 'validating'
+    ),
+    retry,
+    reconcile,
   }
 }

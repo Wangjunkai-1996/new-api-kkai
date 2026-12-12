@@ -63,12 +63,13 @@ const mocks = vi.hoisted(() => ({
   },
   asyncMutation: { isPending: false, mutateAsync: vi.fn() },
   asyncQuoteFailed: false,
+  asyncQuoteError: null as unknown,
   directReferences: {
     assetIds: [31],
     ready: true,
     processing: false,
-    error: null,
-    progress: { phase: 'uploading', progress: 0 },
+    rows: new Map(),
+    reconcile: vi.fn(),
     retry: vi.fn(),
   },
   getGeneration: vi.fn(),
@@ -94,6 +95,16 @@ const mocks = vi.hoisted(() => ({
   reference: {
     metadata: [] as ImageReferenceMetadata[],
     files: [] as File[],
+    get fileIds() {
+      return this.files.map((_, index) => index + 1)
+    },
+    get rows() {
+      return this.files.map((file, index) => ({
+        id: index + 1,
+        file,
+        pending: false,
+      }))
+    },
     processing: false,
     clear: vi.fn(),
     replace: vi.fn(),
@@ -117,6 +128,7 @@ vi.mock('../queries', () => ({
       data: quote,
       isFetching: false,
       isError: Boolean(request) && mocks.asyncQuoteFailed,
+      error: request && mocks.asyncQuoteError,
       refetch: () => {
         mocks.asyncQuoteRefetch()
         return Promise.resolve({
@@ -393,6 +405,8 @@ describe('image composer', () => {
     mocks.generationMutation.mutateAsync.mockReset()
     mocks.editMutation.mutateAsync.mockReset()
     mocks.asyncQuoteFailed = false
+    mocks.asyncQuoteError = null
+    mocks.directReferences.reconcile.mockClear()
     mocks.lookup.mockReset()
     mocks.directReferences.ready = true
     mocks.directReferences.processing = false
@@ -665,7 +679,7 @@ describe('image composer', () => {
     }
   )
 
-  test('uses small JSON with ready reference IDs for every enabled user', async () => {
+  test('keeps upload separate from task activity and submits only ready reference IDs', async () => {
     const user = userEvent.setup()
     mocks.models = [sizedProfile()]
     mocks.reference.metadata = [{ sha256: 'a'.repeat(64), size_bytes: 9 }]
@@ -684,12 +698,29 @@ describe('image composer', () => {
         async_models: ['gpt-image-2'],
       },
     }
-    render(<ImageComposer tokenGate={enabledGate} onSubmitted={onSubmitted} />)
+    const onActivityChange = vi.fn()
+    mocks.directReferences.ready = false
+    mocks.directReferences.processing = true
+    const composer = (
+      <ImageComposer
+        tokenGate={enabledGate}
+        onSubmitted={onSubmitted}
+        onActivityChange={onActivityChange}
+      />
+    )
+    const view = render(composer)
     await user.type(
       await screen.findByLabelText('Prompt'),
       'Edit asynchronously; output size: 2048x1536'
     )
     await user.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'Edit image' })).toBeDisabled()
+    expect(mocks.asyncQuoteRequest).toBeNull()
+    expect(onActivityChange.mock.lastCall).toEqual([{ phase: 'idle' }])
+
+    mocks.directReferences.ready = true
+    mocks.directReferences.processing = false
+    view.rerender(<ImageComposer {...composer.props} />)
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Edit image' })).toBeEnabled()
     )
@@ -1620,6 +1651,68 @@ describe('image composer', () => {
     expect(mocks.asyncMutation.mutateAsync).not.toHaveBeenCalled()
   })
 
+  test('checks conflicting assets and keeps quote refresh available if they remain ready', async () => {
+    const user = userEvent.setup()
+    mocks.reference.files = [
+      new File(['reference'], 'reference.png', { type: 'image/png' }),
+    ]
+    mocks.reference.metadata = [{ sha256: 'a'.repeat(64), size_bytes: 9 }]
+    mocks.asyncQuoteFailed = true
+    mocks.asyncQuoteError = {
+      isAxiosError: true,
+      response: { status: 409, data: { code: 'image_upload_conflict' } },
+    }
+    render(<ImageComposer tokenGate={asyncGate()} onSubmitted={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText('Prompt'), {
+      target: { value: 'Edit this reference' },
+    })
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }))
+    const refresh = await screen.findByRole('button', { name: 'Refresh quote' })
+    expect(mocks.directReferences.reconcile).toHaveBeenCalledExactlyOnceWith([
+      31,
+    ])
+    expect(screen.getByRole('button', { name: 'Edit image' })).toBeDisabled()
+    await user.click(refresh)
+    expect(mocks.asyncQuoteRefetch).toHaveBeenCalledOnce()
+    expect(mocks.asyncMutation.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  test('preserves a previous submission receipt when an asset expires on retry', async () => {
+    const user = userEvent.setup()
+    const editProfile = profile()
+    editProfile.specification.max_reference_images = 2
+    mocks.models = [editProfile]
+    mocks.pendingSubmissions = [
+      {
+        idempotencyKey: 'submission-key',
+        requestFingerprint: 'a'.repeat(64),
+        expiresAt: Date.now() + 60_000,
+        submittedAt: Date.now(),
+      },
+    ]
+    mocks.lookup.mockResolvedValue({ state: 'not_found' })
+    mocks.asyncMutation.mutateAsync.mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 409, data: { code: 'image_upload_conflict' } },
+    })
+    render(
+      <ImageComposer
+        reuseGeneration={previousGeneration()}
+        reuseInput={previousEditInput()}
+        tokenGate={asyncGate()}
+        onSubmitted={vi.fn()}
+      />
+    )
+    const edit = await screen.findByRole('button', { name: 'Edit image' })
+    await waitFor(() => expect(edit).toBeEnabled())
+    await user.click(edit)
+    await screen.findByText(/Original references are unavailable/)
+    expect(mocks.lookup).toHaveBeenCalledExactlyOnceWith('submission-key')
+    expect(mocks.asyncMutation.mutateAsync).toHaveBeenCalledOnce()
+    expect(clearImageStudioSubmissionKey).not.toHaveBeenCalled()
+    expect(edit).toBeDisabled()
+  })
+
   test('shows the count for one image and updates button and price for four', async () => {
     const user = userEvent.setup()
     render(
@@ -2074,7 +2167,7 @@ describe('image composer', () => {
     expect(mocks.asyncMutation.mutateAsync).not.toHaveBeenCalled()
     expect(mocks.generationMutation.mutateAsync).not.toHaveBeenCalled()
     expect(mocks.editMutation.mutateAsync).not.toHaveBeenCalled()
-    const edit = screen.getByRole('button', { name: 'Edit image' })
+    const edit = screen.getByRole('button', { name: 'Start editing' })
     await waitFor(() => expect(edit).toBeEnabled())
     await user.click(edit)
     await waitFor(() =>

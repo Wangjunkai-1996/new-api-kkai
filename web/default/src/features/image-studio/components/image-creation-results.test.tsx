@@ -683,7 +683,7 @@ describe('creation workbench results', () => {
     ).not.toBeInTheDocument()
   })
 
-  test('shows actual site quota and only real upload progress', async () => {
+  test('keeps the selected creation and site quota visible until an edit task is submitted', async () => {
     const currency = useSystemConfigStore.getState().config.currency
     useSystemConfigStore.getState().setConfig({
       currency: {
@@ -696,24 +696,24 @@ describe('creation workbench results', () => {
     try {
       const props = propsFor()
       const view = render(
-        <ImageCreationResults
-          {...props}
-          activity={{ phase: 'uploading', progress: 42 }}
-        />
+        <ImageCreationResults {...props} activity={{ phase: 'idle' }} />
       )
-      expect(screen.getByText('Uploading reference images · 42%')).toBeVisible()
+      fireEvent.load(screen.getByRole('img', { name: props.generation.prompt }))
       expect(
-        screen.queryByRole('button', { name: 'Generate again' })
-      ).not.toBeInTheDocument()
+        screen.getByRole('button', { name: 'Generate again' })
+      ).toBeVisible()
       await userEvent.click(screen.getByText('Creation details'))
       expect(screen.getByText('$0.04')).toBeVisible()
       view.rerender(
-        <ImageCreationResults {...props} activity={{ phase: 'submitting' }} />
+        <ImageCreationResults
+          {...props}
+          activity={{ phase: 'submitting', mode: 'edit' }}
+        />
       )
+      expect(screen.getByText('Submitting edit task')).toBeVisible()
       expect(
-        screen.getByText('Your image request is being processed')
-      ).toBeVisible()
-      expect(screen.queryByText(/42%/)).not.toBeInTheDocument()
+        screen.queryByRole('button', { name: 'Generate again' })
+      ).not.toBeInTheDocument()
     } finally {
       useSystemConfigStore.getState().setConfig({ currency })
     }
