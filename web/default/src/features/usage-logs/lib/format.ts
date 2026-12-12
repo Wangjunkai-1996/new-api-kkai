@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { TFunction } from 'i18next'
 
 import type { StatusBadgeProps } from '@/components/status-badge'
+import { imageErrorSchema } from '@/features/image-studio/schemas'
 import {
   BILLING_PRICING_VARS,
   normalizeTierLabel,
@@ -575,15 +576,22 @@ const AUDIT_TEMPLATES: Record<string, string> = {
 }
 
 /**
- * Render a log's `other.content_parts`, which the backend stores as English
- * source keys plus params so the text follows the viewer's language. Returns
- * null for logs written before structured content, letting callers fall back
- * to the raw `content` field.
+ * Prefer actionable copy for known image errors, then translate content_parts.
+ * Return null for older logs so callers can display the raw content.
  */
 export function renderLogContent(
   other: LogOtherData | null | undefined,
   t: (key: string, opts?: Record<string, unknown>) => string
 ): string | null {
+  if (
+    other?.image_error &&
+    imageErrorSchema.safeParse(other.image_error).data?.reason ===
+      'response_format_b64_only'
+  ) {
+    return t(
+      'This image attempt failed because the service cannot use the tool’s image delivery settings. Share this message with the tool’s support team.'
+    )
+  }
   const parts = other?.content_parts
   if (!Array.isArray(parts) || parts.length === 0) return null
   return parts.map((part) => t(part.key, part.params)).join(', ')

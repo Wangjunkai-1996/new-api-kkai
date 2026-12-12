@@ -116,6 +116,7 @@ export interface ToolSurchargeItem {
 }
 
 export interface LogOtherData {
+  image_error?: unknown
   admin_info?: {
     image_upstream_error?: {
       message?: string

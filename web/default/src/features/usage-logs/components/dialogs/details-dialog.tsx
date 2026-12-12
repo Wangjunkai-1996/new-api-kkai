@@ -56,6 +56,8 @@ import { Dialog } from '@/components/dialog'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { getImageErrorReason } from '@/features/image-studio/image-generation-error'
+import { imageErrorSchema } from '@/features/image-studio/schemas'
 import { DynamicPricingBreakdown } from '@/features/pricing/components/dynamic-pricing-breakdown'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { BILLING_PRICING_VARS } from '@/features/pricing/lib/billing-expr'
@@ -583,21 +585,30 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const imageUpstreamError = props.isAdmin
     ? adminInfo?.image_upstream_error
     : undefined
-  const imageUpstreamErrorText = imageUpstreamError
-    ? JSON.stringify(
-        {
-          message: imageUpstreamError.message,
-          type: imageUpstreamError.type,
-          code: imageUpstreamError.code,
-          status_code: imageUpstreamError.status_code,
-          logical_status_code: imageUpstreamError.logical_status_code,
-          phase: imageUpstreamError.phase,
-          truncated: imageUpstreamError.truncated,
-        },
-        null,
-        2
-      )
-    : ''
+  const imageError = props.isAdmin
+    ? imageErrorSchema.safeParse(other?.image_error).data
+    : undefined
+  const imageErrorMessage =
+    imageError?.reason === 'response_format_b64_only'
+      ? t('Set response_format to b64_json or omit the field.')
+      : (getImageErrorReason(t, imageError) ?? imageUpstreamError?.message)
+  const imageUpstreamErrorText =
+    imageError || imageUpstreamError
+      ? JSON.stringify(
+          {
+            image_error: imageError,
+            message: imageUpstreamError?.message,
+            type: imageUpstreamError?.type,
+            code: imageUpstreamError?.code,
+            status_code: imageUpstreamError?.status_code,
+            logical_status_code: imageUpstreamError?.logical_status_code,
+            phase: imageUpstreamError?.phase,
+            truncated: imageUpstreamError?.truncated,
+          },
+          null,
+          2
+        )
+      : ''
   const streamDiagnostics = props.isAdmin ? adminInfo?.stream_status : undefined
   const topupAuditFields =
     isTopup && props.isAdmin && adminInfo
@@ -945,52 +956,55 @@ export function DetailsDialog(props: DetailsDialogProps) {
           </DetailSection>
         )}
 
-        {imageUpstreamError ? (
+        {imageError || imageUpstreamError ? (
           <DetailSection
             icon={<AlertTriangle className='size-3.5' aria-hidden='true' />}
             label={t('Image upstream error details')}
             variant='danger'
           >
-            {imageUpstreamError.message ? (
+            {imageErrorMessage ? (
               <p className='min-w-0 text-xs break-all whitespace-pre-wrap sm:wrap-break-word'>
-                {imageUpstreamError.message}
+                {imageErrorMessage}
               </p>
             ) : null}
-            {imageUpstreamError.type ? (
+            {imageError ? (
+              <DetailRow label={t('Reason')} value={imageError.reason} mono />
+            ) : null}
+            {imageUpstreamError?.type ? (
               <DetailRow
                 label={t('Type')}
                 value={imageUpstreamError.type}
                 mono
               />
             ) : null}
-            {imageUpstreamError.code ? (
+            {imageUpstreamError?.code ? (
               <DetailRow
                 label={t('Error code')}
                 value={imageUpstreamError.code}
                 mono
               />
             ) : null}
-            {imageUpstreamError.status_code != null ? (
+            {imageUpstreamError?.status_code != null ? (
               <DetailRow
                 label={t('Status Code')}
                 value={String(imageUpstreamError.status_code)}
                 mono
               />
             ) : null}
-            {imageUpstreamError.logical_status_code != null ? (
+            {imageUpstreamError?.logical_status_code != null ? (
               <DetailRow
                 label={t('Stream error status')}
                 value={String(imageUpstreamError.logical_status_code)}
                 mono
               />
             ) : null}
-            {imageUpstreamError.phase === 'poll' ? (
+            {imageUpstreamError?.phase === 'poll' ? (
               <DetailRow
                 label={t('Failure stage')}
                 value={t('Waiting for image result')}
               />
             ) : null}
-            {imageUpstreamError.truncated ? (
+            {imageUpstreamError?.truncated ? (
               <p className='text-muted-foreground text-xs'>
                 {t('Error details were truncated.')}
               </p>

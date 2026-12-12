@@ -43,7 +43,8 @@ function renderDetails(
   error:
     | NonNullable<LogOtherData['admin_info']>['image_upstream_error']
     | null = diagnostic,
-  isRoot = false
+  isRoot = false,
+  imageError?: unknown
 ): void {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -60,6 +61,7 @@ function renderDetails(
           type: 5,
           content: 'image provider request failed',
           other: JSON.stringify({
+            image_error: imageError,
             admin_info: { image_upstream_error: error ?? undefined },
           }),
         })}
@@ -124,6 +126,28 @@ test('does not show diagnostic controls for an older log without the field', () 
   ).not.toBeInTheDocument()
 })
 
+test('uses the recorded image error reason and keeps the upstream details in the copy action', () => {
+  const imageError = { reason: 'response_format_b64_only' }
+  const upstream = {
+    message:
+      "Field 'response_format' only accepts 'b64_json'. Use that value or omit the field.",
+    type: 'invalid_request_error',
+    code: 'invalid_request',
+    status_code: 400,
+    truncated: false,
+  }
+  renderDetails(true, upstream, false, imageError)
+  expect(
+    screen.getByText('Set response_format to b64_json or omit the field.')
+  ).toBeVisible()
+  expect(screen.getByText(imageError.reason)).toBeVisible()
+  expect(screen.getByText('400')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy error details' }))
+  expect(copyToClipboard).toHaveBeenCalledWith(
+    JSON.stringify({ image_error: imageError, ...upstream }, null, 2)
+  )
+})
+
 test('shows transport and logical status separately for a terminal image stream', () => {
   const streamFailure = {
     code: 'image_request_timeout',
@@ -140,4 +164,16 @@ test('shows transport and logical status separately for a terminal image stream'
   expect(copyToClipboard).toHaveBeenCalledWith(
     JSON.stringify(streamFailure, null, 2)
   )
+})
+
+test('gives the log owner a recovery step without exposing API parameters', () => {
+  renderDetails(false, diagnostic, false, {
+    reason: 'response_format_b64_only',
+  })
+  expect(
+    screen.getByText(
+      'This image attempt failed because the service cannot use the tool’s image delivery settings. Share this message with the tool’s support team.'
+    )
+  ).toBeVisible()
+  expect(screen.queryByText(/response_format|b64_json/)).not.toBeInTheDocument()
 })
