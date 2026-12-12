@@ -89,24 +89,48 @@ it('rejects missing new lifecycle support without trying an old purchase endpoin
     expect.objectContaining({ url: '/api/user/topup/current/restore' })
   )
 })
-it('bounds wallet restore reads so a stalled recovery leaves the page retryable', async () => {
-  const timeout = vi.spyOn(AbortSignal, 'timeout')
+it('reads the current wallet when the browser lacks AbortSignal.any', async () => {
+  const wallet = paymentWallet()
+  vi.stubGlobal('AbortSignal', { timeout: AbortSignal.timeout })
   try {
-    api.request.mockResolvedValue({
-      data: { success: true, data: paymentWallet() },
+    api.request.mockResolvedValue({ data: { success: true, data: wallet } })
+
+    await expect(
+      getWalletPayment(new AbortController().signal)
+    ).resolves.toEqual(wallet)
+    expect(api.request).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ method: 'get', url: '/api/user/topup/current' })
+    )
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+it('bounds wallet restore reads so a stalled recovery leaves the page retryable', async () => {
+  vi.useFakeTimers()
+  try {
+    api.request.mockImplementation(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), {
+            once: true,
+          })
+        })
+    )
+    const rejected = expect(restoreWalletPayment()).rejects.toMatchObject({
+      name: 'TimeoutError',
     })
-
-    await restoreWalletPayment()
-
-    expect(timeout).toHaveBeenCalledWith(20_000)
-    expect(api.request).toHaveBeenCalledWith(
+    const [{ signal }] = api.request.mock.calls[0]
+    vi.advanceTimersByTime(19_999)
+    expect(signal.aborted).toBe(false)
+    vi.advanceTimersByTime(1)
+    await rejected
+    expect(api.request).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        signal: expect.any(AbortSignal),
         url: '/api/user/topup/current/restore',
       })
     )
   } finally {
-    timeout.mockRestore()
+    vi.useRealTimers()
   }
 })
 it('preserves the quoted refund fee for display before payment', async () => {
@@ -143,36 +167,26 @@ it('does not allow an unknown legacy pricing snapshot to confirm a new quote', a
     })
   ).rejects.toThrow()
 })
-it.each(['query cancellation', 'timeout'] as const)(
-  'ends a quote after %s without retrying it',
-  async (reason) => {
-    const query = new AbortController()
-    const timeout = new AbortController()
-    const abort = new DOMException('Request cancelled', 'AbortError')
-    const timer = vi
-      .spyOn(AbortSignal, 'timeout')
-      .mockReturnValue(timeout.signal)
-    api.request.mockImplementation(
-      (config) =>
-        new Promise((_resolve, reject) => {
-          config?.signal?.addEventListener?.('abort', () => reject(abort), {
-            once: true,
-          })
+it('cancels an in-flight quote without retrying it', async () => {
+  const query = new AbortController()
+  const abort = new DOMException('Request cancelled', 'AbortError')
+  api.request.mockImplementation(
+    ({ signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
         })
-    )
-    const pending = quoteWalletPayment(
-      { payment_provider: 'epay', payment_method: 'alipay', amount: '10' },
-      query.signal
-    )
-    const rejected = expect(pending).rejects.toBe(abort)
-    if (reason === 'timeout') timeout.abort()
-    else query.abort()
-    await rejected
-    expect(timer).toHaveBeenCalledExactlyOnceWith(20_000)
-    expect(api.request).toHaveBeenCalledTimes(1)
-    timer.mockRestore()
-  }
-)
+      })
+  )
+  const pending = quoteWalletPayment(
+    { payment_provider: 'epay', payment_method: 'alipay', amount: '10' },
+    query.signal
+  )
+  const rejected = expect(pending).rejects.toBe(abort)
+  query.abort(abort)
+  await rejected
+  expect(api.request).toHaveBeenCalledTimes(1)
+})
 
 it.each([
   [15, undefined, 115_000],

@@ -35,11 +35,6 @@ import type {
 const decimal = z.string().regex(/^\d+$/)
 const WALLET_REQUEST_TIMEOUT_MS = 20_000
 
-function walletRequestSignal(signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(WALLET_REQUEST_TIMEOUT_MS)
-  return signal ? AbortSignal.any([signal, timeout]) : timeout
-}
-
 const money = z.object({
   amount_minor: decimal,
   currency: z.string().regex(/^[A-Z]{3}$/),
@@ -270,26 +265,52 @@ async function paymentRequest<T>(
   }
   return payload.data
 }
+
+async function boundedPaymentRequest<T>(
+  method: 'get' | 'post',
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal
+): Promise<T> {
+  if (signal?.aborted) return paymentRequest<T>(method, path, body, signal)
+
+  const controller = new AbortController()
+  const cancel = () => controller.abort(signal?.reason)
+  signal?.addEventListener('abort', cancel, { once: true })
+  const timer = setTimeout(() => {
+    controller.abort(
+      new DOMException('Wallet request timed out', 'TimeoutError')
+    )
+  }, WALLET_REQUEST_TIMEOUT_MS)
+
+  try {
+    return await paymentRequest<T>(method, path, body, controller.signal)
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
 export async function restoreWalletPayment(
   tradeNo?: string,
   signal?: AbortSignal
 ) {
   return walletStateSchema.parse(
-    await paymentRequest<WalletState>(
+    await boundedPaymentRequest<WalletState>(
       'post',
       '/api/user/topup/current/restore',
       tradeNo ? { trade_no: tradeNo } : {},
-      walletRequestSignal(signal)
+      signal
     )
   )
 }
 export async function getWalletPayment(signal?: AbortSignal) {
   return walletStateSchema.parse(
-    await paymentRequest<WalletState>(
+    await boundedPaymentRequest<WalletState>(
       'get',
       '/api/user/topup/current',
       undefined,
-      walletRequestSignal(signal)
+      signal
     )
   )
 }
@@ -297,11 +318,11 @@ export async function quoteWalletPayment(
   request: PaymentQuoteRequest,
   signal?: AbortSignal
 ) {
-  const quote = await paymentRequest<PaymentQuote>(
+  const quote = await boundedPaymentRequest<PaymentQuote>(
     'post',
     '/api/user/topup/quote',
     request,
-    walletRequestSignal(signal)
+    signal
   )
   const schema = orderSchema
     .pick({
@@ -420,14 +441,14 @@ export async function getWalletOrder(
   admin = false,
   signal?: AbortSignal
 ) {
-  const result = await paymentRequest<{
+  const result = await boundedPaymentRequest<{
     wallet: WalletState
     order: PaymentOrder
   }>(
     'get',
     `/api/user/topup/orders/${encodeURIComponent(tradeNo)}${admin ? '/admin' : ''}`,
     undefined,
-    walletRequestSignal(signal)
+    signal
   )
   return {
     wallet: walletStateSchema.parse(result.wallet),
