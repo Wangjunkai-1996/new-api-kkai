@@ -129,6 +129,7 @@ export interface PaymentQuoteRequest {
   payment_method: string
   amount?: string
   promotion_capability?: 1
+  tier_selection?: 'threshold'
   product_id?: string
   waffo_pay_method_type?: string
   waffo_pay_method_name?: string

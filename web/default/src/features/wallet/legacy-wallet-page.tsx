@@ -362,11 +362,12 @@ export function LegacyWalletPage(props: WalletPageProps) {
         transition={MOTION_TRANSITION.default}
         className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-7'
       >
-        {showPlatformBenefits && <MembershipWalletSummary />}
-
         <div id='wallet-add-funds' className='scroll-mt-4'>
           <RechargeFormCard
             topupInfo={topupInfo}
+            membership={
+              showPlatformBenefits ? <MembershipWalletSummary /> : undefined
+            }
             presetAmounts={presetAmounts}
             selectedPreset={selectedPreset}
             onSelectPreset={handleSelectPreset}

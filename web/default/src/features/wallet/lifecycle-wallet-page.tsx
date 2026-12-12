@@ -32,7 +32,6 @@ import {
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { PaymentAmounts } from './components/payment-amounts'
 import { RechargeFormCard } from './components/recharge-form-card'
-import { RefundTerms } from './components/refund-terms'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletRequestError } from './components/wallet-request-error'
 import { PAYMENT_TYPES } from './constants'
@@ -50,6 +49,7 @@ import {
   PAYMENT_STATUS_LABELS,
   preparePaymentWindow,
 } from './lib/payment-flow'
+import { getBonusBps } from './lib/topup-bonus'
 import {
   quoteWalletPayment,
   WalletPaymentError,
@@ -84,6 +84,8 @@ export function LifecycleWalletPage(props: WalletPageProps) {
   const topupInfo = props.topupInfo
   const presetAmounts = props.presetAmounts
   const topupLoading = props.topupLoading
+  const isTenant = (site?.tenant_id ?? 0) > 0
+  const alipayBonus = isTenant ? undefined : topupInfo?.alipay_topup_bonus
   const paymentStatus = flow.wallet?.flow.order?.display_status
   const returnStatus = flow.returnedOrder?.display_status
   useEffect(() => {
@@ -107,6 +109,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
   }, [client, identity, paymentStatus, returnStatus])
   const user = props.user
   const [amount, setAmount] = useState(0)
+  const [bonusAnimation, setBonusAnimation] = useState<{ played: boolean }>()
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>()
   const [waffoIndex, setWaffoIndex] = useState<number | null>(null)
@@ -155,6 +158,12 @@ export function LifecycleWalletPage(props: WalletPageProps) {
   }, [topupInfo, methods, presetAmounts])
   const availableMethod = useMemo(() => {
     if (!topupInfo) return undefined
+    const eligible = methods.filter(
+      (method) =>
+        amount >= paymentMinimum(method, topupInfo) &&
+        (method.type !== PAYMENT_TYPES.ALIPAY ||
+          alipayBonus?.status !== 'unavailable')
+    )
     if (
       selectedMethod?.type === PAYMENT_TYPES.WAFFO &&
       topupInfo.enable_waffo_topup &&
@@ -163,16 +172,9 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     ) {
       return selectedMethod
     }
-    if (
-      selectedMethod &&
-      methods.some((method) => method.type === selectedMethod.type) &&
-      amount >= paymentMinimum(selectedMethod, topupInfo)
-    ) {
-      return selectedMethod
-    }
-    const standard = methods.find(
-      (method) => amount >= paymentMinimum(method, topupInfo)
-    )
+    const standard =
+      eligible.find((method) => method.type === selectedMethod?.type) ??
+      eligible[0]
     if (standard) return standard
     const waffo = topupInfo.waffo_pay_methods?.[0]
     if (
@@ -182,8 +184,12 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     ) {
       return { name: waffo.name, type: PAYMENT_TYPES.WAFFO, icon: waffo.icon }
     }
-    return undefined
-  }, [topupInfo, selectedMethod, waffoIndex, methods, amount])
+    return methods.find(
+      (method) =>
+        method.type === PAYMENT_TYPES.ALIPAY &&
+        amount >= paymentMinimum(method, topupInfo)
+    )
+  }, [topupInfo, selectedMethod, waffoIndex, methods, amount, alipayBonus])
   const activeWaffoIndex =
     availableMethod?.type === PAYMENT_TYPES.WAFFO ? (waffoIndex ?? 0) : null
   const showingReturned = !!(
@@ -198,16 +204,16 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     flow.writesReady &&
     !flow.readError &&
     flow.wallet?.can_create === true
-  const isTenant = (site?.tenant_id ?? 0) > 0
-  const alipayBonus = isTenant ? undefined : topupInfo?.alipay_topup_bonus
   const selectedAlipay =
     !product && availableMethod?.type === PAYMENT_TYPES.ALIPAY
   const alipayUnavailable =
     selectedAlipay && alipayBonus?.status === 'unavailable'
   const expectedBonusBps =
     selectedAlipay && alipayBonus?.status === 'active'
-      ? (alipayBonus.tiers_bps[amount] ?? 0)
+      ? getBonusBps(amount, alipayBonus)
       : undefined
+  const tierSelection =
+    alipayBonus?.status === 'active' ? alipayBonus.tier_selection : undefined
   const quoteRequest = useMemo<PaymentQuoteRequest | null>(() => {
     if (product) {
       return {
@@ -236,6 +242,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     }
     if (availableMethod.type === PAYMENT_TYPES.ALIPAY) {
       request.promotion_capability = 1
+      if (tierSelection) request.tier_selection = tierSelection
     }
     if (provider === 'waffo') {
       const method = topupInfo.waffo_pay_methods?.[activeWaffoIndex ?? 0]
@@ -250,6 +257,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     topupInfo,
     activeWaffoIndex,
     alipayUnavailable,
+    tierSelection,
   ])
   const debouncedQuoteRequest = useDebounce(quoteRequest, 300)
   const quoteSettled = debouncedQuoteRequest === quoteRequest
@@ -397,6 +405,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     ) {
       return
     }
+    setBonusAnimation(undefined)
     setQuoteChanged(false)
     if (currentQuote.expires_at > Date.now() / 1000) {
       flow.create(currentQuote)
@@ -602,7 +611,6 @@ export function LifecycleWalletPage(props: WalletPageProps) {
         )}
         {idle && (
           <>
-            {site?.tenant_id === 0 && <MembershipWalletSummary />}
             {!canBuy && (
               <p
                 className='bg-muted rounded-lg border p-4 text-sm'
@@ -669,12 +677,14 @@ export function LifecycleWalletPage(props: WalletPageProps) {
                 setProduct(null)
                 setAmount(preset.value)
                 setSelectedPreset(preset.value)
+                setBonusAnimation({ played: false })
               }}
               topupAmount={amount}
               onTopupAmountChange={(value) => {
                 setProduct(null)
                 setAmount(value)
                 setSelectedPreset(null)
+                setBonusAnimation(value > 0 ? { played: false } : undefined)
               }}
               paymentAmount={currentQuote ? 1 : 0}
               calculating={!quoteSettled || quote.isFetching || refreshingQuote}
@@ -685,6 +695,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
                 setProduct(null)
                 setSelectedMethod(method)
                 setWaffoIndex(null)
+                setBonusAnimation({ played: false })
               }}
               onPaymentSubmit={submitPayment}
               paymentLoading={null}
@@ -705,6 +716,7 @@ export function LifecycleWalletPage(props: WalletPageProps) {
               onCreemProductSelect={(value) => {
                 if (canBuy) {
                   setProduct(value)
+                  setBonusAnimation(undefined)
                 }
               }}
               enableWaffoTopup={topupInfo?.enable_waffo_topup}
@@ -717,9 +729,18 @@ export function LifecycleWalletPage(props: WalletPageProps) {
                   type: PAYMENT_TYPES.WAFFO,
                 })
                 setWaffoIndex(index)
+                setBonusAnimation(undefined)
               }}
               enableWaffoPancakeTopup={topupInfo?.enable_waffo_pancake_topup}
               alipayTopupBonus={alipayBonus}
+              membership={
+                site?.tenant_id === 0 ? <MembershipWalletSummary /> : undefined
+              }
+              bonusAnimation={
+                canBuy && !props.historyOpen && currentQuote
+                  ? bonusAnimation
+                  : undefined
+              }
               quote={!product ? currentQuote : undefined}
               purchaseDisabled={!canBuy || upgradeRequired}
             />
@@ -727,9 +748,6 @@ export function LifecycleWalletPage(props: WalletPageProps) {
               <section className='bg-card space-y-4 rounded-lg border p-5'>
                 <h3 className='font-semibold'>{product.name}</h3>
                 {currentQuote && <PaymentAmounts pricing={currentQuote} />}
-                {currentQuote?.refund_terms && (
-                  <RefundTerms terms={currentQuote.refund_terms} />
-                )}
                 <p className='text-muted-foreground text-sm'>
                   {t(
                     'Payment opens in a new tab. Your order remains available in this wallet.'

@@ -32,6 +32,7 @@ const sources = [
   'src/features/wallet/components/current-topup-order.tsx',
   'src/features/wallet/components/payment-amounts.tsx',
   'src/features/wallet/components/recharge-form-card.tsx',
+  'src/features/wallet/components/wallet-credit-summary.tsx',
   'src/features/wallet/components/payment-evidence.tsx',
   'src/features/wallet/components/dialogs/billing-history-dialog.tsx',
   'src/features/system-info/components/wallet-topup-reconcile-run.tsx',

@@ -260,7 +260,19 @@ func TestWalletTopUpBonusCatalogAndOptionsUseCommittedConfiguration(t *testing.T
 	active := `{"enabled":true,"tiers_bps":{"100":200}}`
 	require.NoError(t, db.Create(&model.Option{Key: key, Value: active}).Error)
 	options(t, &active, false)
-	assert.Contains(t, catalog(t, 0), `"alipay_topup_bonus":{"status":"active","tiers_bps":{"100":200}}`)
+	var result struct {
+		Data struct {
+			AlipayTopUpBonus struct {
+				Status        string         `json:"status"`
+				TiersBPS      map[string]int `json:"tiers_bps"`
+				TierSelection string         `json:"tier_selection"`
+			} `json:"alipay_topup_bonus"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(catalog(t, 0), &result))
+	assert.Equal(t, "active", result.Data.AlipayTopUpBonus.Status)
+	assert.Equal(t, map[string]int{"100": 200}, result.Data.AlipayTopUpBonus.TiersBPS)
+	assert.Equal(t, "threshold", result.Data.AlipayTopUpBonus.TierSelection)
 	assert.NotContains(t, catalog(t, 4), "alipay_topup_bonus")
 
 	invalid := `{"enabled":true,"tiers_bps":{"100":200,"100":400}}`
@@ -274,6 +286,83 @@ func TestWalletTopUpBonusCatalogAndOptionsUseCommittedConfiguration(t *testing.T
 	assert.Equal(t, "9800", requireAlipayBonusQuote(t, wechat).PayablePayment.AmountMinor)
 	require.NoError(t, db.Migrator().DropTable(&model.Option{}))
 	options(t, nil, false)
+}
+
+func TestWalletTopUpBonusThresholdQuotes(t *testing.T) {
+	db := setupAlipayTopUpBonus(t)
+	option := model.Option{
+		Key:   operation_setting.AlipayTopUpBonusOptionKey,
+		Value: `{"enabled":true,"tiers_bps":{"100":200,"200":400,"500":600,"800":800,"1000":1000}}`,
+	}
+	require.NoError(t, db.Create(&option).Error)
+	requestQuote := func(method, amount, tierSelection string, tenant int64) *httptest.ResponseRecorder {
+		body, err := common.Marshal(gin.H{
+			"payment_provider": "epay", "payment_method": method, "amount": amount,
+			"promotion_capability": 1, "tier_selection": tierSelection,
+		})
+		require.NoError(t, err)
+		user := 7
+		if tenant > 0 {
+			user = 9
+		}
+		return alipayBonusRequest(t, user, tenant, "", http.MethodPost, string(body), QuoteWalletTopUp)
+	}
+	for _, tc := range []struct {
+		amount, bonus, credit, totalQuota, paidMinor string
+		bps                                          int
+	}{
+		{"99", "0", "99", "49500000", "9900", 0},
+		{"100", "2", "102", "51000000", "10000", 200},
+		{"199", "3.98", "202.98", "101490000", "19900", 200},
+		{"200", "8", "208", "104000000", "20000", 400},
+		{"900", "72", "972", "486000000", "90000", 800},
+		{"2000", "200", "2200", "1100000000", "200000", 1000},
+	} {
+		t.Run(tc.amount, func(t *testing.T) {
+			quote := requireAlipayBonusQuote(t, requestQuote("alipay", tc.amount, "threshold", 0))
+			assert.Equal(t, &dto.WalletMoney{AmountMinor: tc.paidMinor, Currency: "CNY", Exponent: 2}, quote.PayablePayment)
+			assert.Equal(t, tc.totalQuota, quote.CreditedQuota)
+			assert.Equal(t, dto.WalletCreditDisplay{Amount: tc.credit, Unit: "USD"}, quote.CreditDisplay)
+			require.NotNil(t, quote.Promotion)
+			assert.Equal(t, tc.bps, quote.Promotion.BonusBPS)
+			assert.Equal(t, dto.WalletCreditDisplay{Amount: tc.amount, Unit: "USD"}, quote.Promotion.BaseCreditDisplay)
+			assert.Equal(t, dto.WalletCreditDisplay{Amount: tc.bonus, Unit: "USD"}, quote.Promotion.BonusCreditDisplay)
+			require.NotNil(t, quote.RefundTerms)
+			assert.Equal(t, "1", quote.RefundTerms.PriceNumerator)
+			assert.Equal(t, "5000", quote.RefundTerms.PriceDenominator)
+		})
+	}
+	exact := requireAlipayBonusQuote(t, requestQuote("alipay", "900", "", 0))
+	require.NotNil(t, exact.Promotion)
+	assert.Zero(t, exact.Promotion.BonusBPS)
+	assert.Equal(t, "900", exact.CreditDisplay.Amount)
+	badRule := requestQuote("alipay", "900", "other", 0)
+	assert.Equal(t, http.StatusBadRequest, badRule.Code)
+	assert.Contains(t, badRule.Body.String(), "VALIDATION_FAILED")
+	wechat := requireAlipayBonusQuote(t, requestQuote("wxpay", "100", "threshold", 0))
+	assert.Nil(t, wechat.Promotion)
+	assert.Equal(t, "9800", wechat.PayablePayment.AmountMinor)
+	tenant := requireAlipayBonusQuote(t, requestQuote("alipay", "100", "threshold", 4))
+	assert.Nil(t, tenant.Promotion)
+	assert.Equal(t, "100", tenant.CreditDisplay.Amount)
+
+	option.Value = `{"enabled":true,"tiers_bps":{"800":1000,"1000":800}}`
+	require.NoError(t, db.Save(&option).Error)
+	nonmonotonic := requireAlipayBonusQuote(t, requestQuote("alipay", "2000", "threshold", 0))
+	require.NotNil(t, nonmonotonic.Promotion)
+	assert.Equal(t, 800, nonmonotonic.Promotion.BonusBPS)
+	assert.Equal(t, "160", nonmonotonic.Promotion.BonusCreditDisplay.Amount)
+	assert.Equal(t, "2160", nonmonotonic.CreditDisplay.Amount)
+
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeTokens
+	option.Value = `{"enabled":true,"tiers_bps":{"700000":600}}`
+	require.NoError(t, db.Save(&option).Error)
+	tokens := requireAlipayBonusQuote(t, requestQuote("alipay", "750000", "threshold", 0))
+	assert.Equal(t, "150", tokens.PayablePayment.AmountMinor)
+	assert.Equal(t, dto.WalletCreditDisplay{Amount: "530000", Unit: "TOKENS"}, tokens.CreditDisplay)
+	require.NotNil(t, tokens.Promotion)
+	assert.Equal(t, dto.WalletCreditDisplay{Amount: "500000", Unit: "TOKENS"}, tokens.Promotion.BaseCreditDisplay)
+	assert.Equal(t, dto.WalletCreditDisplay{Amount: "30000", Unit: "TOKENS"}, tokens.Promotion.BonusCreditDisplay)
 }
 
 func TestWalletTopUpBonusRetainsConfirmedOrderAcrossActivityChanges(t *testing.T) {

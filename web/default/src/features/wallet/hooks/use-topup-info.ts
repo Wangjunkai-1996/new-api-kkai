@@ -178,6 +178,7 @@ interface WalletConfiguration {
 const alipayBonus = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('active'),
+    tier_selection: z.literal('threshold').optional(),
     tiers_bps: z
       .record(
         z

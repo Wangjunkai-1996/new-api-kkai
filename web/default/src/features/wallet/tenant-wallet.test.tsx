@@ -21,7 +21,14 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -116,6 +123,7 @@ vi.mock('./components/recharge-form-card', async (importOriginal) => {
       ) : (
         <>
           <p>Customer topup</p>
+          {props.membership}
           {props.topupInfo && (
             <>
               <input
@@ -217,7 +225,8 @@ it('uses the signed Alipay quote for the selected tier and the same custom amoun
     </QueryClientProvider>
   )
   expect(await screen.findByText('102 USD')).toBeVisible()
-  expect(screen.getByText('2 USD')).toBeVisible()
+  const summary = screen.getByRole('complementary', { name: 'Payment Summary' })
+  expect(within(summary).getByText('+2')).toBeVisible()
   expect(quoteMock).toHaveBeenLastCalledWith(
     {
       payment_provider: 'epay',
@@ -244,6 +253,96 @@ it('uses the signed Alipay quote for the selected tier and the same custom amoun
   expect(await screen.findByText('102 USD')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Review and Pay' }))
   expect(flow.create).toHaveBeenCalledExactlyOnceWith(quoted)
+  client.clear()
+})
+
+it('uses threshold quotes and blocks stale exact pricing during rollout', async () => {
+  site.tenant_id = 0
+  flow.wallet = paymentWallet()
+  flow.create.mockReset()
+  const exactPromotion = {
+    mode: 'bonus' as const,
+    bonus_bps: 0,
+    base_quota: '450000000',
+    bonus_quota: '0',
+    base_credit_display: { amount: '900', unit: 'USD' },
+    bonus_credit_display: { amount: '0', unit: 'USD' },
+  }
+  const cash = { amount_minor: '90000', currency: 'CNY', exponent: 2 }
+  const exactQuote = paymentQuote({
+    quote_token: 'EXACT-900',
+    expected_payment: cash,
+    payable_payment: cash,
+    credited_quota: '450000000',
+    credit_display: { amount: '900', unit: 'USD' },
+    promotion: exactPromotion,
+  })
+  const thresholdQuote = paymentQuote({
+    ...exactQuote,
+    quote_token: 'THRESHOLD-900',
+    credited_quota: '486000000',
+    credit_display: { amount: '972', unit: 'USD' },
+    promotion: {
+      ...exactPromotion,
+      bonus_bps: 800,
+      bonus_quota: '36000000',
+      bonus_credit_display: { amount: '72', unit: 'USD' },
+    },
+  })
+  const quoteMock = vi.mocked(quoteWalletPayment)
+  quoteMock.mockReset().mockResolvedValue(exactQuote)
+  const refresh = vi.fn(async () => undefined)
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <Wallet
+        topupInfo={{
+          enable_online_topup: true,
+          enable_stripe_topup: false,
+          pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+          min_topup: 1,
+          stripe_min_topup: 1,
+          amount_options: [],
+          discount: {},
+          alipay_topup_bonus: {
+            status: 'active',
+            tier_selection: 'threshold',
+            tiers_bps: { 800: 800, 1000: 1000 },
+          },
+        }}
+        presetAmounts={[]}
+        topupLoading={false}
+        onRefreshTopupInfo={refresh}
+      />
+    </QueryClientProvider>
+  )
+  fireEvent.change(screen.getByRole('textbox', { name: 'Top-up amount' }), {
+    target: { value: '900' },
+  })
+  await waitFor(() =>
+    expect(quoteMock).toHaveBeenLastCalledWith(
+      {
+        payment_provider: 'epay',
+        payment_method: 'alipay',
+        amount: '900',
+        promotion_capability: 1,
+        tier_selection: 'threshold',
+      },
+      expect.any(AbortSignal)
+    )
+  )
+  await waitFor(() => expect(refresh).toHaveBeenCalled())
+  const pay = screen.getByRole('button', { name: 'Review and Pay' })
+  expect(pay).toBeDisabled()
+  expect(screen.queryByText('EXACT-900')).not.toBeInTheDocument()
+  fireEvent.click(pay)
+  expect(flow.create).not.toHaveBeenCalled()
+
+  quoteMock.mockResolvedValue(thresholdQuote)
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('THRESHOLD-900')).toBeVisible()
+  fireEvent.click(pay)
+  expect(flow.create).toHaveBeenCalledExactlyOnceWith(thresholdQuote)
   client.clear()
 })
 

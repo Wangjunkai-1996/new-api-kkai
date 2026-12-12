@@ -16,18 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
-import { MOTION_TRANSITION } from '@/lib/motion'
 
 import { formatPaymentMoney } from '../lib/payment-flow'
 import type {
   MoneyDTO,
   PaymentOrder,
   PaymentPricing,
+  PaymentQuote,
 } from '../payment-flow-types'
+import { WalletCreditSummary } from './wallet-credit-summary'
 
 function getDiscountBreakdown(
   payment: MoneyDTO | null,
@@ -57,12 +57,12 @@ function getDiscountBreakdown(
 }
 
 export function PaymentAmounts(props: {
-  pricing: PaymentPricing | PaymentOrder
+  pricing: PaymentPricing | PaymentOrder | PaymentQuote
   discountRate?: number
   variant?: 'default' | 'wallet'
+  bonusAnimation?: { played: boolean }
 }) {
   const { t, i18n } = useTranslation()
-  const reduceMotion = useReducedMotion()
   const pricing = props.pricing
   const payable = pricing.payable_payment
   const promotion = pricing.promotion
@@ -103,49 +103,29 @@ export function PaymentAmounts(props: {
     const currency =
       formattedPayment !== '—' ? displayedPayment?.currency : undefined
     return (
-      <div className='flex flex-col gap-3'>
-        <div className='border-b pb-[22px]'>
-          <span className='text-muted-foreground text-xs'>{paymentLabel}</span>
-          <div
-            className='mt-2 flex flex-wrap items-baseline gap-x-2'
-            aria-live='polite'
-          >
-            {currency && (
-              <span className='text-muted-foreground text-[13px]'>
-                {currency}
-              </span>
-            )}
-            <motion.strong
-              key={formattedPayment}
-              initial={reduceMotion ? false : { opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={MOTION_TRANSITION.fast}
-              className='min-w-0 text-[35px] leading-tight font-semibold tracking-tight break-all tabular-nums'
-            >
+      <div className='wallet-payment-pricing'>
+        <WalletCreditSummary
+          pricing={pricing}
+          bonusAnimation={props.bonusAnimation}
+          expiresAt={'expires_at' in pricing ? pricing.expires_at : undefined}
+        />
+        <div className='wallet-amount-due'>
+          <span>{paymentLabel}</span>
+          <span aria-live='polite'>
+            <strong className='wallet-number'>
               {currency
                 ? formattedPayment.slice(currency.length + 1)
                 : formattedPayment}
-            </motion.strong>
-          </div>
-          {discount && (
-            <Badge
-              variant='secondary'
-              className='mt-2 h-auto max-w-full rounded-[5px] bg-[var(--wallet-success-soft)] px-2 py-1 text-[11px] font-normal whitespace-normal text-[var(--wallet-success)]'
-            >
-              {t('You save')}{' '}
-              {formatPaymentMoney(discount.savings, i18n.language)}
-            </Badge>
-          )}
-        </div>
-        <div className='flex justify-between gap-3 text-xs' aria-live='polite'>
-          <span className='text-muted-foreground'>{creditLabel}</span>
-          <span className='min-w-0 text-right font-medium break-all tabular-nums'>
-            {pricing.credit_display
-              ? `${pricing.credit_display.amount} ${pricing.credit_display.unit}`
-              : t('Not available')}
+            </strong>
+            {currency && <small>{currency}</small>}
           </span>
         </div>
-        {bonusRow}
+        {discount && (
+          <Badge variant='secondary' className='w-fit text-[11px]'>
+            {t('You save')}{' '}
+            {formatPaymentMoney(discount.savings, i18n.language)}
+          </Badge>
+        )}
         {discount && (
           <div className='flex justify-between gap-3 text-xs'>
             <span className='text-muted-foreground'>{t('Original Price')}</span>

@@ -112,17 +112,13 @@ it('translates the preset discount while retaining the USD credit amount', async
       />
     </I18nextProvider>
   )
-  expect(screen.getByRole('button', { name: /^\$100/ })).toHaveTextContent(
+  expect(screen.getByRole('button', { name: /^100 USD/ })).toHaveTextContent(
     '优惠 20%'
   )
-  expect(screen.getByRole('button', { name: /^\$20/ })).toHaveTextContent(
-    '标准价格'
-  )
+  expect(screen.getByRole('button', { name: '20 USD' })).toBeVisible()
   await act(() => i18n.changeLanguage('en'))
-  expect(screen.getByRole('button', { name: /^\$100/ })).toHaveTextContent(
+  expect(screen.getByRole('button', { name: /^100 USD/ })).toHaveTextContent(
     '20% OFF'
   )
-  expect(screen.getByRole('button', { name: /^\$20/ })).toHaveTextContent(
-    'Standard price'
-  )
+  expect(screen.getByRole('button', { name: '20 USD' })).toBeVisible()
 })

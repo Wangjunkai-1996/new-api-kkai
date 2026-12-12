@@ -44,51 +44,62 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	system_setting.ServerAddress, operation_setting.CustomCallbackAddress = "https://wallet.example.test", ""
 	operation_setting.MinTopUp, operation_setting.Price, common.QuotaPerUnit = 1, 1, 500000
 	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
-	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{100: 0.98}
+	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{900: 0.98}
 	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1}`))
 	require.NoError(t, db.AutoMigrate(&model.SystemTask{}, &model.Task{}, &model.Midjourney{}, &model.SubscriptionOrder{}))
 	require.NoError(t, db.AutoMigrate(model.WalletRefundSchemaModels()...))
 	require.NoError(t, model.InstallWalletRefundTrigger(db))
-	bonusOption := model.Option{Key: operation_setting.AlipayTopUpBonusOptionKey, Value: `{"enabled":true,"tiers_bps":{"100":200}}`}
+	bonusOption := model.Option{Key: operation_setting.AlipayTopUpBonusOptionKey, Value: `{"enabled":true,"tiers_bps":{"800":800,"1000":1000}}`}
 	require.NoError(t, db.Create(&bonusOption).Error)
 	require.NoError(t, db.Create(&model.Option{Key: model.WalletRefundEnrollmentOption, Value: "true"}).Error)
 	user := model.User{Id: 7, Username: "bonus-accounting", AffCode: "bonus-accounting", Group: "default", Role: common.RoleCommonUser}
 	require.NoError(t, db.Create(&user).Error)
 
-	quoteResponse := invokeWalletCompatibility(t, QuoteWalletTopUp, `{"payment_provider":"epay","payment_method":"alipay","amount":"100","promotion_capability":1}`)
+	quoteResponse := invokeWalletCompatibility(t, QuoteWalletTopUp, `{"payment_provider":"epay","payment_method":"alipay","amount":"900","promotion_capability":1,"tier_selection":"threshold"}`)
 	require.Equal(t, http.StatusOK, quoteResponse.Code, quoteResponse.Body.String())
 	var quote struct {
 		Data dto.WalletQuote `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(quoteResponse.Body.Bytes(), &quote))
 	require.NotEmpty(t, quote.Data.QuoteToken)
-	cash := dto.WalletMoney{AmountMinor: "10000", Currency: "CNY", Exponent: 2}
+	cash := dto.WalletMoney{AmountMinor: "90000", Currency: "CNY", Exponent: 2}
 	assert.Equal(t, &cash, quote.Data.ExpectedPayment)
-	assert.Equal(t, dto.WalletCreditDisplay{Amount: "102", Unit: "USD"}, quote.Data.CreditDisplay)
+	assert.Equal(t, dto.WalletCreditDisplay{Amount: "972", Unit: "USD"}, quote.Data.CreditDisplay)
 	require.NotNil(t, quote.Data.Promotion)
-	assert.Equal(t, "1000000", quote.Data.Promotion.BonusQuota)
+	assert.Equal(t, "36000000", quote.Data.Promotion.BonusQuota)
 
-	createOrder := func() *httptest.ResponseRecorder {
-		payload, err := common.Marshal(map[string]string{"quote_token": quote.Data.QuoteToken, "expected_flow_revision": "0"})
+	createOrder := func(token string) *httptest.ResponseRecorder {
+		payload, err := common.Marshal(map[string]string{"quote_token": token, "expected_flow_revision": "0"})
 		require.NoError(t, err)
 		return invokeWalletCompatibility(t, func(c *gin.Context) {
 			c.Request.Header.Set("Idempotency-Key", "bonus-accounting-order")
 			CreateWalletTopUpOrder(c)
 		}, string(payload))
 	}
-	created := createOrder()
+	// A pre-threshold create handler ignores the optional rule in signed claims.
+	// Re-sign that view to exercise exact repricing with the same signed amounts.
+	var legacyClaims walletQuoteClaims
+	require.NoError(t, service.VerifyWalletQuote(quote.Data.QuoteToken, &legacyClaims))
+	legacyClaims.TierSelection = ""
+	legacyView, err := service.SignWalletQuote(legacyClaims)
+	require.NoError(t, err)
+	stale := createOrder(legacyView)
+	assert.Equal(t, http.StatusConflict, stale.Code)
+	assert.Contains(t, stale.Body.String(), "QUOTE_STALE")
+
+	created := createOrder(quote.Data.QuoteToken)
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	var order model.TopUp
 	require.NoError(t, db.Where("user_id = ?", user.Id).Take(&order).Error)
 	var gateway service.WalletGatewaySnapshot
 	require.NoError(t, service.OpenWalletPayment(order.CheckoutPayload, service.WalletPaymentScope(&order), &gateway))
 	require.NotNil(t, gateway.Checkout)
-	assert.Equal(t, "100.00", gateway.Checkout.Fields["money"])
+	assert.Equal(t, "900.00", gateway.Checkout.Fields["money"])
 	assert.Equal(t, order.TradeNo, gateway.Checkout.Fields["out_trade_no"])
 
-	bonusOption.Value = `{"enabled":false,"tiers_bps":{"100":200}}`
+	bonusOption.Value = `{"enabled":false,"tiers_bps":{"800":800,"1000":1000}}`
 	require.NoError(t, db.Save(&bonusOption).Error)
-	replay := createOrder()
+	replay := createOrder(legacyView)
 	require.Equal(t, http.StatusOK, replay.Code, replay.Body.String())
 	var replayResult struct {
 		Data struct {
@@ -104,7 +115,7 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	const providerTrade = "alipay-bonus-payment"
 	form := url.Values{}
 	for key, value := range epay.GenerateParams(map[string]string{
-		"pid": gateway.MerchantID, "type": "alipay", "money": "100.00", "name": "Wallet recharge",
+		"pid": gateway.MerchantID, "type": "alipay", "money": "900.00", "name": "Wallet recharge",
 		"out_trade_no": order.TradeNo, "trade_no": providerTrade, "trade_status": epay.StatusTradeSuccess,
 	}, gateway.APIKey) {
 		form.Set(key, value)
@@ -130,7 +141,7 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 		assert.Equal(t, order.TradeNo, request.URL.Query().Get("out_trade_no"))
 		body, err := common.Marshal(map[string]any{
 			"code": 1, "status": 1, "pid": gateway.MerchantID, "out_trade_no": order.TradeNo,
-			"trade_no": providerTrade, "money": "100.00", "currency": "CNY",
+			"trade_no": providerTrade, "money": "900.00", "currency": "CNY",
 			"endtime": time.Unix(order.CreateTime, 0).In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04:05"),
 		})
 		require.NoError(t, err)
@@ -144,20 +155,20 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "credited", status)
 	require.NoError(t, db.First(&user, user.Id).Error)
-	assert.EqualValues(t, 51_000_000, user.Quota)
+	assert.EqualValues(t, 486_000_000, user.Quota)
 	var receipts []model.WalletPaymentReceipt
 	require.NoError(t, db.Where("top_up_id = ?", order.Id).Find(&receipts).Error)
 	require.Len(t, receipts, 1)
 	assert.Equal(t, receipt.ID, receipts[0].ID)
 	assert.Equal(t, "credited", receipts[0].ProcessingStatus)
-	assert.EqualValues(t, 10000, receipts[0].AmountMinor)
+	assert.EqualValues(t, 90000, receipts[0].AmountMinor)
 
 	var invoices []model.InvoicePaymentReceipt
 	require.NoError(t, db.Where("top_up_id = ?", order.Id).Find(&invoices).Error)
 	require.Len(t, invoices, 1)
 	assert.Equal(t, "verified", invoices[0].Status)
 	assert.Equal(t, "CNY", invoices[0].Currency)
-	assert.EqualValues(t, 10000, invoices[0].AmountMinor)
+	assert.EqualValues(t, 90000, invoices[0].AmountMinor)
 	invoiceService := service.InvoiceService{DB: db}
 	invoiceQuote, err := invoiceService.Quote(t.Context(), service.InvoiceScope{UserID: user.Id}, service.InvoiceQuoteInput{
 		Items: []service.InvoiceOrderRef{{SourceType: "topup", OrderID: order.TradeNo}},
@@ -178,7 +189,7 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	var rebate model.TopUpCompletedEvent
 	require.NoError(t, common.UnmarshalJsonStr(events[0].Payload, &rebate))
 	assert.EqualValues(t, order.Id, rebate.SourceOrderID)
-	assert.EqualValues(t, 51_000_000, rebate.CreditedQuota)
+	assert.EqualValues(t, 486_000_000, rebate.CreditedQuota)
 
 	refundInvitations := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input service.WalletRefundInvitationRequest
@@ -210,12 +221,12 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	require.Len(t, refund.Items, 1)
 	item := refund.Items[0]
 	assert.Equal(t, order.Id, item.TopUpID)
-	assert.EqualValues(t, 41_000_000, refund.ClearQuota)
+	assert.EqualValues(t, 476_000_000, refund.ClearQuota)
 	assert.EqualValues(t, 10_000_000, item.ConsumedQuota)
 	require.NotNil(t, item.GrossRefund)
 	require.NotNil(t, item.Fee)
 	require.NotNil(t, item.Refund)
-	assert.Equal(t, "8000", item.GrossRefund.AmountMinor)
-	assert.Equal(t, "240", item.Fee.AmountMinor)
-	assert.Equal(t, "7760", item.Refund.AmountMinor)
+	assert.Equal(t, "88000", item.GrossRefund.AmountMinor)
+	assert.Equal(t, "2640", item.Fee.AmountMinor)
+	assert.Equal(t, "85360", item.Refund.AmountMinor)
 }

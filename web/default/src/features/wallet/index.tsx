@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -26,9 +25,7 @@ import { Main } from '@/components/layout'
 import '@/styles/wallet.css'
 
 import { Button } from '@/components/ui/button'
-import { statusQueryOptions } from '@/lib/status-query'
 
-import { WalletRefundActivity } from './components/wallet-refund-activity'
 import { WalletRequestError } from './components/wallet-request-error'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { useTopupInfo } from './hooks/use-topup-info'
@@ -72,7 +69,6 @@ export function Wallet(props: WalletProps) {
 function WalletPage(props: WalletProps) {
   const { t } = useTranslation()
   const topup = useTopupInfo()
-  const { data: capabilities } = useQuery(statusQueryOptions)
   const balance = useWalletBalance({ enabled: topup.identityReady })
   const usageOverview = useWalletUsageOverview(topup.identityReady)
   const [mode, setMode] = useState<WalletMode | null>(null)
@@ -151,14 +147,9 @@ function WalletPage(props: WalletProps) {
     <Main className='wallet-page'>
       <div className='min-h-0 flex-1 overflow-auto'>
         <div className='wallet-content mx-auto flex w-full max-w-[1760px] flex-col gap-5'>
-          <header className='flex flex-wrap items-center justify-between gap-x-4 gap-y-3'>
+          <header className='wallet-heading'>
             <div className='min-w-40 flex-1'>
-              <h1 className='text-2xl font-semibold tracking-tight sm:text-[26px]'>
-                {t('Wallet')}
-              </h1>
-              <p className='text-muted-foreground mt-1 text-xs'>
-                {t('Manage your credits for every API call.')}
-              </p>
+              <h1 className='wallet-title'>{t('Wallet')}</h1>
             </div>
             <Button
               variant='outline'
@@ -180,9 +171,6 @@ function WalletPage(props: WalletProps) {
             fundingSummaryEnabled={mode === 'lifecycle'}
             usage={usageOverview}
           />
-          {capabilities?.wallet_refund_available === true && (
-            <WalletRefundActivity />
-          )}
           {capabilityMismatch && (
             <WalletRequestError
               error={undefined}

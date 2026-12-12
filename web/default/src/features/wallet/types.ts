@@ -137,7 +137,11 @@ export interface TopupInfo {
   /** Discount rates by amount */
   discount: Record<number, number>
   alipay_topup_bonus?:
-    | { status: 'active'; tiers_bps: Record<string, number> }
+    | {
+        status: 'active'
+        tiers_bps: Record<string, number>
+        tier_selection?: 'threshold'
+      }
     | { status: 'unavailable' }
   /** Optional topup link for purchasing codes */
   topup_link?: string

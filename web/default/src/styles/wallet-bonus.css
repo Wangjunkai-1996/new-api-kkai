@@ -1,0 +1,273 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+.wallet-credit-summary {
+  --wallet-bonus-ink: #885514;
+  --wallet-bonus-pulse: #f4d7a4;
+}
+.dark .wallet-credit-summary {
+  --wallet-bonus-ink: #ffdfa8;
+  --wallet-bonus-pulse: #644b2c;
+}
+.wallet-credit-base,
+.wallet-credit-bonus-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 12px;
+}
+.wallet-credit-summary .wallet-estimated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+.wallet-credit-summary .wallet-estimated small,
+.wallet-payment-pricing .wallet-amount-due small {
+  margin-inline-start: 3px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.wallet-credit-summary .wallet-amount-track {
+  overflow: hidden;
+  margin: 9px 0 8px;
+}
+.wallet-credit-base {
+  color: var(--wallet-muted, var(--muted-foreground));
+}
+.wallet-credit-bonus-row {
+  margin-top: 5px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  align-items: center;
+  background: var(--wallet-bonus-row, #f3e7d1);
+  color: var(--wallet-bonus-ink);
+  min-height: 35px;
+}
+.wallet-credit-bonus-row > span:first-child {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.wallet-credit-bonus-row strong {
+  font-size: 22px;
+  line-height: 1;
+}
+.wallet-credit-summary .wallet-amount-track > span {
+  display: block;
+  margin-inline-start: auto;
+  height: 100%;
+  background: var(--wallet-bonus-ink);
+  transform-origin: left;
+}
+.wallet-bonus-scene {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  pointer-events: none;
+}
+.wallet-bonus-light {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 220px 148px at var(--ticket-x) var(--ticket-y),
+      #fae0ad62 0%,
+      #c8873b25 55%,
+      transparent 100%
+    ),
+    #14100e78;
+  animation: wallet-bonus-light 872ms both;
+}
+.wallet-bonus-ticket {
+  position: absolute;
+  left: var(--ticket-x);
+  top: var(--ticket-y);
+  translate: -50% -50%;
+  width: min(276px, calc(100% - 28px));
+  transform-origin: center;
+  filter: drop-shadow(0 7px 20px #140c06a8) drop-shadow(0 0 14px #ffc97761);
+}
+.wallet-bonus-face {
+  --stub: 74%;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, var(--stub)) 1fr;
+  min-height: 130px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: #291908;
+  background: linear-gradient(
+    150deg,
+    #9b6227 0%,
+    #e3b575 12%,
+    #ffe9bc 38%,
+    #edc890 61%,
+    #c18a49 100%
+  );
+  mask:
+    radial-gradient(circle at var(--stub) 0, transparent 7px, #000 7.7px) top /
+      100% 51% no-repeat,
+    radial-gradient(circle at var(--stub) 100%, transparent 7px, #000 7.7px)
+      bottom / 100% 51% no-repeat;
+}
+.wallet-bonus-face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid #fff5dbe0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(
+    134deg,
+    #fff3d92b 0 1px,
+    transparent 1px 4px
+  );
+}
+.wallet-bonus-copy {
+  display: grid;
+  align-content: center;
+  isolation: isolate;
+  min-width: 0;
+  padding: 13px 7px 14px 20px;
+}
+.wallet-bonus-copy > span {
+  color: #633b17;
+  font-size: 12px;
+  font-weight: 720;
+  letter-spacing: 0.12em;
+}
+.wallet-bonus-copy > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 5px;
+}
+.wallet-bonus-copy strong {
+  font-family: 'Wallet Barlow', system-ui, sans-serif;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+.wallet-bonus-copy small,
+.wallet-bonus-stub {
+  color: #633b17;
+  font-size: 11px;
+  font-weight: 750;
+}
+.wallet-bonus-stub {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  font-size: 13px;
+  background: #7a4a2110;
+}
+.wallet-bonus-stub::before {
+  content: '';
+  position: absolute;
+  inset: 11px auto 11px 0;
+  border-inline-start: 1px dashed #8b592293;
+}
+.wallet-bonus-reflection {
+  position: absolute;
+  inset: -45% -12%;
+  opacity: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 35%,
+    #fff5dc7a 46%,
+    #fffdf0db 49%,
+    #fff1ce48 54%,
+    transparent 65%
+  );
+  mix-blend-mode: screen;
+  animation: wallet-bonus-reflection 435ms cubic-bezier(0.24, 0.44, 0.4, 1) 45ms;
+}
+.wallet-bonus-glint {
+  position: absolute;
+  right: 12px;
+  top: -16px;
+  width: 32px;
+  height: 32px;
+  opacity: 0;
+  background: #fff4d5;
+  clip-path: polygon(
+    50% 0%,
+    57% 40%,
+    100% 50%,
+    57% 59%,
+    50% 100%,
+    42% 59%,
+    0 50%,
+    42% 40%
+  );
+  animation: wallet-bonus-glint 385ms 133ms;
+}
+@keyframes wallet-bonus-light {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  61% {
+    opacity: 0.93;
+  }
+}
+@keyframes wallet-bonus-reflection {
+  from {
+    opacity: 0;
+    transform: translateX(-58%);
+  }
+  24% {
+    opacity: 1;
+  }
+  63% {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(62%);
+  }
+}
+@keyframes wallet-bonus-glint {
+  from {
+    opacity: 0;
+    transform: scale(0.1) rotate(-12deg);
+  }
+  34% {
+    opacity: 1;
+    transform: scale(1) rotate(6deg);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.2) rotate(18deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallet-bonus-scene {
+    display: none;
+  }
+}

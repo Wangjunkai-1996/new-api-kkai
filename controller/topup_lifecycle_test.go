@@ -611,7 +611,7 @@ func TestWalletTopUpQuoteAcrossRefundRollout(t *testing.T) {
 			quoteCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			quoteCtx.Set("id", tc.user)
 			quoteCtx.Request = httptest.NewRequest(http.MethodPost, "/api/user/wallet/quote", nil)
-			quote, _, err := walletQuote(quoteCtx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "alipay", Amount: "10"}, true)
+			quote, _, err := walletQuote(quoteCtx, dto.WalletQuoteRequest{PaymentProvider: model.PaymentProviderEpay, PaymentMethod: "alipay", Amount: "10"}, true, "")
 			require.NoError(t, err)
 			require.NotNil(t, quote.RefundTerms)
 			newToken, err := service.SignWalletQuote(quote)

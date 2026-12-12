@@ -102,17 +102,17 @@ describe('wallet recharge design interactions', () => {
     expect(custom).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(custom)
     expect(input).toHaveValue(25)
-    fireEvent.click(within(amounts).getByRole('button', { name: /\$20/ }))
+    fireEvent.click(within(amounts).getByRole('button', { name: /^20 USD/ }))
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(
-      within(amounts).getByRole('button', { name: /\$20/ })
+      within(amounts).getByRole('button', { name: /^20 USD/ })
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('keeps channel minimums and never advertises configured amount discounts for Stripe', () => {
     const props = rechargeProps()
     const { rerender } = render(<RechargeFormCard {...props} />)
-    expect(screen.getByRole('button', { name: 'WeChat Pay' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^WeChat Pay/ })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Stripe' }))
     expect(props.onPaymentMethodSelect).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'stripe' })
@@ -129,6 +129,30 @@ describe('wallet recharge design interactions', () => {
     expect(screen.queryByText(/Up to .*% off/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Discount 20%/)).not.toBeInTheDocument()
     expect(screen.queryByText('You save')).not.toBeInTheDocument()
+  })
+
+  it('shows the chosen channel as text when only one channel qualifies', () => {
+    const props = rechargeProps()
+    if (!props.topupInfo) {
+      throw new Error('Missing test configuration')
+    }
+    const topupInfo = { ...props.topupInfo, enable_stripe_topup: false }
+    const { rerender } = render(
+      <RechargeFormCard {...props} topupInfo={topupInfo} />
+    )
+    const methods = within(
+      screen.getByRole('group', { name: 'Payment Method' })
+    )
+    expect(methods.getByText('Alipay', { selector: 'span' })).toBeVisible()
+    expect(methods.queryByRole('button')).not.toBeInTheDocument()
+    rerender(
+      <RechargeFormCard {...props} topupInfo={topupInfo} topupAmount={20} />
+    )
+    expect(methods.getByRole('button', { name: 'Alipay' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(methods.getByRole('button', { name: 'WeChat Pay' })).toBeEnabled()
   })
 
   it('renders the API quote currency and credited amount while keeping payment-page adjustments explicit', () => {
@@ -152,7 +176,7 @@ describe('wallet recharge design interactions', () => {
     )
     expect(summary.getByText('JPY')).toBeVisible()
     expect(summary.getByText('12,345')).toBeVisible()
-    expect(summary.getByText('50 USD')).toBeVisible()
+    expect(summary.getByRole('status')).toHaveTextContent('50 USD')
     expect(summary.getByText('Order amount')).toBeVisible()
     expect(summary.queryByText('Amount due')).not.toBeInTheDocument()
     expect(
@@ -199,24 +223,26 @@ describe('wallet recharge design interactions', () => {
       name: 'Select base credit amount',
     })
     for (const name of [
-      /^\$10\s*Standard price$/,
-      /^\$50\s*Standard price$/,
-      /^\$100\s*2% bonus$/,
-      /^\$200\s*4% bonus$/,
-      /^\$500\s*6% bonus$/,
-      /^\$800\s*8% bonus$/,
-      /^\$1,000\s*10% bonus$/,
+      /^10 USD$/,
+      /^50 USD$/,
+      /^100 USD\s*\+2 USD\s*2% bonus$/,
+      /^200 USD\s*\+8 USD\s*4% bonus$/,
+      /^500 USD\s*\+30 USD\s*6% bonus$/,
+      /^800 USD\s*\+64 USD\s*8% bonus$/,
+      /^1,000 USD\s*\+100 USD\s*10% bonus$/,
     ]) {
       expect(within(amounts).getByRole('button', { name })).toBeVisible()
     }
-    expect(screen.getByText('Up to 10% bonus')).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: /^Top-up bonus up to 10%$/ })
+    ).toBeVisible()
     const summary = within(
       screen.getByRole('complementary', { name: 'Payment Summary' })
     )
     expect(summary.getByText('CNY')).toBeVisible()
     expect(summary.getByText('100.00')).toBeVisible()
     expect(summary.getByText('102 USD')).toBeVisible()
-    expect(summary.getByText('2 USD')).toBeVisible()
+    expect(summary.getByText('+2')).toBeVisible()
     expect(summary.queryByText('Original Price')).not.toBeInTheDocument()
     expect(summary.queryByText(/^You save/)).not.toBeInTheDocument()
 
@@ -240,10 +266,10 @@ describe('wallet recharge design interactions', () => {
     expect(screen.queryByText(/% bonus/)).not.toBeInTheDocument()
     expect(screen.getByText('Up to 10% off')).toBeVisible()
     expect(
-      screen.getByRole('button', { name: /^\$100\s*2% OFF$/ })
+      screen.getByRole('button', { name: /^100 USD\s*2% OFF$/ })
     ).toBeVisible()
     expect(summary.getByText('98.00')).toBeVisible()
-    expect(summary.getByText('100 USD')).toBeVisible()
+    expect(summary.getByRole('status')).toHaveTextContent('100 USD')
     expect(summary.getByText('You save CNY 2.00')).toBeVisible()
   })
 

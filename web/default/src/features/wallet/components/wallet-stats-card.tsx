@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { CircleHelp } from 'lucide-react'
+import { CircleHelp, Wallet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
@@ -73,13 +73,13 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
     ? formatQuota(props.user.used_quota)
     : t('Not available')
   const requestCount = props.user
-    ? props.user.request_count.toLocaleString()
+    ? props.user.request_count.toLocaleString(toIntlLocale(i18n.language))
     : t('Not available')
 
   return (
     <section
       aria-label={t('Wallet amount statistics')}
-      className='wallet-overview wallet-enter bg-card rounded-2xl border'
+      className='wallet-overview'
     >
       <section
         aria-label={balanceLabel}
@@ -87,13 +87,10 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         className='wallet-balance min-w-0'
       >
         <div className='text-muted-foreground flex items-center gap-2 text-xs'>
-          <span
-            className='bg-success size-1.5 shrink-0 rounded-full'
-            aria-hidden='true'
-          />
+          <Wallet className='size-4 shrink-0' aria-hidden='true' />
           {balanceLabel}
         </div>
-        <div className='wallet-balance-value mt-2.5 leading-tight font-semibold tracking-[-0.045em] break-all tabular-nums'>
+        <div className='wallet-balance-value wallet-number'>
           {balanceLoading ? (
             <Skeleton
               aria-hidden='true'
@@ -184,7 +181,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         ) : (
           <WalletCashAmounts
             payments={summary?.cash_payments}
-            className='text-lg font-semibold'
+            className='wallet-number wallet-metric-value'
           />
         )}
         <p className='text-muted-foreground mt-1.5 text-[11px]'>
@@ -228,7 +225,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         <span className='text-muted-foreground text-xs'>
           {t('Total consumed credits')}
         </span>
-        <div className='mt-2 text-lg font-semibold break-all tabular-nums'>
+        <div className='wallet-number wallet-metric-value mt-2'>
           {balanceLoading ? (
             <Skeleton
               aria-hidden='true'
@@ -248,7 +245,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         <span className='text-muted-foreground text-xs'>
           {t('API Requests')}
         </span>
-        <div className='mt-2 text-lg font-semibold break-all tabular-nums'>
+        <div className='wallet-number wallet-metric-value mt-2'>
           {balanceLoading ? (
             <Skeleton
               aria-hidden='true'

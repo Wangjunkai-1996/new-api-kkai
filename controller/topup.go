@@ -152,7 +152,7 @@ func GetTopUpInfo(c *gin.Context) {
 		if err != nil {
 			data["alipay_topup_bonus"] = gin.H{"status": "unavailable"}
 		} else if bonus.Enabled {
-			data["alipay_topup_bonus"] = gin.H{"status": "active", "tiers_bps": bonus.TiersBPS}
+			data["alipay_topup_bonus"] = gin.H{"status": "active", "tiers_bps": bonus.TiersBPS, "tier_selection": walletTierSelectionThreshold}
 		}
 	}
 	common.ApiSuccess(c, data)

@@ -32,6 +32,7 @@ import (
 type walletQuoteClaims struct {
 	RefundTerms   *dto.WalletRefundTerms    `json:"refund_terms,omitempty"`
 	Promotion     *dto.WalletTopUpPromotion `json:"promotion,omitempty"`
+	TierSelection string                    `json:"tier_selection,omitempty"`
 	UserID        int                       `json:"user_id"`
 	TenantID      int64                     `json:"tenant_id"`
 	Input         dto.WalletQuoteRequest    `json:"input"`
@@ -48,6 +49,8 @@ type walletQuoteClaims struct {
 	AccountRef    string                    `json:"account_ref"`
 	Environment   string                    `json:"environment"`
 }
+
+const walletTierSelectionThreshold = "threshold"
 
 var walletKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var walletAmountPattern = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
@@ -429,7 +432,7 @@ func walletCurrencyExponent(currency string) (int, error) {
 	}
 	return 0, errors.New("unsupported currency")
 }
-func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bool) (*walletQuoteClaims, *service.WalletGatewaySnapshot, error) {
+func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bool, tierSelection string) (*walletQuoteClaims, *service.WalletGatewaySnapshot, error) {
 	scope := walletScope(c)
 	if !service.WalletPaymentSecretsReady() || !operation_setting.IsPaymentComplianceConfirmed() {
 		return nil, nil, errors.New("CREATE_DISABLED")
@@ -475,6 +478,15 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bo
 					return nil, nil, errors.New("CLIENT_UPGRADE_REQUIRED")
 				}
 				bps := bonus.TiersBPS[amount]
+				if tierSelection == walletTierSelectionThreshold {
+					q.TierSelection = tierSelection
+					var bestTier int64
+					for tier, rate := range bonus.TiersBPS {
+						if tier <= amount && tier > bestTier {
+							bestTier, bps = tier, rate
+						}
+					}
+				}
 				pricing, e := service.EpayTopUpBonusPrice(amount, user.Group, bps)
 				if e != nil {
 					return nil, nil, errors.New("VALIDATION_FAILED")
@@ -749,12 +761,17 @@ func walletQuoteResponse(q *walletQuoteClaims, token string) dto.WalletQuote {
 func QuoteWalletTopUp(c *gin.Context) {
 	var req struct {
 		dto.WalletQuoteRequest
-		PromotionCapability int `json:"promotion_capability"`
+		PromotionCapability int    `json:"promotion_capability"`
+		TierSelection       string `json:"tier_selection"`
 	}
 	if !walletBind(c, &req) {
 		return
 	}
-	q, _, err := walletQuote(c, req.WalletQuoteRequest, req.PromotionCapability == 1)
+	if req.TierSelection != "" && req.TierSelection != walletTierSelectionThreshold {
+		walletError(c, http.StatusBadRequest, "VALIDATION_FAILED", nil)
+		return
+	}
+	q, _, err := walletQuote(c, req.WalletQuoteRequest, req.PromotionCapability == 1, req.TierSelection)
 	if err != nil {
 		walletQuoteError(c, err)
 		return
@@ -787,6 +804,7 @@ func walletRequestHash(q walletQuoteClaims) string {
 	q.ExpiresAt = 0
 	q.RefundTerms = nil
 	q.Promotion = nil
+	q.TierSelection = ""
 	return walletHash(q)
 }
 func walletCreateResult(c *gin.Context, order *model.TopUp, status int) {
@@ -849,7 +867,7 @@ func CreateWalletTopUpOrder(c *gin.Context) {
 		walletError(c, 400, "VALIDATION_FAILED", nil)
 		return
 	}
-	fresh, gateway, err := walletQuote(c, quote.Input, true)
+	fresh, gateway, err := walletQuote(c, quote.Input, true, quote.TierSelection)
 	if err != nil {
 		walletQuoteError(c, err)
 		return
@@ -1262,7 +1280,7 @@ func walletLegacyCreate(c *gin.Context, input dto.WalletQuoteRequest) {
 		walletModelError(c, err)
 		return
 	}
-	quote, gateway, err := walletQuote(c, input, false)
+	quote, gateway, err := walletQuote(c, input, false, "")
 	if err != nil {
 		walletQuoteError(c, err)
 		return
