@@ -161,6 +161,38 @@ func TestImageAsyncErrorLogDiagnostics(t *testing.T) {
 	assert.NotContains(t, tokenLogs[0].Other, reason)
 }
 
+func TestImagePolicyAttemptLogExplainsRejection(t *testing.T) {
+	imageErrorLogTestDB(t)
+	const origin = "http://image.test"
+	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+	c.Set("id", 7)
+	c.Set("token_id", 17)
+	c.Set(common.RequestIdKey, "image-policy-attempt")
+	response := &http.Response{
+		Request:    httptest.NewRequest(http.MethodPost, origin+"/v1/images/generations", nil),
+		StatusCode: http.StatusBadRequest,
+		Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","code":"content_policy_violation","message":"private-provider-diagnostic"}}`)),
+	}
+	apiErr := RelayErrorHandler(c.Request.Context(), response, false)
+	ProcessChannelErrorAfterPolicy(c, types.ChannelError{ChannelId: 3}, apiErr, &relaycommon.RelayInfo{DurableImageExecution: true}, false)
+
+	rows, err := model.GetLogByTokenId(17)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, imageContentPolicyMessage, rows[0].Content)
+	assert.NotContains(t, rows[0].Other, "private-provider-diagnostic")
+	var other struct {
+		Code  string           `json:"error_code"`
+		Parts []common.Message `json:"content_parts"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(rows[0].Other, &other))
+	assert.Equal(t, ImageExecutionFailureContentPolicy, other.Code)
+	require.Len(t, other.Parts, 1)
+	assert.Equal(t, rows[0].Content, other.Parts[0].Key)
+}
+
 func TestImageAsyncMalformedResponseOmitsBodyFromSystemLog(t *testing.T) {
 	var output bytes.Buffer
 	common.LogWriterMu.Lock()

@@ -91,6 +91,29 @@ describe('image generation gallery actions', () => {
     expect(
       screen.queryByText(/Upstream balance|provider\.example/)
     ).not.toBeInTheDocument()
+    expect(screen.queryByText('Content safety warning')).not.toBeInTheDocument()
+  })
+
+  test('titles a confirmed content rejection and keeps the explicit retry action', async () => {
+    const item = {
+      ...generation('failed'),
+      assets: [],
+      error_code: 'upstream_content_policy',
+    }
+    const onRegenerate = vi.fn()
+    render(
+      <ImageGenerationCard
+        generation={item}
+        onDetails={vi.fn()}
+        onRegenerate={onRegenerate}
+      />
+    )
+    expect(screen.getByText('Content safety warning')).toBeVisible()
+    expect(onRegenerate).not.toHaveBeenCalled()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry generation' })
+    )
+    expect(onRegenerate).toHaveBeenCalledExactlyOnceWith(item)
   })
 
   test('shows the first original-proportion cover and opens the entire batch in place', async () => {
@@ -356,10 +379,11 @@ describe('image generation batch details', () => {
         onRefresh={vi.fn()}
       />
     )
-    expect(screen.getByText('Failure reason')).toBeVisible()
+    expect(screen.getByText('Content safety warning')).toBeVisible()
+    expect(screen.queryByText('Failure reason')).not.toBeInTheDocument()
     expect(
       screen.getByText(
-        'This generation was blocked by a content safety check. The check may apply to the prompt, reference image, or generated result.'
+        'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended.'
       )
     ).toBeVisible()
     expect(screen.getByText('Request ID')).toBeVisible()

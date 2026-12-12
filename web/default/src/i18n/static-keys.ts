@@ -564,7 +564,7 @@ export const STATIC_I18N_KEYS = [
   'The image service rate-limited this request. No image was delivered.',
   'The image service is temporarily unavailable.',
   'The image settings are not supported. Adjust the settings and try again.',
-  'This generation was blocked by a content safety check. The check may apply to the prompt, reference image, or generated result.',
+  'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended.',
   'The reference image could not be processed. Replace it and try again.',
   'Your account quota is insufficient. Top up and try again.',
   // Reseller management API errors

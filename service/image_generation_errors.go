@@ -335,8 +335,8 @@ func imageGenerationPublicError(status, storedCode string) (string, string) {
 		return code, "The generation result could not be confirmed. Please contact support before submitting again."
 	}
 	switch code {
-	case "upstream_content_policy":
-		return code, "This generation was blocked by a content safety check. The check may apply to the prompt, reference image, or generated result."
+	case ImageExecutionFailureContentPolicy:
+		return code, imageContentPolicyMessage
 	case "image_service_unavailable":
 		return code, "Image generation is temporarily unavailable. Try another model or try again later."
 	case "image_rate_limited":

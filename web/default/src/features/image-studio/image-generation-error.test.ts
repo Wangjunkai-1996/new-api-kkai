@@ -24,7 +24,7 @@ describe('image generation user messages', () => {
   test.each([
     [
       'upstream_content_policy',
-      'This generation was blocked by a content safety check. The check may apply to the prompt, reference image, or generated result.',
+      'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended.',
     ],
     [
       'image_service_unavailable',

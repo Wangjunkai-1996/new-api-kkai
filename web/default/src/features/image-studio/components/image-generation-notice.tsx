@@ -22,6 +22,7 @@ import { toIntlLocale } from '@/i18n/languages'
 
 import { isImageGenerationCheckingOutcome } from '../image-domain'
 import {
+  IMAGE_CONTENT_POLICY_ERROR_KEY,
   getImageErrorAction,
   getImageErrorReason,
   getImageGenerationErrorKey,
@@ -40,8 +41,9 @@ export function ImageGenerationNotice({
   const checking = isImageGenerationCheckingOutcome(generation)
   const uncertain = checking || generation.status === 'unknown'
   const errorKey = getImageGenerationErrorKey(generation)
+  const policyWarning = errorKey === IMAGE_CONTENT_POLICY_ERROR_KEY
   const reason =
-    uncertain || generation.status === 'failed'
+    !policyWarning && (uncertain || generation.status === 'failed')
       ? getImageErrorReason(t, generation.image_error)
       : undefined
   let cause = uncertain ? reason : undefined
@@ -78,6 +80,11 @@ export function ImageGenerationNotice({
   const terminal = generation.status !== 'submitting'
   return (
     <>
+      {policyWarning && (
+        <strong className='block font-medium'>
+          {t('Content safety warning')}
+        </strong>
+      )}
       {message && <span className='block'>{message}</span>}
       {action && <span className='block'>{action}</span>}
       {cause && <span className='block'>{cause}</span>}

@@ -21,6 +21,9 @@ import type { TFunction } from 'i18next'
 import type { ImageErrorDescription } from './schemas'
 import type { ImageGeneration } from './types'
 
+export const IMAGE_CONTENT_POLICY_ERROR_KEY =
+  'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended.'
+
 function formatLabel(format: string): string {
   if (format === 'jpeg') return 'JPG'
   if (format === 'webp') return 'WebP'
@@ -202,7 +205,7 @@ export function getImageGenerationErrorKey(
     case 'content_policy':
     case 'content_policy_violation':
     case 'prompt_blocked':
-      return 'This generation was blocked by a content safety check. The check may apply to the prompt, reference image, or generated result.'
+      return IMAGE_CONTENT_POLICY_ERROR_KEY
     case 'image_service_unavailable':
       return 'Image generation is temporarily unavailable. Try another model or try again later.'
     case 'image_rate_limited':

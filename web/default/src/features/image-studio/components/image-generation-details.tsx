@@ -45,7 +45,10 @@ import {
 } from '@/stores/system-config-store'
 
 import { isImageGenerationCheckingOutcome } from '../image-domain'
-import { getImageGenerationErrorKey } from '../image-generation-error'
+import {
+  IMAGE_CONTENT_POLICY_ERROR_KEY,
+  getImageGenerationErrorKey,
+} from '../image-generation-error'
 import type { ImageGeneration } from '../types'
 import { ImageGenerationNotice } from './image-generation-notice'
 import { ImageRequestId } from './image-request-id'
@@ -193,11 +196,13 @@ export function ImageGenerationDetails(props: {
                         : 'destructive'
                     }
                   >
-                    <AlertTitle>
-                      {checkingOutcome || generation.status === 'unknown'
-                        ? statusLabel
-                        : t('Failure reason')}
-                    </AlertTitle>
+                    {errorKey !== IMAGE_CONTENT_POLICY_ERROR_KEY && (
+                      <AlertTitle>
+                        {checkingOutcome || generation.status === 'unknown'
+                          ? statusLabel
+                          : t('Failure reason')}
+                      </AlertTitle>
+                    )}
                     <AlertDescription className='text-xs break-words'>
                       <ImageGenerationNotice
                         generation={generation}
