@@ -144,8 +144,11 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 
 	statusCodeMappingStr := c.GetString("status_code_mapping")
 
-	if err := service.MarkImageStudioGenerationDispatching(c); err != nil {
-		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	slotDispatch := service.IsImageSlotDispatch(c.Request.Context())
+	if !slotDispatch {
+		if err := service.MarkImageStudioGenerationDispatching(c); err != nil {
+			return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		}
 	}
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
@@ -187,6 +190,11 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		// reset status code 重置状态码
 		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
 		return newAPIError
+	}
+
+	if slotDispatch {
+		// The worker settles once after recovering and archiving the slots.
+		return nil
 	}
 
 	imageN := info.RequestedImageCount()
