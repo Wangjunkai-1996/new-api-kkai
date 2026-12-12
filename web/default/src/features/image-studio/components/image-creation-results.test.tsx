@@ -477,6 +477,28 @@ describe('creation workbench results', () => {
     expect(screen.queryByText(/Result check deadline/)).not.toBeInTheDocument()
   })
 
+  test.each([
+    ['queued', 'Queued'],
+    ['preparing', 'Preparing image request'],
+    ['dispatching', 'Waiting for image result'],
+    ['result_ready', 'Preparing image result'],
+    [undefined, 'Creating your next image'],
+    ['unrecognized', 'Creating your next image'],
+  ])(
+    'describes the %s execution state while the task is pending',
+    (executionState, title) => {
+      const item = generation({
+        status: 'submitting',
+        execution_state: executionState,
+        assets: [],
+        succeeded_count: 0,
+      })
+      render(<ImageCreationResults {...propsFor(item)} />)
+
+      expect(screen.getByRole('heading', { name: title })).toBeVisible()
+    }
+  )
+
   test('shows an uncertain dispatch as checking and never offers a retry', async () => {
     const item = generation({
       status: 'submitting',

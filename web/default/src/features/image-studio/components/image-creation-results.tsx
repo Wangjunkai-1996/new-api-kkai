@@ -355,8 +355,26 @@ export function ImageCreationResults(props: ImageCreationResultsProps) {
     description = ''
   } else if (pending) {
     state = 'generating'
-    title = t('Creating your next image')
-    description = t('Waiting for the model. Your previous results are saved.')
+    description = t('Your previous results are saved.')
+    switch (generation?.execution_state) {
+      case 'queued':
+        title = t('Queued')
+        break
+      case 'preparing':
+        title = t('Preparing image request')
+        break
+      case 'dispatching':
+        title = t('Waiting for image result')
+        break
+      case 'result_ready':
+        title = t('Preparing image result')
+        break
+      default:
+        title = t('Creating your next image')
+        description = t(
+          'Waiting for the model. Your previous results are saved.'
+        )
+    }
   } else if (hasFailure || (generation && !selectedAsset)) {
     state = 'error'
     title = t('No available result from this creation')
