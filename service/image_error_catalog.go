@@ -9,7 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const imageContentPolicyMessage = "This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended."
+const imageContentPolicyMessage = "This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your platform account may be suspended."
 
 // The reason is the API translation key suffix. Attempt logs use a separate
 // sentence because a later channel can still complete the request.

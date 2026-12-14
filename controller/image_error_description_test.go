@@ -139,6 +139,56 @@ func TestImageErrorDescriptionAPIAndStream(t *testing.T) {
 	}
 }
 
+func TestImageEditContentModerationPublicResponse(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	const path = "/v1/images/edits"
+	const providerRequestID = "0c23a12a-0f38-47f1-b821-bf27419a848f"
+	const requestID = "public-image-request"
+	const providerMessage = "Your request was rejected by the safety system. If you believe this is an error, contact us at help.openai.com and include the request ID " + providerRequestID + "."
+	const upstreamType = "image_generation_user_error"
+	policyMessage := common.MessageWithRequestId("这次图片请求未通过内容安全检查。请检查描述和参考图。", requestID)
+	for _, tc := range []struct {
+		name, code, message string
+		status              int
+		wantType, wantText  string
+		wantCode            any
+	}{
+		{"unsafe policy message", "moderation_blocked", providerMessage, http.StatusBadRequest, "invalid_request_error", policyMessage, "upstream_content_policy"},
+		{"safe policy message", "moderation_blocked", "Request rejected by the safety system.", http.StatusBadRequest, upstreamType, policyMessage, "moderation_blocked"},
+		{"generic error type", "unrecognized_error", providerMessage, http.StatusBadRequest, "upstream_error", kkaiPublicUpstreamError, types.ErrorTypeUpstreamError},
+		{"gateway failure", "moderation_blocked", providerMessage, http.StatusBadGateway, "upstream_error", kkaiPublicUpstreamError, types.ErrorTypeUpstreamError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := types.OpenAIError{Type: upstreamType, Code: tc.code, Message: tc.message}
+			if tc.name == "unsafe policy message" {
+				upstream.Param = "unsafe-provider-param"
+				upstream.Metadata = []byte(`{"provider_url":"https://provider.test/private"}`)
+			}
+			body, err := common.Marshal(gin.H{"error": upstream})
+			require.NoError(t, err)
+			resp := &http.Response{
+				StatusCode: tc.status,
+				Request:    httptest.NewRequest(http.MethodPost, "http://images.test"+path, nil),
+				Body:       io.NopCloser(bytes.NewReader(body)),
+			}
+			apiErr := service.RelayErrorHandler(t.Context(), resp, false)
+			require.NotNil(t, apiErr)
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+			c.Request.Header.Set("Accept-Language", "zh-CN")
+			c.Set(common.RequestIdKey, requestID)
+			status, public := kkaiPublicOpenAIError(c, apiErr)
+			assert.Equal(t, tc.status, status)
+			assert.Equal(t, tc.wantText, public.Message)
+			assert.Equal(t, tc.wantType, public.Type)
+			assert.Equal(t, tc.wantCode, public.Code)
+			assert.Empty(t, public.Param)
+			assert.Empty(t, public.Metadata)
+		})
+	}
+}
+
 func TestImageGatewayResultDiagnosticsPublicResponse(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	const origin = "http://images.test"

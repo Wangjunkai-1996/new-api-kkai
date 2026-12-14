@@ -47,9 +47,17 @@ func kkaiPublicOpenAIError(c *gin.Context, apiErr *types.NewAPIError) (int, type
 	}
 	openAIError := apiErr.ToOpenAIError()
 	imageDisplay := service.IsImageErrorRequest(c) || service.IsImageChatRejection(c, apiErr)
+	var d *types.ImageErrorDescription
+	var coarse string
+	if imageDisplay {
+		d, coarse = service.PublicImageError(c, apiErr, false)
+	}
 	if kkaiIsPublicUpstreamError(apiErr) && (service.PublicErrorPayloadUnsafe(c, openAIError.Message, openAIError.Param, string(openAIError.Metadata)) ||
 		imageDisplay && service.ImageSourcePayloadUnsafe(c, apiErr)) {
-		return status, kkaiGenericUpstreamError()
+		if coarse != service.ImageExecutionFailureContentPolicy || !service.IsDefinitiveImageContentPolicyRejection(apiErr) {
+			return status, kkaiGenericUpstreamError()
+		}
+		openAIError = types.OpenAIError{Type: "invalid_request_error", Code: coarse}
 	}
 	openAIError.Message = service.ScrubPublicErrorText(c, openAIError.Message)
 	openAIError.Param = service.ScrubPublicErrorText(c, openAIError.Param)
@@ -57,7 +65,6 @@ func kkaiPublicOpenAIError(c *gin.Context, apiErr *types.NewAPIError) (int, type
 		openAIError.Metadata = nil
 	}
 	if imageDisplay {
-		d, coarse := service.PublicImageError(c, apiErr, false)
 		// The reserved field is server-owned even if an untrusted upstream supplied it.
 		var meta map[string]json.RawMessage
 		if len(openAIError.Metadata) == 0 || common.UnmarshalStrict(openAIError.Metadata, &meta) == nil {

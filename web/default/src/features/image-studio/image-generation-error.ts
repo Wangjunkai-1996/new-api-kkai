@@ -22,7 +22,7 @@ import type { ImageErrorDescription } from './schemas'
 import type { ImageGeneration } from './types'
 
 export const IMAGE_CONTENT_POLICY_ERROR_KEY =
-  'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended.'
+  'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your platform account may be suspended.'
 
 function formatLabel(format: string): string {
   if (format === 'jpeg') return 'JPG'

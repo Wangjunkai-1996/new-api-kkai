@@ -282,9 +282,21 @@ func IsDefinitiveImageProviderError(err error) bool {
 	return !hasStopMarker
 }
 
+// IsDefinitiveImageContentPolicyRejection requires a structured provider code
+// and its original response status before treating an image dispatch as rejected.
+func IsDefinitiveImageContentPolicyRejection(err *types.NewAPIError) bool {
+	status := err.GetOriginalStatusCode()
+	switch strings.ToLower(strings.TrimSpace(string(err.GetOriginalErrorCode()))) {
+	case "content_policy", "content_policy_violation", "moderation_blocked":
+		return status == http.StatusOK || status >= 400 && status < 500
+	default:
+		return false
+	}
+}
+
 func imageGenerationErrorCode(code string) string {
 	switch strings.ToLower(strings.TrimSpace(code)) {
-	case "upstream_content_policy", "content_policy", "content_policy_violation", "content_filter", "safety", "prompt_blocked", "sensitive_words_detected":
+	case "upstream_content_policy", "content_policy", "content_policy_violation", "moderation_blocked", "content_filter", "safety", "prompt_blocked", "sensitive_words_detected":
 		return ImageExecutionFailureContentPolicy
 	case "image_provider_error", "image_service_unavailable", "insufficient_balance", "insufficient_quota", "insufficient_funds", "balance_not_enough", "upstream_insufficient_balance", "billing_hard_limit_reached", "billing_not_active", "quota_exceeded", "pre_consume_token_quota_failed", "invalid_api_key", "api_key_invalid", "api_key_expired", "authentication_error", "invalid_authentication", "permission_denied", "permission_error", "access_denied", "channel:no_available_key", "channel:invalid_key", "get_channel_failed", "model_not_found", "do_request_failed", "server_error", "internal_error", "service_unavailable", "overloaded_error", "policy_audit_unavailable", "request_policy_blocked", "session_blocked_by_cyber_policy", "cyber_policy", "key_cooldown", "account_pool_exhausted", "ali_error", "minimax_image_error", "jimeng_error", "zhipu_image_error":
 		return "image_service_unavailable"

@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -287,12 +286,7 @@ func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAI
 	if relayErr != nil {
 		statusCode = relayErr.StatusCode
 		upstreamStatus = relayErr.GetOriginalStatusCode()
-		// Only a structured, explicit policy rejection proves this dispatch has
-		// no deliverable result. Free-form messages and gateway 5xx do not.
-		switch strings.ToLower(strings.TrimSpace(string(relayErr.GetOriginalErrorCode()))) {
-		case "content_policy", "content_policy_violation":
-			contentPolicyRejected = upstreamStatus == http.StatusOK || upstreamStatus >= 400 && upstreamStatus < 500
-		}
+		contentPolicyRejected = service.IsDefinitiveImageContentPolicyRejection(relayErr)
 		errorClass = "upstream_error"
 		switch relayErr.GetErrorCode() {
 		case relaytypes.ErrorCodeDoRequestFailed:

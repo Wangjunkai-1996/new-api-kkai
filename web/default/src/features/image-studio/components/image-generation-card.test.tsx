@@ -383,7 +383,7 @@ describe('image generation batch details', () => {
     expect(screen.queryByText('Failure reason')).not.toBeInTheDocument()
     expect(
       screen.getByText(
-        'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your KKAI account may be suspended.'
+        'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your platform account may be suspended.'
       )
     ).toBeVisible()
     expect(screen.getByText('Request ID')).toBeVisible()

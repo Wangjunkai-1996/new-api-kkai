@@ -164,16 +164,17 @@ func TestImageAsyncErrorLogDiagnostics(t *testing.T) {
 func TestImagePolicyAttemptLogExplainsRejection(t *testing.T) {
 	imageErrorLogTestDB(t)
 	const origin = "http://image.test"
+	const path = "/v1/images/edits"
 	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+	c.Request = httptest.NewRequest(http.MethodPost, path, nil)
 	c.Set("id", 7)
 	c.Set("token_id", 17)
 	c.Set(common.RequestIdKey, "image-policy-attempt")
 	response := &http.Response{
-		Request:    httptest.NewRequest(http.MethodPost, origin+"/v1/images/generations", nil),
+		Request:    httptest.NewRequest(http.MethodPost, origin+path, nil),
 		StatusCode: http.StatusBadRequest,
-		Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","code":"content_policy_violation","message":"private-provider-diagnostic"}}`)),
+		Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"image_generation_user_error","code":"moderation_blocked","message":"Your request was rejected by the safety system. Contact us at help.openai.com and include the request ID private-provider-diagnostic."}}`)),
 	}
 	apiErr := RelayErrorHandler(c.Request.Context(), response, false)
 	ProcessChannelErrorAfterPolicy(c, types.ChannelError{ChannelId: 3}, apiErr, &relaycommon.RelayInfo{DurableImageExecution: true}, false)
@@ -182,6 +183,7 @@ func TestImagePolicyAttemptLogExplainsRejection(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, imageContentPolicyMessage, rows[0].Content)
+	assert.NotContains(t, rows[0].Other, "help.openai.com")
 	assert.NotContains(t, rows[0].Other, "private-provider-diagnostic")
 	var other struct {
 		Code  string           `json:"error_code"`
@@ -191,6 +193,19 @@ func TestImagePolicyAttemptLogExplainsRejection(t *testing.T) {
 	assert.Equal(t, ImageExecutionFailureContentPolicy, other.Code)
 	require.Len(t, other.Parts, 1)
 	assert.Equal(t, rows[0].Content, other.Parts[0].Key)
+
+	var adminRow model.Log
+	require.NoError(t, model.LOG_DB.First(&adminRow, rows[0].Id).Error)
+	var adminOther struct {
+		Admin struct {
+			Diagnostic imageUpstreamErrorDiagnostic `json:"image_upstream_error"`
+		} `json:"admin_info"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(adminRow.Other, &adminOther))
+	assert.Equal(t, imageUpstreamErrorDiagnostic{
+		Type: "image_generation_user_error", Code: "moderation_blocked", StatusCode: http.StatusBadRequest,
+		Message: "image request was rejected by a policy check",
+	}, adminOther.Admin.Diagnostic)
 }
 
 func TestImageAsyncMalformedResponseOmitsBodyFromSystemLog(t *testing.T) {

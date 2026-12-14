@@ -93,6 +93,7 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 	t.Setenv("VIDEO_STUDIO_R2_SECRET_ACCESS_KEY_FILE", "")
 	const providerDiagnostic = "抱歉，刚才图片生成服务出现错误，这次没能成功生成 BLG 夺冠海报。目前无法提供成品图片。"
 	const providerFailureBody = `{"error":{"type":"upstream_error","code":"image_provider_error","message":"` + providerDiagnostic + ` api_key:test-provider-secret {{upstream_url}}/v1/images/generations?key=test-query-secret"}}`
+	const moderationRejection = `{"error":{"type":"image_generation_user_error","code":"moderation_blocked","message":"Your request was rejected by the safety system. Contact us at help.openai.com and include the request ID private-provider-diagnostic."}}`
 	const rejectedRateLimit = `{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"private-provider-diagnostic","metadata":{"kkai_image_outcome":"rejected","private":"private-outcome-metadata"}}}`
 	for _, tc := range []struct {
 		name             string
@@ -104,6 +105,9 @@ func TestImageAsyncWorkerPolicyRejectionRefundsWithoutResubmitting(t *testing.T)
 		errorLogs        int
 	}{
 		{"http_policy", http.StatusBadRequest, `{"error":{"type":"invalid_request_error","code":"content_policy","message":"private-provider-diagnostic"}}`, true, "", service.ImageExecutionFailureContentPolicy, 1},
+		{"http_moderation_blocked", http.StatusBadRequest, moderationRejection, true, "", service.ImageExecutionFailureContentPolicy, 1},
+		{"mapped_gateway_moderation_is_ambiguous", http.StatusBadGateway, moderationRejection, false, `{"502":"400"}`, "image_service_unavailable", 1},
+		{"moderation_type_and_message_are_not_evidence", http.StatusBadRequest, strings.Replace(moderationRejection, `"code":"moderation_blocked"`, `"code":"upstream_error"`, 1), false, "", "image_invalid_request", 1},
 		{"in_band_policy", http.StatusOK, `{"error":{"type":"invalid_request_error","code":"content_policy_violation","message":"private-provider-diagnostic"}}`, true, "", service.ImageExecutionFailureContentPolicy, 1},
 		{"mapped_in_band_policy_uses_original_status", http.StatusOK, `{"error":{"type":"upstream_error","code":"content_policy","message":"private-provider-diagnostic"}}`, true, `{"200":"502"}`, service.ImageExecutionFailureContentPolicy, 1},
 		{"provider_error", http.StatusBadGateway, providerFailureBody, true, "", "image_service_unavailable", 1},

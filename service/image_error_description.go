@@ -217,6 +217,10 @@ func PublicImageError(c *gin.Context, err *types.NewAPIError, policyDetected boo
 		ClassifyKKAIUpstreamPolicyError(err).Detected {
 		return nil, ""
 	}
+	// This category uses server-owned copy, even when the provider adds a support link or request ID.
+	if IsDefinitiveImageContentPolicyRejection(err) {
+		return nil, ImageExecutionFailureContentPolicy
+	}
 	if ImageSourcePayloadUnsafe(c, err) {
 		return nil, ""
 	}
