@@ -98,7 +98,7 @@ async function renderLogs(props: {
         ? await props.membershipResponse
         : { runtime_enabled: true, account: null, server_time: 1000 }
     } else if (
-      url.startsWith('/api/log?') ||
+      url.startsWith('/api/log/?') ||
       url.startsWith('/api/log/self?')
     ) {
       data = { items: records, total: records.length }
