@@ -26,6 +26,7 @@ const effortColors = new Map([
   ['high', 'text-violet-800 dark:text-violet-200'],
   ['xhigh', 'text-fuchsia-800 dark:text-fuchsia-200'],
   ['max', 'text-amber-800 dark:text-amber-200'],
+  ['ultra', 'text-pink-800 dark:text-pink-200'],
 ])
 
 export function ReasoningEffortBadge({ effort }: { effort?: string }) {
@@ -42,7 +43,7 @@ export function ReasoningEffortBadge({ effort }: { effort?: string }) {
           'text-slate-700 dark:text-slate-300'
       )}
     >
-      <span className='truncate'>{label}</span>
+      <span className='truncate uppercase'>{label}</span>
     </Badge>
   )
 }

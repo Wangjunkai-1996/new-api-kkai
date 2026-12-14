@@ -27,6 +27,7 @@ const effortColors = new Map([
   ['high', 'violet'],
   ['xhigh', 'purple'],
   ['max', 'amber'],
+  ['ultra', 'pink'],
 ]);
 
 export default function ReasoningEffortTag({ effort }) {
@@ -38,7 +39,7 @@ export default function ReasoningEffortTag({ effort }) {
       size='small'
       shape='circle'
       type='light'
-      className='max-w-full font-medium'
+      className='max-w-full font-medium uppercase'
       title={effort}
     >
       {effort}
