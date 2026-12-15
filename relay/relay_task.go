@@ -16,7 +16,9 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -26,6 +28,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/types"
@@ -296,6 +299,16 @@ func QuoteTaskSubmission(c *gin.Context, info *relaycommon.RelayInfo) (*TaskQuot
 func prepareTaskSubmission(c *gin.Context, info *relaycommon.RelayInfo) (*preparedTaskSubmission, *dto.TaskError) {
 	info.InitChannelMeta(c)
 
+	// The attempt's late request plugins see the client body before it is
+	// validated and priced; a changed body is decoded again.
+	if changed, apiErr := requestplugin.TaskAttempt(c, info); apiErr != nil {
+		return nil, requestplugin.TaskError(apiErr)
+	} else if changed {
+		if taskErr := middleware.RefreshTaskPluginRequest(c); taskErr != nil {
+			return nil, taskErr
+		}
+	}
+
 	// 1. 确定 platform → 创建适配器 → 验证请求
 	platform := constant.TaskPlatform(c.GetString("platform"))
 	if platform == "" {
@@ -358,8 +371,16 @@ func prepareTaskSubmission(c *gin.Context, info *relaycommon.RelayInfo) (*prepar
 	if pinnedPlugin.Plugin != nil {
 		pluginKey = pinnedPlugin.Plugin.Meta.Key
 	}
-	exprStr, exists := billing_setting.ResolveTaskBillingExpr(pluginKey, modelName, info.UpstreamModelName)
+	exprStr, overridden, exists := billing_setting.ResolveTaskBillingExpr(pluginKey, modelName, info.UpstreamModelName)
 	useTiered := exists || billing_setting.GetBillingMode(modelName) == billing_setting.BillingModeTieredExpr
+	// A plugin that also relays the model charges its chat requests with the
+	// model-level price. Its tasks share only a per-call price or a usage
+	// expression; any other price would charge them a chat price.
+	relaysModel := pinnedPlugin.Plugin != nil && pinnedPlugin.Plugin.Meta.RelaysModel(modelName)
+	if exists && !billing_setting.TaskPriceExpr(exprStr, overridden, relaysModel) {
+		err = errors.New(i18n.T(c, i18n.MsgRelayTaskPriceNotConfigured, map[string]any{"Model": modelName, "Plugin": pluginKey}))
+		return nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest, common.UpstreamAddresses(c)...)
+	}
 	if useTiered {
 		if billingexpr.UsesFixedPricing(exprStr) {
 			return nil, service.TaskErrorWrapperLocal(errors.New("fixed pricing is not supported for task usage expressions"), "model_price_error", http.StatusBadRequest)
@@ -413,6 +434,9 @@ func prepareTaskSubmission(c *gin.Context, info *relaycommon.RelayInfo) (*prepar
 		}
 	} else {
 		priceData, err = helper.ModelPriceHelperPerCall(c, info)
+		if err == nil && relaysModel && !priceData.UsePrice {
+			err = errors.New(i18n.T(c, i18n.MsgRelayTaskPriceNotConfigured, map[string]any{"Model": modelName, "Plugin": pluginKey}))
+		}
 		if err != nil {
 			return nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest, common.UpstreamAddresses(c)...)
 		}
@@ -463,6 +487,12 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		return result, service.TaskErrorWrapper(err, "build_request_failed", http.StatusInternalServerError, common.UpstreamAddresses(c)...)
 	}
 
+	// A rejected outbound body has not been dispatched. Check it before
+	// persisting a claim or reserving any money for this attempt.
+	requestBody, apiErr := requestplugin.TaskEgress(c, info, requestBody)
+	if apiErr != nil {
+		return result, requestplugin.TaskError(apiErr)
+	}
 	task := buildProvisionalTask(c, platform, info, existingTask)
 	result.Task = task
 	if err := persistProvisionalTask(c, task); err != nil {
@@ -496,6 +526,8 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		TieredSnapshot:    info.TieredBillingSnapshot,
 		ChannelType:       info.ChannelType,
 		Credential:        info.ApiKey,
+		CredentialAccount: task.PrivateData.CredentialAccount,
+		RequestPlugins:    requestplugin.TaskReport(c, info),
 	})
 	if err != nil {
 		return result, service.TaskErrorWrapperLocal(err, "claim_task_submission_failed", http.StatusInternalServerError)
@@ -508,7 +540,6 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		result.Outcome = TaskSubmitUnknown
 		return result, taskSubmissionUnknownError(task.TaskID)
 	}
-
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
 		var requestErr *channel.TaskRequestError
@@ -762,6 +793,12 @@ func buildProvisionalTask(c *gin.Context, platform constant.TaskPlatform, info *
 		}
 	}
 	task.PrivateData.Execution = service.TaskExecutionSnapshotFromContext(c)
+	task.PrivateData.CredentialAccount = ""
+	if info.ChannelType == constant.ChannelTypeTaskPlugin {
+		if credential, ok := jsplugin.ParseCredential(info.ApiKey); ok {
+			task.PrivateData.CredentialAccount = credential.AccountID
+		}
+	}
 	task.Platform = platform
 	task.ChannelId = info.ChannelId
 	task.Action = info.Action

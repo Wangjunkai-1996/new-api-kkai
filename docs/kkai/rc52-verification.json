@@ -1,0 +1,992 @@
+{
+  "scope": "本地定向检查，按执行组保留每次退出码。退出码 1 代表当次失败，随后只复测失败项或相邻范围。未运行全量套件。",
+  "baseline": "b6569a2ed395014e1afd76cf0c3119c94725f58a",
+  "target": "04dfcbb7128982d78b63a2ecb15f6d20c7305f44",
+  "go_environment": "使用本机 .local-releases/rc49-integration/toolchain/go/bin。主任务固定 GOWORK=off，指定 -mod=readonly 的定向检查不更新模块。初次准备依赖和早期版本探测按命令记录。",
+  "checks": [
+    {
+      "id": "go-01",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go mod download github.com/Calcium-Ion/go-epay github.com/MoeForge/moego github.com/MoeForge/moejs github.com/ledongthuc/pdf go.opentelemetry.io/otel go.opentelemetry.io/otel/trace go.opentelemetry.io/otel/metric"
+    },
+    {
+      "id": "go-02",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=mod -p 3 ./common ./pkg/jsplugin ./i18n -run 'Test(GetEndpointTypes|JSONState|Registry|PluginRouting|Translation)' -timeout=60s"
+    },
+    {
+      "id": "go-03",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off go test -mod=readonly ./model -run '^Test(ChannelOtherInfoWritesKeepConcurrentChanges|AutoDisableKeepsManualDisable|UpdateChannelStatus|ChannelPlugin|RequestPolicyDatabaseMatrix|ValidateOption|GetUniqueUserByEmail|ModelPricing)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-04",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off go test -mod=mod -modfile=/tmp/kkai-rc52-plan.ozzwOeQ5/model.mod ./model -run '^Test(ChannelOtherInfoWritesKeepConcurrentChanges|AutoDisableKeepsManualDisable|UpdateChannelStatus|ChannelPlugin|RequestPolicyDatabaseMatrix|ValidateOption|GetUniqueUserByEmail|ModelPricing)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-05",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go list -mod=mod -deps -test ./controller ./router ./service ./relay ./model"
+    },
+    {
+      "id": "go-06",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./model -run '^Test(ChannelOtherInfoWritesKeepConcurrentChanges|AutoDisableKeepsManualDisable|UpdateChannelStatus|ChannelPlugin|RequestPolicyDatabaseMatrix|ValidateOption|GetUniqueUserByEmail|ModelPricing|ProviderChannelSelection|PricingProviderChannel|PricingConversionOfProvider|ExactAccountEmailLookup|ScheduledChannel|UpdateChannelLocked|AutoDisableOfAScheduled)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-07",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./common ./i18n ./service -run 'Test(DeepSeekToolRoutingNamesReportTheirEndpoint|LocalesRenderEveryKey|RelayErrorSource|ShouldDisableChannel|DecideRelayRetry)' -timeout=60s"
+    },
+    {
+      "id": "go-08",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./i18n ./controller ./router -run 'Test(LocalesRenderEveryKey|ChannelPlugin|TaskPluginEndpoint|RequestPlugin|ProviderPlugin)' -timeout=60s"
+    },
+    {
+      "id": "go-09",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./model -run '^Test(MigrateSensitiveWords|ExactAccountEmailLookup|RequestPolicyDatabaseMatrix|ValidateAndFillUsernameOrEmail|SyncChannelCacheOnce|DeleteFinishedSystemTasks|GetLatestSystemTasks|SystemTask)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-10",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./router -run 'Test(Gaps|ProviderPlugin|RequestPlugin|RelayTaskPluginEndpoint)' -timeout=60s"
+    },
+    {
+      "id": "go-11",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./router -run 'Test(Gaps|ProviderPlugin|RequestPlugin|RelayTaskPluginEndpoint)' -timeout=60s"
+    },
+    {
+      "id": "go-12",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./service -run '^Test(BumpSyncTopic|NodeSync|MasterFinishesSyncTasks|OAuthProviderWritesBump|Scheduled|BackgroundScanRefreshes|RefreshConcurrentRequests|RefreshTwoNodes)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-13",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./router -run 'Test(Gaps|ProviderPlugin|RequestPlugin|RelayTaskPluginEndpoint)' -gcflags=github.com/QuantumNous/new-api/controller=-e -timeout=60s"
+    },
+    {
+      "id": "go-14",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./service -run '^Test(ScheduledDisableDuringTimerRunsOnNextScan|ScheduledHookStopsAfterLeaderLeaseLoss|BackgroundScanRefreshesOnlyWhatExpiresSoon)$' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-15",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly . ./controller -run '^Test(ApplicationBackgroundJobs|ServingBackgroundRuntime|SyncRuntimeCaches|TenantPerfMetrics|GetPerfMetrics|ScheduledSystemTask)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-16",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./router -run 'Test(Gaps|ProviderPlugin|RequestPlugin|RelayTaskPluginEndpoint)' -gcflags=github.com/QuantumNous/new-api/controller=-e -timeout=60s"
+    },
+    {
+      "id": "go-17",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./service -run '^Test(Epay|WalletEpay|WalletLegacyEpay|UpdateOptionValidatesEpaySignSettings|MembershipEpay|ShopEpay|WalletReconcileVisitsEpay)' -timeout=60s"
+    },
+    {
+      "id": "go-18",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./model ./setting/billing_setting -run '^Test(SmokeTestTaskExpr|SmokeTestExprRejectsTaskUsageWithoutSchema|JSONColumn|ResolvePricingPluginMetadata|PricingConfiguredTracks|PricingAdvancedCustom|PricingNativeChannel|ImagePricingOption|InitChannelCacheInvalidates|CacheUpdateChannelSyncs|ValidateAndFillDoesNotConfuse|UpdateAuthFlowPayload)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-19",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./model -run '^TestUpdateAuthFlowPayloadSwapsOnlyTheExpectedPayload$' -count=1 -timeout=45s"
+    },
+    {
+      "id": "go-20",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller -run 'Test(Gaps|ProviderPlugin|RequestPlugin|RelayTaskPluginEndpoint|AddChannelTaskPlugin|UpdateChannelTaskPlugin|NewAPIChannelPlugin)' -timeout=60s"
+    },
+    {
+      "id": "go-21",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly . ./controller -run '^Test(ApplicationBackgroundJobs|ServingBackgroundRuntime|SyncRuntimeCaches|TenantPerfMetrics|GetPerfMetrics|PerfMetricsExcludes|ScheduledSystemTask)' -count=1 -timeout=90s"
+    },
+    {
+      "id": "go-22",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./controller -run '^Test(PerfMetricsExcludesInactiveGroupsAndIncludesNamedAutoProfiles|TenantPerfMetricsFollowSaleableModelGroups)$' -count=1 -timeout=60s"
+    },
+    {
+      "id": "go-23",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./service ./controller ./router -run 'Test(DecideRelayRetry|ShouldDisableChannel|ShouldRetryRelayError|RequestPluginsReachTheUpstream|RequestPluginsOnMidjourney|RelayExhaustedPool|MembershipUnknownOutcome|ResponsesRelayExhausted|RelayTaskPluginEndpoint|RequestPolicy|OrdinaryImageRelay)' -timeout=60s"
+    },
+    {
+      "id": "go-24",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "KKAI_MEMBERSHIP_ENABLED=true go test -mod=readonly -p 2 ./controller -run '^Test(Epay|WalletEpay|WalletLegacyEpay|UpdateOptionValidatesEpaySignSettings|MembershipEpay)' -timeout=60s"
+    },
+    {
+      "id": "go-25",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller -run '^TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP$' -timeout=60s"
+    },
+    {
+      "id": "go-26",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "KKAI_MEMBERSHIP_ENABLED=true go test -mod=readonly -p 2 ./service -run '^Test(CreateMembershipEpaySnapshot|MembershipPaymentLegacy|MembershipPaymentRecoveryWithoutCallback|MembershipPaymentSignedCallbackOnly)' -timeout=60s"
+    },
+    {
+      "id": "go-27",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller -run '^TestEpay(WebhookReceivingSurvivesPurchaseDisable|RSAModeSignsOrdersAndVerifiesCallbacks)$' -timeout=60s"
+    },
+    {
+      "id": "go-28",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller ./service -run '^Test(UpdateChannelPreservesOmittedPluginSettings|GapsChannelConfigAndKeyCheckOnSave|ShouldDisableChannelIgnoresLocalErrors|ValidateChannelRequestPlugins|UpdateChannelTaskPluginRequiresBindPermission)$' -timeout=60s"
+    },
+    {
+      "id": "go-29",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./middleware ./router -run '^Test(TokenAuthRejectsKeysOfDeletedUser|TokenAuthReadOnlyTranslatesErrors|GeminiRelayHandsLongRunningPredictionToPluginRoute|ListModelsSupportsOpenAIAndGeminiAuthentication|NewRelayRoutesRequireAuthenticationAndRejectUnsupportedCountTokens|RequestPolicyAccessTokenScopes)$' -timeout=60s"
+    },
+    {
+      "id": "go-30",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go list -mod=readonly -m -f '{{.Dir}}' github.com/MoeForge/moejs github.com/QuantumNous/new-api/pluginkit"
+    },
+    {
+      "id": "go-31",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./model ./controller -run '^Test(ValidateOptionValueSystemTaskRetention|SystemTaskCleanup|DeleteFinishedSystemTasks)' -count=1 -timeout=60s"
+    },
+    {
+      "id": "go-32",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check -- controller/system_task_handlers.go controller/system_task_handlers_test.go model/option_auto_group_test.go model/system_task.go model/option.go setting/operation_setting/system_task_setting.go"
+    },
+    {
+      "id": "go-33",
+      "cwd": "pluginkit",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 . -run '^Test(EngineCallsESMExportWithInjectedUtils|EngineBoundsConcurrentCallsAndCancelsAnOccupiedRuntime|JSONStateChangesAndEncodedLimits|PluginParts|RelayRouteValidation|ProtocolSupportsHappyPaths|TransformContextHostSpecificMembers|PrepareRequestReturnsEffectsAsText|ConvertHooks)$' -timeout=60s"
+    },
+    {
+      "id": "go-34",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./router -run '^Test(PasswordResetUsesStoredEmailAndSingleUseToken|TenantPasswordResetCodeCannotCrossHost|TenantPricing.*|ModelSquare.*|ShouldRetryStopsAfterOutputOrCancellation|ShouldRetryKeepsImageStudioChannelFailoverEnabled|KKAIPolicyContextStopsNormalAndTaskRetries|KKAIPublicLocalPolicyCodesRemainStableAndNeverRetry|ResponsesWebSocketRunsRequestPlugins|RelayOnlyPluginMatchesAdvancedCustomChannel|ProviderChannelServesOnlyItsRoutes|TaskOnlyPluginChannelStaysOutOfTheRelay|PrepareRequestKeepsReformattedBillingFields|PrepareRequestReachesTheOverriddenBody|ConverterFailureIsRefunded|PluginConverterEndpointsBillLikeAdvancedCustom|RequestPluginsYieldToTheChannel|ReplyChecksThroughTheRelay|ExecuteTaskSubmission.*)$' -timeout=60s"
+    },
+    {
+      "id": "go-35",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller -run '^Test(PasswordResetUsesStoredEmailAndSingleUseToken|TenantPasswordResetCodeCannotCrossHost|NativeTaskStartedResponseIsNotRewrittenOrRefunded)$' -timeout=60s"
+    },
+    {
+      "id": "go-36",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./controller ./service -run '^Test(ModelSquareGroupVisibility|ModelSquareOrderFollowsSavedSetting|TenantAuthenticatedCatalogPreservesAllPublicGroups|TenantPricingAndModelsInheritPublicGroupsAndRespectTokenLimits|TenantPricingPublishesActualExpressionWithoutChangingPlatformDisplay|MembershipGroupQuotes)' -count=1 -timeout=60s"
+    },
+    {
+      "id": "go-37",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check -- controller/pricing.go controller/model_list_test.go"
+    },
+    {
+      "id": "go-38",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./model ./setting ./plugins ./pkg/jsplugin ./relay/requestplugin -run '^Test(FilterCandidateIDs|ChannelSatisfiesFilters|TaskPluginChannelResponsesWebSocket|TaskPluginDisabledFactoryKeys.*|TaskPluginMarketplace.*|RequestFilterPlugin|RequestFilterReply|RequestFilterKeywords|RequestFilterLegacyCheckedText|EngineConsoleLogUsesDebugLoggerAndRequestContext|EngineMemoryLimitFollowsSetting|PluginkitConstantsMatchHost|AdjacentNodeGenerationsKeepPinnedPluginExecutable|RejectedNewOverrideRetainsFactoryIncumbent|StageGuardsAndFailures|EmptyConfigurationChangesNothing|OutboundEffectsAndAudit|IngressWritesBackTheBody|PlanScopeOrder)$' -timeout=60s"
+    },
+    {
+      "id": "go-39",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./model -run '^Test(EpaySignChangeProtectsPendingSubscriptions|UpdateOptionValidatesEpaySignSettings|MembershipLegacyPendingCheckoutAndLateLegacyPayment)$' -timeout=60s"
+    },
+    {
+      "id": "go-40",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./model ./middleware ./pkg/billingexpr -run '^Test(FilterCandidateIDs|ChannelSatisfiesFilters|TaskPluginChannelResponsesWebSocket|JSONModelRoutingUsesReadersForDiskBodies|ChannelMatchesExpectedTaskPlugin.*|SharedChannelTypeServesEachDeclaringPlugin|DistributeModelAvailability|DistributeHidesTaskPluginDetailsButLogsDiagnostics|NoAvailableChannelMessageWithoutPlugin|SharedEndpointRebinds.*|TaskUsageExpressionUsesFactsAndTaskQuotaConversion|MembershipRequestPricingRetainsTokenTierSelection)$' -timeout=60s"
+    },
+    {
+      "id": "go-41",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./model -run '^TestMembershipLegacyPendingCheckoutAndLateLegacyPayment$' -timeout=60s"
+    },
+    {
+      "id": "go-42",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 . ./common ./i18n -tags=external_frontend -run '^Test(ConsoleContract|ApplicationBackgroundJobs.*|ServingBackgroundRuntimeOwnsProcessLocalFlushes|LocalesRenderEveryKey|DeepSeekToolRoutingNamesReportTheirEndpoint)$' -timeout=60s"
+    },
+    {
+      "id": "go-43",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./controller ./model ./service -run '^Test(RequestPluginSavePreservesSensitiveWordDraft|MigrateSensitiveWords|ValidateChannelRequestPlugins|NodeSyncAppliesAnOptionAnotherNodeWrote)' -count=1 -timeout=60s"
+    },
+    {
+      "id": "go-44",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./common -tags=kkai_bridge -run '^TestConsoleContract$' -timeout=60s"
+    },
+    {
+      "id": "go-45",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check -- controller/request_plugin.go controller/request_plugin_draft_test.go model/option.go model/sensitive_word_migration.go setting/request_plugin_setting/config.go"
+    },
+    {
+      "id": "go-46",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller ./model -run '^Test(EpaySignChangeProtectsPendingSubscriptions|UpdateOptionValidatesEpaySignSettings|PasskeyDomainRemovalRequiresReviewAndPublishesAtomically)$' -timeout=60s"
+    },
+    {
+      "id": "go-47",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "go test -mod=readonly -p 2 ./controller ./router ./pkg/requestpatch -run '^Test(ChannelTestOpenAIChatCompatibility|OpenAIChatSamplingCompatibility|DashboardPerfMetricsRequiresAdminReadAccess|GetTaskPluginOptionsReportChannelCapabilities|RequestPluginInstancesAPI|RequestPluginInstancesConfirmThePluginScope|ApplyFailuresAreAtomic|ApplyKeepsUntouchedTextExactly|HeaderPatchRejectsProtectedHeaders|HeaderPatchHonorsCallerProtection)$' -timeout=60s"
+    },
+    {
+      "id": "go-48",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "env GOPROXY=off TEST_AUTH_CACHE_POSTGRES_DSN= .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly ./model -run '^Test(PluginTaskPricesBesideAChatPrice|TaskPluginGatewayIDConvergesUnderConcurrentCreation)$' -count=1 -timeout=60s"
+    },
+    {
+      "id": "go-49",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "go test -mod=readonly -p 2 ./controller ./router -run '^Test(ChannelTestOpenAIChatCompatibility|OpenAIChatSamplingCompatibility|DashboardPerfMetricsRequiresAdminReadAccess|GetTaskPluginOptionsReportChannelCapabilities|RequestPluginInstancesAPI|RequestPluginInstancesConfirmThePluginScope)$' -timeout=60s"
+    },
+    {
+      "id": "relay-1797272194181",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/channel/task/jsplugin ./relay/channel/openai ./service ./model -run '^Test(UnfinishedTaskQueriesDatabaseMatrix|GetTaskForProtocolObservationScopesOwnerAndPlatform|TaskSubmitReplyLimitFollowsResultRetention|MembershipTaskPollingMissingProviderIDStopsBlindPollingWithoutRefund|PollingBindsSharedProviderIDsToChannelAndCredential|ResponsesRequestPassThrough.*)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797272232655",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "cd relaykit && GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local ../.local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relayconvert/internal/shared/claude ./relayconvert/internal/gemini_chat ./relayconvert/internal/oai_responses ./relayconvert/reasoning -run '^Test(FunctionParametersToInputSchema.*|Gemini.*|ResponsesToClaude.*|ParseGeminiModelSuffix.*)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797272256888",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/channel/task/jsplugin ./relay/channel/openai ./service ./model -run '^Test(UnfinishedTaskQueriesDatabaseMatrix|GetTaskForProtocolObservationScopesOwnerAndPlatform|TaskSubmitReplyLimitFollowsResultRetention|MembershipTaskPollingMissingProviderIDStopsBlindPollingWithoutRefund|PollingBindsSharedProviderIDsToChannelAndCredential|ResponsesRequestPassThrough.*)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797272513075",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/channel/task/jsplugin ./relay/channel/openai ./service ./model -run '^Test(UnfinishedTaskQueriesDatabaseMatrix|GetTaskForProtocolObservationScopesOwnerAndPlatform|TaskSubmitReplyLimitFollowsResultRetention|MembershipTaskPollingMissingProviderIDStopsBlindPollingWithoutRefund|PollingBindsSharedProviderIDsToChannelAndCredential|RunTaskPollingOnceContinuesAtFullProgress|TaskReportsOnceAtTheFinalState|SweepTimedOutTasksLeavesAcceptedUnknownPollable|ImageRequestReservesFinalQuantityBeforeUpstream|ImageHelperLocalFailuresAreRequestErrors|OpenaiRealtimeHandler.*)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797272590122",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/channel/task/jsplugin ./relay/channel/openai ./service -run '^Test(TaskSubmitReplyLimitFollowsResultRetention|MembershipTaskPollingMissingProviderIDStopsBlindPollingWithoutRefund|PollingBindsSharedProviderIDsToChannelAndCredential|RunTaskPollingOnceContinuesAtFullProgress|TaskReportsOnceAtTheFinalState|SweepTimedOutTasksLeavesAcceptedUnknownPollable|ImageRequestReservesFinalQuantityBeforeUpstream|ImageHelperLocalFailuresAreRequestErrors|OpenaiRealtimeHandler.*)$'",
+      "failed_tests": [
+        "TestRunTaskPollingOnceContinuesAtFullProgress"
+      ]
+    },
+    {
+      "id": "relay-1797272668258",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./service -run '^Test(RunTaskPollingOnceContinuesAtFullProgress|ImageRequestReservesFinalQuantityBeforeUpstream|ImageHelperLocalFailuresAreRequestErrors|PrepareResponses.*|ResponsesWebSocket.*)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797272744005",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/requestplugin ./relay/channel/task/jsplugin ./relay/channel/gemini -run '^Test(ImageRequestReservesFinalQuantityBeforeUpstream|ImageHelperLocalFailuresAreRequestErrors|PrepareResponses.*|ResponsesWS.*|RelayTaskSubmitPricesModelsAPluginAlsoRelays|RelayTaskSubmitRetryRepricesAndReservesBeforeUpstream|TaskPollingUsesTheSubmittingAccount|TaskSubmitUsesTheCredential|BatchPollsGroupTasksByAccount|TaskContentRequestsUseTheCredential|TaskAdaptorBatchResultDefersEveryDuplicateID|DurableTask.*|GeminiHandlersWithoutCompletionUsageEstimateInlineOutput|GeminiStreamHandlerWithoutUsageMetadataEstimatesInlineOutput|GeminiStreamHealthRequiresEveryCandidate|RealtimeClientEvents|ResponsesSocket|TaskReport.*)$'",
+      "failed_tests": [
+        "TestImageRequestReservesFinalQuantityBeforeUpstream",
+        "TestBatchPollsGroupTasksByAccount"
+      ]
+    },
+    {
+      "id": "relay-1797272941924",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/channel/task/jsplugin -run '^Test(ImageRequestReservesFinalQuantityBeforeUpstream|BatchPollsGroupTasksByAccount)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797273171531",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "cd relaykit && GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local ../.local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./dto ./relayconvert ./relayconvert/internal/oai_chat -run '^Test(ConvertRequestResponsesToClaudeKeepsCustomToolHistory|OpenAIChatRequestToClaudeMessagesNormalizesToolInputSchema|GeminiChatGenerationConfigPreservesExplicitZeroValuesCamelCase|GeminiChatGenerationConfigPreservesExplicitZeroValuesSnakeCase)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797273162154",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "# 1797273171531 0",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797273387343",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./relay ./relay/requestplugin ./service ./plugins -run '^Test(PrepareResponses.*|ImageRequestReservesFinalQuantityBeforeUpstream|VertexAIRegionFromChannelOther|TaskBillingPluginAuditKeepsStepsAdminOnly|TaskSubmissionStages|TaskReport.*|TaskReportsOnceAtTheFinalState|TaskBillingAuditLogDetailsKeepsManagedProviderReasonAdminOnly)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797273405539",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check -- relay relaykit plugins model/task.go model/task_cas_test.go model/task_billing.go service/task_billing.go service/task_billing_test.go service/task_polling*.go controller/video_proxy.go",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797273583910",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./router ./relay/requestplugin ./relay/helper ./relay/channel -run '^Test(ReplyChecksThroughTheRelay|ReplyStopsStreams|StreamScannerHandler_ClientCancelStillProcessesTerminalUpstreamData|DoApiRequestGeminiStreamDetectsPolicyAfterClientCancellation|DoApiRequestCancelsUpstreamBeforeResponseStarts|DoApiRequestKeepsImageUpstreamAfterDispatchBeforeResponse|OpenAIImageJSONBridgeDrainsCompletedUpstreamAfterClientDisconnect)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797273619747",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check -- relay/channel/api_request.go relay/helper/stream_scanner.go relay/common/request_plugin.go relay/requestplugin/reply.go relay/requestplugin/requestplugin_test.go && .local-releases/rc49-integration/toolchain/go/bin/gofmt -l relay/channel/api_request.go relay/helper/stream_scanner.go relay/common/request_plugin.go relay/requestplugin/reply.go relay/requestplugin/requestplugin_test.go",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797274076706",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./controller -run '^Test(TaskSubmissionRunsRequestPlugins|NativeRouteDecodesTheIngressBody)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797274096662",
+      "cwd": ".",
+      "exit_code": 1,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./controller -run '^Test(TaskSubmissionRunsRequestPlugins|NativeRouteDecodesTheIngressBody)$'",
+      "failed_tests": [
+        "TestTaskSubmissionRunsRequestPlugins"
+      ]
+    },
+    {
+      "id": "relay-1797274157091",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./controller -run '^TestTaskSubmissionRunsRequestPlugins$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797274235794",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local .local-releases/rc49-integration/toolchain/go/bin/go test -mod=readonly -p 2 -count=1 -timeout=60s ./controller -run '^Test(ImageProtocolOverridesPreservePluginJSONOrder|ServeTaskPluginImageProtocolAppliesChannelOverrides|ServeTaskPluginImageProtocolDisconnectDuringSubmissionKeepsDurableSettlement)$'",
+      "failed_tests": []
+    },
+    {
+      "id": "relay-1797274257988",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check -- controller/task_submission.go && .local-releases/rc49-integration/toolchain/go/bin/gofmt -l controller/task_submission.go controller/task_request_plugin_e2e_test.go controller/plugin_protocol_image_submission_test.go",
+      "failed_tests": []
+    },
+    {
+      "id": "web-type1",
+      "cwd": "web/default",
+      "exit_code": 1,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-type2",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-test-pricing",
+      "cwd": "web/default",
+      "exit_code": 1,
+      "command": "bun run vitest run --maxWorkers=3 src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/model-cards.test.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx",
+      "summary": [
+        "FAIL  src/features/system-settings/models/__tests__/plugin-pricing.test.tsx > starts ordinary image pricing per returned image and keeps the plugin image price",
+        "Test Files  1 failed | 12 passed (13)",
+        "Tests  1 failed | 310 passed (311)"
+      ]
+    },
+    {
+      "id": "web-type3",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-test-caps",
+      "cwd": "web/default",
+      "exit_code": 1,
+      "command": "bun run vitest run --maxWorkers=3 src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/components/__tests__/channel-configuration.test.tsx src/hooks/__tests__/sidebar-config.test.tsx src/features/request-processing/__tests__/request-processing.test.tsx src/features/system-settings/request-policies/__tests__/settings.test.tsx",
+      "summary": [
+        "FAIL  src/features/channels/components/__tests__/channel-configuration.test.tsx > channel request processing plugins save in their order and a deleted instance stays removable",
+        "FAIL  src/features/system-settings/models/__tests__/plugin-pricing.test.tsx > starts ordinary image pricing per returned image and keeps the plugin image price",
+        "Test Files  2 failed | 10 passed (12)",
+        "Tests  2 failed | 223 passed (225)"
+      ]
+    },
+    {
+      "id": "web-test-caps-retry",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx -t 'channel request processing plugins save|starts ordinary image pricing'",
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  2 passed | 127 skipped (129)"
+      ]
+    },
+    {
+      "id": "web-lint1",
+      "cwd": "web/default",
+      "exit_code": 1,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-i18n",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "node scripts/check-i18n.mjs"
+    },
+    {
+      "id": "web-test-modules",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/components/__tests__/password-strength.test.tsx src/components/__tests__/password-input.test.tsx src/features/dashboard/components/models/performance-overview.test.tsx src/features/users/components/__tests__/password-feedback.test.tsx src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx",
+      "summary": [
+        "Test Files  15 passed (15)",
+        "Tests  189 passed (189)"
+      ]
+    },
+    {
+      "id": "web-fmt1",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxfmt --write src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-lint2",
+      "cwd": "web/default",
+      "exit_code": 1,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-type4",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-design",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "/Users/tokk/.codex/skills/impeccable/scripts/impeccable detect --json --changed"
+    },
+    {
+      "id": "web-fmtpay",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxfmt --write src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx"
+    },
+    {
+      "id": "web-lint3",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-type5",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-i18n-pay",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "node scripts/check-i18n.mjs"
+    },
+    {
+      "id": "web-test-rsa",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx",
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  13 passed (13)"
+      ]
+    },
+    {
+      "id": "web-fmt-channel",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxfmt --write src/features/channels/lib/channel-form.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts"
+    },
+    {
+      "id": "web-test-channel",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  8 passed (8)"
+      ]
+    },
+    {
+      "id": "web-lint4",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-type6",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-fmt-retention",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxfmt --write src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/i18n/static-keys.ts"
+    },
+    {
+      "id": "web-test-retention",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/system-settings/maintenance/__tests__/log-settings.test.tsx",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  8 passed (8)"
+      ]
+    },
+    {
+      "id": "web-lint5",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-type7",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-i18n-retention",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "node scripts/check-i18n.mjs"
+    },
+    {
+      "id": "web-fmt-old-servers",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxfmt --write src/features/system-info/components/system-instances-panel.tsx src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx"
+    },
+    {
+      "id": "web-test-old-servers",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx",
+      "summary": [
+        "Test Files  3 passed (3)",
+        "Tests  21 passed (21)"
+      ]
+    },
+    {
+      "id": "web-lint6",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-type8",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-i18n-old-servers",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "node scripts/check-i18n.mjs"
+    },
+    {
+      "id": "web-lint7",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-test-plugin-compat",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run vitest run --maxWorkers=3 src/features/task-plugins/__tests__/plugin-kinds.test.tsx",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  5 passed (5)"
+      ]
+    },
+    {
+      "id": "web-type9",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun check -p /tmp/kkai-rc52-plan.ozzwOeQ5/front-tsconfig.json"
+    },
+    {
+      "id": "web-lint8",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "bun run oxlint -c .oxlintrc.json src/components/__tests__/command-menu.test.tsx src/components/__tests__/password-input.test.tsx src/components/__tests__/password-strength.test.tsx src/components/auto-group-order-item.tsx src/components/confirm-dialog.tsx src/components/password-input.tsx src/components/password-strength-utils.ts src/components/password-strength.tsx src/components/risk-acknowledgement-dialog.tsx src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx src/components/ui/form.tsx src/features/auth/components/legal-consent.tsx src/features/auth/components/terms-footer.tsx src/features/auth/constants.ts src/features/auth/index.ts src/features/auth/sign-up/components/sign-up-form.tsx src/features/channels/api.ts src/features/channels/components/__tests__/channel-balance-cell.test.tsx src/features/channels/components/__tests__/channel-configuration.test.tsx src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx src/features/channels/components/__tests__/plugin-channel-routes.test.tsx src/features/channels/components/__tests__/plugin-login-callback.test.tsx src/features/channels/components/__tests__/plugin-login-dialog.test.tsx src/features/channels/components/__tests__/row-actions-query-balance.test.tsx src/features/channels/components/channel-balance-details.tsx src/features/channels/components/channel-quick-options.tsx src/features/channels/components/channel-type-badge.test.tsx src/features/channels/components/channel-type-badge.tsx src/features/channels/components/channels-columns.tsx src/features/channels/components/channels-primary-buttons.tsx src/features/channels/components/data-table-row-actions.tsx src/features/channels/components/dialogs/balance-query-dialog.tsx src/features/channels/components/dialogs/channel-test-dialog.tsx src/features/channels/components/dialogs/multi-key-manage-dialog.tsx src/features/channels/components/dialogs/plugin-login-dialog.tsx src/features/channels/components/dialogs/plugin-login-steps.tsx src/features/channels/components/drawers/channel-mutate-drawer.tsx src/features/channels/components/drawers/channel-plugin-config-fields.tsx src/features/channels/components/drawers/channel-request-plugins-field.tsx src/features/channels/components/drawers/plugin-credential-panel.tsx src/features/channels/components/plugin-channel-routes.tsx src/features/channels/components/plugin-login-callback.tsx src/features/channels/components/responses-websocket-setting.tsx src/features/channels/constants.ts src/features/channels/hooks/use-channel-mutate-form.ts src/features/channels/hooks/use-plugin-login.ts src/features/channels/hooks/use-task-plugin-option.ts src/features/channels/lib/__tests__/advanced-custom.test.ts src/features/channels/lib/__tests__/plugin-login.test.ts src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts src/features/channels/lib/__tests__/update-all-balances.test.ts src/features/channels/lib/advanced-custom.ts src/features/channels/lib/channel-actions.ts src/features/channels/lib/channel-balance.ts src/features/channels/lib/channel-configuration.ts src/features/channels/lib/channel-form.ts src/features/channels/lib/plugin-login.ts src/features/channels/lib/plugin-routes.ts src/features/channels/types.ts src/features/dashboard/components/models/performance-overview.tsx src/features/dashboard/components/overview/performance-health-panel.tsx src/features/model-pricing/__tests__/editor-currency.test.tsx src/features/model-pricing/__tests__/editor-layout.test.tsx src/features/model-pricing/api.ts src/features/model-pricing/model-pricing-panel.tsx src/features/model-pricing/pricing-conversion-dialog.tsx src/features/models/__tests__/model-square-order.test.tsx src/features/models/api.ts src/features/models/components/dialogs/model-square-order-dialog.tsx src/features/models/components/models-dialogs.tsx src/features/models/components/models-primary-buttons.tsx src/features/models/components/models-provider.tsx src/features/models/lib/query-keys.ts src/features/models/types.ts src/features/performance-metrics/__tests__/summary.test.tsx src/features/performance-metrics/api.ts src/features/pricing/__tests__/dynamic-price.test.ts src/features/pricing/__tests__/pricing-controls.test.tsx src/features/pricing/__tests__/sorting.test.ts src/features/pricing/__tests__/task-price-display.test.tsx src/features/pricing/components/cached-price-cell.tsx src/features/pricing/components/dynamic-pricing-breakdown.tsx src/features/pricing/components/model-card.tsx src/features/pricing/components/model-details.tsx src/features/pricing/components/model-price-cell.tsx src/features/pricing/components/pricing-toolbar.tsx src/features/pricing/constants.ts src/features/pricing/hooks/use-filters.ts src/features/pricing/hooks/use-pricing-data.ts src/features/pricing/index.tsx src/features/pricing/lib/billing-mode.ts src/features/pricing/lib/cache-pricing.ts src/features/pricing/lib/dynamic-price.ts src/features/pricing/lib/filters.ts src/features/pricing/lib/plugin-pricing.ts src/features/pricing/types.ts src/features/request-processing/__tests__/request-processing.test.tsx src/features/request-processing/index.tsx src/features/security/__tests__/account-security.test.tsx src/features/security/components/dialogs/change-password-dialog.tsx src/features/setup/components/__tests__/admin-step.test.tsx src/features/setup/components/admin-step.tsx src/features/system-info/__tests__/node-sync-indicator.test.tsx src/features/system-info/__tests__/system-instances-panel.test.tsx src/features/system-info/api.ts src/features/system-info/components/node-sync-indicator.tsx src/features/system-info/components/system-instances-panel.tsx src/features/system-info/constants.ts src/features/system-info/hooks/use-node-sync.ts src/features/system-info/lib/node-sync.ts src/features/system-info/types.ts src/features/system-settings/__tests__/pricing-sync.test.tsx src/features/system-settings/billing/index.tsx src/features/system-settings/billing/section-registry.tsx src/features/system-settings/hooks/use-system-options.ts src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx src/features/system-settings/integrations/payment-settings-section.test.tsx src/features/system-settings/integrations/payment-settings-section.tsx src/features/system-settings/maintenance/__tests__/log-settings.test.tsx src/features/system-settings/maintenance/log-settings-section.tsx src/features/system-settings/models/__tests__/plugin-pricing.test.tsx src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx src/features/system-settings/models/model-pricing-core.ts src/features/system-settings/models/model-pricing-sheet.tsx src/features/system-settings/models/task-plugin-pricing-editor.tsx src/features/system-settings/models/tier-price-fields.tsx src/features/system-settings/models/tiered-pricing-editor.tsx src/features/system-settings/models/upstream-ratio-sync-helpers.ts src/features/system-settings/models/visual-billing-document-editor.tsx src/features/system-settings/operations/index.tsx src/features/system-settings/operations/section-registry.tsx src/features/system-settings/types.ts src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx src/features/task-plugins/__tests__/marketplace-panel.test.tsx src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx src/features/task-plugins/__tests__/marketplace.test.ts src/features/task-plugins/__tests__/plugin-card.test.tsx src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx src/features/task-plugins/__tests__/plugin-changelog.test.ts src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx src/features/task-plugins/__tests__/plugin-icon-file.test.ts src/features/task-plugins/__tests__/plugin-kinds.test.tsx src/features/task-plugins/__tests__/plugin-meta-preview.test.ts src/features/task-plugins/__tests__/plugin-readme-section.test.tsx src/features/task-plugins/__tests__/plugin-readme.test.ts src/features/task-plugins/__tests__/plugin-site.test.ts src/features/task-plugins/__tests__/plugins-table.test.tsx src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx src/features/task-plugins/__tests__/request-plugin-samples.test.ts src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx src/features/task-plugins/__tests__/text-diff.test.ts src/features/task-plugins/__tests__/upload-dialog.test.tsx src/features/task-plugins/__tests__/website.test.tsx src/features/task-plugins/api.ts src/features/task-plugins/components/community-plugin-reach.tsx src/features/task-plugins/components/marketplace-capabilities.tsx src/features/task-plugins/components/marketplace-install-dialog.tsx src/features/task-plugins/components/marketplace-panel.tsx src/features/task-plugins/components/marketplace-plugin-card.tsx src/features/task-plugins/components/marketplace-source-menu.tsx src/features/task-plugins/components/marketplace-sources-dialog.tsx src/features/task-plugins/components/marketplace-update-row.tsx src/features/task-plugins/components/marketplace-updates-dialog.tsx src/features/task-plugins/components/plugin-card.tsx src/features/task-plugins/components/plugin-changelog-panel.tsx src/features/task-plugins/components/plugin-code-lookup.tsx src/features/task-plugins/components/plugin-detail-sheet.tsx src/features/task-plugins/components/plugin-integrity-check.tsx src/features/task-plugins/components/plugin-kind-switch.tsx src/features/task-plugins/components/plugin-metadata-card.tsx src/features/task-plugins/components/plugin-parts-badges.tsx src/features/task-plugins/components/plugin-readme-section.tsx src/features/task-plugins/components/plugin-relay-routes.tsx src/features/task-plugins/components/plugin-scope-summary.tsx src/features/task-plugins/components/plugin-transform-section.tsx src/features/task-plugins/components/plugin-url-import-field.tsx src/features/task-plugins/components/plugins-table.tsx src/features/task-plugins/components/request-plugin-config-field.tsx src/features/task-plugins/components/request-plugin-config-form.tsx src/features/task-plugins/components/request-plugin-config-model-values.tsx src/features/task-plugins/components/request-plugin-config-rows.tsx src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx src/features/task-plugins/components/request-plugin-field-hint.tsx src/features/task-plugins/components/request-plugin-instance-editor.tsx src/features/task-plugins/components/request-plugin-picker.tsx src/features/task-plugins/components/request-plugin-summary.tsx src/features/task-plugins/components/request-plugin-try-panel.tsx src/features/task-plugins/components/revoked-plugin-warning.tsx src/features/task-plugins/components/source-diff.tsx src/features/task-plugins/components/upload-dialog.tsx src/features/task-plugins/index.tsx src/features/task-plugins/lib/marketplace-install.ts src/features/task-plugins/lib/marketplace.ts src/features/task-plugins/lib/plugin-changelog.ts src/features/task-plugins/lib/plugin-document-problem.ts src/features/task-plugins/lib/plugin-document.ts src/features/task-plugins/lib/plugin-icon-file.ts src/features/task-plugins/lib/plugin-kinds.ts src/features/task-plugins/lib/plugin-meta-preview.ts src/features/task-plugins/lib/plugin-name.ts src/features/task-plugins/lib/plugin-parts.ts src/features/task-plugins/lib/plugin-readme.ts src/features/task-plugins/lib/plugin-scope.ts src/features/task-plugins/lib/plugin-site.ts src/features/task-plugins/lib/plugin-url.ts src/features/task-plugins/lib/request-plugin-samples.ts src/features/task-plugins/lib/request-plugins.ts src/features/task-plugins/lib/text-diff.ts src/features/task-plugins/types.ts src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx src/features/usage-logs/components/__tests__/usage-facts.test.tsx src/features/usage-logs/components/columns/common-logs-columns.tsx src/features/usage-logs/components/dialogs/details-dialog.tsx src/features/usage-logs/components/request-plugin-record.tsx src/features/usage-logs/lib/format.ts src/features/usage-logs/types.ts src/features/users/components/__tests__/password-feedback.test.tsx src/features/users/components/users-mutate-drawer.tsx src/hooks/use-sidebar-data.ts src/i18n/static-keys.ts src/lib/__tests__/format-bytes.test.ts src/lib/format.ts src/lib/password-policy.ts src/lib/query-client.ts 'src/routes/_authenticated/oauth/plugin/$key/callback.tsx' src/routes/_authenticated/request-processing/index.tsx src/routes/_authenticated/task-plugins/index.tsx src/stores/plugin-site-store.ts"
+    },
+    {
+      "id": "web-i18n-plugins",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "node scripts/check-i18n.mjs"
+    },
+    {
+      "id": "web-i18n-epay-order",
+      "cwd": "web/default",
+      "exit_code": 0,
+      "command": "node scripts/check-i18n.mjs"
+    },
+    {
+      "id": "review-1",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git ls-files --others --exclude-standard -z -- '*.go' | xargs -0 gofmt -l"
+    },
+    {
+      "id": "review-2",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --name-only -z --diff-filter=AM -- '*.go' | xargs -0 gofmt -l"
+    },
+    {
+      "id": "review-3",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "git diff --check"
+    },
+    {
+      "id": "review-4",
+      "cwd": ".",
+      "exit_code": 0,
+      "command": "python3 /tmp/kkai-rc52-plan.ozzwOeQ5/record52.py"
+    }
+  ],
+  "frontend_distinct_test_paths": 39,
+  "frontend_typecheck_scope": {
+    "extends": "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/tsconfig.app.json",
+    "compilerOptions": {
+      "types": [
+        "node"
+      ],
+      "typeRoots": [
+        "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/node_modules/@types"
+      ]
+    },
+    "include": [
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/__tests__/command-menu.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/__tests__/password-input.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/__tests__/password-strength.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/auto-group-order-item.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/confirm-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/password-input.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/password-strength-utils.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/password-strength.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/risk-acknowledgement-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/risk-acknowledgement-dialog/__tests__/confirmation.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/components/ui/form.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/auth/components/legal-consent.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/auth/components/terms-footer.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/auth/constants.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/auth/index.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/auth/sign-up/components/sign-up-form.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/api.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/channel-balance-cell.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/channel-configuration.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/channel-plugin-config-fields.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/channel-test-dialog-endpoints.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/multi-key-manage-dialog.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/plugin-channel-routes.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/plugin-login-callback.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/plugin-login-dialog.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/__tests__/row-actions-query-balance.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/channel-balance-details.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/channel-quick-options.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/channel-type-badge.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/channel-type-badge.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/channels-columns.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/channels-primary-buttons.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/data-table-row-actions.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/dialogs/balance-query-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/dialogs/channel-test-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/dialogs/multi-key-manage-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/dialogs/plugin-login-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/dialogs/plugin-login-steps.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/drawers/channel-mutate-drawer.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/drawers/channel-plugin-config-fields.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/drawers/channel-request-plugins-field.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/drawers/plugin-credential-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/plugin-channel-routes.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/plugin-login-callback.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/components/responses-websocket-setting.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/constants.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/hooks/use-channel-mutate-form.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/hooks/use-plugin-login.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/hooks/use-task-plugin-option.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/__tests__/advanced-custom.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/__tests__/plugin-login.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/__tests__/task-plugin-channel-settings.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/__tests__/update-all-balances.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/advanced-custom.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/channel-actions.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/channel-balance.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/channel-configuration.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/channel-form.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/plugin-login.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/lib/plugin-routes.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/channels/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/dashboard/components/models/performance-overview.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/dashboard/components/overview/performance-health-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/model-pricing/__tests__/editor-currency.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/model-pricing/__tests__/editor-layout.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/model-pricing/api.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/model-pricing/model-pricing-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/model-pricing/pricing-conversion-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/__tests__/model-square-order.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/api.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/components/dialogs/model-square-order-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/components/models-dialogs.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/components/models-primary-buttons.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/components/models-provider.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/lib/query-keys.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/models/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/performance-metrics/__tests__/summary.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/performance-metrics/api.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/__tests__/dynamic-price.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/__tests__/pricing-controls.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/__tests__/sorting.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/__tests__/task-price-display.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/components/cached-price-cell.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/components/dynamic-pricing-breakdown.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/components/model-card.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/components/model-details.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/components/model-price-cell.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/components/pricing-toolbar.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/constants.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/hooks/use-filters.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/hooks/use-pricing-data.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/lib/billing-mode.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/lib/cache-pricing.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/lib/dynamic-price.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/lib/filters.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/lib/plugin-pricing.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/pricing/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/request-processing/__tests__/request-processing.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/request-processing/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/security/__tests__/account-security.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/security/components/dialogs/change-password-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/setup/components/__tests__/admin-step.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/setup/components/admin-step.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/__tests__/node-sync-indicator.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/__tests__/system-instances-panel.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/api.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/components/node-sync-indicator.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/components/system-instances-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/constants.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/hooks/use-node-sync.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/lib/node-sync.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-info/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/__tests__/pricing-sync.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/billing/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/billing/section-registry.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/hooks/use-system-options.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/integrations/__tests__/epay-sign-settings.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/integrations/payment-settings-section.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/integrations/payment-settings-section.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/maintenance/__tests__/log-settings.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/maintenance/log-settings-section.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/__tests__/plugin-pricing.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/__tests__/visual-billing-editor.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/model-pricing-core.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/model-pricing-sheet.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/task-plugin-pricing-editor.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/tier-price-fields.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/tiered-pricing-editor.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/upstream-ratio-sync-helpers.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/models/visual-billing-document-editor.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/operations/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/operations/section-registry.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/system-settings/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/marketplace-install-dialog.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/marketplace-panel.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/marketplace-plugin-logo.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/marketplace-updates-dialog.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/marketplace.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-card.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-changelog-panel.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-changelog.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-detail-sheet.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-icon-file.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-kinds.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-meta-preview.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-readme-section.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-readme.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugin-site.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/plugins-table.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/request-plugin-config-form.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/request-plugin-dry-run.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/request-plugin-run-line.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/request-plugin-samples.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/request-plugin-try-panel.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/text-diff.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/upload-dialog.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/__tests__/website.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/api.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/community-plugin-reach.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-capabilities.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-install-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-plugin-card.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-source-menu.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-sources-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-update-row.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/marketplace-updates-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-card.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-changelog-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-code-lookup.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-detail-sheet.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-integrity-check.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-kind-switch.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-metadata-card.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-parts-badges.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-readme-section.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-relay-routes.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-scope-summary.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-transform-section.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugin-url-import-field.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/plugins-table.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-config-field.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-config-form.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-config-model-values.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-config-rows.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-dry-run-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-field-hint.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-instance-editor.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-picker.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-summary.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/request-plugin-try-panel.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/revoked-plugin-warning.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/source-diff.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/components/upload-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/marketplace-install.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/marketplace.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-changelog.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-document-problem.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-document.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-icon-file.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-kinds.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-meta-preview.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-name.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-parts.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-readme.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-scope.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-site.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/plugin-url.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/request-plugin-samples.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/request-plugins.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/lib/text-diff.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/task-plugins/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/components/__tests__/request-plugin-record.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/components/__tests__/usage-facts.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/components/columns/common-logs-columns.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/components/dialogs/details-dialog.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/components/request-plugin-record.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/lib/format.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/usage-logs/types.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/users/components/__tests__/password-feedback.test.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/features/users/components/users-mutate-drawer.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/hooks/use-sidebar-data.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/i18n/static-keys.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/lib/__tests__/format-bytes.test.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/lib/format.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/lib/password-policy.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/lib/query-client.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/routeTree.gen.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/routes/_authenticated/oauth/plugin/$key/callback.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/routes/_authenticated/request-processing/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/routes/_authenticated/task-plugins/index.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/stores/plugin-site-store.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/env.d.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/tanstack-table.d.ts",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/main.tsx",
+      "/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/new-api-kkai/web/default/src/test-setup.ts"
+    ]
+  },
+  "validation_notes": [
+    "go-23 的服务层禁止重试断言已在 go-28 校正，控制器和路由通过。",
+    "go-34 中密码邮件、模型广场可见性、回复拦截分别见 go-35、go-36 和 relay-1797273583910。",
+    "go-38 和 go-39 的本地缺失夹具补齐后见 go-40、go-41、go-46。go-47 的控制器和路由复测见 go-49。",
+    "插件拒绝和扣费留痕补测结果见 relay-1797274157091。前端首轮失败项复测见 web-test-caps-retry。",
+    "静态核对包含上游完整树、冲突标记、合并前 WebSocket 保护片段、插件入口、两处生产构建模块、控制台契约及 Classic 零改动。"
+  ]
+}

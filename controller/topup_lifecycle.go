@@ -512,6 +512,7 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bo
 		s.Currency = "CNY"
 		s.MerchantID = operation_setting.EpayId
 		s.APIKey = operation_setting.EpayKey
+		s.EpayRSA = service.CurrentEpayRSAKeys()
 		s.APIURL = operation_setting.PayAddress
 		s.NotifyURL = service.GetCallbackAddress() + "/api/user/epay/notify"
 		q.AccountRef = "epay:" + walletHash([]string{s.APIURL, s.MerchantID})

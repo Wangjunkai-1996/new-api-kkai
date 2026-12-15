@@ -15,13 +15,11 @@ import (
 	"net/textproto"
 	"net/url"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/MoeForge/moego/base64"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
@@ -29,6 +27,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/pluginkit"
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -37,98 +36,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type requestDescriptor struct {
-	ResponseType   string            `json:"responseType"`
-	URL            string            `json:"url"`
-	Method         string            `json:"method"`
-	Headers        map[string]string `json:"headers"`
-	Body           any               `json:"body"`
-	Credentialless bool              `json:"credentialless"`
-	Action         string            `json:"action"`
-	Model          string            `json:"model"`
-	RewriteModel   string            `json:"rewriteModel"`
-	BodyType       string            `json:"bodyType"`
-	Parts          []requestPart     `json:"parts"`
-
-	// ContentPath and MimeType are read from buildContentRequest only: the
-	// artifact's bytes are a base64 string at that path of the JSON reply.
-	ContentPath []any  `json:"contentPath"`
-	MimeType    string `json:"mimeType"`
-	// BodyText is the body as JSON.stringify wrote it, for a plugin that
-	// preserves JSON order: the upstream gets the members in that order.
-	BodyText json.RawMessage `json:"-"`
-}
-
-// orderedRequestDescriptor is requestDescriptor as a plugin that preserves
-// JSON order returns it: decoded from the JSON.stringify text of the result,
-// with the body kept as that text.
-type orderedRequestDescriptor struct {
-	ResponseType   string            `json:"responseType"`
-	URL            string            `json:"url"`
-	Method         string            `json:"method"`
-	Headers        map[string]string `json:"headers"`
-	Body           json.RawMessage   `json:"body"`
-	Credentialless bool              `json:"credentialless"`
-	Action         string            `json:"action"`
-	Model          string            `json:"model"`
-	RewriteModel   string            `json:"rewriteModel"`
-	BodyType       string            `json:"bodyType"`
-	Parts          []requestPart     `json:"parts"`
-
-	ContentPath []any  `json:"contentPath"`
-	MimeType    string `json:"mimeType"`
-}
-
-type requestPart struct {
-	Name     string `json:"name"`
-	Value    any    `json:"value"`
-	FileRef  string `json:"fileRef"`
-	Filename string `json:"filename"`
-}
-
-type submitResponse struct {
-	TaskID    string      `json:"taskId"`
-	TaskData  any         `json:"taskData"`
-	Immediate *taskResult `json:"immediate"`
-	State     any         `json:"state"`
-}
-type taskResult struct {
-	Code             int     `json:"code"`
-	TaskID           string  `json:"taskId"`
-	Status           string  `json:"status"`
-	Progress         string  `json:"progress"`
-	Reason           string  `json:"reason"`
-	URL              string  `json:"url"`
-	RemoteURL        string  `json:"remoteUrl"`
-	CompletionTokens float64 `json:"completionTokens"`
-	TotalTokens      float64 `json:"totalTokens"`
-	State            any     `json:"state"`
-}
-
-var taskArtifactKeyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
-
-// gatewayCredentialHeaders carry the client's gateway credentials. Driver
-// hooks receive every other request header.
-var gatewayCredentialHeaders = []string{"Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key", "X-Goog-Api-Key", "Mj-Api-Secret"}
+// requestDescriptor is the request a request-building hook returns.
+type requestDescriptor = pluginkit.RequestDescriptor
 
 // ClientRequestHeaders is the client's request headers as decoders and driver
-// hooks receive them: the first value of each under its canonical name,
-// without the headers that carry gateway credentials, and with Content-Type
-// and Accept always present.
+// hooks receive them.
 func ClientRequestHeaders(header http.Header) map[string]string {
-	headers := make(map[string]string, len(header)+2)
-	for name, values := range header {
-		name = http.CanonicalHeaderKey(name)
-		if len(values) > 0 && !slices.Contains(gatewayCredentialHeaders, name) {
-			headers[name] = values[0]
-		}
-	}
-	headers["Content-Type"] = header.Get("Content-Type")
-	headers["Accept"] = header.Get("Accept")
-	return headers
+	return pluginkit.ClientRequestHeaders(header)
 }
-
-const maxTaskArtifacts = 64
 
 // maxTaskPluginPersistedJSONBytes is the shared ceiling for taskData and plugin state.
 const maxTaskPluginPersistedJSONBytes = 1 << 20
@@ -152,21 +67,43 @@ type TaskAdaptor struct {
 	// legacy task then settles at the reserved quota. Durable billing instead
 	// returns a non-retryable error so the host retains an unknown outcome.
 	keepReservation bool
+	// credential is the submission's plugin credential, nil for a static key.
+	credential *pluginruntime.Credential
+	// pollKey is the key line the last FetchTask or FetchBatchTasks sent; the
+	// parse hooks of its response receive the same line.
+	pollKey string
+	// bodySHA256 hashes the submit body for signRequest.
+	bodySHA256 string
+	// multipartContentType is the Content-Type, with its boundary, of a
+	// multipart submit body.
+	multipartContentType string
 }
 
 func New(plugin *pluginruntime.LoadedPlugin) *TaskAdaptor { return &TaskAdaptor{plugin: plugin} }
 func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo)   { a.info = info }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
+	c.Set(pluginruntime.ContextKeyEffectiveImageRequest, nil)
 	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
 		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Plugin == a.plugin {
 			if protocolValue, present := c.Get(pluginruntime.ContextKeyProtocolRequest); present {
 				if protocolContext, valid := protocolValue.(pluginruntime.ProtocolRequestContext); valid {
-					resolvedValue, requestBodyText, callErr := a.plugin.Engine.CallPathWithMemberJSON(
-						context.WithoutCancel(c.Request.Context()), 0, a.plugin.Meta.JSONTextMember("requestBody"),
-						"protocols", []string{pinned.Protocol, "decodeRequest"}, protocolContext.JSValueFor(a.plugin.Meta),
-					)
-					resolved, resolvedOK := resolvedValue.(map[string]any)
+					if pinned.Protocol == pluginruntime.ProtocolOpenAIImage {
+						var err error
+						protocolContext, err = applyImageProtocolParamOverride(protocolContext, info)
+						if err != nil {
+							taskErr := service.TaskErrorWrapperLocal(err, "channel_param_override_invalid", http.StatusBadRequest)
+							taskErr.NoRetry = true
+							if fixed, ok := relaycommon.AsParamOverrideReturnError(err); ok {
+								taskErr.Code, taskErr.Message = fixed.Code, fixed.Message
+								taskErr.StatusCode, taskErr.NoRetry = fixed.StatusCode, fixed.SkipRetry
+							}
+							return taskErr
+						}
+						c.Set(pluginruntime.ContextKeyEffectiveImageRequest, protocolContext)
+					}
+					decoded, callErr := a.plugin.CallProtocolDecode(context.WithoutCancel(c.Request.Context()), 0, pinned.Protocol, protocolContext)
+					resolved, resolvedOK, requestBodyText := decoded.Result, decoded.Result != nil, decoded.RequestBodyText
 					resolvedModel, modelOK := resolved["model"].(string)
 					if callErr != nil || !resolvedOK || !modelOK || resolvedModel != pinned.Model {
 						return service.TaskErrorWrapperLocal(fmt.Errorf("final task plugin decoder rejected the pinned model"), "plugin_request_invalid", http.StatusBadRequest)
@@ -189,17 +126,16 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		}
 	}
 	// On a native path several plugins declare, the channel may have bound a
-	// plugin other than the one that prepared the request; it decodes again.
+	// plugin other than the one that prepared the request; it decodes again,
+	// as after a request plugin changed the body.
+	refreshed := c.GetBool(pluginruntime.ContextKeyRequestRefreshed)
 	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedRoute); exists {
-		if pinned, ok := pinnedValue.(pluginruntime.PinnedRoute); ok && len(pinned.Candidates) > 1 && pinned.Plugin == a.plugin {
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedRoute); ok && (len(pinned.Candidates) > 1 || refreshed) && pinned.Plugin == a.plugin {
 			if requestValue, present := c.Get(pluginruntime.ContextKeyRouteRequest); present {
 				if requestContext, valid := requestValue.(pluginruntime.RouteRequestContext); valid {
 					requestContext.Params = pluginruntime.RouteParams(c.Params, pinned.Route)
-					resolvedValue, requestBodyText, callErr := a.plugin.Engine.CallPathWithMemberJSON(
-						context.WithoutCancel(c.Request.Context()), 0, a.plugin.Meta.JSONTextMember("requestBody"),
-						"native", []string{pinned.Route.Decode}, requestContext.JSValueFor(a.plugin.Meta),
-					)
-					resolved, resolvedOK := resolvedValue.(map[string]any)
+					decoded, callErr := a.plugin.CallRouteDecode(context.WithoutCancel(c.Request.Context()), 0, pinned.Route.Decode, requestContext)
+					resolved, resolvedOK, requestBodyText := decoded.Result, decoded.Result != nil, decoded.RequestBodyText
 					kind, _ := resolved["kind"].(string)
 					resolvedModel, _ := resolved["model"].(string)
 					served, _, owned := model.ResolveTaskPluginModel(pinned.Generation, resolvedModel, a.plugin.Meta.Models)
@@ -223,7 +159,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 			}
 		}
 	}
-	if _, exists := c.Get("task_request"); !exists {
+	if request, exists := c.Get("task_request"); !exists || refreshed && isBasicTaskRequest(request) {
 		if taskErr := relaycommon.ValidateBasicTaskRequest(c, info, "image_to_video"); taskErr != nil {
 			return taskErr
 		}
@@ -237,6 +173,12 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		return taskErr
 	}
 	return nil
+}
+
+// isBasicTaskRequest reports a task_request ValidateBasicTaskRequest stored.
+func isBasicTaskRequest(request any) bool {
+	_, basic := request.(relaycommon.TaskSubmitReq)
+	return basic
 }
 
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
@@ -269,16 +211,16 @@ func (a *TaskAdaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycomm
 	}
 	usageContext := a.submitContext(c, info)
 	usageContext["usagePurpose"] = "facts"
-	value, err := a.plugin.Engine.Call(c.Request.Context(), "extractUsage", usageContext)
+	facts, err := a.plugin.CallUsage(c.Request.Context(), "extractUsage", usageContext)
 	if err != nil {
+		var invalid *pluginruntime.ResultError
+		if errors.As(err, &invalid) {
+			return nil, invalid.Unwrap()
+		}
 		return nil, fmt.Errorf("plugin usage hook failed")
 	}
-	if value == nil {
+	if facts == nil {
 		return nil, nil
-	}
-	facts, ok := value.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("plugin usage hook must return an object")
 	}
 	validated, _, err := a.validatedUsageRatios(facts, info.UpstreamModelName, info.OriginModelName)
 	if err != nil {
@@ -311,15 +253,15 @@ func (a *TaskAdaptor) AdjustBillingOnCompleteContext(ctx context.Context, task *
 	if !a.hasHook(ctx, "extractUsageOnComplete") {
 		return 0
 	}
-	value, err := a.plugin.Engine.Call(ctx, "extractUsageOnComplete", jsonValue(task), jsonValue(result))
-	if err != nil {
+	facts, rejected, err := a.callCompletionUsage(ctx, jsonValue(task), jsonValue(result))
+	if err != nil || rejected != nil {
 		return 0
 	}
 	if task == nil {
-		a.applyCompletionUsageFacts(result, value)
+		a.applyCompletionUsageFacts(result, facts)
 		return 0
 	}
-	a.applyCompletionUsageFacts(result, value, task.Properties.UpstreamModelName, task.Properties.OriginModelName)
+	a.applyCompletionUsageFacts(result, facts, task.Properties.UpstreamModelName, task.Properties.OriginModelName)
 	return 0
 }
 
@@ -327,21 +269,30 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	if a.submit == nil {
 		return "", fmt.Errorf("plugin submit request was not built")
 	}
-	return a.submit.URL, pluginruntime.ValidateRequestURL(a.submit.URL, info.ChannelBaseUrl, a.plugin.Meta.AllowedHosts)
+	requestURL := a.submit.URL
+	if a.credential != nil && len(a.credential.Query) > 0 {
+		target, err := url.Parse(requestURL)
+		if err != nil {
+			return "", err
+		}
+		applyTaskCredential(a.credential, target, http.Header{})
+		requestURL = target.String()
+	}
+	return requestURL, pluginruntime.ValidateRequestURL(requestURL, info.ChannelBaseUrl, a.plugin.Meta.AllowedHosts)
 }
 
-func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, _ *relaycommon.RelayInfo) error {
+func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *relaycommon.RelayInfo) error {
 	if a.submit == nil {
 		return fmt.Errorf("plugin submit request was not built")
 	}
 	for name, value := range a.submit.Headers {
 		req.Header.Set(name, value)
 	}
-	// BuildRequestBody rebuilt the multipart body with a new boundary and put its
-	// Content-Type on the client request; a plugin's own Content-Type cannot match it.
-	if a.submit.BodyType == "multipart" {
-		req.Header.Set("Content-Type", c.Request.Header.Get("Content-Type"))
+	// The upstream Content-Type must carry the boundary used to encode the body.
+	if a.multipartContentType != "" {
+		req.Header.Set("Content-Type", a.multipartContentType)
 	}
+	applyTaskCredential(a.credential, &url.URL{}, req.Header)
 	return nil
 }
 
@@ -351,11 +302,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		return nil, err
 	}
 	if descriptor.BodyType == "multipart" {
-		form, parseErr := common.ParseMultipartFormReusable(c)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		defer form.RemoveAll()
+		var form *multipart.Form
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
 		for _, part := range descriptor.Parts {
@@ -374,6 +321,14 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 					return nil, err
 				}
 				continue
+			}
+			// Text-only multipart output may originate from a JSON request.
+			if form == nil {
+				form, err = common.ParseMultipartFormReusable(c)
+				if err != nil {
+					return nil, err
+				}
+				defer form.RemoveAll()
 			}
 			field, index, validRef := pluginruntime.ParseFileReference(part.FileRef)
 			files := form.File[field]
@@ -408,7 +363,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		if err = writer.Close(); err != nil {
 			return nil, err
 		}
-		c.Request.Header.Set("Content-Type", writer.FormDataContentType())
+		a.multipartContentType = writer.FormDataContentType()
 		return bytes.NewReader(body.Bytes()), nil
 	}
 	if descriptor.Body == nil {
@@ -458,109 +413,31 @@ func inlineJSONFilePlaceholders(c *gin.Context, body any) (any, error) {
 		form = parsed
 		defer form.RemoveAll()
 	}
-	limit := maxInlineFileBytes()
-	var total int64
-	return replaceJSONFilePlaceholders(cloned, form, limit, &total)
-}
-
-func replaceJSONFilePlaceholders(value any, form *multipart.Form, limit int64, total *int64) (any, error) {
-	switch typed := value.(type) {
-	case map[string]any:
-		if _, isPlaceholder := typed["__fileRef"]; isPlaceholder {
-			return encodeFilePlaceholder(typed, form, limit, total)
-		}
-		for key, item := range typed {
-			replaced, err := replaceJSONFilePlaceholders(item, form, limit, total)
-			if err != nil {
-				return nil, err
-			}
-			typed[key] = replaced
-		}
-		return typed, nil
-	case []any:
-		for index, item := range typed {
-			replaced, err := replaceJSONFilePlaceholders(item, form, limit, total)
-			if err != nil {
-				return nil, err
-			}
-			typed[index] = replaced
-		}
-		return typed, nil
-	default:
-		return value, nil
-	}
-}
-
-func encodeFilePlaceholder(placeholder map[string]any, form *multipart.Form, limit int64, total *int64) (string, error) {
-	for key := range placeholder {
-		switch key {
-		case "__fileRef", "encoding", "mimeType", "maxBytes":
-		default:
-			return "", fmt.Errorf("invalid file placeholder")
-		}
-	}
-	ref, _ := placeholder["__fileRef"].(string)
-	if strings.TrimSpace(ref) == "" {
-		return "", fmt.Errorf("unknown file reference %q", ref)
-	}
-	encoding, _ := placeholder["encoding"].(string)
-	if encoding != "base64" && encoding != "dataUrl" {
-		return "", fmt.Errorf("file placeholder encoding must be \"base64\" or \"dataUrl\"")
-	}
-	if form == nil {
-		return "", fmt.Errorf("unknown file reference %q", ref)
-	}
-	field, index, validRef := pluginruntime.ParseFileReference(ref)
-	files := form.File[field]
-	if !validRef || index >= len(files) {
-		return "", fmt.Errorf("unknown file reference %q", ref)
-	}
-	header := files[index]
-	maxBytes := limit
-	if raw, exists := placeholder["maxBytes"]; exists {
-		n, ok := usageNumber(raw)
-		if !ok || n <= 0 || n != math.Trunc(n) {
-			return "", fmt.Errorf("invalid file placeholder")
-		}
-		if int64(n) < maxBytes {
-			maxBytes = int64(n)
-		}
-	}
-	if header.Size > maxBytes {
-		return "", fmt.Errorf("file %q exceeds the %d byte limit", ref, maxBytes)
-	}
-	file, openErr := header.Open()
-	if openErr != nil {
-		return "", openErr
-	}
-	data, readErr := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	file.Close()
-	if readErr != nil {
-		return "", readErr
-	}
-	if int64(len(data)) > maxBytes {
-		return "", fmt.Errorf("file %q exceeds the %d byte limit", ref, maxBytes)
-	}
-	if *total+int64(len(data)) > limit {
-		return "", fmt.Errorf("inlined files exceed the %d byte limit", limit)
-	}
-	*total += int64(len(data))
-	if encoding == "base64" {
-		return base64.StdEncoding.EncodeToString(data), nil
-	}
-	mimeType := "application/octet-stream"
-	if override, ok := placeholder["mimeType"].(string); ok && strings.TrimSpace(override) != "" {
-		mimeType = override
-	} else if contentType := header.Header.Get("Content-Type"); contentType != "" {
-		mimeType = contentType
-	}
-	return base64.EncodeDataURL(mimeType, data), nil
+	return pluginkit.EncodeFilePlaceholders(cloned, form, maxInlineFileBytes())
 }
 
 func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, body io.Reader) (*http.Response, error) {
 	wasStream := info.IsStream
 	info.IsStream = false
 	defer func() { info.IsStream = wasStream }()
+	if info.ChannelType == constant.ChannelTypeTaskPlugin && a.plugin.HasProviderHook("signRequest") {
+		var raw []byte
+		if body != nil {
+			var err error
+			if raw, err = io.ReadAll(body); err != nil {
+				return nil, err
+			}
+			body = bytes.NewReader(raw)
+		}
+		a.bodySHA256 = bodySHA256(raw)
+	}
+	// A credential line is no API key, so {api_key} in header overrides is
+	// empty while the request is built.
+	if a.credential != nil {
+		line := info.ApiKey
+		info.ApiKey = ""
+		defer func() { info.ApiKey = line }()
+	}
 	// A native route relays an SSE reply to the client as it arrives, so the
 	// vendor's work and what the client receives no longer depend on the
 	// client staying: from here the submission ignores the client leaving,
@@ -615,15 +492,11 @@ func relaysSubmitEvents(c *gin.Context) bool {
 	return native
 }
 
-// submitReplyLimit bounds the submit reply and each of its SSE events. A
-// native route that declares retainResult: false delivers the reply once and
-// never persists it, so it may be as large as a downloaded file, which lets a
-// vendor return Base64 images.
+// submitReplyLimit allows inline Base64 images in the submit reply and its
+// SSE events on routes that discard immediate results.
 func submitReplyLimit(c *gin.Context) int64 {
-	if value, exists := c.Get(pluginruntime.ContextKeyPinnedRoute); exists {
-		if pinned, ok := value.(pluginruntime.PinnedRoute); ok && pinned.Route.RetainResult != nil && !*pinned.Route.RetainResult {
-			return max(maxInlineFileBytes(), maxTaskPluginPersistedJSONBytes)
-		}
+	if pluginruntime.DiscardsImmediateResult(c) {
+		return max(maxInlineFileBytes(), maxTaskPluginPersistedJSONBytes)
 	}
 	return maxTaskPluginPersistedJSONBytes
 }
@@ -695,8 +568,12 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 	}
 	headers := make(map[string][]string, len(resp.Header))
 	maps.Copy(headers, resp.Header)
-	value, err := a.plugin.Engine.Call(c.Request.Context(), "parseSubmitResponse", a.submitContext(c, info), map[string]any{"statusCode": resp.StatusCode, "headers": headers, "body": responseBody})
-	if err != nil {
+	parsed, err := a.plugin.CallParseSubmitResponse(c.Request.Context(), a.submitContext(c, info), pluginkit.SubmitResponse{StatusCode: resp.StatusCode, Headers: headers, Body: responseBody})
+	if errors.Is(err, pluginkit.ErrSubmitClientResponse) {
+		return nil, service.TaskErrorWrapperLocal(err, "plugin_submit_response_invalid", http.StatusBadGateway)
+	}
+	var invalid *pluginruntime.ResultError
+	if err != nil && !errors.As(err, &invalid) {
 		logger.LogDebug(
 			c,
 			"task_plugin subsystem=adaptor event=parse_submit_failed plugin=%q stage=parse_submit_response reason=hook_failed status=%d elapsed_ms=%d",
@@ -706,16 +583,7 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 		)
 		return nil, service.TaskErrorWrapper(err, "plugin_submit_response_failed", http.StatusBadGateway, common.UpstreamAddresses(c)...)
 	}
-	if object, ok := value.(map[string]any); ok {
-		if _, forbidden := object["clientResponse"]; forbidden {
-			return nil, service.TaskErrorWrapperLocal(fmt.Errorf("parseSubmitResponse must not return clientResponse"), "plugin_submit_response_invalid", http.StatusBadGateway)
-		}
-	}
-	var parsed submitResponse
-	if err = convert(value, &parsed); err != nil || strings.TrimSpace(parsed.TaskID) == "" {
-		if err == nil {
-			err = fmt.Errorf("plugin returned an empty taskId")
-		}
+	if err != nil {
 		logger.LogDebug(
 			c,
 			"task_plugin subsystem=adaptor event=parse_submit_failed plugin=%q stage=parse_submit_response reason=invalid_result status=%d elapsed_ms=%d",
@@ -723,7 +591,7 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 			resp.StatusCode,
 			time.Since(started).Milliseconds(),
 		)
-		return nil, service.TaskErrorWrapper(err, "plugin_submit_response_invalid", http.StatusBadGateway, common.UpstreamAddresses(c)...)
+		return nil, service.TaskErrorWrapper(invalid.Unwrap(), "plugin_submit_response_invalid", http.StatusBadGateway, common.UpstreamAddresses(c)...)
 	}
 	// Only an immediate terminal result goes unpersisted; any other task data
 	// is stored and keeps the persisted limit.
@@ -741,7 +609,7 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 			return nil, service.TaskErrorWrapper(err, "plugin_submit_response_invalid", http.StatusBadGateway, common.UpstreamAddresses(c)...)
 		}
 	}
-	pluginState, _ := encodeReturnedPluginState(value)
+	pluginState := []byte(parsed.State)
 	if len(pluginState) > maxTaskPluginPersistedJSONBytes {
 		logger.LogWarn(c, common.LogText("task plugin %s rejected oversized submit state (%d bytes)", a.plugin.Meta.Key, len(pluginState)))
 		pluginState = nil
@@ -779,7 +647,7 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 	ctx, err := a.queryContext(task, info.ApiKey, info.ChannelBaseUrl, info.ChannelSetting.Proxy)
 	if err == nil {
 		var facts any
-		facts, err = a.plugin.Engine.Call(c.Request.Context(), "extractUsageOnComplete", ctx, completionHookResult(immediate), parsed.TaskData)
+		facts, err = a.plugin.CallUsage(c.Request.Context(), "extractUsageOnComplete", ctx, completionHookResult(immediate), parsed.TaskData)
 		if err == nil {
 			err = a.applyCompletionUsageFacts(immediate, facts, info.UpstreamModelName, info.OriginModelName)
 		}
@@ -804,7 +672,7 @@ func (a *TaskAdaptor) FetchMode() string      { return a.plugin.Meta.FetchMode }
 // protocols can carry inline media and remain unbounded until their limits are
 // proven by protocol-specific acceptance.
 func (a *TaskAdaptor) PollResponseBodyLimit(taskCount int) int64 {
-	if a.plugin.IsFactory() && a.plugin.Meta.Key == "sora" {
+	if pluginruntime.IsFactory(a.plugin) && a.plugin.Meta.Key == "sora" {
 		if taskCount > 0 && taskCount <= math.MaxInt64/maxTaskPluginPersistedJSONBytes {
 			return int64(taskCount) * maxTaskPluginPersistedJSONBytes
 		}
@@ -820,6 +688,17 @@ func (a *TaskAdaptor) FetchBatchTasksContext(ctx context.Context, baseURL, key s
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// The host batches only tasks one credential account submitted, so the
+	// first task's account polls them all.
+	var first *model.Task
+	if len(tasks) > 0 {
+		first = tasks[0]
+	}
+	key, err := a.taskCredentialLine(ctx, key, first)
+	if err != nil {
+		return nil, err
+	}
+	a.pollKey = key
 	taskContexts := make([]map[string]any, 0, len(tasks))
 	for _, task := range tasks {
 		taskCtx, err := a.queryContext(task, key, baseURL, proxy)
@@ -832,7 +711,7 @@ func (a *TaskAdaptor) FetchBatchTasksContext(ctx context.Context, baseURL, key s
 	if err != nil {
 		return nil, err
 	}
-	descriptor, err := a.requestDescriptor(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), "buildBatchQueryRequest", hookInput, taskContexts)
+	descriptor, err := a.plugin.CallRequestDescriptor(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), "buildBatchQueryRequest", hookInput, taskContexts)
 	if err != nil {
 		return nil, err
 	}
@@ -850,11 +729,16 @@ func (a *TaskAdaptor) FetchTaskContext(ctx context.Context, baseURL, key string,
 	if task != nil && task.PrivateData.CredentialDigest == "" && task.PrivateData.Key != "" {
 		key = task.PrivateData.Key
 	}
+	key, err := a.taskCredentialLine(ctx, key, task)
+	if err != nil {
+		return nil, err
+	}
+	a.pollKey = key
 	hookInput, err := a.queryContext(task, key, baseURL, proxy)
 	if err != nil {
 		return nil, err
 	}
-	descriptor, err := a.requestDescriptor(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), "buildQueryRequest", hookInput)
+	descriptor, err := a.plugin.CallRequestDescriptor(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), "buildQueryRequest", hookInput)
 	if err != nil {
 		return nil, err
 	}
@@ -864,47 +748,7 @@ func (a *TaskAdaptor) FetchTaskContext(ctx context.Context, baseURL, key string,
 // hookFetcher sends a driver hook's utils.fetch requests to the hosts its
 // request descriptors may use, through the channel's proxy like poll requests.
 func (a *TaskAdaptor) hookFetcher(baseURL, proxy string) pluginruntime.Fetcher {
-	return func(ctx context.Context, request pluginruntime.FetchRequest) (pluginruntime.FetchResponse, error) {
-		if err := pluginruntime.ValidateRequestURL(request.URL, baseURL, a.plugin.Meta.AllowedHosts); err != nil {
-			return pluginruntime.FetchResponse{}, err
-		}
-		client, err := service.GetHttpClientWithProxySettings(proxy, a.channelSetting())
-		if err != nil {
-			return pluginruntime.FetchResponse{}, err
-		}
-		// A redirect reaches the plugin as it is; fetching its location is a
-		// new request, checked and counted again.
-		noRedirects := *client
-		noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		req, err := http.NewRequestWithContext(ctx, request.Method, request.URL, nil)
-		if err != nil {
-			return pluginruntime.FetchResponse{}, err
-		}
-		for name, value := range request.Headers {
-			req.Header.Set(name, value)
-		}
-		started := time.Now()
-		resp, err := noRedirects.Do(req)
-		if err != nil {
-			logger.LogDebug(ctx, "task_plugin subsystem=fetch event=failed plugin=%q hook=%q method=%q host=%q reason=transport_error elapsed_ms=%d",
-				a.plugin.Meta.Key, request.Hook, request.Method, req.URL.Host, time.Since(started).Milliseconds())
-			return pluginruntime.FetchResponse{}, err
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(resp.Body, pluginruntime.MaxFetchBodyBytes+1))
-		if err != nil {
-			return pluginruntime.FetchResponse{}, err
-		}
-		headers := make(map[string]string, len(resp.Header))
-		for name, values := range resp.Header {
-			if len(values) > 0 {
-				headers[name] = values[0]
-			}
-		}
-		logger.LogDebug(ctx, "task_plugin subsystem=fetch event=done plugin=%q hook=%q method=%q host=%q status=%d bytes=%d elapsed_ms=%d",
-			a.plugin.Meta.Key, request.Hook, request.Method, req.URL.Host, resp.StatusCode, len(body), time.Since(started).Milliseconds())
-		return pluginruntime.FetchResponse{Status: resp.StatusCode, Headers: headers, Body: body}, nil
-	}
+	return service.PluginFetcher(a.plugin, baseURL, proxy, a.channelSetting())
 }
 
 func (a *TaskAdaptor) doFetchDescriptor(baseURL, key, proxy string, descriptor requestDescriptor) (*http.Response, error) {
@@ -918,19 +762,25 @@ func (a *TaskAdaptor) doFetchDescriptorContext(ctx context.Context, baseURL, key
 	if err := pluginruntime.ValidateRequestURL(descriptor.URL, baseURL, a.plugin.Meta.AllowedHosts); err != nil {
 		return nil, err
 	}
+	credential, err := a.parseTaskCredential(a.channelType(), key)
+	if err != nil {
+		return nil, err
+	}
+	var body []byte
 	var requestBody io.Reader
 	if descriptor.Body != nil {
 		if bodyText, ok := descriptor.Body.(string); ok {
-			requestBody = strings.NewReader(bodyText)
+			body = []byte(bodyText)
 		} else if descriptor.BodyText != nil {
-			requestBody = bytes.NewReader(descriptor.BodyText)
+			body = descriptor.BodyText
 		} else {
 			encoded, marshalErr := common.Marshal(descriptor.Body)
 			if marshalErr != nil {
 				return nil, marshalErr
 			}
-			requestBody = bytes.NewReader(encoded)
+			body = encoded
 		}
+		requestBody = bytes.NewReader(body)
 	}
 	method := strings.ToUpper(strings.TrimSpace(descriptor.Method))
 	if method == "" {
@@ -943,7 +793,11 @@ func (a *TaskAdaptor) doFetchDescriptorContext(ctx context.Context, baseURL, key
 	for name, value := range descriptor.Headers {
 		req.Header.Set(name, value)
 	}
-	if err := channel.ApplyHeaderOverride(a.headerOverrideInfo(key), nil, req); err != nil {
+	applyTaskCredential(credential, req.URL, req.Header)
+	if err := channel.ApplyHeaderOverride(a.headerOverrideInfo(overrideKey(key, credential)), nil, req); err != nil {
+		return nil, err
+	}
+	if err := a.signTaskRequest(ctx, a.channelType(), baseURL, key, credential, method, req.URL, req.Header, bodySHA256(body)); err != nil {
 		return nil, err
 	}
 	client, err := service.GetHttpClientWithProxySettings(proxy, a.channelSetting())
@@ -1065,20 +919,8 @@ func (a *TaskAdaptor) ParseBatchResultContext(ctx context.Context, tasks []*mode
 	if err != nil {
 		return nil, err
 	}
-	var parsed []struct {
-		TaskID     string `json:"taskId"`
-		Action     string `json:"action"`
-		Status     string `json:"status"`
-		Progress   string `json:"progress"`
-		Reason     string `json:"reason"`
-		URL        string `json:"url"`
-		SubmitTime int64  `json:"submitTime"`
-		StartTime  int64  `json:"startTime"`
-		FinishTime int64  `json:"finishTime"`
-		Data       any    `json:"data"`
-		State      any    `json:"state"`
-	}
-	if err = a.plugin.Engine.CallInto(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), &parsed, "parseBatchResult", hookInput, input, hookHTTPResponse(resp)); err != nil {
+	parsed, err := a.plugin.CallParseBatchResult(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), hookInput, input, pluginkit.HookHTTPResponse(resp))
+	if err != nil {
 		reason := "hook_failed"
 		var invalid *pluginruntime.ResultError
 		if errors.As(err, &invalid) {
@@ -1131,7 +973,7 @@ func (a *TaskAdaptor) ParseBatchResultContext(ctx context.Context, tasks []*mode
 			if usageBody == nil {
 				usageBody = jsonValue(item)
 			}
-			facts, hookErr := a.plugin.Engine.Call(ctx, "extractUsageOnComplete", taskContexts[index], completionHookResult(&info), usageBody)
+			facts, hookErr := a.plugin.CallUsage(ctx, "extractUsageOnComplete", taskContexts[index], completionHookResult(&info), usageBody)
 			if err := a.applyPolledCompletionUsage(tasks[index], &info, facts, hookErr); err != nil {
 				info.Status = model.TaskStatusUnknown
 				info.Progress = ""
@@ -1176,14 +1018,14 @@ func (a *TaskAdaptor) ParseTaskResultContext(ctx context.Context, task *model.Ta
 	if err != nil {
 		return nil, err
 	}
-	value, err := a.plugin.Engine.Call(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), "parseTaskResult", hookInput, input, hookHTTPResponse(resp))
+	parsed, err := a.plugin.CallParseTaskResult(pluginruntime.WithFetcher(ctx, a.hookFetcher(baseURL, proxy)), hookInput, input, pluginkit.HookHTTPResponse(resp))
 	if err != nil {
+		var invalid *pluginruntime.ResultError
+		if errors.As(err, &invalid) {
+			logger.LogDebug(context.Background(), "task_plugin subsystem=adaptor event=parse_task_failed plugin=%q reason=invalid_result body_bytes=%d elapsed_ms=%d", a.plugin.Meta.Key, len(body), time.Since(started).Milliseconds())
+			return nil, invalid.Unwrap()
+		}
 		logger.LogDebug(context.Background(), "task_plugin subsystem=adaptor event=parse_task_failed plugin=%q reason=hook_failed body_bytes=%d elapsed_ms=%d", a.plugin.Meta.Key, len(body), time.Since(started).Milliseconds())
-		return nil, err
-	}
-	var parsed taskResult
-	if err = convert(value, &parsed); err != nil {
-		logger.LogDebug(context.Background(), "task_plugin subsystem=adaptor event=parse_task_failed plugin=%q reason=invalid_result body_bytes=%d elapsed_ms=%d", a.plugin.Meta.Key, len(body), time.Since(started).Milliseconds())
 		return nil, err
 	}
 	result := &relaycommon.TaskInfo{
@@ -1197,7 +1039,7 @@ func (a *TaskAdaptor) ParseTaskResultContext(ctx context.Context, task *model.Ta
 		CompletionTokens: positiveInt(parsed.CompletionTokens),
 		TotalTokens:      positiveInt(parsed.TotalTokens),
 	}
-	if pluginState, present := encodeReturnedPluginState(value); present {
+	if pluginState := []byte(parsed.State); pluginState != nil {
 		if len(pluginState) > maxTaskPluginPersistedJSONBytes {
 			logger.LogWarn(context.Background(), common.LogText("task plugin %s rejected oversized poll state (%d bytes)", a.plugin.Meta.Key, len(pluginState)))
 		} else {
@@ -1207,7 +1049,7 @@ func (a *TaskAdaptor) ParseTaskResultContext(ctx context.Context, task *model.Ta
 	// The raw polling response only exists at this boundary. Capture upstream
 	// units here so the host settlement path can consume them from TaskInfo.
 	if a.hasHook(ctx, "extractUsageOnComplete") {
-		facts, hookErr := a.plugin.Engine.Call(ctx, "extractUsageOnComplete", hookInput, completionHookResult(result), input)
+		facts, hookErr := a.plugin.CallUsage(ctx, "extractUsageOnComplete", hookInput, completionHookResult(result), input)
 		if err := a.applyPolledCompletionUsage(task, result, facts, hookErr); err != nil {
 			return nil, err
 		}
@@ -1222,6 +1064,19 @@ func (a *TaskAdaptor) ParseTaskResultContext(ctx context.Context, task *model.Ta
 		time.Since(started).Milliseconds(),
 	)
 	return result, nil
+}
+
+// callCompletionUsage runs extractUsageOnComplete. A result that is not an
+// object is reported as rejected facts, as applyCompletionUsageFacts reports
+// invalid ones; err is the hook's own failure.
+func (a *TaskAdaptor) callCompletionUsage(ctx context.Context, args ...any) (facts map[string]any, rejected error, err error) {
+	facts, err = a.plugin.CallUsage(ctx, "extractUsageOnComplete", args...)
+	var invalid *pluginruntime.ResultError
+	if errors.As(err, &invalid) {
+		a.logRejectedUsage("extractUsageOnComplete", invalid)
+		return nil, invalid.Unwrap(), nil
+	}
+	return facts, nil, err
 }
 
 // Plugin state belongs in the trusted completion hook, while TaskInfo's
@@ -1342,11 +1197,19 @@ func (a *TaskAdaptor) ListArtifacts(task *model.Task) ([]channel.TaskArtifact, e
 	if err != nil {
 		return nil, err
 	}
-	value, err := a.plugin.Engine.Call(context.Background(), "listArtifacts", ctx)
+	listed, err := a.plugin.CallListArtifacts(context.Background(), ctx)
 	if err != nil {
+		var invalid *pluginruntime.ResultError
+		if errors.As(err, &invalid) {
+			return nil, invalid.Unwrap()
+		}
 		return nil, fmt.Errorf("plugin artifact listing failed")
 	}
-	return validateTaskArtifacts(value)
+	artifacts := make([]channel.TaskArtifact, len(listed))
+	for index, artifact := range listed {
+		artifacts[index] = channel.TaskArtifact{Key: artifact.Key, Type: artifact.Type, MimeType: artifact.MimeType}
+	}
+	return artifacts, nil
 }
 
 // RendererArtifacts projects a SUCCESS task's artifacts for a presenter as
@@ -1385,7 +1248,7 @@ func (a *TaskAdaptor) BuildContentRequest(ctx context.Context, task *model.Task,
 	if a.info == nil {
 		return nil, fmt.Errorf("plugin adaptor is not initialized")
 	}
-	if !taskArtifactKeyPattern.MatchString(artifactKey) {
+	if !pluginkit.ValidArtifactKey(artifactKey) {
 		return nil, fmt.Errorf("invalid artifact key")
 	}
 	hookContext, err := taskArtifactContext(task)
@@ -1399,6 +1262,7 @@ func (a *TaskAdaptor) BuildContentRequest(ctx context.Context, task *model.Task,
 	// A signed CDN URL may already be in task data. Without the accepted key,
 	// only a local projection into an explicitly credentialless request is safe.
 	var fetcher pluginruntime.Fetcher
+	var key string
 	if clientRequest.CredentiallessOnly {
 		kind := pluginruntime.UpstreamKindVendor
 		if a.info.ChannelType == constant.ChannelTypeNewAPI {
@@ -1407,12 +1271,16 @@ func (a *TaskAdaptor) BuildContentRequest(ctx context.Context, task *model.Task,
 		hookContext["upstream"] = map[string]any{"kind": kind}
 		hookContext["auth"] = map[string]any{}
 	} else {
-		if err = a.applyUpstreamCredentials(hookContext, a.info.ChannelType, a.info.ApiKey, a.info.ChannelSetting.Proxy); err != nil {
+		key, err = a.taskCredentialLine(ctx, a.info.ApiKey, task)
+		if err != nil {
+			return nil, err
+		}
+		if err = a.applyUpstreamCredentials(hookContext, a.info.ChannelType, key, a.info.ChannelSetting.Proxy); err != nil {
 			return nil, err
 		}
 		fetcher = a.hookFetcher(a.info.ChannelBaseUrl, a.info.ChannelSetting.Proxy)
 	}
-	descriptor, err := a.requestDescriptor(pluginruntime.WithFetcher(ctx, fetcher), "buildContentRequest", hookContext)
+	descriptor, err := a.plugin.CallRequestDescriptor(pluginruntime.WithFetcher(ctx, fetcher), "buildContentRequest", hookContext)
 	if clientRequest.CredentiallessOnly && (err != nil || !descriptor.Credentialless) {
 		return nil, channel.ErrTaskCredentialUnavailable
 	}
@@ -1462,27 +1330,46 @@ func (a *TaskAdaptor) BuildContentRequest(ctx context.Context, task *model.Task,
 	if len(descriptor.MimeType) > 255 || strings.ContainsAny(descriptor.MimeType, "\r\n") {
 		return nil, fmt.Errorf("plugin returned an invalid artifact mimeType")
 	}
+	requestURL := descriptor.URL
 	headers := descriptor.Headers
 	if !descriptor.Credentialless {
+		credential, credentialErr := a.parseTaskCredential(a.info.ChannelType, key)
+		if credentialErr != nil {
+			return nil, credentialErr
+		}
 		var overrides map[string]string
-		if overrides, err = channel.ResolveHeaderOverride(a.headerOverrideInfo(a.info.ApiKey), nil); err != nil {
+		if overrides, err = channel.ResolveHeaderOverride(a.headerOverrideInfo(overrideKey(key, credential)), nil); err != nil {
 			return nil, err
 		}
-		if len(overrides) > 0 {
-			headers = make(map[string]string, len(descriptor.Headers)+len(overrides))
+		signs := a.info.ChannelType == constant.ChannelTypeTaskPlugin && a.plugin.HasProviderHook("signRequest")
+		if len(overrides) > 0 || credential != nil || signs {
+			header := make(http.Header, len(descriptor.Headers)+len(overrides))
 			for name, value := range descriptor.Headers {
-				headers[http.CanonicalHeaderKey(strings.TrimSpace(name))] = value
+				header.Set(strings.TrimSpace(name), value)
 			}
+			target, parseErr := url.Parse(requestURL)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			applyTaskCredential(credential, target, header)
 			for name, value := range overrides {
 				// A content request keeps the host of its URL.
 				if name != "host" {
-					headers[http.CanonicalHeaderKey(name)] = value
+					header.Set(name, value)
 				}
+			}
+			if err = a.signTaskRequest(ctx, a.info.ChannelType, a.info.ChannelBaseUrl, key, credential, method, target, header, bodySHA256(body)); err != nil {
+				return nil, err
+			}
+			requestURL = target.String()
+			headers = make(map[string]string, len(header))
+			for name := range header {
+				headers[name] = header.Get(name)
 			}
 		}
 	}
 	return &channel.TaskContentRequest{
-		URL:            descriptor.URL,
+		URL:            requestURL,
 		Method:         method,
 		Headers:        headers,
 		Body:           body,
@@ -1585,11 +1472,18 @@ func (a *TaskAdaptor) batchQueryContext(key, baseURL, proxy string, tasks []map[
 	return ctx, nil
 }
 
+// queryCredentials returns what the parse hooks of a poll response receive:
+// the key line the poll sent, which on a channel with credentials is the
+// submitting account's line rather than the whole key.
 func (a *TaskAdaptor) queryCredentials() (key, baseURL, proxy string) {
 	if a.info == nil || !a.info.HasChannelMeta() {
 		return "", "", ""
 	}
-	return a.info.ApiKey, a.info.ChannelBaseUrl, a.info.ChannelSetting.Proxy
+	key = a.pollKey
+	if key == "" {
+		key = a.info.ApiKey
+	}
+	return key, a.info.ChannelBaseUrl, a.info.ChannelSetting.Proxy
 }
 
 // channelType is the executing channel's type when polling or content
@@ -1616,6 +1510,7 @@ func (a *TaskAdaptor) channelSetting() kitdto.ChannelSettings {
 // channel key is that gateway's token, so it is sent as a Bearer header for
 // every auth type instead of running the plugin's vendor auth scheme.
 func (a *TaskAdaptor) applyUpstreamCredentials(ctx map[string]any, channelType int, key, proxy string) error {
+	a.applyChannelContext(ctx, channelType)
 	if channelType == constant.ChannelTypeNewAPI {
 		ctx["upstream"] = map[string]any{"kind": pluginruntime.UpstreamKindNewAPI}
 		ctx["auth"] = map[string]any{"authHeader": "Bearer " + key}
@@ -1624,6 +1519,23 @@ func (a *TaskAdaptor) applyUpstreamCredentials(ctx map[string]any, channelType i
 		return nil
 	}
 	ctx["upstream"] = map[string]any{"kind": pluginruntime.UpstreamKindVendor}
+	credential, err := a.parseTaskCredential(channelType, key)
+	if err != nil {
+		return err
+	}
+	if credential != nil {
+		// A plugin credential replaces meta.auth; its data reaches the
+		// plugin's own hooks only.
+		authHeader := credentialAuthorization(credential)
+		ctx["auth"] = map[string]any{"authHeader": authHeader}
+		ctx["authHeader"] = authHeader
+		var data any
+		if len(credential.Data) > 0 {
+			data = pluginruntime.RawJSON(credential.Data)
+		}
+		ctx["credential"] = data
+		return nil
+	}
 	auth, err := resolveAuth(a.plugin.Meta.Auth, key, proxy)
 	if err != nil {
 		return err
@@ -1636,130 +1548,33 @@ func (a *TaskAdaptor) applyUpstreamCredentials(ctx map[string]any, channelType i
 	return nil
 }
 
-func hookHTTPResponse(resp *http.Response) map[string]any {
-	headers := map[string]string{}
-	status := 0
-	if resp != nil {
-		status = resp.StatusCode
-		for name, values := range resp.Header {
-			if len(values) > 0 {
-				headers[name] = values[0]
-			}
-		}
+// applyChannelContext gives a hook ctx the plugin config of the executing
+// task plugin channel, {} elsewhere, and on a built-in channel type the plugin
+// serves (meta.channelTypes) the channel's raw other setting as channelOther.
+func (a *TaskAdaptor) applyChannelContext(ctx map[string]any, channelType int) {
+	ctx["config"] = map[string]any{}
+	if a.info == nil || !a.info.HasChannelMeta() || a.info.ChannelId == 0 || channelType == constant.ChannelTypeNewAPI {
+		return
 	}
-	return map[string]any{"status": status, "headers": headers}
-}
-
-func encodeReturnedPluginState(value any) ([]byte, bool) {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return nil, false
-	}
-	state, exists := object["state"]
-	if !exists || state == nil {
-		return nil, false
-	}
-	data, err := common.Marshal(state)
+	channel, err := model.CacheGetChannel(a.info.ChannelId)
 	if err != nil {
-		return nil, false
+		return
 	}
-	return data, true
-}
-
-func validateTaskArtifacts(value any) ([]channel.TaskArtifact, error) {
-	encoded, err := common.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("plugin returned invalid artifacts")
+	if channelType == constant.ChannelTypeTaskPlugin {
+		ctx["config"] = pluginruntime.RawJSON(a.plugin.ChannelConfigFor(channel.GetOtherSettings().PluginConfig))
+		return
 	}
-	if common.GetJsonType(encoded) != "array" {
-		return nil, fmt.Errorf("plugin listArtifacts must return an array")
-	}
-	var items []map[string]any
-	if err = common.Unmarshal(encoded, &items); err != nil {
-		return nil, fmt.Errorf("plugin listArtifacts must return an array")
-	}
-	if len(items) > maxTaskArtifacts {
-		return nil, fmt.Errorf("plugin returned too many artifacts")
-	}
-	artifacts := make([]channel.TaskArtifact, 0, len(items))
-	keys := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		for field := range item {
-			if field != "key" && field != "type" && field != "mimeType" {
-				return nil, fmt.Errorf("plugin artifact contains unsupported field %q", field)
-			}
-		}
-		key, keyOK := item["key"].(string)
-		artifactType, typeOK := item["type"].(string)
-		if !keyOK || !taskArtifactKeyPattern.MatchString(key) {
-			return nil, fmt.Errorf("plugin artifact has invalid key")
-		}
-		if _, exists := keys[key]; exists {
-			return nil, fmt.Errorf("plugin artifact keys must be unique")
-		}
-		keys[key] = struct{}{}
-		switch artifactType {
-		case "video", "audio", "image", "file":
-		default:
-			if !typeOK {
-				return nil, fmt.Errorf("plugin artifact has invalid type")
-			}
-			return nil, fmt.Errorf("plugin artifact has unsupported type")
-		}
-		mimeType := ""
-		if rawMimeType, exists := item["mimeType"]; exists {
-			var mimeTypeOK bool
-			mimeType, mimeTypeOK = rawMimeType.(string)
-			if !mimeTypeOK || len(mimeType) > 255 || strings.ContainsAny(mimeType, "\r\n") {
-				return nil, fmt.Errorf("plugin artifact has invalid mimeType")
-			}
-		}
-		artifacts = append(artifacts, channel.TaskArtifact{
-			Key:      key,
-			Type:     artifactType,
-			MimeType: mimeType,
-		})
-	}
-	return artifacts, nil
-}
-
-// requestDescriptor runs a request-building hook. A plugin that preserves JSON
-// order has its descriptor decoded from the JSON.stringify text of the result,
-// with the body kept as that text (BodyText) for the upstream.
-func (a *TaskAdaptor) requestDescriptor(ctx context.Context, hook string, args ...any) (requestDescriptor, error) {
-	if !a.plugin.Meta.PreservesJSONOrder() {
-		var descriptor requestDescriptor
-		err := a.plugin.Engine.CallInto(ctx, &descriptor, hook, args...)
-		return descriptor, err
-	}
-	var ordered orderedRequestDescriptor
-	if err := a.plugin.Engine.CallJSONInto(ctx, &ordered, hook, args...); err != nil {
-		return requestDescriptor{}, err
-	}
-	descriptor := requestDescriptor{
-		ResponseType: ordered.ResponseType, URL: ordered.URL, Method: ordered.Method, Headers: ordered.Headers,
-		Credentialless: ordered.Credentialless, Action: ordered.Action, Model: ordered.Model,
-		RewriteModel: ordered.RewriteModel, BodyType: ordered.BodyType, Parts: ordered.Parts,
-		ContentPath: ordered.ContentPath, MimeType: ordered.MimeType,
-	}
-	switch {
-	case len(ordered.Body) == 0 || string(ordered.Body) == "null":
-	case ordered.Body[0] == '"':
-		// A string body is the plugin's own text, sent as it is.
-		var text string
-		if err := common.Unmarshal(ordered.Body, &text); err != nil {
-			return requestDescriptor{}, err
-		}
-		descriptor.Body = text
-	default:
-		descriptor.Body, descriptor.BodyText = ordered.Body, ordered.Body
-	}
-	return descriptor, nil
+	ctx["channelOther"] = channel.Other
 }
 
 func (a *TaskAdaptor) buildSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*requestDescriptor, error) {
 	if a.submit != nil {
 		return a.submit, nil
+	}
+	if info.HasChannelMeta() {
+		if err := a.useFreshSubmitCredential(c, info); err != nil {
+			return nil, err
+		}
 	}
 	started := time.Now()
 	// buildSubmitRequest runs before quota is reserved, so a failed fetch
@@ -1768,7 +1583,7 @@ func (a *TaskAdaptor) buildSubmit(c *gin.Context, info *relaycommon.RelayInfo) (
 	if info.HasChannelMeta() {
 		fetchContext = pluginruntime.WithFetcher(fetchContext, a.hookFetcher(info.ChannelBaseUrl, info.ChannelSetting.Proxy))
 	}
-	descriptor, err := a.requestDescriptor(fetchContext, "buildSubmitRequest", a.submitContext(c, info))
+	descriptor, err := a.plugin.CallRequestDescriptor(fetchContext, "buildSubmitRequest", a.submitContext(c, info))
 	if err != nil {
 		reason := "hook_failed"
 		var invalid *pluginruntime.ResultError
@@ -1967,18 +1782,18 @@ func (a *TaskAdaptor) usageRatios(ctx context.Context, models []string, hook str
 		return nil, nil
 	}
 	started := time.Now()
-	value, err := a.plugin.Engine.Call(ctx, hook, args...)
+	facts, err := a.plugin.CallUsage(ctx, hook, args...)
 	if err != nil {
+		var invalid *pluginruntime.ResultError
+		if errors.As(err, &invalid) {
+			logger.LogDebug(ctx, "task_plugin subsystem=adaptor event=usage_hook_failed plugin=%q hook=%q reason=result_not_object elapsed_ms=%d", a.plugin.Meta.Key, hook, time.Since(started).Milliseconds())
+			return nil, invalid.Unwrap()
+		}
 		logger.LogDebug(ctx, "task_plugin subsystem=adaptor event=usage_hook_failed plugin=%q hook=%q reason=hook_failed elapsed_ms=%d", a.plugin.Meta.Key, hook, time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("plugin usage hook failed")
 	}
-	if value == nil {
+	if facts == nil {
 		return nil, nil
-	}
-	facts, ok := value.(map[string]any)
-	if !ok {
-		logger.LogDebug(ctx, "task_plugin subsystem=adaptor event=usage_hook_failed plugin=%q hook=%q reason=result_not_object elapsed_ms=%d", a.plugin.Meta.Key, hook, time.Since(started).Milliseconds())
-		return nil, fmt.Errorf("plugin usage hook must return an object")
 	}
 	_, ratios, err := a.validatedUsageRatios(facts, models...)
 	if err != nil {

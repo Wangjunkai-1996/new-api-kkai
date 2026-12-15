@@ -1,9 +1,11 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
@@ -20,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -66,6 +70,7 @@ func parseStatusFilter(statusParam string) int {
 }
 
 func clearChannelInfo(channel *model.Channel) {
+	channel.BalanceDetail = channel.GetBalanceDetail()
 	if channel.ChannelInfo.IsMultiKey {
 		channel.ChannelInfo.MultiKeyDisabledReason = nil
 		channel.ChannelInfo.MultiKeyDisabledTime = nil
@@ -135,6 +140,30 @@ func restoreMultiKeyChannelIfAvailable(channel *model.Channel) {
 	info["status_reason"] = ""
 	info["status_time"] = common.GetTimestamp()
 	channel.SetOtherInfo(info)
+}
+
+// saveManagedKeyStatus runs change on the stored multi-key channel and writes
+// the key statuses, channel status and status reason it leaves. A change
+// another writer, on any node, makes to other_info meanwhile, such as a
+// balance query, is kept.
+func saveManagedKeyStatus(channelID int, change func(stored *model.Channel) error) error {
+	statusChanged, enabled := false, false
+	written, err := model.UpdateChannelOtherInfo(channelID, func(stored *model.Channel) (map[string]any, error) {
+		status := stored.Status
+		if err := change(stored); err != nil {
+			return nil, err
+		}
+		statusChanged, enabled = stored.Status != status, stored.Status == common.ChannelStatusEnabled
+		return map[string]any{"status": stored.Status, "channel_info": stored.ChannelInfo}, nil
+	})
+	if err != nil || !written {
+		return err
+	}
+	model.BumpSyncTopic(model.SyncTopicChannels)
+	if statusChanged {
+		return model.UpdateAbilityStatus(channelID, enabled)
+	}
+	return nil
 }
 
 func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
@@ -514,12 +543,9 @@ func GetChannelKey(c *gin.Context) {
 	})
 
 	// 返回渠道密钥
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "获取成功",
-		"data": map[string]interface{}{
-			"key": channel.Key,
-		},
+	// A plugin credential shows as its summary, never its secrets.
+	common.ApiSuccessT(c, "Fetched successfully", map[string]any{
+		"key": jsplugin.RedactCredentialLines(channel.Key),
 	})
 }
 
@@ -544,6 +570,28 @@ func validateTwoFactorAuth(twoFA *model.TwoFA, code string) bool {
 // extended with; it comfortably covers every built-in and installed plugin.
 const maxTaskExtendPluginKeys = 32
 
+// normalizePluginConfig validates the plugin config in the channel's settings
+// and stores it as the schema reads it: declared properties only, defaults
+// left to the read. It keeps the plugin_routes entries that switch a relay
+// route of the plugin away from its default.
+func normalizePluginConfig(channel *model.Channel, plugin *jsplugin.LoadedPlugin) error {
+	otherSettings := channel.GetOtherSettings()
+	config, err := plugin.ValidateChannelConfig(otherSettings.PluginConfig)
+	if err != nil {
+		return common.NewMessage("Invalid plugin config: {{error}}", map[string]any{"error": err.Error()})
+	}
+	if plugin.Meta.ChannelConfig == nil || string(config) == "{}" {
+		config = nil
+	}
+	routes := plugin.Meta.NormalizeRouteToggles(otherSettings.PluginRoutes)
+	if !bytes.Equal(config, otherSettings.PluginConfig) || !maps.Equal(routes, otherSettings.PluginRoutes) {
+		otherSettings.PluginConfig = config
+		otherSettings.PluginRoutes = routes
+		channel.SetOtherSettings(otherSettings)
+	}
+	return nil
+}
+
 // validateChannel 通用的渠道校验函数
 func validateChannel(channel *model.Channel, isAdd bool) error {
 	if channel == nil {
@@ -566,6 +614,9 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 		if !ok {
 			return fmt.Errorf("task plugin %q is not registered", pluginKey)
 		}
+		if !plugin.Meta.HasTaskPart() && !plugin.Meta.HasProviderPart() {
+			return common.NewMessage("Plugin {{plugin}} only processes requests and cannot be a channel type", map[string]any{"plugin": pluginKey})
+		}
 		if channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "" {
 			// The plugin default is persisted onto the channel instead of being
 			// resolved per request, so the destination host stays an auditable
@@ -576,9 +627,28 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 			defaultBaseURL := plugin.Meta.BaseURL
 			channel.BaseURL = &defaultBaseURL
 		}
+		if err := normalizePluginConfig(channel, plugin); err != nil {
+			return err
+		}
 	}
 
 	setting := channel.GetSetting()
+	if len(setting.RequestPlugins) > 0 {
+		saved := map[string]bool{}
+		for _, instance := range request_plugin_setting.GetInstances() {
+			saved[instance.ID] = true
+		}
+		bound := make(map[string]bool, len(setting.RequestPlugins))
+		for _, id := range setting.RequestPlugins {
+			if !saved[id] {
+				return common.NewMessage("Request plugin instance {{id}} does not exist", map[string]any{"id": id})
+			}
+			if bound[id] {
+				return common.NewMessage("Request plugin instance {{id}} is bound more than once", map[string]any{"id": id})
+			}
+			bound[id] = true
+		}
+	}
 	if channel.Type != constant.ChannelTypeNewAPI && len(setting.TaskExtendPluginKeys) > 0 {
 		return fmt.Errorf("task_extend_plugin_keys is only supported on New API channels")
 	}
@@ -626,8 +696,12 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 
 	// 如果是添加操作，检查 channel 和 key 是否为空
 	if isAdd {
-		if channel == nil || channel.Key == "" {
+		// A channel of a plugin that logs in may start without a key.
+		if channel.Key == "" && !service.ChannelSupportsPluginLogin(channel) {
 			return fmt.Errorf("channel cannot be empty")
+		}
+		if err := service.CheckSubmittedPluginCredentials(channel.Type, channel.GetSetting().TaskPluginKey, channel.Key, ""); err != nil {
+			return err
 		}
 
 		// 检查模型名称长度是否超过 255
@@ -767,7 +841,7 @@ func AddChannel(c *gin.Context) {
 	// Binding a plugin needs the same permission on a New API channel as the
 	// type-61 channel dedicated to it.
 	if addChannelRequest.Channel != nil &&
-		(addChannelRequest.Channel.Type == constant.ChannelTypeTaskPlugin || len(addChannelRequest.Channel.GetSetting().TaskPluginBindings()) > 0) &&
+		(addChannelRequest.Channel.Type == constant.ChannelTypeTaskPlugin || len(addChannelRequest.Channel.GetSetting().TaskPluginBindings()) > 0 || len(addChannelRequest.Channel.GetSetting().RequestPlugins) > 0) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -782,6 +856,18 @@ func AddChannel(c *gin.Context) {
 	// 使用统一的校验函数
 	if err := validateChannel(addChannelRequest.Channel, true); err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if err := checkPluginChannelKeys(c, addChannelRequest.Channel, addChannelRequest.Channel.Key, ""); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+
+	// A channel of a plugin that logs in may start without a key and wait for
+	// a login; batch mode makes one channel per key, so it still needs keys.
+	keyless := strings.TrimSpace(addChannelRequest.Channel.Key) == "" && service.ChannelSupportsPluginLogin(addChannelRequest.Channel)
+	if keyless && addChannelRequest.Mode == "batch" {
+		common.ApiError(c, fmt.Errorf("channel cannot be empty"))
 		return
 	}
 
@@ -859,6 +945,12 @@ func AddChannel(c *gin.Context) {
 			channelInputIndices = append(channelInputIndices, []int{inputIndices[i]})
 		}
 	}
+	if keyless && len(channels) == 0 {
+		addChannelRequest.Channel.Key = ""
+		service.PluginLoginNeededStatus(addChannelRequest.Channel)
+		channels = append(channels, *addChannelRequest.Channel)
+		channelInputIndices = append(channelInputIndices, nil)
+	}
 	err = model.BatchInsertChannels(channels)
 	if err != nil {
 		common.ApiError(c, err)
@@ -897,14 +989,26 @@ func AddChannel(c *gin.Context) {
 func DeleteChannel(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 	channelName := ""
-	if existing, err := model.GetChannelById(id, false); err == nil && existing != nil {
+	channelProxy := ""
+	channelLookupFailed := false
+	existing, err := model.GetChannelById(id, true)
+	if err == nil && existing != nil {
 		channelName = existing.Name
+		channelProxy = existing.GetSetting().Proxy
+	} else {
+		channelLookupFailed = true
 	}
 	channel := model.Channel{Id: id}
-	err := channel.Delete()
+	err = channel.Delete()
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if channelLookupFailed {
+		service.ResetProxyClientCache()
+	} else {
+		service.InvalidateProxyClient(channelProxy)
+		service.RevokeDeletedChannelCredentials([]*model.Channel{existing})
 	}
 	model.InitChannelCache()
 	closeActiveChannelWebSockets([]int{id})
@@ -925,11 +1029,18 @@ func DeleteDisabledChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	var revoked []*model.Channel
+	if err := model.DB.Where("(status = ? or status = ?) AND type = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled, constant.ChannelTypeTaskPlugin).
+		Find(&revoked).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	rows, err := model.DeleteDisabledChannel()
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	service.RevokeDeletedChannelCredentials(revoked)
 	model.InitChannelCache()
 	closeActiveChannelWebSockets(ids)
 	recordManageAudit(c, "channel.delete_disabled", map[string]interface{}{
@@ -1068,11 +1179,17 @@ func DeleteChannelBatch(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
+	var revoked []*model.Channel
+	if err := model.DB.Where("id in (?) AND type = ?", channelBatch.Ids, constant.ChannelTypeTaskPlugin).Find(&revoked).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	deletedCount, err := model.BatchDeleteChannels(channelBatch.Ids)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	service.RevokeDeletedChannelCredentials(revoked)
 	model.InitChannelCache()
 	closeActiveChannelWebSockets(channelBatch.Ids)
 	recordManageAudit(c, "channel.delete_batch", map[string]interface{}{
@@ -1099,6 +1216,43 @@ type ChannelStatusRequest struct {
 type ChannelStatusBatchRequest struct {
 	Ids    []int `json:"ids"`
 	Status int   `json:"status"`
+}
+
+// Older console tabs rebuild the JSON columns from the fields they know.
+// An explicit [] or {} still unbinds a plugin or resets its overrides.
+func preserveOmittedPluginFields(patch, stored *string, keys ...string) error {
+	if patch == nil || stored == nil || *stored == "" {
+		return nil
+	}
+	var previous, fields map[string]json.RawMessage
+	if err := common.UnmarshalJsonStr(*stored, &previous); err != nil {
+		return err
+	}
+	if *patch != "" {
+		if err := common.UnmarshalJsonStr(*patch, &fields); err != nil {
+			return err
+		}
+	}
+	changed := false
+	for _, key := range keys {
+		if _, exists := fields[key]; exists || previous[key] == nil {
+			continue
+		}
+		if fields == nil {
+			fields = make(map[string]json.RawMessage)
+		}
+		fields[key] = previous[key]
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	data, err := common.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	*patch = string(data)
+	return nil
 }
 
 func UpdateChannel(c *gin.Context) {
@@ -1132,6 +1286,36 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 
+	originChannel, err := model.GetChannelById(channel.Id, true)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := preserveOmittedPluginFields(channel.Setting, originChannel.Setting, "request_plugins"); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if originChannel.Type == constant.ChannelTypeTaskPlugin && (channel.Type == 0 || channel.Type == originChannel.Type) && channel.OtherSettings != "" {
+		if !authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
+			common.ApiErrorT(c, "Unauthorized, insufficient privileges")
+			return
+		}
+		// GetSetting repairs malformed stored JSON. Never invoke it on unvalidated input.
+		var incoming dto.ChannelSettings
+		if channel.Setting != nil && *channel.Setting != "" {
+			if err := common.UnmarshalJsonStr(*channel.Setting, &incoming); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+		if channel.Setting == nil || incoming.TaskPluginKey == originChannel.GetSetting().TaskPluginKey {
+			if err := preserveOmittedPluginFields(&channel.OtherSettings, &originChannel.OtherSettings, "plugin_config", "plugin_routes"); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+	}
+
 	baseURLFromPluginDefault := channel.Type == constant.ChannelTypeTaskPlugin &&
 		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
 	// 使用统一的校验函数
@@ -1139,19 +1323,19 @@ func UpdateChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	// Preserve existing ChannelInfo to ensure multi-key channels keep correct state even if the client does not send ChannelInfo in the request.
-	originChannel, err := model.GetChannelById(channel.Id, true)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-
+	originProxy := originChannel.GetSetting().Proxy
+	proxyChanged := false
 	_, settingProvided := requestData["setting"]
+	if settingProvided {
+		newProxy, _ := service.NormalizeProxyURL(channel.GetSetting().Proxy)
+		normalizedOriginProxy, originProxyErr := service.NormalizeProxyURL(originProxy)
+		proxyChanged = originProxyErr != nil || normalizedOriginProxy != newProxy
+	}
 	// Changing which plugins a channel binds needs the bind permission on any
 	// channel type; resubmitting an unchanged New API binding list does not, so
 	// administrators without it can still edit the rest of a gateway channel.
 	if settingProvided &&
-		!slices.Equal(channel.GetSetting().TaskPluginBindings(), originChannel.GetSetting().TaskPluginBindings()) &&
+		(!slices.Equal(channel.GetSetting().TaskPluginBindings(), originChannel.GetSetting().TaskPluginBindings()) || !slices.Equal(channel.GetSetting().RequestPlugins, originChannel.GetSetting().RequestPlugins)) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -1174,82 +1358,151 @@ func UpdateChannel(c *gin.Context) {
 		channel.ChannelInfo.MultiKeyMode = constant.MultiKeyMode(*channel.MultiKeyMode)
 	}
 
+	// nextKey is the key the edit sets on a stored key: a submitted key replaces
+	// it, and an empty one keeps it.
+	nextKey := func(stored string) (string, error) { return channel.Key, nil }
 	// 处理多key模式下的密钥追加/覆盖逻辑
-	if channel.KeyMode != nil && channel.ChannelInfo.IsMultiKey {
-		switch *channel.KeyMode {
-		case "append":
-			// 追加模式：将新密钥添加到现有密钥列表
-			if originChannel.Key != "" {
-				var newKeys []string
-				var existingKeys []string
-
-				// 解析现有密钥
-				if strings.HasPrefix(strings.TrimSpace(originChannel.Key), "[") {
-					// JSON数组格式
-					var arr []json.RawMessage
-					if err := common.Unmarshal([]byte(strings.TrimSpace(originChannel.Key)), &arr); err == nil {
-						existingKeys = make([]string, len(arr))
-						for i, v := range arr {
-							existingKeys[i] = string(v)
-						}
-					}
-				} else {
-					// 换行分隔格式
-					existingKeys = strings.Split(strings.Trim(originChannel.Key, "\n"), "\n")
-				}
-
-				// 处理 Vertex AI 的特殊情况
-				if channel.Type == constant.ChannelTypeVertexAi && channel.GetOtherSettings().VertexKeyType != dto.VertexKeyTypeAPIKey {
-					// 尝试解析新密钥为JSON数组
-					if strings.HasPrefix(strings.TrimSpace(channel.Key), "[") {
-						array, _, err := getVertexArrayKeys(channel.Key)
-						if err != nil {
-							common.ApiErrorT(c, "Failed to parse appended keys: {{error}}", map[string]any{"error": err.Error()})
-							return
-						}
-						newKeys = array
-					} else {
-						// 单个JSON密钥
-						newKeys = []string{channel.Key}
-					}
-				} else {
-					// 普通渠道的处理
-					inputKeys := strings.Split(channel.Key, "\n")
-					for _, key := range inputKeys {
-						key = strings.TrimSpace(key)
-						if key != "" {
-							newKeys = append(newKeys, key)
-						}
-					}
-				}
-
-				seen := make(map[string]struct{}, len(existingKeys)+len(newKeys))
-				for _, key := range existingKeys {
-					normalized := strings.TrimSpace(key)
-					if normalized == "" {
-						continue
-					}
-					seen[normalized] = struct{}{}
-				}
-				dedupedNewKeys := make([]string, 0, len(newKeys))
-				for _, key := range newKeys {
-					normalized := strings.TrimSpace(key)
-					if normalized == "" {
-						continue
-					}
-					if _, ok := seen[normalized]; ok {
-						continue
-					}
-					seen[normalized] = struct{}{}
-					dedupedNewKeys = append(dedupedNewKeys, normalized)
-				}
-
-				allKeys := append(existingKeys, dedupedNewKeys...)
-				channel.Key = strings.Join(allKeys, "\n")
+	if channel.KeyMode != nil && *channel.KeyMode == "append" && channel.ChannelInfo.IsMultiKey {
+		// 追加模式：将新密钥添加到现有密钥列表
+		nextKey = func(stored string) (string, error) {
+			if stored == "" {
+				return channel.Key, nil
 			}
-		case "replace":
-			// 覆盖模式：直接使用新密钥（默认行为，不需要特殊处理）
+			var newKeys []string
+			var existingKeys []string
+
+			// 解析现有密钥
+			if strings.HasPrefix(strings.TrimSpace(stored), "[") {
+				// JSON数组格式
+				var arr []json.RawMessage
+				if err := json.Unmarshal([]byte(strings.TrimSpace(stored)), &arr); err == nil {
+					existingKeys = make([]string, len(arr))
+					for i, v := range arr {
+						existingKeys[i] = string(v)
+					}
+				}
+			} else {
+				// 换行分隔格式
+				existingKeys = strings.Split(strings.Trim(stored, "\n"), "\n")
+			}
+
+			// 处理 Vertex AI 的特殊情况
+			if channel.Type == constant.ChannelTypeVertexAi && channel.GetOtherSettings().VertexKeyType != dto.VertexKeyTypeAPIKey {
+				// 尝试解析新密钥为JSON数组
+				if strings.HasPrefix(strings.TrimSpace(channel.Key), "[") {
+					array, _, err := getVertexArrayKeys(channel.Key)
+					if err != nil {
+						return "", common.NewMessage("Failed to parse appended keys: {{error}}", map[string]any{"error": err.Error()})
+					}
+					newKeys = array
+				} else {
+					// 单个JSON密钥
+					newKeys = []string{channel.Key}
+				}
+			} else {
+				// 普通渠道的处理
+				inputKeys := strings.SplitSeq(channel.Key, "\n")
+				for key := range inputKeys {
+					key = strings.TrimSpace(key)
+					if key != "" {
+						newKeys = append(newKeys, key)
+					}
+				}
+			}
+
+			seen := make(map[string]struct{}, len(existingKeys)+len(newKeys))
+			for _, key := range existingKeys {
+				normalized := strings.TrimSpace(key)
+				if normalized == "" {
+					continue
+				}
+				seen[normalized] = struct{}{}
+			}
+			dedupedNewKeys := make([]string, 0, len(newKeys))
+			for _, key := range newKeys {
+				normalized := strings.TrimSpace(key)
+				if normalized == "" {
+					continue
+				}
+				if _, ok := seen[normalized]; ok {
+					continue
+				}
+				seen[normalized] = struct{}{}
+				dedupedNewKeys = append(dedupedNewKeys, normalized)
+			}
+
+			allKeys := append(existingKeys, dedupedNewKeys...)
+			return strings.Join(allKeys, "\n"), nil
 		}
+	}
+	requestedKey, err := nextKey(originChannel.Key)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	// An edit that leaves the key as it read it writes no key, so it cannot put
+	// back a credential a refresh replaced meanwhile.
+	keyChanged := requestedKey != "" && requestedKey != originChannel.Key
+	// A type or setting left out keeps the stored one.
+	keptKey, keptType, keptPluginKey := originChannel.Key, channel.Type, channel.GetSetting().TaskPluginKey
+	if keyChanged {
+		keptKey = requestedKey
+	}
+	if keptType == 0 {
+		keptType = originChannel.Type
+	}
+	if !settingProvided {
+		keptPluginKey = originChannel.GetSetting().TaskPluginKey
+	}
+	if err := service.CheckSubmittedPluginCredentials(keptType, keptPluginKey, keptKey, originChannel.Key); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	// validateChannel checks the plugin config of a request that names type
+	// 61; settings sent without the type are checked against the kept plugin.
+	if channel.Type == 0 && keptType == constant.ChannelTypeTaskPlugin && channel.OtherSettings != "" {
+		if plugin, ok := jsplugin.DefaultRegistry.Get(strings.TrimSpace(keptPluginKey)); ok {
+			if err := normalizePluginConfig(&channel.Channel, plugin); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+	}
+	if keyChanged && keptType == constant.ChannelTypeTaskPlugin {
+		checked := channel.Channel
+		checked.Type = keptType
+		checked.SetSetting(dto.ChannelSettings{TaskPluginKey: keptPluginKey})
+		if checked.OtherSettings == "" {
+			checked.OtherSettings = originChannel.OtherSettings
+		}
+		if checked.BaseURL == nil {
+			checked.BaseURL = originChannel.BaseURL
+		}
+		if err := checkPluginChannelKeys(c, &checked, keptKey, originChannel.Key); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	// A new key is made from the key stored when the channel's key lock is
+	// held, the lock a credential refresh also takes to write its result.
+	var keyBefore, keyAfter string
+	if keyChanged {
+		stored, err := model.UpdateChannelLocked(channel.Id, func(stored *model.Channel) error {
+			next, err := nextKey(stored.Key)
+			if err != nil {
+				return err
+			}
+			if err := service.CheckSubmittedPluginCredentials(keptType, keptPluginKey, next, stored.Key); err != nil {
+				return err
+			}
+			keyBefore, stored.Key = stored.Key, next
+			return nil
+		})
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		keyAfter = stored.Key
 	}
 	err = channel.Update()
 	if err != nil {
@@ -1257,7 +1510,12 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 	model.InitChannelCache()
-	service.ResetProxyClientCache()
+	if proxyChanged {
+		service.InvalidateProxyClient(originProxy)
+	}
+	if keyChanged {
+		service.RevokeRemovedChannelCredentials(originChannel, keyBefore, keyAfter)
+	}
 	// 记录变更的字段名（语言无关的字段标识），密钥仅记录"已更换"绝不记录内容。
 	changedFields := make([]string, 0)
 	if channel.Models != originChannel.Models {
@@ -1272,7 +1530,7 @@ func UpdateChannel(c *gin.Context) {
 	if !equalStringPtr(channel.BaseURL, originChannel.BaseURL) {
 		changedFields = append(changedFields, "base_url")
 	}
-	if channel.Key != "" && channel.Key != originChannel.Key {
+	if keyChanged {
 		changedFields = append(changedFields, "key")
 	}
 	updateAudit := map[string]interface{}{
@@ -1378,6 +1636,7 @@ type fetchModelsRequest struct {
 	BaseURL        *string `json:"base_url"`
 	Type           int     `json:"type"`
 	Key            string  `json:"key"`
+	TaskPluginKey  string  `json:"task_plugin_key"`
 	AdvancedCustom *string `json:"advanced_custom"`
 	HeaderOverride *string `json:"header_override"`
 	Proxy          *string `json:"proxy"`
@@ -1448,6 +1707,51 @@ func buildAdvancedCustomModelPreviewChannel(req fetchModelsRequest) (*model.Chan
 	return channel, nil
 }
 
+// checkPluginChannelKeys runs the checkKey of a task plugin channel's plugin
+// on the key lines an administrator typed in: those of key that storedKey
+// does not hold.
+func checkPluginChannelKeys(c *gin.Context, channel *model.Channel, key, storedKey string) error {
+	if channel == nil || channel.Type != constant.ChannelTypeTaskPlugin {
+		return nil
+	}
+	plugin, ok := jsplugin.DefaultRegistry.Get(channel.GetSetting().TaskPluginKey)
+	if !ok {
+		return nil
+	}
+	config := plugin.ChannelConfigFor(channel.GetOtherSettings().PluginConfig)
+	return service.CheckPluginKeys(c.Request.Context(), plugin, channel.GetBaseURL(), config, key, storedKey, i18n.StatedLang(c))
+}
+
+// applyTaskPluginModelPreview sets up an unsaved task plugin channel for a
+// model list preview as the Advanced Custom preview does: the plugin's
+// meta.baseUrl stands in for an empty base URL, and the form's header
+// override and proxy apply.
+func applyTaskPluginModelPreview(channel *model.Channel, req fetchModelsRequest) error {
+	pluginKey := strings.TrimSpace(req.TaskPluginKey)
+	settings := dto.ChannelSettings{TaskPluginKey: pluginKey}
+	if req.Proxy != nil {
+		settings.Proxy = strings.TrimSpace(*req.Proxy)
+	}
+	channel.SetSetting(settings)
+	if channel.GetBaseURL() == "" {
+		if plugin, ok := jsplugin.DefaultRegistry.Get(pluginKey); ok && plugin.Meta.BaseURL != "" {
+			baseURL := plugin.Meta.BaseURL
+			channel.BaseURL = &baseURL
+		}
+	}
+	if req.HeaderOverride != nil {
+		rawHeaderOverride := strings.TrimSpace(*req.HeaderOverride)
+		if rawHeaderOverride != "" {
+			var headerOverride map[string]any
+			if err := common.UnmarshalJsonStr(rawHeaderOverride, &headerOverride); err != nil {
+				return fmt.Errorf("header_override must be a JSON object: %w", err)
+			}
+		}
+		channel.HeaderOverride = &rawHeaderOverride
+	}
+	return nil
+}
+
 func FetchModels(c *gin.Context) {
 	var req fetchModelsRequest
 
@@ -1476,8 +1780,20 @@ func FetchModels(c *gin.Context) {
 			baseURL = constant.GetChannelBaseURL(req.Type)
 		}
 		key := strings.TrimSpace(req.Key)
-		key = strings.Split(key, "\n")[0]
-		channel = &model.Channel{Type: req.Type, Key: key, BaseURL: &baseURL}
+		if req.Type != constant.ChannelTypeCodex {
+			key = strings.Split(key, "\n")[0]
+		}
+		channel = &model.Channel{
+			Type:    req.Type,
+			Key:     key,
+			BaseURL: &baseURL,
+		}
+		if req.Type == constant.ChannelTypeTaskPlugin {
+			if err := applyTaskPluginModelPreview(channel, req); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
 	}
 
 	models, err := fetchChannelUpstreamModelIDs(channel)
@@ -1583,7 +1899,7 @@ func CopyChannel(c *gin.Context) {
 		return
 	}
 
-	if (origin.Type == constant.ChannelTypeTaskPlugin || len(origin.GetSetting().TaskPluginBindings()) > 0) &&
+	if (origin.Type == constant.ChannelTypeTaskPlugin || len(origin.GetSetting().TaskPluginBindings()) > 0 || len(origin.GetSetting().RequestPlugins) > 0) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "task plugin channels require the task_plugin.bind permission"})
 		return
@@ -1600,6 +1916,7 @@ func CopyChannel(c *gin.Context) {
 		clone.Balance = 0
 		clone.UsedQuota = 0
 	}
+	service.DropPluginCredentials(&clone)
 
 	if err := clone.ValidateSettings(); err != nil {
 		common.ApiErrorT(c, "Failed to copy channel: invalid channel settings")
@@ -1661,6 +1978,12 @@ func ManageMultiKeys(c *gin.Context) {
 		return
 	}
 
+	// Key status shares channel_info with the polling cursor and
+	// UpdateChannelStatus; read and write it under the same lock.
+	lock := model.GetChannelPollingLock(request.ChannelId)
+	lock.Lock()
+	defer lock.Unlock()
+
 	channel, err := model.GetChannelById(request.ChannelId, true)
 	if err != nil {
 		common.ApiErrorT(c, "Channel does not exist")
@@ -1686,10 +2009,6 @@ func ManageMultiKeys(c *gin.Context) {
 			"id":     channel.Id,
 		})
 	}
-
-	lock := model.GetChannelPollingLock(channel.Id)
-	lock.Lock()
-	defer lock.Unlock()
 
 	switch request.Action {
 	case "get_key_status":
@@ -1740,9 +2059,11 @@ func ManageMultiKeys(c *gin.Context) {
 				}
 			}
 
-			// Create key preview (first 10 chars)
+			// Create key preview (first 10 chars); a plugin credential shows its label.
 			keyPreview := key
-			if len(key) > 10 {
+			if preview, ok := service.PluginCredentialPreview(key); ok {
+				keyPreview = preview
+			} else if len(key) > 10 {
 				keyPreview = key[:10] + "..."
 			}
 
@@ -1818,20 +2139,23 @@ func ManageMultiKeys(c *gin.Context) {
 			return
 		}
 
-		if channel.ChannelInfo.MultiKeyStatusList == nil {
-			channel.ChannelInfo.MultiKeyStatusList = make(map[int]int)
-		}
-		if channel.ChannelInfo.MultiKeyDisabledTime == nil {
-			channel.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
-		}
-		if channel.ChannelInfo.MultiKeyDisabledReason == nil {
-			channel.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
-		}
+		shouldCloseWebSocket := false
+		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			if stored.ChannelInfo.MultiKeyStatusList == nil {
+				stored.ChannelInfo.MultiKeyStatusList = make(map[int]int)
+			}
+			if stored.ChannelInfo.MultiKeyDisabledTime == nil {
+				stored.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
+			}
+			if stored.ChannelInfo.MultiKeyDisabledReason == nil {
+				stored.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
+			}
 
-		channel.ChannelInfo.MultiKeyStatusList[keyIndex] = 2 // disabled
+			stored.ChannelInfo.MultiKeyStatusList[keyIndex] = 2 // disabled
 
-		shouldCloseWebSocket := disableMultiKeyChannelIfUnavailable(channel)
-		err = channel.Update()
+			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
+			return nil
+		})
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -1856,19 +2180,14 @@ func ManageMultiKeys(c *gin.Context) {
 			return
 		}
 
-		// 从状态列表中删除该密钥的记录，使其回到默认启用状态
-		if channel.ChannelInfo.MultiKeyStatusList != nil {
-			delete(channel.ChannelInfo.MultiKeyStatusList, keyIndex)
-		}
-		if channel.ChannelInfo.MultiKeyDisabledTime != nil {
-			delete(channel.ChannelInfo.MultiKeyDisabledTime, keyIndex)
-		}
-		if channel.ChannelInfo.MultiKeyDisabledReason != nil {
-			delete(channel.ChannelInfo.MultiKeyDisabledReason, keyIndex)
-		}
-
-		restoreMultiKeyChannelIfAvailable(channel)
-		err = channel.Update()
+		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			// 从状态列表中删除该密钥的记录，使其回到默认启用状态
+			delete(stored.ChannelInfo.MultiKeyStatusList, keyIndex)
+			delete(stored.ChannelInfo.MultiKeyDisabledTime, keyIndex)
+			delete(stored.ChannelInfo.MultiKeyDisabledReason, keyIndex)
+			restoreMultiKeyChannelIfAvailable(stored)
+			return nil
+		})
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -1881,16 +2200,14 @@ func ManageMultiKeys(c *gin.Context) {
 	case "enable_all_keys":
 		// 清空所有禁用状态，使所有密钥回到默认启用状态
 		var enabledCount int
-		if channel.ChannelInfo.MultiKeyStatusList != nil {
-			enabledCount = len(channel.ChannelInfo.MultiKeyStatusList)
-		}
-
-		channel.ChannelInfo.MultiKeyStatusList = make(map[int]int)
-		channel.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
-		channel.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
-
-		restoreMultiKeyChannelIfAvailable(channel)
-		err = channel.Update()
+		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			enabledCount = len(stored.ChannelInfo.MultiKeyStatusList)
+			stored.ChannelInfo.MultiKeyStatusList = make(map[int]int)
+			stored.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
+			stored.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
+			restoreMultiKeyChannelIfAvailable(stored)
+			return nil
+		})
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -1902,37 +2219,39 @@ func ManageMultiKeys(c *gin.Context) {
 
 	case "disable_all_keys":
 		// 禁用所有启用的密钥
-		if channel.ChannelInfo.MultiKeyStatusList == nil {
-			channel.ChannelInfo.MultiKeyStatusList = make(map[int]int)
-		}
-		if channel.ChannelInfo.MultiKeyDisabledTime == nil {
-			channel.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
-		}
-		if channel.ChannelInfo.MultiKeyDisabledReason == nil {
-			channel.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
-		}
-
 		var disabledCount int
-		for i := 0; i < channel.ChannelInfo.MultiKeySize; i++ {
-			status := 1 // default enabled
-			if s, exists := channel.ChannelInfo.MultiKeyStatusList[i]; exists {
-				status = s
+		shouldCloseWebSocket := false
+		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			if stored.ChannelInfo.MultiKeyStatusList == nil {
+				stored.ChannelInfo.MultiKeyStatusList = make(map[int]int)
+			}
+			if stored.ChannelInfo.MultiKeyDisabledTime == nil {
+				stored.ChannelInfo.MultiKeyDisabledTime = make(map[int]int64)
+			}
+			if stored.ChannelInfo.MultiKeyDisabledReason == nil {
+				stored.ChannelInfo.MultiKeyDisabledReason = make(map[int]string)
 			}
 
-			// 只禁用当前启用的密钥
-			if status == 1 {
-				channel.ChannelInfo.MultiKeyStatusList[i] = 2 // disabled
-				disabledCount++
+			disabledCount = 0
+			for i := range stored.ChannelInfo.MultiKeySize {
+				status := 1 // default enabled
+				if s, exists := stored.ChannelInfo.MultiKeyStatusList[i]; exists {
+					status = s
+				}
+
+				// 只禁用当前启用的密钥
+				if status == 1 {
+					stored.ChannelInfo.MultiKeyStatusList[i] = 2 // disabled
+					disabledCount++
+				}
 			}
-		}
 
-		if disabledCount == 0 {
-			common.ApiErrorT(c, "No keys to disable")
-			return
-		}
-
-		shouldCloseWebSocket := disableMultiKeyChannelIfUnavailable(channel)
-		err = channel.Update()
+			if disabledCount == 0 {
+				return common.NewMessage("No keys to disable")
+			}
+			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
+			return nil
+		})
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -1952,65 +2271,71 @@ func ManageMultiKeys(c *gin.Context) {
 		}
 
 		keyIndex := *request.KeyIndex
-		if keyIndex < 0 || keyIndex >= channel.ChannelInfo.MultiKeySize {
-			common.ApiErrorT(c, "Key index out of range")
-			return
-		}
-
-		keys := channel.GetKeys()
-		var remainingKeys []string
-		var newStatusList = make(map[int]int)
-		var newDisabledTime = make(map[int]int64)
-		var newDisabledReason = make(map[int]string)
-
-		newIndex := 0
-		for i, key := range keys {
-			// 跳过要删除的密钥
-			if i == keyIndex {
-				continue
+		// The keys change under the channel's key lock, from the stored ones: a
+		// refresh may have replaced a credential since channel was read.
+		var keyBefore string
+		shouldCloseWebSocket := false
+		stored, err := model.UpdateChannelLocked(channel.Id, func(stored *model.Channel) error {
+			if keyIndex < 0 || keyIndex >= stored.ChannelInfo.MultiKeySize {
+				return common.NewMessage("Key index out of range")
 			}
 
-			remainingKeys = append(remainingKeys, key)
+			keyBefore = stored.Key
+			keys := stored.GetKeys()
+			var remainingKeys []string
+			var newStatusList = make(map[int]int)
+			var newDisabledTime = make(map[int]int64)
+			var newDisabledReason = make(map[int]string)
 
-			// 保留其他密钥的状态信息，重新索引
-			if channel.ChannelInfo.MultiKeyStatusList != nil {
-				if status, exists := channel.ChannelInfo.MultiKeyStatusList[i]; exists && status != 1 {
-					newStatusList[newIndex] = status
+			newIndex := 0
+			for i, key := range keys {
+				// 跳过要删除的密钥
+				if i == keyIndex {
+					continue
 				}
-			}
-			if channel.ChannelInfo.MultiKeyDisabledTime != nil {
-				if t, exists := channel.ChannelInfo.MultiKeyDisabledTime[i]; exists {
-					newDisabledTime[newIndex] = t
+
+				remainingKeys = append(remainingKeys, key)
+
+				// 保留其他密钥的状态信息，重新索引
+				if stored.ChannelInfo.MultiKeyStatusList != nil {
+					if status, exists := stored.ChannelInfo.MultiKeyStatusList[i]; exists && status != 1 {
+						newStatusList[newIndex] = status
+					}
 				}
-			}
-			if channel.ChannelInfo.MultiKeyDisabledReason != nil {
-				if r, exists := channel.ChannelInfo.MultiKeyDisabledReason[i]; exists {
-					newDisabledReason[newIndex] = r
+				if stored.ChannelInfo.MultiKeyDisabledTime != nil {
+					if t, exists := stored.ChannelInfo.MultiKeyDisabledTime[i]; exists {
+						newDisabledTime[newIndex] = t
+					}
 				}
+				if stored.ChannelInfo.MultiKeyDisabledReason != nil {
+					if r, exists := stored.ChannelInfo.MultiKeyDisabledReason[i]; exists {
+						newDisabledReason[newIndex] = r
+					}
+				}
+				newIndex++
 			}
-			newIndex++
-		}
 
-		if len(remainingKeys) == 0 {
-			common.ApiErrorT(c, "Cannot delete the last key")
-			return
-		}
+			if len(remainingKeys) == 0 {
+				return common.NewMessage("Cannot delete the last key")
+			}
 
-		// Update channel with remaining keys
-		channel.Key = strings.Join(remainingKeys, "\n")
-		channel.ChannelInfo.MultiKeySize = len(remainingKeys)
-		channel.ChannelInfo.MultiKeyStatusList = newStatusList
-		channel.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
-		channel.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
+			// Update channel with remaining keys
+			stored.Key = strings.Join(remainingKeys, "\n")
+			stored.ChannelInfo.MultiKeySize = len(remainingKeys)
+			stored.ChannelInfo.MultiKeyStatusList = newStatusList
+			stored.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
+			stored.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
 
-		shouldCloseWebSocket := disableMultiKeyChannelIfUnavailable(channel)
-		err = channel.Update()
+			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
+			return nil
+		})
 		if err != nil {
 			common.ApiError(c, err)
 			return
 		}
 
 		model.InitChannelCache()
+		service.RevokeRemovedChannelCredentials(stored, keyBefore, stored.Key)
 		if shouldCloseWebSocket {
 			closeActiveChannelWebSockets([]int{channel.Id})
 		}
@@ -2018,65 +2343,71 @@ func ManageMultiKeys(c *gin.Context) {
 		return
 
 	case "delete_disabled_keys":
-		keys := channel.GetKeys()
-		var remainingKeys []string
+		// As delete_key, from the stored keys under the channel's key lock.
+		var keyBefore string
 		var deletedCount int
-		var newStatusList = make(map[int]int)
-		var newDisabledTime = make(map[int]int64)
-		var newDisabledReason = make(map[int]string)
+		shouldCloseWebSocket := false
+		stored, err := model.UpdateChannelLocked(channel.Id, func(stored *model.Channel) error {
+			keyBefore = stored.Key
+			keys := stored.GetKeys()
+			var remainingKeys []string
+			var newStatusList = make(map[int]int)
+			var newDisabledTime = make(map[int]int64)
+			var newDisabledReason = make(map[int]string)
 
-		newIndex := 0
-		for i, key := range keys {
-			status := 1 // default enabled
-			if channel.ChannelInfo.MultiKeyStatusList != nil {
-				if s, exists := channel.ChannelInfo.MultiKeyStatusList[i]; exists {
-					status = s
+			newIndex := 0
+			for i, key := range keys {
+				status := 1 // default enabled
+				if stored.ChannelInfo.MultiKeyStatusList != nil {
+					if s, exists := stored.ChannelInfo.MultiKeyStatusList[i]; exists {
+						status = s
+					}
+				}
+
+				// 只删除自动禁用（status == 3）的密钥，保留启用（status == 1）和手动禁用（status == 2）的密钥
+				if status == 3 {
+					deletedCount++
+				} else {
+					remainingKeys = append(remainingKeys, key)
+					// 保留非自动禁用密钥的状态信息，重新索引
+					if status != 1 {
+						newStatusList[newIndex] = status
+						if stored.ChannelInfo.MultiKeyDisabledTime != nil {
+							if t, exists := stored.ChannelInfo.MultiKeyDisabledTime[i]; exists {
+								newDisabledTime[newIndex] = t
+							}
+						}
+						if stored.ChannelInfo.MultiKeyDisabledReason != nil {
+							if r, exists := stored.ChannelInfo.MultiKeyDisabledReason[i]; exists {
+								newDisabledReason[newIndex] = r
+							}
+						}
+					}
+					newIndex++
 				}
 			}
 
-			// 只删除自动禁用（status == 3）的密钥，保留启用（status == 1）和手动禁用（status == 2）的密钥
-			if status == 3 {
-				deletedCount++
-			} else {
-				remainingKeys = append(remainingKeys, key)
-				// 保留非自动禁用密钥的状态信息，重新索引
-				if status != 1 {
-					newStatusList[newIndex] = status
-					if channel.ChannelInfo.MultiKeyDisabledTime != nil {
-						if t, exists := channel.ChannelInfo.MultiKeyDisabledTime[i]; exists {
-							newDisabledTime[newIndex] = t
-						}
-					}
-					if channel.ChannelInfo.MultiKeyDisabledReason != nil {
-						if r, exists := channel.ChannelInfo.MultiKeyDisabledReason[i]; exists {
-							newDisabledReason[newIndex] = r
-						}
-					}
-				}
-				newIndex++
+			if deletedCount == 0 {
+				return common.NewMessage("No auto-disabled keys to delete")
 			}
-		}
 
-		if deletedCount == 0 {
-			common.ApiErrorT(c, "No auto-disabled keys to delete")
-			return
-		}
+			// Update channel with remaining keys
+			stored.Key = strings.Join(remainingKeys, "\n")
+			stored.ChannelInfo.MultiKeySize = len(remainingKeys)
+			stored.ChannelInfo.MultiKeyStatusList = newStatusList
+			stored.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
+			stored.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
 
-		// Update channel with remaining keys
-		channel.Key = strings.Join(remainingKeys, "\n")
-		channel.ChannelInfo.MultiKeySize = len(remainingKeys)
-		channel.ChannelInfo.MultiKeyStatusList = newStatusList
-		channel.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
-		channel.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
-
-		shouldCloseWebSocket := disableMultiKeyChannelIfUnavailable(channel)
-		err = channel.Update()
+			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
+			return nil
+		})
 		if err != nil {
 			common.ApiError(c, err)
 			return
 		}
 
 		model.InitChannelCache()
+		service.RevokeRemovedChannelCredentials(stored, keyBefore, stored.Key)
 		if shouldCloseWebSocket {
 			closeActiveChannelWebSockets([]int{channel.Id})
 		}

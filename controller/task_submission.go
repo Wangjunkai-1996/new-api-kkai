@@ -16,6 +16,7 @@ import (
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -137,8 +138,41 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 		}
 	}()
 
+	// The request plugins' ingress runs once, on the client body, before the
+	// submission is validated, priced or reserved; a changed body is decoded
+	// again.
+
+	var format types.RelayFormat = types.RelayFormatTask
+	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && (pinned.Protocol == string(types.RelayFormatOpenAIResponses) || pinned.Protocol == pluginruntime.ProtocolOpenAIImage) {
+			format = types.RelayFormat(pinned.Protocol)
+		}
+	}
+	ingressModel := relayInfo.OriginModelName
+	if ingressModel == "" {
+		ingressModel = common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
+	}
+	changed, ingressSteps, ingressRecord, ingressErr := requestplugin.SubmitIngress(c, format, ingressModel)
+	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
+	if ingressErr != nil {
+		// The submission reached no channel and reserved nothing; its error
+		// log shows what the plugins did.
+		service.RecordRelayErrorLog(c, 0, ingressErr, relayInfo)
+		taskErr = requestplugin.TaskError(ingressErr)
+
+		return nil, taskErr
+	}
+	if changed {
+		if taskErr = middleware.RefreshTaskPluginRequest(c); taskErr != nil {
+
+			return nil, taskErr
+		}
+	}
+
 	retryParam := &service.RetryParam{Ctx: c, TokenGroup: relayInfo.TokenGroup, ModelName: relayInfo.OriginModelName, RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0)}
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+		relayInfo.RetryIndex = retryParam.GetRetry()
+		relayInfo.RuntimeHeadersOverride = nil
 		var channel *model.Channel
 		if locked, ok := relayInfo.LockedChannel.(*model.Channel); ok && locked != nil {
 			channel = locked
@@ -191,6 +225,8 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 		service.RecordPolicyFailure(c, channel.Id, kkaiTaskAPIError(taskErr), decision)
 		if !taskErr.LocalError {
 			service.ProcessChannelErrorAfterPolicy(c, channelError, kkaiTaskAPIError(taskErr), relayInfo, policyDetected)
+		} else if requestplugin.Stopped(taskErr) {
+			service.RecordRelayErrorLog(c, channel.Id, taskReportError(taskErr), relayInfo)
 		}
 		if decision.Action != "retry" {
 			break
@@ -204,6 +240,10 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 	}
 	if result == nil || task == nil {
 		return nil, service.TaskErrorWrapperLocal(errors.New("task submission returned no result"), "task_submit_failed", http.StatusInternalServerError)
+	}
+	requestplugin.TaskCreated(c)
+	if task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure {
+		defer requestplugin.ReportTask(task)
 	}
 	if settleErr := service.SettleBilling(c, relayInfo, result.Quota); settleErr != nil {
 		return nil, service.TaskErrorWrapperLocal(settleErr, "settle_task_billing_failed", http.StatusInternalServerError)

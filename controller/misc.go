@@ -366,7 +366,8 @@ func SendPasswordResetEmail(c *gin.Context) {
 			return
 		}
 		code := common.GenerateVerificationCode(0)
-		common.RegisterVerificationCodeWithKey(tenantEmailVerificationKey(c, email), code, common.PasswordResetPurpose)
+		resetKey := tenantEmailVerificationKey(c, user.Email)
+		common.RegisterVerificationCodeWithKey(resetKey, code, common.PasswordResetPurpose)
 		serverAddress := system_setting.ServerAddress
 		if tenant, ok := middleware.GetTenantContext(c); ok && tenant.TenantID > model.PlatformTenantID {
 			serverAddress = "https://" + tenant.Hostname
@@ -387,8 +388,10 @@ func SendPasswordResetEmail(c *gin.Context) {
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetLink, linkParams),
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetLinkFallback, linkParams),
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
-		err = common.SendEmailWithSenderName(subject, email, content, siteName)
+		err = common.SendEmailWithSenderName(subject, strings.TrimSpace(user.Email), content, siteName)
 		if err != nil {
+			// Only revoke this delivery. A newer request may already have replaced it.
+			common.ConsumeCodeWithKey(resetKey, code, common.PasswordResetPurpose)
 			logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", email, err.Error()))
 		}
 	} else if err != nil && !errors.Is(err, model.ErrEmailNotFound) {
@@ -417,7 +420,7 @@ func ResetPassword(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if !common.VerifyCodeWithKey(tenantEmailVerificationKey(c, req.Email), req.Token, common.PasswordResetPurpose) {
+	if !common.ConsumeCodeWithKey(tenantEmailVerificationKey(c, req.Email), req.Token, common.PasswordResetPurpose) {
 		common.ApiErrorI18n(c, i18n.MsgUserPasswordResetLinkInvalid)
 		return
 	}
@@ -435,7 +438,6 @@ func ResetPassword(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.DeleteKey(tenantEmailVerificationKey(c, req.Email), common.PasswordResetPurpose)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",

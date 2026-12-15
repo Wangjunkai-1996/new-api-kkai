@@ -34,6 +34,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import { useConsoleContract } from '@/hooks/use-console-contract'
 
 import {
   SettingsForm,
@@ -48,11 +49,20 @@ import { safeNumberFieldProps } from '../utils/numeric-field'
 import { HistoryLogCleanup } from './history-log-cleanup'
 import { ServerLogFiles } from './server-log-files'
 
+const retentionError = 'Enter a whole number from 0 to 36500.'
+
 const logSettingsSchema = z.object({
   LogConsumeEnabled: z.boolean(),
   log_setting: z.object({
     user_export_enabled: z.boolean(),
     max_range_days: z.number().int().min(1),
+  }),
+  system_task_setting: z.object({
+    retention_days: z
+      .number()
+      .int(retentionError)
+      .min(0, retentionError)
+      .max(36500, retentionError),
   }),
 })
 
@@ -63,14 +73,20 @@ type LogSettingsSectionProps = {
     LogConsumeEnabled: boolean
     'log_setting.user_export_enabled': boolean
     'log_setting.max_range_days': number
+    'system_task_setting.retention_days': number
   }
 }
 
 export function LogSettingsSection(props: LogSettingsSectionProps) {
   const { t } = useTranslation()
+  const { contract } = useConsoleContract()
+  const canSetRetention = contract?.capabilities.includes(
+    'system_task_retention'
+  )
   const updateOption = useUpdateOption()
   const recordingTitleId = useId()
   const searchTitleId = useId()
+  const taskHistoryTitleId = useId()
   const formDefaults = useMemo<LogSettingsFormValues>(
     () => ({
       LogConsumeEnabled: props.defaultValues.LogConsumeEnabled,
@@ -78,6 +94,10 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         user_export_enabled:
           props.defaultValues['log_setting.user_export_enabled'],
         max_range_days: props.defaultValues['log_setting.max_range_days'],
+      },
+      system_task_setting: {
+        retention_days:
+          props.defaultValues['system_task_setting.retention_days'],
       },
     }),
     [props.defaultValues]
@@ -99,8 +119,15 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         values.log_setting.user_export_enabled,
       ],
       ['log_setting.max_range_days', values.log_setting.max_range_days],
+      [
+        'system_task_setting.retention_days',
+        values.system_task_setting.retention_days,
+      ],
     ] as const
     for (const [key, value] of changes) {
+      if (key === 'system_task_setting.retention_days' && !canSetRetention) {
+        continue
+      }
       if (value === props.defaultValues[key]) continue
       await updateOption.mutateAsync({ key, value })
     }
@@ -209,6 +236,51 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
               />
             </SettingsFormGrid>
           </div>
+
+          {canSetRetention && (
+            <>
+              <Separator />
+
+              <div
+                role='group'
+                aria-labelledby={taskHistoryTitleId}
+                className='flex min-w-0 flex-col gap-4'
+              >
+                <h4 id={taskHistoryTitleId} className='font-medium'>
+                  {t('System task records')}
+                </h4>
+                <SettingsFormGrid>
+                  <FormField
+                    control={form.control}
+                    name='system_task_setting.retention_days'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t('Keep finished tasks for (days)')}
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            min={0}
+                            max={36500}
+                            step={1}
+                            placeholder='0'
+                            {...safeNumberFieldProps(field)}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Set to 0 to disable automatic cleanup (default). Set 1–36500 days to permanently delete older finished task records each day.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </SettingsFormGrid>
+              </div>
+            </>
+          )}
         </SettingsForm>
       </Form>
 

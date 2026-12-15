@@ -55,6 +55,7 @@ ENV CGO_ENABLED=0 \
 
 WORKDIR /build
 COPY go.mod go.sum ./
+COPY pluginkit/go.mod pluginkit/go.sum ./pluginkit/
 COPY relaykit/go.mod relaykit/go.sum ./relaykit/
 COPY tokenkit/go.mod tokenkit/go.sum ./tokenkit/
 COPY third_party/tokenizer/go.mod third_party/tokenizer/go.sum ./third_party/tokenizer/
@@ -77,7 +78,7 @@ RUN --mount=type=cache,id=kkai-newapi-go-mod-v1,target=/go/pkg/mod,sharing=locke
       *) echo "invalid KKAI schema contract: ${KKAI_SCHEMA_CONTRACT}" >&2; exit 1 ;; \
     esac \
     && test "${KKAI_FRONTEND_MODE}" = embedded \
-    && go build -p "${GO_BUILD_PARALLELISM}" -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -trimpath \
+    && go build -p "${GO_BUILD_PARALLELISM}" -pgo="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo" -trimpath \
       -ldflags "-s -w -buildid= -X 'github.com/QuantumNous/new-api/common.Version=${APP_VERSION}' -X 'github.com/QuantumNous/new-api/common.SchemaManagementMode=external'" \
       -o /out/new-api . \
     && go build -p "${GO_BUILD_PARALLELISM}" -trimpath \
@@ -111,6 +112,7 @@ ENV CGO_ENABLED=0 \
 
 WORKDIR /build
 COPY go.mod go.sum ./
+COPY pluginkit/go.mod pluginkit/go.sum ./pluginkit/
 COPY relaykit/go.mod relaykit/go.sum ./relaykit/
 COPY tokenkit/go.mod tokenkit/go.sum ./tokenkit/
 COPY third_party/tokenizer/go.mod third_party/tokenizer/go.sum ./third_party/tokenizer/
@@ -132,7 +134,7 @@ RUN --mount=type=cache,id=kkai-newapi-go-mod-v1,target=/go/pkg/mod,sharing=locke
       bridge) export GOFLAGS=-tags=kkai_bridge,external_frontend ;; \
       *) echo "invalid KKAI schema contract: ${KKAI_SCHEMA_CONTRACT}" >&2; exit 1 ;; \
     esac \
-    && go build -p "${GO_BUILD_PARALLELISM}" -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -trimpath \
+    && go build -p "${GO_BUILD_PARALLELISM}" -pgo="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo" -trimpath \
       -ldflags "-s -w -buildid= -X 'github.com/QuantumNous/new-api/common.Version=${APP_VERSION}' -X 'github.com/QuantumNous/new-api/common.SchemaManagementMode=external'" \
       -o /out/new-api . \
     && go build -p "${GO_BUILD_PARALLELISM}" -trimpath \

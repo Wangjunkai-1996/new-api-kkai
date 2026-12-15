@@ -47,14 +47,15 @@ type ShopPaymentResult struct {
 // This snapshot is encrypted at rest and is never a response DTO. Existing
 // liabilities keep their original merchant credentials when settings change.
 type shopEpaySnapshot struct {
-	APIURL      string `json:"api_url"`
-	MerchantID  string `json:"merchant_id"`
-	Key         string `json:"key"`
-	AccountRef  string `json:"account_ref"`
-	Environment string `json:"environment"`
-	Method      string `json:"method"`
-	NotifyURL   string `json:"notify_url"`
-	ReturnURL   string `json:"return_url"`
+	EpayRSA     *EpayRSAKeys `json:"epay_rsa,omitempty"`
+	APIURL      string       `json:"api_url"`
+	MerchantID  string       `json:"merchant_id"`
+	Key         string       `json:"key"`
+	AccountRef  string       `json:"account_ref"`
+	Environment string       `json:"environment"`
+	Method      string       `json:"method"`
+	NotifyURL   string       `json:"notify_url"`
+	ReturnURL   string       `json:"return_url"`
 }
 
 func shopHTTPS(value string) (*url.URL, error) {
@@ -146,7 +147,7 @@ func CreateShopPayment(ctx context.Context, db *gorm.DB, c model.ShopCommand, or
 		if base == "" {
 			base = system_setting.ServerAddress
 		}
-		snapshot := shopEpaySnapshot{APIURL: operation_setting.PayAddress, MerchantID: operation_setting.EpayId, Key: operation_setting.EpayKey, AccountRef: settings.ProviderAccountRef, Environment: settings.Environment, Method: method, NotifyURL: strings.TrimRight(base, "/") + "/api/shop/payments/epay/notify", ReturnURL: strings.TrimRight(base, "/") + "/shop/orders/" + url.PathEscape(orderID)}
+		snapshot := shopEpaySnapshot{EpayRSA: CurrentEpayRSAKeys(), APIURL: operation_setting.PayAddress, MerchantID: operation_setting.EpayId, Key: operation_setting.EpayKey, AccountRef: settings.ProviderAccountRef, Environment: settings.Environment, Method: method, NotifyURL: strings.TrimRight(base, "/") + "/api/shop/payments/epay/notify", ReturnURL: strings.TrimRight(base, "/") + "/shop/orders/" + url.PathEscape(orderID)}
 		sealed, err = SealShopSecret(snapshot, shopPaymentBinding("payment_snapshot", publicID))
 		if err != nil {
 			return nil, err
@@ -218,7 +219,7 @@ func createShopEpayCheckout(snapshot shopEpaySnapshot, attempt *model.ShopPaymen
 	if attempt.Currency != "CNY" || attempt.CurrencyExponent != 2 || attempt.ExpectedAmountMinor <= 0 {
 		return nil, ErrShopChannelUnavailable
 	}
-	client, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.Key}, snapshot.APIURL)
+	client, err := snapshot.EpayRSA.Client(snapshot.APIURL, snapshot.MerchantID, snapshot.Key)
 	if err != nil {
 		return nil, ErrShopChannelUnavailable
 	}
@@ -299,13 +300,13 @@ func HandleShopEpayCallback(ctx context.Context, db *gorm.DB, values url.Values)
 		if settings.Provider != "epay" || settings.ProviderAccountRef != "epay:"+operation_setting.EpayId || operation_setting.EpayId == "" || operation_setting.EpayKey == "" || settings.Environment != "production" && settings.Environment != "test" {
 			return false, ErrShopChannelUnavailable
 		}
-		snapshot = shopEpaySnapshot{APIURL: operation_setting.PayAddress, MerchantID: operation_setting.EpayId, Key: operation_setting.EpayKey, AccountRef: settings.ProviderAccountRef, Environment: settings.Environment}
+		snapshot = shopEpaySnapshot{EpayRSA: CurrentEpayRSAKeys(), APIURL: operation_setting.PayAddress, MerchantID: operation_setting.EpayId, Key: operation_setting.EpayKey, AccountRef: settings.ProviderAccountRef, Environment: settings.Environment}
 		err = nil
 	}
 	if err != nil {
 		return false, err
 	}
-	client, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.Key}, snapshot.APIURL)
+	client, err := snapshot.EpayRSA.Client(snapshot.APIURL, snapshot.MerchantID, snapshot.Key)
 	if err != nil {
 		return false, ErrShopChannelUnavailable
 	}

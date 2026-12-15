@@ -147,6 +147,7 @@ export function usePricingData(enabled = true) {
       data?.auto_group_chains,
       data?.auto_groups
     ),
+    modelOrder: data?.model_order,
     isLoading,
     error,
     refetch,

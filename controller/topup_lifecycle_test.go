@@ -457,7 +457,42 @@ type walletCallbackTransport func(*http.Request) (*http.Response, error)
 func (transport walletCallbackTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return transport(request)
 }
+
 func TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP(t *testing.T) {
+	setting := operation_setting.GetPaymentSetting()
+	original := *setting
+	t.Cleanup(func() { *setting = original })
+	merchantPrivate, merchantPublic := newEpayRSAKeyPairForTest(t)
+	platformPrivate, platformPublic := newEpayRSAKeyPairForTest(t)
+	setting.EpayMerchantPrivateKey, setting.EpayPlatformPublicKey = merchantPrivate, platformPublic
+	snapshot := service.WalletGatewaySnapshot{
+		Provider: "epay", APIURL: "https://original-merchant.example.test", MerchantID: "original-merchant",
+		APIKey: "original-secret", Environment: "prod", AmountText: "10.00",
+		NotifyURL: "https://dashboard.example.test/api/user/epay/notify", ReturnURL: "https://dashboard.example.test/wallet",
+	}
+	md5Platform, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.APIKey}, snapshot.APIURL)
+	require.NoError(t, err)
+	rsaPlatform, err := epay.NewClient(&epay.Config{
+		PartnerID: snapshot.MerchantID, SignType: epay.SignTypeRSA,
+		MerchantPrivateKey: platformPrivate, PlatformPublicKey: merchantPublic,
+	}, snapshot.APIURL)
+	require.NoError(t, err)
+	t.Run("MD5 order after RSA activation", func(t *testing.T) {
+		setting.EpaySignType = operation_setting.EpaySignTypeMD5
+		snapshot.EpayRSA = service.CurrentEpayRSAKeys()
+		setting.EpaySignType = operation_setting.EpaySignTypeRSA
+		assertWalletEpayPaidCallback(t, snapshot, md5Platform, rsaPlatform)
+	})
+	t.Run("RSA order after MD5 activation", func(t *testing.T) {
+		setting.EpaySignType = operation_setting.EpaySignTypeRSA
+		snapshot.EpayRSA = service.CurrentEpayRSAKeys()
+		setting.EpaySignType = operation_setting.EpaySignTypeMD5
+		assertWalletEpayPaidCallback(t, snapshot, rsaPlatform, md5Platform)
+	})
+}
+
+func assertWalletEpayPaidCallback(t *testing.T, snapshot service.WalletGatewaySnapshot, platform, other *epay.Client) {
+	t.Helper()
 	previousRedis := common.RedisEnabled
 	common.RedisEnabled = false
 	t.Cleanup(func() { common.RedisEnabled = previousRedis })
@@ -469,8 +504,12 @@ func TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP(t *testing.T
 	require.NoError(t, db.Create(&user).Error)
 	now := common.GetTimestamp()
 	order := model.TopUp{UserId: user.Id, TradeNo: "WT-fast-callback", Status: "pending", CreateTime: now - 120, WalletLifecycleVersion: 1, PaymentProvider: "epay", PaymentMethod: "alipay", ProviderAccountRef: "original-account", ProviderEnvironment: "prod", PaidMinor: 1000, Currency: "CNY", CurrencyExponent: 2, PricingMode: "fixed", CreditedQuota: 500, CreateState: "ready"}
-	snapshot := service.WalletGatewaySnapshot{Provider: "epay", APIURL: "https://original-merchant.example.test", MerchantID: "original-merchant", APIKey: "original-secret", Environment: "prod"}
-	var err error
+	session, err := service.CreateWalletGatewaySession(context.Background(), &order, snapshot)
+	require.NoError(t, err)
+	require.NotNil(t, session.Checkout)
+	verified, err := platform.Verify(session.Checkout.Fields)
+	require.NoError(t, err)
+	require.True(t, verified.VerifyStatus)
 	order.CheckoutPayload, err = service.SealWalletPayment(snapshot, service.WalletPaymentScope(&order))
 	require.NoError(t, err)
 	require.NoError(t, db.Create(&order).Error)
@@ -486,8 +525,9 @@ func TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP(t *testing.T
 		require.NoError(t, err)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Header: make(http.Header)}, nil
 	})}
-	invoke := func() string {
-		params := epay.GenerateParams(map[string]string{"pid": "original-merchant", "type": "alipay", "money": "10.00", "name": "Wallet recharge", "out_trade_no": order.TradeNo, "trade_no": "provider-fast-payment", "trade_status": epay.StatusTradeSuccess}, "original-secret")
+	invoke := func(sender *epay.Client) string {
+		params, err := sender.SignParams(map[string]string{"type": "alipay", "money": "10.00", "name": "Wallet recharge", "out_trade_no": order.TradeNo, "trade_no": "provider-fast-payment", "trade_status": epay.StatusTradeSuccess})
+		require.NoError(t, err)
 		form := url.Values{}
 		for key, value := range params {
 			form.Set(key, value)
@@ -499,8 +539,9 @@ func TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP(t *testing.T
 		EpayNotify(ctx)
 		return response.Body.String()
 	}
-	assert.Equal(t, "success", invoke())
-	assert.Equal(t, "success", invoke())
+	assert.Equal(t, "fail", invoke(other))
+	assert.Equal(t, "success", invoke(platform))
+	assert.Equal(t, "success", invoke(platform))
 	assert.Zero(t, requests, "merchant latency must not delay payment ACK")
 	var receipts []model.WalletPaymentReceipt
 	require.NoError(t, db.Find(&receipts).Error)
@@ -522,7 +563,7 @@ func TestWalletEpayPaidCallbackPersistsBeforeAckWithoutMerchantHTTP(t *testing.T
 	assert.Equal(t, "credited", receipts[0].ProcessingStatus)
 	assert.Equal(t, now-10, receipts[0].PaidAt)
 	require.NoError(t, db.Exec("CREATE TRIGGER reject_wallet_receipt BEFORE INSERT ON wallet_payment_receipts BEGIN SELECT RAISE(FAIL, 'receipt unavailable'); END").Error)
-	assert.Equal(t, "fail", invoke(), "failed durable storage must never ACK a paid fact")
+	assert.Equal(t, "fail", invoke(platform), "failed durable storage must never ACK a paid fact")
 	assert.Equal(t, 1, requests)
 }
 

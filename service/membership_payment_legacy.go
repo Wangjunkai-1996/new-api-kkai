@@ -78,7 +78,8 @@ func EnsureMembershipEpayRecovery(ctx context.Context, order *model.MembershipOr
 	if err != nil || verified == nil || !verified.VerifyStatus {
 		return nil, ErrMembershipPaymentEvidence
 	}
-	sealed, err := CreateMembershipEpaySnapshot(order, address, merchantID, key)
+	// The recovered form was verified above as MD5, even after the site switches to RSA.
+	sealed, err := sealMembershipEpaySnapshot(order, address, merchantID, key, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -27,6 +27,9 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 	if syncInterval <= 0 {
 		return nil, errors.New("SYNC_FREQUENCY must be positive")
 	}
+	if err := registry.Register(service.NodeSyncJob()); err != nil {
+		return nil, err
+	}
 	if err := registry.Register(service.BackgroundJob{
 		Name:       "runtime-cache-sync",
 		Interval:   syncInterval,
@@ -50,6 +53,14 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 
 	writeJobs := []service.BackgroundJob{
 		{
+			Name:                "plugin-credential-refresh",
+			Interval:            time.Minute,
+			RunOnStart:          true,
+			WritesData:          true,
+			RequiresLeaderLease: true,
+			Run:                 service.RunPluginCredentialRefresh,
+		},
+		{
 			Name:                "auth-artifact-cleanup",
 			Interval:            service.AuthArtifactCleanupInterval,
 			RunOnStart:          true,
@@ -60,6 +71,7 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 		{
 			Name:                "system-instance-report",
 			Interval:            service.SystemInstanceReportInterval,
+			Wakeup:              service.NodeReportWakeup(),
 			RunOnStart:          true,
 			WritesData:          true,
 			RequiresLeaderLease: true,
@@ -137,15 +149,6 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 		minutes, err := strconv.Atoi(raw)
 		if err != nil || minutes <= 0 {
 			return nil, errors.New("CHANNEL_UPDATE_FREQUENCY must be a positive integer")
-		}
-		if err := registry.Register(service.BackgroundJob{
-			Name:                "channel-balance-refresh",
-			Interval:            time.Duration(minutes) * time.Minute,
-			WritesData:          true,
-			RequiresLeaderLease: true,
-			Run:                 controller.RunAutomaticChannelBalanceUpdate,
-		}); err != nil {
-			return nil, err
 		}
 	}
 

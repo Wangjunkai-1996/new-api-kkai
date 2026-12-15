@@ -117,7 +117,7 @@ func membershipPaymentMethods(tier model.MembershipTier) []membershipPaymentMeth
 	if !operation_setting.IsPaymentComplianceConfirmed() {
 		return methods
 	}
-	if tier.Currency == "CNY" && GetEpayClient() != nil && service.MembershipPaymentReconcileEnabled() && service.MembershipPaymentFulfillEnabled() && service.WalletPaymentSecretsReady() && model.MembershipPaymentSchemaAvailable() {
+	if tier.Currency == "CNY" && strings.TrimSpace(operation_setting.EpayKey) != "" && GetEpayClient() != nil && service.MembershipPaymentReconcileEnabled() && service.MembershipPaymentFulfillEnabled() && service.WalletPaymentSecretsReady() && model.MembershipPaymentSchemaAvailable() {
 		for _, method := range operation_setting.PayMethods {
 			kind := method["type"]
 			if kind == "" || kind == model.PaymentMethodStripe || kind == model.PaymentMethodCreem || kind == model.PaymentMethodWaffo || kind == model.PaymentMethodWaffoPancake || kind == model.PaymentMethodBalance {
@@ -160,7 +160,7 @@ func createMembershipCheckout(ctx context.Context, order *model.MembershipOrder)
 		if err != nil {
 			return nil, err
 		}
-		client, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.APIKey}, snapshot.APIURL)
+		client, err := snapshot.EpayRSA.Client(snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey)
 		if err != nil {
 			return nil, service.ErrMembershipPaymentUnavailable
 		}

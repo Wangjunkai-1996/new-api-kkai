@@ -11,6 +11,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/cachex"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/samber/hot"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -37,6 +38,7 @@ const (
 var (
 	ErrSubscriptionOrderNotFound      = errors.New("subscription order not found")
 	ErrSubscriptionOrderStatusInvalid = errors.New("subscription order status invalid")
+	ErrSubscriptionEpayModeChanged    = common.NewMessage("The Epay signature type changed. Please retry checkout.")
 )
 
 const (
@@ -133,6 +135,8 @@ func subscriptionPlanCacheKey(id int) string {
 	return strconv.Itoa(id)
 }
 
+// InvalidateSubscriptionPlanCache drops a plan written on this node from the
+// cache and tells the other nodes to drop their copies.
 func InvalidateSubscriptionPlanCache(planId int) {
 	if planId <= 0 {
 		return
@@ -141,6 +145,16 @@ func InvalidateSubscriptionPlanCache(planId int) {
 	_, _ = cache.DeleteMany([]string{subscriptionPlanCacheKey(planId)})
 	infoCache := getSubscriptionPlanInfoCache()
 	_ = infoCache.Purge()
+	BumpSyncTopic(SyncTopicSubscriptionPlans)
+}
+
+// PurgeSubscriptionPlanCache drops every cached plan, so the next reads load
+// them from the database.
+func PurgeSubscriptionPlanCache() error {
+	if err := getSubscriptionPlanCache().Purge(); err != nil {
+		return err
+	}
+	return getSubscriptionPlanInfoCache().Purge()
 }
 
 // Subscription plan
@@ -229,10 +243,28 @@ type SubscriptionOrder struct {
 }
 
 func (o *SubscriptionOrder) Insert() error {
+	return o.InsertWithEpaySignType("")
+}
+
+// InsertWithEpaySignType rejects a stale checkout if the signing mode changed
+// after its client was built. Legacy Epay clients leave their MD5 mode empty.
+func (o *SubscriptionOrder) InsertWithEpaySignType(signType string) error {
 	if o.CreateTime == 0 {
 		o.CreateTime = common.GetTimestamp()
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
+		if o.PaymentProvider == PaymentProviderEpay {
+			current, err := lockSubscriptionEpaySignType(tx)
+			if err != nil {
+				return err
+			}
+			if signType == "" {
+				signType = operation_setting.EpaySignTypeMD5
+			}
+			if current != signType {
+				return ErrSubscriptionEpayModeChanged
+			}
+		}
 		if err := checkLegacySubscriptionCreationTx(tx, o.UserId); err != nil {
 			return err
 		}

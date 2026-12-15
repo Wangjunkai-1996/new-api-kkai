@@ -324,7 +324,7 @@ func TestMembershipOwningTransactionHonorsCancellation(t *testing.T) {
 
 func TestMembershipLegacyPendingCheckoutAndLateLegacyPayment(t *testing.T) {
 	user, catalog := setupMembershipTest(t)
-	require.NoError(t, DB.AutoMigrate(&SubscriptionPlan{}, &SubscriptionOrder{}, &UserSubscription{}))
+	require.NoError(t, DB.AutoMigrate(&Option{}, &SubscriptionPlan{}, &SubscriptionOrder{}, &UserSubscription{}))
 	plan := SubscriptionPlan{Title: "legacy", Enabled: true, DurationUnit: SubscriptionDurationMonth, DurationValue: 1, TotalAmount: 50}
 	require.NoError(t, DB.Create(&plan).Error)
 	InvalidateSubscriptionPlanCache(plan.Id)

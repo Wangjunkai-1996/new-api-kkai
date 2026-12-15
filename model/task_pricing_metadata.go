@@ -149,9 +149,7 @@ func resolvePricingPluginMetadata(generation *jsplugin.RoutingGeneration, name s
 				}
 			}
 		} else if isNativeTaskPricingChannel(channel.Type) {
-			if plugin, ok := generation.GetByChannelType(channel.Type); ok {
-				plugins = append(plugins, plugin)
-			}
+			plugins = generation.PluginsByChannelType(channel.Type)
 		}
 		for _, plugin := range plugins {
 			candidate := pricingPluginMetadata{Plugin: plugin, UsageModel: name}

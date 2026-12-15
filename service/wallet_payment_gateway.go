@@ -27,6 +27,7 @@ import (
 // WalletGatewaySnapshot is stored only inside authenticated encryption. It is
 // never a quote-token or response DTO. It also preserves credential versions.
 type WalletGatewaySnapshot struct {
+	EpayRSA             *EpayRSAKeys `json:"epay_rsa,omitempty"`
 	Provider            string
 	APIURL              string
 	APIKey              string
@@ -113,7 +114,7 @@ func CreateWalletGatewaySession(ctx context.Context, topUp *model.TopUp, snapsho
 		}
 		return &WalletGatewaySession{SessionID: remote.ID, OrderID: remote.ID, ExpiresAt: remote.ExpiresAt, Checkout: &dto.WalletCheckout{Kind: "url", URL: remote.URL}}, nil
 	case model.PaymentProviderEpay:
-		client, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.APIKey}, snapshot.APIURL)
+		client, err := snapshot.EpayRSA.Client(snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey)
 		if err != nil {
 			return nil, ErrWalletCreateNotStarted
 		}

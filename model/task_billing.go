@@ -59,6 +59,8 @@ type TaskSubmissionAttempt struct {
 	OriginModelName   string
 	UpstreamModelName string
 	Credential        string
+	CredentialAccount string
+	RequestPlugins    *TaskRequestPlugins
 }
 
 type TaskSubmissionAcceptance struct {
@@ -220,6 +222,8 @@ func ClaimTaskSubmission(ctx context.Context, taskID int64, attempt *TaskSubmiss
 			task.Properties.OriginModelName = attempt.OriginModelName
 			task.Properties.UpstreamModelName = attempt.UpstreamModelName
 			task.PrivateData.CredentialDigest = CredentialDigest(attempt.Credential)
+			task.PrivateData.CredentialAccount = attempt.CredentialAccount
+			task.PrivateData.RequestPlugins = attempt.RequestPlugins
 			task.PrivateData.Key = ""
 			if attempt.ChannelType == constant.ChannelTypeGemini || attempt.ChannelType == constant.ChannelTypeVertexAi {
 				task.PrivateData.Key = attempt.Credential

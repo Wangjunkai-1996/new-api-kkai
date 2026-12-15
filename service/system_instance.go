@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,14 +14,19 @@ import (
 
 const SystemInstanceReportInterval = 30 * time.Second
 
+// systemInstanceReportMu orders the heartbeat and the writes after a sync, so
+// an older snapshot never lands after a newer one.
+var systemInstanceReportMu sync.Mutex
+
 type SystemInstanceInfo struct {
-	SchemaVersion int                       `json:"schema_version"`
-	Node          common.NodeIdentity       `json:"node"`
-	Role          SystemInstanceRoleInfo    `json:"role"`
-	Runtime       SystemInstanceRuntimeInfo `json:"runtime"`
-	Host          SystemInstanceHostInfo    `json:"host"`
-	Resources     SystemInstanceResources   `json:"resources,omitempty"`
-	Extra         map[string]any            `json:"extra,omitempty"`
+	SchemaVersion int                           `json:"schema_version"`
+	Node          common.NodeIdentity           `json:"node"`
+	Role          SystemInstanceRoleInfo        `json:"role"`
+	Runtime       SystemInstanceRuntimeInfo     `json:"runtime"`
+	Host          SystemInstanceHostInfo        `json:"host"`
+	Resources     SystemInstanceResources       `json:"resources,omitempty"`
+	Sync          map[string]NodeSyncTopicState `json:"sync,omitempty"`
+	Extra         map[string]any                `json:"extra,omitempty"`
 }
 
 type SystemInstanceRoleInfo struct {
@@ -57,6 +63,8 @@ type SystemInstanceStorageMetrics struct {
 }
 
 func ReportCurrentSystemInstance() error {
+	systemInstanceReportMu.Lock()
+	defer systemInstanceReportMu.Unlock()
 	identity := common.GetNodeIdentity()
 	hostname, hostnameErr := os.Hostname()
 	if strings.TrimSpace(identity.Name) == "" {
@@ -100,6 +108,7 @@ func ReportCurrentSystemInstance() error {
 				UsedPercent: diskInfo.UsedPercent,
 			},
 		},
+		Sync: NodeSyncStates(),
 	}
 	if riskStream, enabled := KKAIRiskStreamRuntimeStatus(); enabled {
 		info.Extra = map[string]any{"risk_stream": riskStream}

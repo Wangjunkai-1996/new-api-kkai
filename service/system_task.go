@@ -184,6 +184,7 @@ func RunSystemTaskMaintenance(ctx context.Context, runnerID string) error {
 	}
 	runSystemTaskScheduler()
 	runSystemTaskClaimPassWithContext(ctx, runnerID)
+	finishAppliedSyncTasks()
 	return nil
 }
 

@@ -41,6 +41,7 @@ import {
   User,
   Users,
   Wallet,
+  Workflow,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -50,6 +51,7 @@ import { useInvitationFeatureStatus } from '@/features/invitations/hooks/use-inv
 import { useRequestAvailability } from '@/features/requests/use-request-availability'
 import { useSiteConfig } from '@/features/site-config'
 import { useVideoStudioAccess } from '@/features/video-studio/hooks/use-video-studio-access'
+import { useConsoleContract } from '@/hooks/use-console-contract'
 import { hasPermission } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
@@ -72,6 +74,7 @@ const TENANT_CONSOLE_ROUTES = new Set([
  */
 export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t } = useTranslation()
+  const { contract } = useConsoleContract()
   const { data: site } = useSiteConfig()
   const user = useAuthStore((state) => state.auth.user)
   const isTenant = (site?.tenant_id ?? 0) > 0
@@ -307,11 +310,21 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             requiredRole: ROLE.SUPER_ADMIN,
           },
           {
-            title: t('Task Plugins'),
+            title: t('Plugins'),
             url: '/task-plugins',
             icon: Puzzle,
             requiredRole: ROLE.SUPER_ADMIN,
           },
+          ...(contract?.capabilities.includes('request_plugins')
+            ? [
+                {
+                  title: t('Request processing'),
+                  url: '/request-processing',
+                  icon: Workflow,
+                  requiredRole: ROLE.SUPER_ADMIN,
+                },
+              ]
+            : []),
           {
             title: t('System Settings'),
             url: '/system-settings/site',

@@ -359,6 +359,7 @@ const (
 	MsgDistributorInvalidPlayground            = "distributor.invalid_playground_request"
 	MsgDistributorGroupAccessDenied            = "distributor.group_access_denied"
 	MsgDistributorGetChannelFailed             = "distributor.get_channel_failed"
+	MsgDistributorModelNotFound                = "distributor.model_not_found"
 	MsgDistributorNoAvailableChannel           = "distributor.no_available_channel"
 	MsgDistributorNoAvailableChannelTaskPlugin = "distributor.no_available_channel_task_plugin"
 	MsgDistributorInvalidMidjourney            = "distributor.invalid_midjourney_request"
@@ -443,3 +444,19 @@ const (
 	MsgChannelUpstreamUpdateFailedChannels  = "channel.upstream_update_failed_channels"
 	MsgChannelUpstreamUpdateMoreOmitted     = "channel.upstream_update_more_omitted"
 )
+
+const (
+	MsgRelayTaskPriceNotConfigured   = "relay.task_price_not_configured"
+	MsgRelayRequestRejected          = "relay.request_rejected"
+	MsgRelayRequestPluginFailed      = "relay.request_plugin_failed"
+	MsgRelayResponseRejected         = "relay.response_rejected"
+	MsgChannelNotifyScheduledSubject = "channel.notify_scheduled_subject"
+)
+
+const MsgImageErrorImageLocalFileRequired = "image_error.image_local_file_required"
+
+const MsgImageErrorImageTextOnly = "image_error.image_text_only"
+
+const MsgImageErrorImageResultMissing = "image_error.image_result_missing"
+
+const MsgImageErrorImageUpstreamQuotaExhausted = "image_error.image_upstream_quota_exhausted"

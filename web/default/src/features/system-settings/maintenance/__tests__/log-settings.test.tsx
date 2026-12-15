@@ -33,6 +33,11 @@ import { api } from '@/lib/api'
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { LogSettingsSection } from '../log-settings-section'
 
+let capabilities: string[]
+vi.mock('@/hooks/use-console-contract', () => ({
+  useConsoleContract: () => ({ contract: { capabilities } }),
+}))
+
 function Fixture() {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   return (
@@ -44,6 +49,7 @@ function Fixture() {
             LogConsumeEnabled: true,
             'log_setting.user_export_enabled': true,
             'log_setting.max_range_days': 30,
+            'system_task_setting.retention_days': 30,
           }}
         />
       </SettingsPageProvider>
@@ -66,6 +72,7 @@ async function renderSettings() {
 }
 
 beforeEach(() => {
+  capabilities = ['system_task_retention']
   vi.spyOn(api, 'get').mockImplementation(async (url) => ({
     data: {
       success: true,
@@ -78,7 +85,7 @@ beforeEach(() => {
   vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } })
 })
 
-test('the page shows the four log modules in order, each with its own controls', async () => {
+test('the page shows the log modules in order, each with its own controls', async () => {
   await renderSettings()
 
   expect(
@@ -86,6 +93,7 @@ test('the page shows the four log modules in order, each with its own controls',
   ).toEqual([
     'Log recording',
     'Log search and export',
+    'System task records',
     'Clean history logs',
     'Server Log Management',
   ])
@@ -103,6 +111,12 @@ test('the page shows the four log modules in order, each with its own controls',
       name: 'Longest log time range (days)',
     })
   ).toBeVisible()
+  const tasks = screen.getByRole('group', { name: 'System task records' })
+  expect(
+    within(tasks).getByRole('spinbutton', {
+      name: 'Keep finished tasks for (days)',
+    })
+  ).toHaveValue(30)
   const cleanup = screen.getByRole('group', { name: 'Clean history logs' })
   expect(
     within(cleanup).getByRole('button', { name: 'Clean logs' })
@@ -181,4 +195,54 @@ test('a time range under one day shows a field error and is not saved', async ()
 
   await waitFor(() => expect(days).toHaveAttribute('aria-invalid', 'true'))
   expect(api.put).not.toHaveBeenCalled()
+})
+
+test('older servers show only the supported log settings', async () => {
+  capabilities = []
+  const user = userEvent.setup()
+  const days = await renderSettings()
+  expect(screen.queryByText('System task records')).not.toBeInTheDocument()
+  fireEvent.change(days, { target: { value: '12' } })
+  await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+  await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1))
+  expect(api.put).toHaveBeenCalledWith('/api/option/', {
+    key: 'log_setting.max_range_days',
+    value: 12,
+  })
+})
+
+test('task retention rejects fractional and out-of-range days', async () => {
+  const user = userEvent.setup()
+  await renderSettings()
+  const retention = screen.getByRole('spinbutton', {
+    name: 'Keep finished tasks for (days)',
+  })
+  const save = screen.getByRole('button', { name: 'Save log settings' })
+
+  expect(retention).toHaveAccessibleDescription(
+    /0 to disable automatic cleanup/
+  )
+  for (const value of ['-1', '1.5', '36501']) {
+    fireEvent.change(retention, { target: { value } })
+    await user.click(save)
+    await waitFor(() =>
+      expect(retention).toHaveAttribute('aria-invalid', 'true')
+    )
+    expect(api.put).not.toHaveBeenCalled()
+  }
+})
+
+test.each([0, 1, 36500])('saves task retention of %i days', async (value) => {
+  const user = userEvent.setup()
+  await renderSettings()
+  const retention = screen.getByRole('spinbutton', {
+    name: 'Keep finished tasks for (days)',
+  })
+  fireEvent.change(retention, { target: { value: String(value) } })
+  await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+  await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1))
+  expect(api.put).toHaveBeenCalledWith('/api/option/', {
+    key: 'system_task_setting.retention_days',
+    value,
+  })
 })

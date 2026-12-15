@@ -19,6 +19,7 @@ var (
 // MembershipEpaySnapshot is encrypted at order creation. It is never returned
 // through a checkout, task payload, or payment response.
 type MembershipEpaySnapshot struct {
+	EpayRSA       *EpayRSAKeys `json:"epay_rsa,omitempty"`
 	Version       int
 	APIURL        string
 	MerchantID    string
@@ -31,6 +32,10 @@ func membershipEpayScope(order *model.MembershipOrder, merchantID string) string
 }
 
 func CreateMembershipEpaySnapshot(order *model.MembershipOrder, address, merchantID, key string) (string, error) {
+	return sealMembershipEpaySnapshot(order, address, merchantID, key, CurrentEpayRSAKeys())
+}
+
+func sealMembershipEpaySnapshot(order *model.MembershipOrder, address, merchantID, key string, keys *EpayRSAKeys) (string, error) {
 	if order == nil || order.UserID <= 0 || !strings.HasPrefix(order.TradeNo, "MEMBER-") || order.Provider != model.PaymentProviderEpay || order.Currency != "CNY" || order.PaymentMethod == "" || merchantID == "" || key == "" {
 		return "", ErrMembershipPaymentEvidence
 	}
@@ -38,7 +43,7 @@ func CreateMembershipEpaySnapshot(order *model.MembershipOrder, address, merchan
 	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return "", ErrMembershipPaymentUnavailable
 	}
-	return SealWalletPayment(MembershipEpaySnapshot{Version: 1, APIURL: address, MerchantID: merchantID, APIKey: key, PaymentMethod: order.PaymentMethod}, membershipEpayScope(order, merchantID))
+	return SealWalletPayment(MembershipEpaySnapshot{EpayRSA: keys, Version: 1, APIURL: address, MerchantID: merchantID, APIKey: key, PaymentMethod: order.PaymentMethod}, membershipEpayScope(order, merchantID))
 }
 
 func MembershipEpayGateway(ctx context.Context, order *model.MembershipOrder) (*MembershipEpaySnapshot, error) {
@@ -101,7 +106,7 @@ func HandleMembershipEpayCallback(ctx context.Context, params map[string]string)
 	if err != nil {
 		return err
 	}
-	client, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.APIKey}, snapshot.APIURL)
+	client, err := snapshot.EpayRSA.Client(snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey)
 	if err != nil {
 		return ErrMembershipPaymentUnavailable
 	}

@@ -274,7 +274,7 @@ func (b *pluginGenerationBuilder) admitPlugins(
 // prefix meets only the first check.
 func (b *pluginGenerationBuilder) validatePlugin(plugin *jsplugin.LoadedPlugin, candidate *jsplugin.RoutingGeneration) ([]jsplugin.SkippedRoute, error) {
 	key := plugin.Meta.Key
-	legacyFactoryNamespace := (key == "kling" || key == "jimeng") && candidate.FactoryKey(key) && plugin.IsFactory()
+	legacyFactoryNamespace := (key == "kling" || key == "jimeng") && candidate.FactoryKey(key) && jsplugin.IsFactory(plugin)
 	if _, hostSegment := b.hostSegments[key]; hostSegment && !legacyFactoryNamespace {
 		return nil, fmt.Errorf("plugin key %q is a host path segment", key)
 	}

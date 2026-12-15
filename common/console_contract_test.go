@@ -21,6 +21,7 @@ func TestConsoleContract(t *testing.T) {
 	assert.Contains(t, contract.Capabilities, "reseller_group_pricing")
 	assert.Contains(t, contract.Capabilities, "image_output_edit_source")
 	assert.Contains(t, contract.Capabilities, "token_create_result_id")
+	assert.Subset(t, contract.Capabilities, []string{"request_plugins", "provider_plugins", "node_sync", "model_square_order", "epay_rsa", "system_task_retention"})
 	// Callers cannot mutate subsequent status/CLI declarations.
 	contract.APIContracts[0] = 99
 	assert.Equal(t, []int{3, 4}, ConsoleContract().APIContracts)

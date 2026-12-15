@@ -299,6 +299,23 @@ func TestPriceDataReplaceAndApplyOtherRatios(t *testing.T) {
 	assert.Equal(t, 1.0, priceData.OtherRatioMultiplier())
 }
 
+func TestTaskBillingPluginAuditKeepsStepsAdminOnly(t *testing.T) {
+	task := makeTask(1, 1, 100, 0, BillingSourceWallet, 0)
+	plugins := &model.TaskRequestPlugins{
+		Record:  []relaycommon.RequestPluginRecord{{Plugin: "public-change", Stage: "ingress"}},
+		Steps:   []relaycommon.RequestPluginStep{{Instance: "internal", RuleID: "private-rule"}},
+		Request: json.RawMessage(`{"prompt":"private-prompt"}`),
+	}
+	task.PrivateData.RequestPlugins = plugins
+	other, _ := taskBillingAuditLogDetails(task, model.TaskBillingAuditPayload{LogType: model.LogTypeConsume})
+	snapshot := other.Snapshot()
+	assert.Equal(t, plugins.Record, snapshot["request_plugins"])
+	admin, ok := snapshot["admin_info"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, plugins.Steps, admin["request_plugins"])
+	assert.NotContains(t, other.JSONString(), "private-prompt")
+}
+
 func TestTaskBillingOtherFiltersHistoricalOtherRatios(t *testing.T) {
 	task := makeTask(1, 1, 100, 0, BillingSourceWallet, 0)
 	task.PrivateData.BillingContext.OtherRatios = map[string]float64{

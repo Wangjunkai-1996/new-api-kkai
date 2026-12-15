@@ -136,7 +136,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 
 	// Finish the request keepalive before changing headers. The scanner owns
 	// subsequent ping and data writes through its shared write mutex.
-	if writer, ok := c.Writer.(*streamKeepAliveWriter); ok {
+	if writer := keepAliveWriter(c); writer != nil {
 		writer.stop()
 	}
 
@@ -370,6 +370,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			// EndReason already set by the goroutine that triggered stopChan.
 			clientDone = nil
 		case <-clientDone:
+			if errors.Is(context.Cause(c.Request.Context()), relaycommon.ErrReplyRejected) {
+				break
+			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
 			logger.LogDebug(c, "downstream disconnected; draining upstream stream for terminal policy state")
 			clientDone = nil

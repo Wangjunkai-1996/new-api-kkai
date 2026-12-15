@@ -50,7 +50,7 @@ func HandleWalletEpayCallback(ctx context.Context, params map[string]string) (bo
 	if snapshot == nil {
 		return false, nil
 	}
-	client, err := epay.NewClient(&epay.Config{PartnerID: snapshot.MerchantID, Key: snapshot.APIKey}, snapshot.APIURL)
+	client, err := snapshot.EpayRSA.Client(snapshot.APIURL, snapshot.MerchantID, snapshot.APIKey)
 	if err != nil {
 		return true, err
 	}

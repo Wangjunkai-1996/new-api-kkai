@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,6 +28,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	"github.com/QuantumNous/new-api/relay"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
@@ -109,6 +111,28 @@ func main() {
 		}
 		return a
 	}
+	service.ReportTaskFunc = requestplugin.ReportTask
+
+	service.RegisterSyncTopic(model.SyncTopicOptions, func(context.Context) error { return model.SyncOptionsOnce() })
+	if common.MemoryCacheEnabled || common.CanRunWriteBackgroundJobs() {
+		service.RegisterSyncTopic(model.SyncTopicChannels, func(ctx context.Context) error {
+			if err := model.SyncChannelCacheOnce(); err != nil {
+				return err
+			}
+			return service.SyncScheduledPlugins()
+		})
+	}
+	service.RegisterSyncTopic(model.SyncTopicAuthz, func(context.Context) error { return authz.ReloadPolicy() })
+	service.RegisterSyncTopic(model.SyncTopicPlugins, controller.SyncTaskPluginsOnceContext)
+	service.RegisterSyncTopic(model.SyncTopicOAuthProviders, func(context.Context) error { return oauth.LoadCustomProviders() })
+	service.RegisterSyncTopic(model.SyncTopicModels, func(context.Context) error {
+		model.RefreshPricing()
+		return nil
+	})
+	if !common.RedisEnabled {
+		service.RegisterSyncTopic(model.SyncTopicSubscriptionPlans, func(context.Context) error { return model.PurgeSubscriptionPlanCache() })
+	}
+	service.ApplyStartupSyncRevisions()
 
 	controller.RegisterScheduledSystemTasks()
 	backgroundWorker := backgroundWorkerID()
@@ -136,9 +160,10 @@ func main() {
 		common.CanRunProcessLocalBackgroundJobs(),
 	))
 
+	host := os.Getenv("HOST")
 	if os.Getenv("ENABLE_PPROF") == "true" {
 		gopool.Go(func() {
-			log.Println(http.ListenAndServe("0.0.0.0:8005", nil))
+			log.Println(http.ListenAndServe(net.JoinHostPort(host, "8005"), nil))
 		})
 		go common.Monitor()
 		common.SysLog(common.LogText("pprof enabled"))
@@ -177,7 +202,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:    ":" + port,
+		Addr:    net.JoinHostPort(host, port),
 		Handler: server,
 	}
 
@@ -189,7 +214,7 @@ func main() {
 
 	time.Sleep(100 * time.Millisecond)
 
-	common.LogStartupSuccess(startTime, port)
+	common.LogStartupSuccess(startTime, host, port)
 
 	quit := make(chan os.Signal, 4)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2)
@@ -352,6 +377,7 @@ func InitResources() error {
 			return fmt.Errorf("load legacy access token deadline: %w", err)
 		}
 	}
+	service.ReadStartupSyncRevisions()
 	if common.PasswordLoginEncryptionEnabled {
 		if common.CanRunRuntimeAutoMigrate() {
 			err = model.InitPasswordEncryption()
@@ -368,10 +394,16 @@ func InitResources() error {
 		return err
 	}
 
+	if common.CanRunSchemaMigrations() && common.CanRunWriteBackgroundJobs() {
+		model.BumpSyncTopic(model.SyncTopicAuthz)
+	}
+
 	model.CheckSetup()
 
 	// Initialize options, should after model.InitDB()
-	model.InitOptionMap()
+	if err := model.InitOptionMap(); err != nil {
+		service.SyncTopicLoadFailed(model.SyncTopicOptions, err)
+	}
 
 	// 清理旧的磁盘缓存文件
 	common.CleanupOldCacheFiles()
@@ -425,6 +457,8 @@ func InitResources() error {
 	if err != nil {
 		common.SysError(common.LogText("failed to load custom OAuth providers: %s", err.Error()))
 		// Don't return error, custom OAuth is not critical
+		// The node sync loads them again on its first tick.
+		service.SyncTopicLoadFailed(model.SyncTopicOAuthProviders, err)
 	}
 
 	return nil

@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/types"
@@ -155,6 +156,12 @@ type TaskPrivateData struct {
 	TokenId        int                 `json:"token_id,omitempty"`        // 令牌 ID，用于令牌额度退款
 	NodeName       string              `json:"node_name,omitempty"`       // 发起任务的节点名，轮询结算阶段据此归属日志而非最后查询节点
 	BillingContext *TaskBillingContext `json:"billing_context,omitempty"` // 计费参数快照（用于轮询阶段重新计算）
+	// CredentialAccount is the account of the plugin credential that
+	// submitted the task, which polls the task and fetches its content.
+	CredentialAccount string `json:"credential_account,omitempty"`
+	// RequestPlugins is set when a request plugin instance may report the
+	// task: the task reports once, at its final state.
+	RequestPlugins *TaskRequestPlugins `json:"request_plugins,omitempty"`
 	BillingState   string              `json:"billing_state,omitempty"`
 	TokenQuota     int                 `json:"token_quota,omitempty"`
 	TokenBilling   bool                `json:"token_billing,omitempty"`
@@ -189,6 +196,16 @@ func (t *Task) ResolveChannelCredential(channel *Channel) (string, bool) {
 	if t == nil || channel == nil {
 		return "", false
 	}
+	if account := t.PrivateData.CredentialAccount; account != "" && channel.Type == constant.ChannelTypeTaskPlugin {
+		// A refreshed line changes the digest. Only the submitting account
+		// may take its place, even when keys have been reordered.
+		for _, line := range strings.Split(channel.Key, "\n") {
+			if credential, ok := jsplugin.ParseCredential(line); ok && credential.AccountID == account && credential.Plugin == channel.GetSetting().TaskPluginKey {
+				return line, true
+			}
+		}
+		return "", false
+	}
 	digest := t.PrivateData.CredentialDigest
 	if digest == "" && t.PrivateData.Key != "" {
 		return t.PrivateData.Key, true
@@ -211,6 +228,28 @@ func (t *Task) ResolveChannelCredential(channel *Channel) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// TaskRequestPlugins keeps the submission audit for the billing outbox
+// and the data needed by any matching report hooks.
+type TaskRequestPlugins struct {
+	// Instances are the ids of the report instances that matched.
+	Instances   []string `json:"instances"`
+	Format      string   `json:"format"`
+	ChannelType int      `json:"channel_type,omitempty"`
+	Attempt     int      `json:"attempt,omitempty"`
+	Username    string   `json:"username,omitempty"`
+	TokenName   string   `json:"token_name,omitempty"`
+	// StartedAt is when the submission started, in Unix milliseconds.
+	StartedAt int64 `json:"started_at"`
+	// Request is the client body as a report shows it, inline media
+	// replaced by references; null when it is not JSON or too large.
+	Request json.RawMessage           `json:"request,omitempty"`
+	Media   []jsplugin.TransformMedia `json:"media,omitempty"`
+	// Record is the submission's public record.
+	Record []commonRelay.RequestPluginRecord `json:"record,omitempty"`
+	// Steps are visible only in the administrator's billing audit.
+	Steps []commonRelay.RequestPluginStep `json:"steps,omitempty"`
 }
 
 type TaskCompletionCharge struct {
@@ -285,7 +324,12 @@ func (p *TaskPrivateData) Scan(val interface{}) error {
 }
 
 func (p TaskPrivateData) Value() (driver.Value, error) {
-	if p.StudioSpecificationVersion == 0 && p.Key == "" && p.CredentialDigest == "" && p.UpstreamTaskID == "" && p.ResultURL == "" && p.ArchiveSource == "" &&
+	if p.ResultDiscarded {
+		// A plugin can return the inline image itself as the result URL.
+		// The submit presenter and report still have the in-memory result.
+		p.ResultURL = ""
+	}
+	if p.StudioSpecificationVersion == 0 && p.Key == "" && p.CredentialDigest == "" && p.CredentialAccount == "" && p.RequestPlugins == nil && p.UpstreamTaskID == "" && p.ResultURL == "" && p.ArchiveSource == "" &&
 		!p.AssetHostedResult && p.Execution == nil && !p.ResponsesBackground && len(p.PluginState) == 0 &&
 		p.PollFailures == 0 && len(p.RequestPolicy) == 0 && !p.ResultDiscarded && p.BillingSource == "" && p.SubscriptionId == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil && p.BillingState == "" &&
@@ -318,6 +362,11 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi {
 			privateData.Key = relayInfo.ChannelMeta.ApiKey
+		}
+		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeTaskPlugin {
+			if credential, ok := jsplugin.ParseCredential(relayInfo.ChannelMeta.ApiKey); ok {
+				privateData.CredentialAccount = credential.AccountID
+			}
 		}
 		if relayInfo.UpstreamModelName != "" {
 			properties.UpstreamModelName = relayInfo.UpstreamModelName
@@ -433,8 +482,7 @@ func TaskGetAllTasks(startIdx int, num int, queryParams SyncTaskQueryParams) []*
 
 func GetTimedOutUnfinishedTasks(cutoffUnix int64, limit int) []*Task {
 	var tasks []*Task
-	err := DB.Where("progress != ?", "100%").
-		Where("status NOT IN ?", []string{TaskStatusFailure, TaskStatusSuccess, TaskStatusUnknown}).
+	err := DB.Where("status NOT IN ?", []string{TaskStatusFailure, TaskStatusSuccess, TaskStatusUnknown}).
 		Where("submit_time < ?", cutoffUnix).
 		Order("submit_time").
 		Limit(limit).
@@ -445,11 +493,18 @@ func GetTimedOutUnfinishedTasks(cutoffUnix int64, limit int) []*Task {
 	return tasks
 }
 
+// Upstream progress may reach 100% before a terminal state. UNKNOWN/100%
+// denotes a local hold for manual review and must not be polled blindly.
+func pollableTasks() *gorm.DB {
+	return DB.Model(&Task{}).Where("status NOT IN ?", []string{TaskStatusFailure, TaskStatusSuccess}).
+		Where("(status != ? OR progress != ?)", TaskStatusUnknown, "100%")
+}
+
 func GetAllUnFinishSyncTasks(limit int) []*Task {
 	var tasks []*Task
 	var err error
-	// get all tasks progress is not 100%
-	err = DB.Where("progress != ?", "100%").Where("status != ?", TaskStatusFailure).Where("status != ?", TaskStatusSuccess).Limit(limit).Order("id").Find(&tasks).Error
+	// Upstream progress can reach 100% before the task enters a terminal state.
+	err = pollableTasks().Limit(limit).Order("id").Find(&tasks).Error
 	if err != nil {
 		return nil
 	}
@@ -462,10 +517,7 @@ func GetAllUnFinishSyncTasks(limit int) []*Task {
 // the scheduler skips creating a row entirely.
 func HasUnfinishedSyncTasks() bool {
 	var id int64
-	err := DB.Model(&Task{}).
-		Where("progress != ?", "100%").
-		Where("status != ?", TaskStatusFailure).
-		Where("status != ?", TaskStatusSuccess).
+	err := pollableTasks().
 		Limit(1).
 		Pluck("id", &id).Error
 	return err == nil && id != 0

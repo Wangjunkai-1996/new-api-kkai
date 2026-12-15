@@ -20,6 +20,7 @@ ENV GOEXPERIMENT=greenteagc
 WORKDIR /build
 
 ADD go.mod go.sum ./
+COPY pluginkit/go.mod pluginkit/go.sum ./pluginkit/
 COPY relaykit/go.mod relaykit/go.sum ./relaykit/
 COPY tokenkit/go.mod tokenkit/go.sum ./tokenkit/
 COPY third_party/tokenizer/go.mod third_party/tokenizer/go.sum ./third_party/tokenizer/
@@ -27,7 +28,7 @@ RUN go mod download
 
 COPY . .
 COPY --from=builder /build/web/default/dist ./web/default/dist
-RUN go build -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api
+RUN go build -pgo="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api
 
 FROM debian:bookworm-slim@sha256:f06537653ac770703bc45b4b113475bd402f451e85223f0f2837acbf89ab020a
 

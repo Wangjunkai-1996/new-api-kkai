@@ -155,6 +155,18 @@ func parseBatchResultWithContext(ctx context.Context, adaptor BatchTaskPollingAd
 	return adaptor.ParseBatchResult(tasks, resp, body)
 }
 
+// ReportTaskFunc is injected by main: it hands a task that reached its final
+// state to the request plugins' report hooks (requestplugin.ReportTask).
+var ReportTaskFunc func(task *model.Task)
+
+// reportFinalTask reports a task once, after its final state is stored and
+// settled. A task no instance may report costs nothing.
+func reportFinalTask(task *model.Task) {
+	if ReportTaskFunc != nil && task.PrivateData.RequestPlugins != nil {
+		ReportTaskFunc(task)
+	}
+}
+
 // sweepTimedOutTasks 在主轮询之前独立清理超时任务。
 // 每次最多处理 100 条，剩余的下个周期继续处理。
 // 使用 per-task CAS (UpdateWithStatus) 防止覆盖被正常轮询已推进的任务。
@@ -214,6 +226,7 @@ func sweepTimedOutTasks(ctx context.Context) {
 		if !isLegacy && task.Quota != 0 {
 			RefundTaskQuota(ctx, task, reason)
 		}
+		reportFinalTask(task)
 	}
 
 	if timedOutCount > 0 {
@@ -603,6 +616,7 @@ func failPollingTask(ctx context.Context, observed *model.Task, reason string) (
 	}
 	if snapshot.Status != model.TaskStatusSuccess && snapshot.Status != model.TaskStatusFailure {
 		perfmetrics.RecordTaskResult(&failedTask, nil)
+		defer reportFinalTask(&failedTask)
 	}
 	if failedTask.Quota == 0 {
 		return true, nil
@@ -794,6 +808,9 @@ func persistPolledTask(ctx context.Context, adaptor TaskPollingAdaptor, task *mo
 		}
 	} else if charge != nil {
 		RecalculateTaskQuota(ctx, task, charge.Quota, charge.Reason, charge.Clamp)
+	}
+	if firstTerminal {
+		reportFinalTask(task)
 	}
 	return nil
 }

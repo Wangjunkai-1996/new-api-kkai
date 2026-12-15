@@ -104,6 +104,9 @@ func UpdatePasskeyDomainOptions(values map[string]string, preview bool, confirma
 	}
 	var change *PasskeyDomainChange
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := guardSubscriptionEpaySignChange(tx, values); err != nil {
+			return err
+		}
 		settings, serverAddress, err := lockPasskeyDomainSettings(tx)
 		if err != nil {
 			return err
@@ -240,6 +243,7 @@ func UpdatePasskeyDomainOptions(values map[string]string, preview bool, confirma
 	if err != nil {
 		return change, err
 	}
+	BumpSyncTopic(SyncTopicOptions)
 	applyPasskeyDomainOptions(values)
 	for key, value := range values {
 		if !IsPasskeyDomainOption(key) {

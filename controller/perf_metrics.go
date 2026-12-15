@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -15,7 +16,28 @@ import (
 	"github.com/samber/lo"
 )
 
+func usablePerfMetricGroups(c *gin.Context) []string {
+	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+	usableGroups := service.GetUserUsableGroups(userGroup)
+	// A non-nil empty list restricts the metrics query to zero groups.
+	groups := make([]string, 0, len(usableGroups))
+	for group := range usableGroups {
+		if setting.IsAutoGroup(group) || ratio_setting.ContainsGroupRatio(group) {
+			groups = append(groups, group)
+		}
+	}
+	return groups
+}
+
 func GetPerfMetricsSummary(c *gin.Context) {
+	getPerfMetricsSummary(c, usablePerfMetricGroups(c))
+}
+
+func GetDashboardPerfMetricsSummary(c *gin.Context) {
+	getPerfMetricsSummary(c, append(lo.Keys(ratio_setting.GetGroupRatioCopy()), setting.GetAutoGroupNames()...))
+}
+
+func getPerfMetricsSummary(c *gin.Context, groups []string) {
 	hours := 24
 	if rawHours := c.Query("hours"); rawHours != "" {
 		if parsed, err := strconv.Atoi(rawHours); err == nil {
@@ -42,8 +64,7 @@ func GetPerfMetricsSummary(c *gin.Context) {
 		}
 		result, err = perfmetrics.QuerySummaryForModels(hours, modelGroups, recentModels...)
 	} else {
-		activeGroups := append(lo.Keys(ratio_setting.GetGroupRatioCopy()), setting.GetAutoGroupNames()...)
-		result, err = perfmetrics.QuerySummaryAll(hours, activeGroups, recentModels...)
+		result, err = perfmetrics.QuerySummaryAll(hours, groups, recentModels...)
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -76,7 +97,7 @@ func GetPerfMetrics(c *gin.Context) {
 		}
 	}
 
-	allowedGroups := append(lo.Keys(ratio_setting.GetGroupRatioCopy()), setting.GetAutoGroupNames()...)
+	allowedGroups := usablePerfMetricGroups(c)
 	if common.GetContextKeyInt64(c, constant.ContextKeyTenantID) > model.PlatformTenantID {
 		prices, err := tenantCustomerPrices(c, false)
 		if err != nil {

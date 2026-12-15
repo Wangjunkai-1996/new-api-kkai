@@ -30,19 +30,23 @@ func TestPerfMetricsExcludesInactiveGroupsAndIncludesNamedAutoProfiles(t *testin
 	previousDB := model.DB
 	previousRatios := ratio_setting.GroupRatio2JSONString()
 	previousProfiles := setting.AutoGroupProfiles2JsonString()
+	previousUsable := setting.UserUsableGroups2JSONString()
 	t.Cleanup(func() {
 		model.DB = previousDB
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
 		require.NoError(t, setting.UpdateAutoGroupProfilesByJsonString(previousProfiles))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsable))
 		require.NoError(t, sqlDB.Close())
 	})
 	model.DB = db
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"private":1}`))
 	require.NoError(t, setting.UpdateAutoGroupProfilesByJsonString(`{"auto2":["default"]}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","auto2":"Auto 2","inactive":"Inactive"}`))
 	hour := time.Now().Truncate(time.Hour).Add(-time.Hour).Unix()
 	for _, row := range []model.PerfMetric{
 		{ModelName: "visibility-model", Group: "default", BucketTs: hour, RequestCount: 100, SuccessCount: 100},
 		{ModelName: "visibility-model", Group: "auto2", BucketTs: hour, RequestCount: 1},
+		{ModelName: "visibility-model", Group: "private", BucketTs: hour, RequestCount: 100},
 		{ModelName: "visibility-model", Group: "inactive", BucketTs: hour, RequestCount: 100},
 	} {
 		require.NoError(t, model.UpsertPerfMetric(context.Background(), &row))
@@ -69,6 +73,7 @@ func TestPerfMetricsExcludesInactiveGroupsAndIncludesNamedAutoProfiles(t *testin
 	assert.Less(t, payload.Data.WindowStart, payload.Data.WindowEnd)
 	require.Len(t, payload.Data.Groups, 2)
 	assert.Equal(t, "auto2", payload.Data.Groups[0].Group)
+	assert.NotContains(t, writer.Body.String(), "private")
 	assert.NotContains(t, writer.Body.String(), "inactive")
 	assert.NotContains(t, writer.Body.String(), "request_count")
 }

@@ -48,45 +48,53 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 	if err == nil {
 		return PolicyDecision{Action: "stop", Reason: "request_completed", Source: "system"}
 	}
-	if ShouldSkipRetryAfterKKAIPolicy(c) {
-		return PolicyDecision{Action: "stop", Reason: "local_rejection", Source: "system"}
-	}
 	if IsRequestCancelled(c, err) {
 		return PolicyDecision{Action: "stop", Reason: "request_cancelled", Source: "system"}
 	}
+	stop := PolicyDecision{Action: "stop", Source: "system"}
+	if ShouldSkipRetryAfterKKAIPolicy(c) {
+		stop.Reason = "local_rejection"
+		return stop
+	}
 	if ShouldSkipRetryAfterChannelAffinityFailure(c) {
-		source := RequestPolicy(c).SessionModeSource
-		if source == "" {
-			source = "session_rule"
+		stop.Reason, stop.Source = "strict_session", RequestPolicy(c).SessionModeSource
+		if stop.Source == "" {
+			stop.Source = "session_rule"
 		}
-		return PolicyDecision{Action: "stop", Reason: "strict_session", Source: source}
+		return stop
 	}
 	if GetChannelConstraints(c).SuppressesRetry() {
-		return PolicyDecision{Action: "stop", Reason: "pinned_channel", Source: "channel_constraint"}
+		stop.Reason, stop.Source = "pinned_channel", "channel_constraint"
+		return stop
+	}
+	if _, pinned := c.Get("specific_channel_id"); pinned {
+		stop.Reason, stop.Source = "pinned_channel", "channel_constraint"
+		return stop
+	}
+	if types.IsSkipRetryError(err) {
+		stop.Reason = "non_retryable_error"
+		return stop
+	}
+	if retryTimes <= 0 {
+		stop.Reason, stop.Source = "attempt_budget_exhausted", "global"
+		return stop
 	}
 	if types.IsChannelError(err) {
 		return PolicyDecision{Action: "retry", Reason: "channel_error", Source: "system"}
 	}
-	if types.IsSkipRetryError(err) {
-		return PolicyDecision{Action: "stop", Reason: "non_retryable_error", Source: "system"}
-	}
-	if retryTimes <= 0 {
-		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
-	}
 	code := err.StatusCode
-	if code >= 200 && code < 300 {
-		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}
+	if code >= 200 && code < 300 || operation_setting.IsAlwaysSkipRetryCode(err.GetErrorCode()) || operation_setting.IsAlwaysSkipRetryStatusCode(code) {
+		stop.Reason = "system_retry_exclusion"
+		return stop
 	}
 	if code < 100 || code > 599 {
 		return PolicyDecision{Action: "retry", Reason: "unrecognized_status", Source: "system"}
 	}
-	if operation_setting.IsAlwaysSkipRetryCode(err.GetErrorCode()) || operation_setting.IsAlwaysSkipRetryStatusCode(code) {
-		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}
-	}
 	if operation_setting.ShouldRetryByStatusCode(code) {
 		return PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "global"}
 	}
-	return PolicyDecision{Action: "stop", Reason: "status_not_retryable", Source: "global"}
+	stop.Reason, stop.Source = "status_not_retryable", "global"
+	return stop
 }
 
 func ShouldRetryRelayError(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) bool {
@@ -103,6 +111,15 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 // ProcessChannelErrorAfterPolicy preserves a completed task or health-check
 // policy decision while sharing channel health updates and audit logging.
 func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo, policyDetected bool) {
+	recordRelayFailure(c, channelError, err, relayInfo, policyDetected, true)
+}
+
+// A plugin rejection can precede channel selection. Record it without changing channel health.
+func RecordRelayErrorLog(c *gin.Context, channelID int, err *types.NewAPIError, info *relaycommon.RelayInfo) {
+	recordRelayFailure(c, types.ChannelError{ChannelId: channelID}, err, info, false, false)
+}
+
+func recordRelayFailure(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo, policyDetected, channelFailure bool) {
 	if err == nil {
 		return
 	}
@@ -121,18 +138,20 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 	if policyDetected {
 		message = fmt.Sprintf("status_code=%d, policy event detected", err.StatusCode)
 	}
-	if requestCancelled {
-		logger.LogInfo(c, fmt.Sprintf("request cancelled (channel #%d)", channelError.ChannelId))
-	} else {
-		logger.LogError(c, fmt.Sprintf("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(message)))
-	}
-	if !requestCancelled && !policyDetected && ShouldDisableChannel(err) && channelError.AutoBan {
-		reason := err.MaskSensitiveErrorWithStatusCode(upstreamURLs...)
-		gopool.Go(func() {
-			DisableChannel(channelError, reason)
-		})
-	}
+	if channelFailure {
+		if requestCancelled {
+			logger.LogInfo(c, fmt.Sprintf("request cancelled (channel #%d)", channelError.ChannelId))
+		} else {
+			logger.LogError(c, fmt.Sprintf("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(message)))
+		}
+		if !requestCancelled && !policyDetected && ShouldDisableChannel(err) && channelError.AutoBan {
+			reason := err.MaskSensitiveErrorWithStatusCode(upstreamURLs...)
+			gopool.Go(func() {
+				DisableChannel(channelError, reason)
+			})
+		}
 
+	}
 	if constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
 		userId := c.GetInt("id")
 		tokenName := c.GetString("token_name")
@@ -178,6 +197,7 @@ func ProcessChannelErrorAfterPolicy(c *gin.Context, channelError types.ChannelEr
 			})
 		}
 		AppendRelayLogAdminInfo(c, relayInfo, other)
+		appendRequestPluginRecord(relayInfo, other)
 		AppendResponseModelLogInfo(relayInfo, other)
 		AppendTaskPluginContextAuditInfo(c, other)
 		startTime := common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime)

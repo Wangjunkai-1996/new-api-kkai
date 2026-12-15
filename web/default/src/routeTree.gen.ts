@@ -77,6 +77,7 @@ import { Route as AuthenticatedModelsSectionRouteImport } from './routes/_authen
 import { Route as AuthenticatedPlaygroundIndexRouteImport } from './routes/_authenticated/playground/index'
 import { Route as AuthenticatedProfileIndexRouteImport } from './routes/_authenticated/profile/index'
 import { Route as AuthenticatedRedemptionCodesIndexRouteImport } from './routes/_authenticated/redemption-codes/index'
+import { Route as AuthenticatedRequestProcessingIndexRouteImport } from './routes/_authenticated/request-processing/index'
 import { Route as AuthenticatedRequestsIndexRouteImport } from './routes/_authenticated/requests/index'
 import { Route as AuthenticatedRequestsRequestIdRouteImport } from './routes/_authenticated/requests/$requestId'
 import { Route as AuthenticatedShopAdminIndexRouteImport } from './routes/_authenticated/shop-admin/index'
@@ -129,6 +130,7 @@ import { Route as AuthenticatedSystemSettingsSiteIndexRouteImport } from './rout
 import { Route as AuthenticatedSystemSettingsSiteSectionRouteImport } from './routes/_authenticated/system-settings/site/$section'
 import { Route as ShopBuyerCheckoutProductIdRouteImport } from './routes/shop/_buyer/checkout/$productId'
 import { Route as ShopBuyerOrdersIndexRouteImport } from './routes/shop/_buyer/orders/index'
+import { Route as AuthenticatedOauthPluginKeyCallbackRouteImport } from './routes/_authenticated/oauth/plugin/$key/callback'
 import { Route as ShopBuyerOrdersOrderNoIndexRouteImport } from './routes/shop/_buyer/orders/$orderNo/index'
 import { Route as ShopBuyerOrdersOrderNoAftersalesRouteImport } from './routes/shop/_buyer/orders/$orderNo/aftersales'
 import { Route as ShopBuyerOrdersOrderNoPayRouteImport } from './routes/shop/_buyer/orders/$orderNo/pay'
@@ -502,6 +504,12 @@ const AuthenticatedRedemptionCodesIndexRoute =
     path: '/redemption-codes/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedRequestProcessingIndexRoute =
+  AuthenticatedRequestProcessingIndexRouteImport.update({
+    id: '/request-processing/',
+    path: '/request-processing/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedRequestsIndexRoute =
   AuthenticatedRequestsIndexRouteImport.update({
     id: '/',
@@ -810,6 +818,12 @@ const ShopBuyerOrdersIndexRoute = ShopBuyerOrdersIndexRouteImport.update({
   path: '/orders/',
   getParentRoute: () => ShopBuyerRouteRoute,
 } as any)
+const AuthenticatedOauthPluginKeyCallbackRoute =
+  AuthenticatedOauthPluginKeyCallbackRouteImport.update({
+    id: '/oauth/plugin/$key/callback',
+    path: '/oauth/plugin/$key/callback',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ShopBuyerOrdersOrderNoIndexRoute =
   ShopBuyerOrdersOrderNoIndexRouteImport.update({
     id: '/orders/$orderNo/',
@@ -906,6 +920,7 @@ export interface FileRoutesByFullPath {
   '/playground/': typeof AuthenticatedPlaygroundIndexRoute
   '/profile/': typeof AuthenticatedProfileIndexRoute
   '/redemption-codes/': typeof AuthenticatedRedemptionCodesIndexRoute
+  '/request-processing/': typeof AuthenticatedRequestProcessingIndexRoute
   '/requests/': typeof AuthenticatedRequestsIndexRoute
   '/shop-admin/': typeof AuthenticatedShopAdminIndexRoute
   '/subscriptions/': typeof AuthenticatedSubscriptionsIndexRoute
@@ -947,6 +962,7 @@ export interface FileRoutesByFullPath {
   '/system-settings/security/': typeof AuthenticatedSystemSettingsSecurityIndexRoute
   '/system-settings/site/': typeof AuthenticatedSystemSettingsSiteIndexRoute
   '/shop/orders/': typeof ShopBuyerOrdersIndexRoute
+  '/oauth/plugin/$key/callback': typeof AuthenticatedOauthPluginKeyCallbackRoute
   '/shop/orders/$orderNo/aftersales': typeof ShopBuyerOrdersOrderNoAftersalesRoute
   '/shop/orders/$orderNo/pay': typeof ShopBuyerOrdersOrderNoPayRoute
   '/shop/orders/$orderNo/': typeof ShopBuyerOrdersOrderNoIndexRoute
@@ -1018,6 +1034,7 @@ export interface FileRoutesByTo {
   '/playground': typeof AuthenticatedPlaygroundIndexRoute
   '/profile': typeof AuthenticatedProfileIndexRoute
   '/redemption-codes': typeof AuthenticatedRedemptionCodesIndexRoute
+  '/request-processing': typeof AuthenticatedRequestProcessingIndexRoute
   '/requests': typeof AuthenticatedRequestsIndexRoute
   '/shop-admin': typeof AuthenticatedShopAdminIndexRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsIndexRoute
@@ -1059,6 +1076,7 @@ export interface FileRoutesByTo {
   '/system-settings/security': typeof AuthenticatedSystemSettingsSecurityIndexRoute
   '/system-settings/site': typeof AuthenticatedSystemSettingsSiteIndexRoute
   '/shop/orders': typeof ShopBuyerOrdersIndexRoute
+  '/oauth/plugin/$key/callback': typeof AuthenticatedOauthPluginKeyCallbackRoute
   '/shop/orders/$orderNo/aftersales': typeof ShopBuyerOrdersOrderNoAftersalesRoute
   '/shop/orders/$orderNo/pay': typeof ShopBuyerOrdersOrderNoPayRoute
   '/shop/orders/$orderNo': typeof ShopBuyerOrdersOrderNoIndexRoute
@@ -1144,6 +1162,7 @@ export interface FileRoutesById {
   '/_authenticated/playground/': typeof AuthenticatedPlaygroundIndexRoute
   '/_authenticated/profile/': typeof AuthenticatedProfileIndexRoute
   '/_authenticated/redemption-codes/': typeof AuthenticatedRedemptionCodesIndexRoute
+  '/_authenticated/request-processing/': typeof AuthenticatedRequestProcessingIndexRoute
   '/_authenticated/requests/': typeof AuthenticatedRequestsIndexRoute
   '/_authenticated/shop-admin/': typeof AuthenticatedShopAdminIndexRoute
   '/_authenticated/subscriptions/': typeof AuthenticatedSubscriptionsIndexRoute
@@ -1185,6 +1204,7 @@ export interface FileRoutesById {
   '/_authenticated/system-settings/security/': typeof AuthenticatedSystemSettingsSecurityIndexRoute
   '/_authenticated/system-settings/site/': typeof AuthenticatedSystemSettingsSiteIndexRoute
   '/shop/_buyer/orders/': typeof ShopBuyerOrdersIndexRoute
+  '/_authenticated/oauth/plugin/$key/callback': typeof AuthenticatedOauthPluginKeyCallbackRoute
   '/shop/_buyer/orders/$orderNo/aftersales': typeof ShopBuyerOrdersOrderNoAftersalesRoute
   '/shop/_buyer/orders/$orderNo/pay': typeof ShopBuyerOrdersOrderNoPayRoute
   '/shop/_buyer/orders/$orderNo/': typeof ShopBuyerOrdersOrderNoIndexRoute
@@ -1268,6 +1288,7 @@ export interface FileRouteTypes {
     | '/playground/'
     | '/profile/'
     | '/redemption-codes/'
+    | '/request-processing/'
     | '/requests/'
     | '/shop-admin/'
     | '/subscriptions/'
@@ -1309,6 +1330,7 @@ export interface FileRouteTypes {
     | '/system-settings/security/'
     | '/system-settings/site/'
     | '/shop/orders/'
+    | '/oauth/plugin/$key/callback'
     | '/shop/orders/$orderNo/aftersales'
     | '/shop/orders/$orderNo/pay'
     | '/shop/orders/$orderNo/'
@@ -1380,6 +1402,7 @@ export interface FileRouteTypes {
     | '/playground'
     | '/profile'
     | '/redemption-codes'
+    | '/request-processing'
     | '/requests'
     | '/shop-admin'
     | '/subscriptions'
@@ -1421,6 +1444,7 @@ export interface FileRouteTypes {
     | '/system-settings/security'
     | '/system-settings/site'
     | '/shop/orders'
+    | '/oauth/plugin/$key/callback'
     | '/shop/orders/$orderNo/aftersales'
     | '/shop/orders/$orderNo/pay'
     | '/shop/orders/$orderNo'
@@ -1505,6 +1529,7 @@ export interface FileRouteTypes {
     | '/_authenticated/playground/'
     | '/_authenticated/profile/'
     | '/_authenticated/redemption-codes/'
+    | '/_authenticated/request-processing/'
     | '/_authenticated/requests/'
     | '/_authenticated/shop-admin/'
     | '/_authenticated/subscriptions/'
@@ -1546,6 +1571,7 @@ export interface FileRouteTypes {
     | '/_authenticated/system-settings/security/'
     | '/_authenticated/system-settings/site/'
     | '/shop/_buyer/orders/'
+    | '/_authenticated/oauth/plugin/$key/callback'
     | '/shop/_buyer/orders/$orderNo/aftersales'
     | '/shop/_buyer/orders/$orderNo/pay'
     | '/shop/_buyer/orders/$orderNo/'
@@ -2054,6 +2080,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRedemptionCodesIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/request-processing/': {
+      id: '/_authenticated/request-processing/'
+      path: '/request-processing'
+      fullPath: '/request-processing/'
+      preLoaderRoute: typeof AuthenticatedRequestProcessingIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/requests/': {
       id: '/_authenticated/requests/'
       path: '/'
@@ -2418,6 +2451,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShopBuyerOrdersIndexRouteImport
       parentRoute: typeof ShopBuyerRouteRoute
     }
+    '/_authenticated/oauth/plugin/$key/callback': {
+      id: '/_authenticated/oauth/plugin/$key/callback'
+      path: '/oauth/plugin/$key/callback'
+      fullPath: '/oauth/plugin/$key/callback'
+      preLoaderRoute: typeof AuthenticatedOauthPluginKeyCallbackRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/shop/_buyer/orders/$orderNo/': {
       id: '/shop/_buyer/orders/$orderNo/'
       path: '/orders/$orderNo'
@@ -2721,6 +2761,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPlaygroundIndexRoute: typeof AuthenticatedPlaygroundIndexRoute
   AuthenticatedProfileIndexRoute: typeof AuthenticatedProfileIndexRoute
   AuthenticatedRedemptionCodesIndexRoute: typeof AuthenticatedRedemptionCodesIndexRoute
+  AuthenticatedRequestProcessingIndexRoute: typeof AuthenticatedRequestProcessingIndexRoute
   AuthenticatedSubscriptionsIndexRoute: typeof AuthenticatedSubscriptionsIndexRoute
   AuthenticatedSystemInfoIndexRoute: typeof AuthenticatedSystemInfoIndexRoute
   AuthenticatedTaskPluginsIndexRoute: typeof AuthenticatedTaskPluginsIndexRoute
@@ -2728,6 +2769,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedUsageLogsIndexRoute: typeof AuthenticatedUsageLogsIndexRoute
   AuthenticatedUsersIndexRoute: typeof AuthenticatedUsersIndexRoute
   AuthenticatedWalletIndexRoute: typeof AuthenticatedWalletIndexRoute
+  AuthenticatedOauthPluginKeyCallbackRoute: typeof AuthenticatedOauthPluginKeyCallbackRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -2764,6 +2806,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedProfileIndexRoute: AuthenticatedProfileIndexRoute,
   AuthenticatedRedemptionCodesIndexRoute:
     AuthenticatedRedemptionCodesIndexRoute,
+  AuthenticatedRequestProcessingIndexRoute:
+    AuthenticatedRequestProcessingIndexRoute,
   AuthenticatedSubscriptionsIndexRoute: AuthenticatedSubscriptionsIndexRoute,
   AuthenticatedSystemInfoIndexRoute: AuthenticatedSystemInfoIndexRoute,
   AuthenticatedTaskPluginsIndexRoute: AuthenticatedTaskPluginsIndexRoute,
@@ -2771,6 +2815,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedUsageLogsIndexRoute: AuthenticatedUsageLogsIndexRoute,
   AuthenticatedUsersIndexRoute: AuthenticatedUsersIndexRoute,
   AuthenticatedWalletIndexRoute: AuthenticatedWalletIndexRoute,
+  AuthenticatedOauthPluginKeyCallbackRoute:
+    AuthenticatedOauthPluginKeyCallbackRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

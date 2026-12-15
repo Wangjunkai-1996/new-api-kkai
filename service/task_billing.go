@@ -74,6 +74,14 @@ func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
 // taskBillingOther 从 task 的 BillingContext 构建日志 Other 字段。
 func taskBillingOther(task *model.Task) *model.LogOther {
 	other := model.NewLogOther()
+	if plugins := task.PrivateData.RequestPlugins; plugins != nil {
+		if len(plugins.Steps) > 0 {
+			other.SetAdmin("request_plugins", plugins.Steps)
+		}
+		if len(plugins.Record) > 0 {
+			other.SetPublic("request_plugins", plugins.Record)
+		}
+	}
 	if task.PrivateData.MembershipBillingRequestID != "" {
 		other.SetPublic("billing_source", task.PrivateData.BillingSource)
 		other.SetAdmin("membership_billing", map[string]any{

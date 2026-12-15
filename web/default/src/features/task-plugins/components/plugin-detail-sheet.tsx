@@ -1,3 +1,21 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw, X } from 'lucide-react'
 import { useState } from 'react'
@@ -27,24 +45,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-/*
-Copyright (C) 2023-2026 QuantumNous
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
-*/
 import { MODEL_PRICING_ISSUES_QUERY_KEY } from '@/features/system-settings/models/pricing-issues'
 import { handleServerError } from '@/lib/handle-server-error'
 import { resolveLocalizedText } from '@/lib/localized-text'
@@ -55,11 +55,14 @@ import {
   getTaskPluginVersions,
 } from '../api'
 import { toastPluginChange } from '../lib/plugin-change-toast'
+import { localizedPluginName } from '../lib/plugin-name'
+import { resolvePluginParts } from '../lib/plugin-parts'
 import type { TaskPluginListItem } from '../types'
 import { JavaScriptViewer } from './javascript-viewer'
 import { PluginIcon } from './plugin-icon'
 import { PluginMetadataCard } from './plugin-metadata-card'
 import { PluginModelList } from './plugin-model-list'
+import { PluginPartsBadges } from './plugin-parts-badges'
 import { PluginSandbox } from './plugin-sandbox'
 import { SourceDiff } from './source-diff'
 import { UsageSchemaTable } from './usage-schema-table'
@@ -120,6 +123,12 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
   })
   const detail = detailQuery.data
   const versions = versionsQuery.data ?? []
+  const parts = resolvePluginParts(detail ?? props.plugin)
+  // A provider-only plugin has no billing parameters or task sandbox.
+  const tab =
+    !parts.task && (activeTab === 'billing' || activeTab === 'sandbox')
+      ? 'overview'
+      : activeTab
   const description = resolveLocalizedText(
     detail?.meta.description ?? props.plugin?.meta.description,
     i18n.language
@@ -189,7 +198,10 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
             />
           </span>
           <span className='min-w-0 text-lg font-semibold break-words'>
-            {detail?.meta.name ?? props.plugin.meta.name}
+            {localizedPluginName(
+              detail?.meta ?? props.plugin.meta,
+              i18n.language
+            )}
           </span>
         </SheetTitle>
         <div className='flex min-w-0 items-center gap-1'>
@@ -209,12 +221,21 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
             {detail?.meta.version ?? props.plugin.meta.version}
           </Badge>
         </div>
+        {(parts.provider || parts.login || parts.transform) && (
+          <div className='flex flex-wrap items-center gap-1.5'>
+            <PluginPartsBadges
+              provider={parts.provider}
+              login={parts.login}
+              transform={parts.transform}
+            />
+          </div>
+        )}
         <SheetDescription className='max-h-24 overflow-y-auto text-xs leading-relaxed break-words'>
           {description || t('Not declared')}
         </SheetDescription>
       </SheetHeader>
       <Tabs
-        value={activeTab}
+        value={tab}
         onValueChange={(value) => {
           setActiveTab(String(value))
           if (value === 'sandbox') setSandboxVisited(true)
@@ -228,11 +249,17 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
             aria-label={t('Plugin details')}
           >
             <TabsTrigger value='overview'>{t('Overview')}</TabsTrigger>
-            <TabsTrigger value='billing'>{t('Billing parameters')}</TabsTrigger>
+            {parts.task && (
+              <TabsTrigger value='billing'>
+                {t('Billing parameters')}
+              </TabsTrigger>
+            )}
             <TabsTrigger value='source'>{t('Plugin source')}</TabsTrigger>
             <TabsTrigger value='versions'>{t('Version history')}</TabsTrigger>
             <TabsTrigger value='diff'>{t('Source diff')}</TabsTrigger>
-            <TabsTrigger value='sandbox'>{t('Plugin sandbox')}</TabsTrigger>
+            {parts.task && (
+              <TabsTrigger value='sandbox'>{t('Plugin sandbox')}</TabsTrigger>
+            )}
           </TabsList>
         </div>
         <TabsContent value='overview' className={panelClassName}>
@@ -241,6 +268,8 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
               <PluginMetadataCard
                 meta={detail.meta}
                 skippedRoutes={detail.skipped_routes}
+                transformHooks={detail.transform_hooks}
+                parts={parts}
               />
             ))}
         </TabsContent>

@@ -38,6 +38,12 @@ func GetEndpointTypesByChannelType(channelType int, modelName string) []types.En
 		endpointTypes = []types.EndpointType{types.EndpointTypeOpenAI}
 	case constant.ChannelTypeXai:
 		endpointTypes = []types.EndpointType{types.EndpointTypeOpenAI, types.EndpointTypeOpenAIResponse}
+	case constant.ChannelTypeDeepSeek:
+		endpointTypes = []types.EndpointType{
+			types.EndpointTypeOpenAI,
+			types.EndpointTypeOpenAIResponse,
+			types.EndpointTypeAnthropic,
+		}
 	case constant.ChannelTypeVLLM, constant.ChannelTypeSGLang:
 		endpointTypes = GetAdvancedCustomPreset(channelType).SupportedEndpointTypesForModel(modelName)
 	case constant.ChannelTypeSora:

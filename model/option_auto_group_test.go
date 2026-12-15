@@ -158,3 +158,14 @@ func TestUpdateAutoGroupProfilesEmptyOption(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateOptionValueSystemTaskRetention(t *testing.T) {
+	for _, value := range []string{"", "-1", "1.5", "invalid", "36501", "18446744073709551615"} {
+		t.Run(value, func(t *testing.T) {
+			assert.Error(t, validateOptionValue("system_task_setting.retention_days", value))
+		})
+	}
+	for _, value := range []string{"0", "1", "30", "36500"} {
+		require.NoError(t, validateOptionValue("system_task_setting.retention_days", value))
+	}
+}

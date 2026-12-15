@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/performance_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -39,7 +40,7 @@ func AllOption() ([]*Option, error) {
 	return options, err
 }
 
-func InitOptionMap() {
+func InitOptionMap() error {
 	common.OptionMapRWMutex.Lock()
 	// InitOptionMap is a full rebuild. Clear labels first so a database reload
 	// cannot retain display names that belonged to the previous option set.
@@ -218,13 +219,15 @@ func InitOptionMap() {
 	}
 
 	common.OptionMapRWMutex.Unlock()
-	loadOptionsFromDatabase()
+	return loadOptionsFromDatabase()
 }
 
-func loadOptionsFromDatabase() {
-	if err := SyncOptionsOnce(); err != nil {
+func loadOptionsFromDatabase() error {
+	err := SyncOptionsOnce()
+	if err != nil {
 		common.SysLog("failed to load options from database: " + err.Error())
 	}
+	return err
 }
 
 func SyncOptionsOnce() error {
@@ -287,6 +290,39 @@ func SyncOptionsOnce() error {
 	return errors.Join(syncErrors...)
 }
 
+// A subscription callback still uses the live Epay signing mode. Lock the same
+// row for checkouts and switches, including sites without an explicit mode.
+func lockSubscriptionEpaySignType(tx *gorm.DB) (string, error) {
+	row := Option{Key: operation_setting.EpaySignTypeOptionKey, Value: operation_setting.EpaySignTypeMD5}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+		return "", err
+	}
+	if err := lockForUpdate(tx).Take(&row).Error; err != nil {
+		return "", err
+	}
+	return row.Value, nil
+}
+
+func guardSubscriptionEpaySignChange(tx *gorm.DB, values map[string]string) error {
+	next, changed := values[operation_setting.EpaySignTypeOptionKey]
+	if !changed {
+		return nil
+	}
+	current, err := lockSubscriptionEpaySignType(tx)
+	if err != nil || current == next {
+		return err
+	}
+	var pending SubscriptionOrder
+	result := tx.Select("id").Where("payment_provider = ? AND status = ?", PaymentProviderEpay, common.TopUpStatusPending).Limit(1).Find(&pending)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		return common.NewMessage("Resolve pending Epay subscription orders before changing the signature type.")
+	}
+	return nil
+}
+
 func UpdateOption(key string, value string) error {
 	if IsRequestPolicyOption(key) {
 		return UpdateRequestPolicyOptions(map[string]string{key: value})
@@ -306,16 +342,17 @@ func UpdateOption(key string, value string) error {
 			return err
 		}
 	}
-	if key == "GroupRatio" {
+	if key == "GroupRatio" || key == operation_setting.EpaySignTypeOptionKey {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
-	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey {
+	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey {
 		// Publish the option value in one statement. Refund admission also
 		// locks its option row to serialize confirmation with an initial pause.
 		option := Option{Key: key, Value: value}
 		if err := DB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"value"})}).Create(&option).Error; err != nil {
 			return fmt.Errorf("save option %s: %w", key, err)
 		}
+		BumpSyncTopic(SyncTopicOptions)
 		return updateOptionMap(key, value)
 	}
 	// Save to database first
@@ -333,7 +370,7 @@ func UpdateOption(key string, value string) error {
 	if err := DB.Save(&option).Error; err != nil {
 		return fmt.Errorf("save option %s: %w", key, err)
 	}
-	// Update OptionMap
+	BumpSyncTopic(SyncTopicOptions)
 	return updateOptionMap(key, value)
 }
 
@@ -382,6 +419,9 @@ func UpdateOptionsBulk(values map[string]string) error {
 		}
 	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := guardSubscriptionEpaySignChange(tx, values); err != nil {
+			return err
+		}
 		if value, ok := values["GroupRatio"]; ok {
 			if err := syncMembershipGroupKeysTx(tx, value); err != nil {
 				return err
@@ -402,6 +442,7 @@ func UpdateOptionsBulk(values map[string]string) error {
 	if err != nil {
 		return err
 	}
+	BumpSyncTopic(SyncTopicOptions)
 	for k, v := range values {
 		if err := updateOptionMap(k, v); err != nil {
 			return err
@@ -417,7 +458,7 @@ func updateOptionMap(key string, value string) (err error) {
 	if key == retiredThemeOptionKey {
 		return nil
 	}
-	if key == operation_setting.AlipayTopUpBonusOptionKey {
+	if key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey {
 		if err := validateOptionValue(key, value); err != nil {
 			return err
 		}
@@ -800,6 +841,11 @@ func updateOptionMap(key string, value string) (err error) {
 
 func validateOptionValue(key, value string) error {
 	switch key {
+	case request_plugin_setting.InstancesOption:
+		return common.NewMessage("Request plugin instances cannot be changed through the general settings API")
+	case operation_setting.SystemTaskRetentionDaysOptionKey:
+		_, err := operation_setting.ParseSystemTaskRetentionDays(value)
+		return err
 	case operation_setting.AlipayTopUpBonusOptionKey:
 		_, err := operation_setting.ParseAlipayTopUpBonus(value)
 		return err
@@ -846,6 +892,12 @@ func validateOptionValue(key, value string) error {
 				return errors.New("membership policy requires *, an empty value, or a comma-separated list of positive user IDs")
 			}
 		}
+	}
+	if err := operation_setting.ValidateEpaySignOption(key, value); err != nil {
+		return err
+	}
+	if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
+		return err
 	}
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
