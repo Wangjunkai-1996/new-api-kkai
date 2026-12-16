@@ -60,7 +60,7 @@ describe('image generation user messages', () => {
     ],
     [
       'image_generation_failed',
-      'This creation did not finish. Contact support to check what happened.',
+      'Image generation could not be completed. Please try again later or contact support.',
     ],
     [
       'unknown-provider-code',

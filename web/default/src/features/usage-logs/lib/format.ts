@@ -19,6 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import type { TFunction } from 'i18next'
 
 import type { StatusBadgeProps } from '@/components/status-badge'
+import {
+  getImageErrorAction,
+  getImageErrorReason,
+} from '@/features/image-studio/image-generation-error'
 import { imageErrorSchema } from '@/features/image-studio/schemas'
 import {
   BILLING_PRICING_VARS,
@@ -589,14 +593,15 @@ export function renderLogContent(
   other: LogOtherData | null | undefined,
   t: (key: string, opts?: Record<string, unknown>) => string
 ): string | null {
-  if (
-    other?.image_error &&
-    imageErrorSchema.safeParse(other.image_error).data?.reason ===
-      'response_format_b64_only'
-  ) {
-    return t(
-      'This image attempt failed because the service cannot use the tool’s image delivery settings. Share this message with the tool’s support team.'
-    )
+  const imageError = imageErrorSchema.safeParse(other?.image_error).data
+  if (imageError) {
+    const imageTranslator = t as TFunction
+    return [
+      getImageErrorReason(imageTranslator, imageError),
+      getImageErrorAction(imageTranslator, imageError),
+    ]
+      .filter(Boolean)
+      .join(' ')
   }
   const parts = other?.content_parts
   if (!Array.isArray(parts) || parts.length === 0) return null

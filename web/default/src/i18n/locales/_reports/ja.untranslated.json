@@ -1,5 +1,6 @@
 {
   "1M token": "1M token",
+  "A reference image uses a file format this service cannot open ({{format}}).": "A reference image uses a file format this service cannot open ({{format}}).",
   "Access is still restricted from this IP.": "Access is still restricted from this IP.",
   "Access Notice - KKAI": "Access Notice - KKAI",
   "Adjust Rebate": "Adjust Rebate",
@@ -276,6 +277,7 @@
   "Recent": "Recent",
   "Recheck Access": "Recheck Access",
   "Records": "Records",
+  "Reference image {{index}} uses a file format this service cannot open ({{format}}).": "Reference image {{index}} uses a file format this service cannot open ({{format}}).",
   "Registrations": "Registrations",
   "Reject rebate request?": "Reject rebate request?",
   "Reopen": "Reopen",

@@ -1251,22 +1251,22 @@ describe('image composer', () => {
   test.each([
     [
       'response_format_b64_only',
-      'The studio could not receive the image in the requested format.',
+      'The image service cannot return pictures in the way your tool requested.',
       'req-400',
     ],
     [
       'edit_style_unsupported',
-      'This model cannot use the style setting included with this edit.',
+      'This image edit includes a style setting that the service does not support.',
       undefined,
     ],
     [
       'generation_image_field_unsupported',
-      'Generate mode does not accept reference images.',
+      'Text-to-image does not use a reference picture.',
       'req-image-field',
     ],
     [
       'edit_mask_unsupported',
-      'This model cannot edit just the selected area.',
+      'This model cannot change only the part you selected.',
       'req-edit-mask',
     ],
     [
@@ -1310,7 +1310,7 @@ describe('image composer', () => {
       if (reason === 'generation_image_field_unsupported') {
         expect(
           screen.getByText(
-            'For text-to-image, remove the reference image. To use it, switch to Edit mode and upload it there.'
+            'Remove the reference picture to create one from text. To edit the picture, switch to Edit and upload it again.'
           )
         ).toBeVisible()
       }

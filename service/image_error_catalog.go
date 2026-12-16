@@ -20,8 +20,8 @@ var imageErrorCatalog = map[string]struct {
 	types.ImageErrorChatEndpointUnsupported:         {attempt: "This image model cannot be used in chat mode. Switch to image generation mode or use Image Studio."},
 	types.ImageErrorGenerationImageFieldUnsupported: {attempt: "This request included a reference image in text-to-image mode. To use it, switch to image editing."},
 	types.ImageErrorEditMaskUnsupported:             {attempt: "This model cannot edit just the selected area. Upload only the original image and describe what you want to change."},
-	types.ImageErrorEditStyleUnsupported:            {attempt: "This attempt could not apply the style setting to the edit."},
-	types.ImageErrorResponseFormatB64Only:           {attempt: "This attempt could not use the requested way of returning the image."},
+	types.ImageErrorEditStyleUnsupported:            {attempt: "This image edit includes a style setting that the service does not support."},
+	types.ImageErrorResponseFormatB64Only:           {attempt: "The image service cannot return pictures in the way your tool requested."},
 	types.ImageErrorReferenceFormatUnsupported: {
 		attempt:        "This attempt could not read a reference image because its format is unsupported.",
 		indexedAttempt: "This attempt could not read reference image {{index}} because its format is unsupported.",
@@ -32,8 +32,8 @@ var imageErrorCatalog = map[string]struct {
 	},
 	types.ImageErrorLocalFileRequired:      {attempt: "The image service cannot access files on your device."},
 	types.ImageErrorTextOnly:               {attempt: "The image service replied with text and did not return an image."},
-	types.ImageErrorResultMissing:          {attempt: "The image service reported generation activity. No image was available to deliver."},
-	types.ImageErrorUpstreamQuotaExhausted: {attempt: "The upstream account reported insufficient image generation quota."},
+	types.ImageErrorResultMissing:          {attempt: "The image service could not provide a picture for this request."},
+	types.ImageErrorUpstreamQuotaExhausted: {attempt: "The image service cannot generate pictures right now."},
 	types.ImageErrorOutcomeUnknown:         {attempt: "The result of this image request could not be confirmed."},
 	types.ImageErrorRequestTimeout:         {attempt: "The image request timed out."},
 	types.ImageErrorUnknown:                {attempt: "This image attempt did not finish. You can give the request ID to support."},
@@ -90,6 +90,8 @@ func ImageCoarseErrorMessage(c *gin.Context, code string) string {
 		"image_invalid_request", "image_reference_invalid", "image_result_unavailable", "insufficient_user_quota", "image_partial_result":
 	case "upstream_outcome_unknown":
 		return i18n.T(c, "image_error.unknown_outcome")
+	case "image_prepare_failed", "image_generation_failed":
+		return i18n.T(c, "image_error.image_generation_failed")
 	default:
 		code = types.ImageErrorUnknown
 	}
@@ -112,6 +114,8 @@ func imageAttemptCategoryMessage(code string) *common.Message {
 		return common.NewMessage("This attempt could not read a reference image.")
 	case "image_result_unavailable":
 		return common.NewMessage("This attempt could not deliver the image.")
+	case "image_prepare_failed", "image_generation_failed":
+		return common.NewMessage("Image generation could not be completed. Please try again later or contact support.")
 	default:
 		return common.NewMessage(imageErrorCatalog[types.ImageErrorUnknown].attempt)
 	}

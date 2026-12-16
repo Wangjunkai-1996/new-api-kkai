@@ -57,7 +57,10 @@ import { Dialog } from '@/components/dialog'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { getImageErrorReason } from '@/features/image-studio/image-generation-error'
+import {
+  getImageErrorAction,
+  getImageErrorReason,
+} from '@/features/image-studio/image-generation-error'
 import { imageErrorSchema } from '@/features/image-studio/schemas'
 import { DynamicPricingBreakdown } from '@/features/pricing/components/dynamic-pricing-breakdown'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
@@ -605,9 +608,8 @@ export function DetailsDialog(props: DetailsDialogProps) {
     ? imageErrorSchema.safeParse(other?.image_error).data
     : undefined
   const imageErrorMessage =
-    imageError?.reason === 'response_format_b64_only'
-      ? t('Set response_format to b64_json or omit the field.')
-      : (getImageErrorReason(t, imageError) ?? imageUpstreamError?.message)
+    getImageErrorReason(t, imageError) ?? imageUpstreamError?.message
+  const imageErrorAction = getImageErrorAction(t, imageError)
   const imageUpstreamErrorText =
     imageError || imageUpstreamError
       ? JSON.stringify(
@@ -981,6 +983,11 @@ export function DetailsDialog(props: DetailsDialogProps) {
             {imageErrorMessage ? (
               <p className='min-w-0 text-xs break-all whitespace-pre-wrap sm:wrap-break-word'>
                 {imageErrorMessage}
+              </p>
+            ) : null}
+            {imageErrorAction ? (
+              <p className='min-w-0 text-xs break-all whitespace-pre-wrap sm:wrap-break-word'>
+                {imageErrorAction}
               </p>
             ) : null}
             {imageError ? (
