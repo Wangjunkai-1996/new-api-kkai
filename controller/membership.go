@@ -356,6 +356,33 @@ func GetMembershipOrder(c *gin.Context) {
 	common.ApiSuccess(c, view)
 }
 
+func CancelMembershipOrder(c *gin.Context) {
+	userID := c.GetInt("id")
+	if userID <= 0 {
+		membershipAPIError(c, model.ErrMembershipInvalidInput)
+		return
+	}
+	order, err := model.CloseMembershipOrder(c.Param("trade_no"), userID)
+	if err != nil {
+		membershipAPIError(c, err)
+		return
+	}
+	if order.Status != model.MembershipOrderClosed {
+		membershipAPIError(c, model.ErrMembershipConflict)
+		return
+	}
+	view, err := membershipOrderResponse(order, false)
+	if err != nil {
+		membershipAPIError(c, err)
+		return
+	}
+	if err := loadMembershipPaymentProgress(c.Request.Context(), []*membershipOrderView{view}); err != nil {
+		membershipAPIError(c, err)
+		return
+	}
+	common.ApiSuccess(c, view)
+}
+
 func CreateMembershipOrder(c *gin.Context) {
 	if !requirePaymentCompliance(c) {
 		return

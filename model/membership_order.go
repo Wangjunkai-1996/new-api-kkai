@@ -83,8 +83,8 @@ func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error)
 			return nil, ErrMembershipInvalidInput
 		}
 	}
-	now := common.GetTimestamp()
-	if input.UserID <= 0 || input.ReleaseID <= 0 || input.TierID == "" || input.TradeNo == "" || len(input.TradeNo) > 128 || input.Provider == "" || len(input.Provider) > 32 || len(input.PaymentMethod) > 32 || input.Provider == PaymentProviderBalance || input.ExpiresAt <= now {
+	requestNow := common.GetTimestamp()
+	if input.UserID <= 0 || input.ReleaseID <= 0 || input.TierID == "" || input.TradeNo == "" || len(input.TradeNo) > 128 || input.Provider == "" || len(input.Provider) > 32 || len(input.PaymentMethod) > 32 || input.Provider == PaymentProviderBalance || input.ExpiresAt <= requestNow {
 		return nil, ErrMembershipInvalidInput
 	}
 	var result *MembershipOrder
@@ -92,6 +92,10 @@ func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error)
 		_, state, err := lockMembershipUserTx(tx, input.UserID)
 		if err != nil {
 			return err
+		}
+		now := common.GetTimestamp()
+		if input.ExpiresAt <= now {
+			return ErrMembershipInvalidInput
 		}
 		var current MembershipCatalogState
 		if err := lockForUpdate(tx).First(&current, 1).Error; err != nil {
@@ -337,14 +341,57 @@ func CloseMembershipOrder(tradeNo string, userID int) (*MembershipOrder, error) 
 		if err := lockForUpdate(tx).First(&result, initial.ID).Error; err != nil {
 			return err
 		}
+		now := common.GetTimestamp()
+		closeReason := ""
 		if result.Status == MembershipOrderPending {
+			if result.CheckoutState == "creating" {
+				return ErrMembershipConflict
+			}
+			if result.PaidAt > 0 {
+				return ErrMembershipPaymentReview
+			}
+			if paymentSchemaReady {
+				var receipts int64
+				if err := tx.Model(&MembershipPaymentReceipt{}).Where("order_id = ?", result.ID).Count(&receipts).Error; err != nil {
+					return err
+				}
+				if receipts > 0 {
+					return ErrMembershipPaymentReview
+				}
+				if result.Provider == PaymentProviderEpay {
+					var check MembershipPaymentCheck
+					err := lockForUpdate(tx).First(&check, "order_id = ?", result.ID).Error
+					if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+						return err
+					}
+					if err == nil {
+						if check.CallbackReceivedAt > 0 || (check.ClaimToken != "" && check.ClaimUntil > now) {
+							return ErrMembershipPaymentChecking
+						}
+						if check.Status != MembershipPaymentPending {
+							return ErrMembershipConflict
+						}
+					}
+					var evidence int64
+					if err := tx.Model(&MembershipPaymentEvidence{}).Where("order_id = ?", result.ID).Count(&evidence).Error; err != nil {
+						return err
+					}
+					if evidence > 0 {
+						return ErrMembershipPaymentReview
+					}
+				}
+			}
 			result.Status = MembershipOrderClosed
 			if err := tx.Save(&result).Error; err != nil {
 				return err
 			}
+			closeReason = "cancelled"
+			if result.ExpiresAt <= now {
+				closeReason = "expired"
+			}
 		}
-		if paymentSchemaReady && result.Status == MembershipOrderClosed {
-			if err := tx.Model(&MembershipPaymentCheck{}).Where("order_id = ?", result.ID).Updates(map[string]any{"close_reason": "cancelled", "updated_at": common.GetTimestamp()}).Error; err != nil {
+		if paymentSchemaReady && closeReason != "" {
+			if err := tx.Model(&MembershipPaymentCheck{}).Where("order_id = ?", result.ID).Updates(map[string]any{"close_reason": closeReason, "updated_at": now}).Error; err != nil {
 				return err
 			}
 		}

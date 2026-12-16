@@ -95,6 +95,15 @@ export async function resumeMembershipPayment(
   return requireServerSuccess(response.data).data
 }
 
+export async function cancelMembershipOrder(
+  tradeNo: string
+): Promise<MembershipOrder> {
+  const response = await api.post<MembershipResponse<MembershipOrder>>(
+    `/api/membership/orders/${encodeURIComponent(tradeNo)}/cancel`
+  )
+  return requireServerSuccess(response.data).data
+}
+
 export async function checkMembershipPayment(
   tradeNo: string,
   admin = false

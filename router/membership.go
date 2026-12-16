@@ -13,6 +13,7 @@ func registerMembershipRoutes(api *gin.RouterGroup, bodyLimit gin.HandlerFunc) {
 	membership.GET("/orders", controller.GetMembershipOrders)
 	membership.GET("/orders/:trade_no", controller.GetMembershipOrder)
 	membership.POST("/orders", middleware.CriticalRateLimit(), controller.CreateMembershipOrder)
+	membership.POST("/orders/:trade_no/cancel", middleware.CriticalRateLimit(), controller.CancelMembershipOrder)
 	membership.POST("/orders/:trade_no/pay", middleware.CriticalRateLimit(), controller.ResumeMembershipPayment)
 	membership.POST("/orders/:trade_no/check", middleware.CriticalRateLimit(), controller.CheckMembershipPayment)
 	admin := api.Group("/membership/admin", middleware.RootAuth(), middleware.DisableCache())

@@ -28,6 +28,16 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -38,6 +48,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
+  cancelMembershipOrder,
   checkMembershipPayment,
   getMembershipOrders,
   resumeMembershipPayment,
@@ -91,6 +102,7 @@ export function MembershipOrders(props: { admin?: boolean }) {
   const client = useQueryClient()
   const previous = useRef<string | null>(null)
   const [reviewing, setReviewing] = useState<MembershipOrder | null>(null)
+  const [cancelling, setCancelling] = useState<MembershipOrder | null>(null)
   const { copyToClipboard } = useCopyToClipboard()
   const [adminView, setAdminView] = useState<
     'recent' | 'exceptions' | 'follow-up'
@@ -117,6 +129,18 @@ export function MembershipOrders(props: { admin?: boolean }) {
     onError: (error) => {
       void client.invalidateQueries({ queryKey: ['membership', userId] })
       handleServerError(error, t('Payment request failed'))
+    },
+  })
+  const cancel = useMutation({
+    mutationFn: cancelMembershipOrder,
+    onSuccess: () => {
+      setCancelling(null)
+      void client.invalidateQueries({ queryKey: ['membership', userId] })
+      toast.success(t('Order cancelled.'))
+    },
+    onError: (error) => {
+      void client.invalidateQueries({ queryKey: ['membership', userId] })
+      handleServerError(error, t('Could not cancel order.'))
     },
   })
   const queryKey = [
@@ -382,6 +406,25 @@ export function MembershipOrders(props: { admin?: boolean }) {
                   {t('Continue payment')}
                 </Button>
               )}
+            {!props.admin &&
+              order.status === 'pending' &&
+              order.checkout_state !== 'creating' &&
+              order.payment_state !== 'checking' &&
+              order.payment_state !== 'verifying' &&
+              order.payment_state !== 'processing' &&
+              order.payment_state !== 'review' && (
+                <Button
+                  variant='outline'
+                  size='sm'
+                  className='mt-3'
+                  disabled={
+                    cancel.isPending || check.isPending || resume.isPending
+                  }
+                  onClick={() => setCancelling(order)}
+                >
+                  {t('Cancel order')}
+                </Button>
+              )}
             {props.admin &&
               (order.status === 'paid_exception' ||
                 order.payments?.some(
@@ -414,6 +457,39 @@ export function MembershipOrders(props: { admin?: boolean }) {
           order={reviewing}
           onClose={() => setReviewing(null)}
         />
+      )}
+      {cancelling && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !cancel.isPending) setCancelling(null)
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t('Cancel this unpaid order?')}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(
+                  'This closes the order so you can place a new one. The old payment page may remain open. Any payment later confirmed for this order will still be checked and may need review.'
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={cancel.isPending}>
+                {t('Keep order')}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant='destructive'
+                disabled={cancel.isPending}
+                onClick={() => cancel.mutate(cancelling.trade_no)}
+              >
+                {cancel.isPending ? t('Cancelling...') : t('Cancel order')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </section>
   )

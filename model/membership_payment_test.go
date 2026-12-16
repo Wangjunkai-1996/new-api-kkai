@@ -407,7 +407,7 @@ func TestMembershipPaymentTimeAndReviewBoundaries(t *testing.T) {
 	}{
 		{name: "paid before deadline discovered late", status: MembershipOrderPending, paidOffset: -90, grant: true},
 		{name: "only automatic timeout closed", status: MembershipOrderClosed, closeReason: "expired", paidOffset: -90, grant: true},
-		{name: "explicit cancellation", status: MembershipOrderClosed, closeReason: "cancelled", paidOffset: -90},
+		{name: "explicit cancellation", status: MembershipOrderPending, closeReason: "cancelled", paidOffset: -90},
 		{name: "unexplained historical closure", status: MembershipOrderClosed, paidOffset: -90},
 		{name: "paid after deadline", status: MembershipOrderPending, paidOffset: -30},
 		{name: "paid exactly at deadline", status: MembershipOrderPending, paidOffset: -60},
@@ -423,13 +423,17 @@ func TestMembershipPaymentTimeAndReviewBoundaries(t *testing.T) {
 			order := createMembershipPaymentTestOrder(t, user.Id, catalog, "time-boundary")
 			now := common.GetTimestamp()
 			updates := map[string]any{"created_at": now - 120, "expires_at": now - 60, "status": tc.status}
+			if tc.closeReason == "cancelled" {
+				updates["expires_at"] = now + 60
+			}
 			if tc.manual {
 				updates["resolved_at"], updates["resolution"] = now-30, `{"action":"dismiss"}`
 			}
 			require.NoError(t, DB.Model(order).Updates(updates).Error)
-			require.NoError(t, DB.Model(&MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Update("close_reason", tc.closeReason).Error)
+			if tc.closeReason != "cancelled" {
+				require.NoError(t, DB.Model(&MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Update("close_reason", tc.closeReason).Error)
+			}
 			if tc.closeReason == "cancelled" {
-				require.NoError(t, DB.Model(&MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Update("close_reason", "expired").Error)
 				_, err := CloseMembershipOrder(order.TradeNo, user.Id)
 				require.NoError(t, err)
 				check, err := GetMembershipPaymentCheck(context.Background(), order.ID)
