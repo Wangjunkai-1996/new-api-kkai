@@ -77,6 +77,10 @@ func loadMembershipPaymentProgress(ctx context.Context, views []*membershipOrder
 	}
 	for _, view := range byID {
 		view.CanCheckPayment = service.MembershipPaymentReconcileEnabled() && (view.Status == model.MembershipOrderPending || view.Status == model.MembershipOrderClosed) && view.PaymentState != "review"
+		if view.Status == model.MembershipOrderPending {
+			canCancel := !view.cancelBlocked
+			view.CanCancel = &canCancel
+		}
 	}
 	var checks []struct {
 		OrderID            int64
@@ -84,14 +88,22 @@ func loadMembershipPaymentProgress(ctx context.Context, views []*membershipOrder
 		LastSource         string
 		LastError          string
 		CallbackReceivedAt int64
+		ClaimToken         string
+		ClaimUntil         int64
+		CloseReason        string
 	}
 	if err := model.DB.WithContext(ctx).Model(&model.MembershipPaymentCheck{}).
-		Select("order_id", "status", "last_source", "last_error", "callback_received_at").
+		Select("order_id", "status", "last_source", "last_error", "callback_received_at", "claim_token", "claim_until", "close_reason").
 		Where("order_id IN ?", ids).Find(&checks).Error; err != nil {
 		return err
 	}
+	now := common.GetTimestamp()
 	for _, check := range checks {
 		view := byID[check.OrderID]
+		if view.CanCancel != nil && (check.Status != model.MembershipPaymentPending || check.CloseReason != "" ||
+			check.CallbackReceivedAt > 0 || (check.ClaimToken != "" && check.ClaimUntil > now)) {
+			*view.CanCancel = false
+		}
 		if check.Status == model.MembershipPaymentReview {
 			view.CanCheckPayment = false
 			if view.PaidAt == 0 {
@@ -107,13 +119,21 @@ func loadMembershipPaymentProgress(ctx context.Context, views []*membershipOrder
 	}
 	var evidence []struct {
 		OrderID         int64
+		Status          string
 		ValidationError string
 	}
-	if err := model.DB.WithContext(ctx).Model(&model.MembershipPaymentEvidence{}).Select("order_id", "validation_error").Where("order_id IN ? AND status = ?", ids, model.MembershipPaymentPending).Find(&evidence).Error; err != nil {
+	if err := model.DB.WithContext(ctx).Model(&model.MembershipPaymentEvidence{}).
+		Select("order_id", "status", "validation_error").Where("order_id IN ?", ids).Find(&evidence).Error; err != nil {
 		return err
 	}
 	for _, payment := range evidence {
 		view := byID[payment.OrderID]
+		if view.CanCancel != nil {
+			*view.CanCancel = false
+		}
+		if payment.Status != model.MembershipPaymentPending {
+			continue
+		}
 		view.PaymentState, view.CanCheckPayment = "processing", false
 		if payment.ValidationError != "" {
 			view.PaymentState = "review"

@@ -114,10 +114,12 @@ export interface MembershipOrder {
   quota: number
   account_id?: number
   created_at: number
+  expires_at?: number
   paid_at?: number
   resolved_at?: number
   can_retry_activation?: boolean
   checkout_state?: 'creating' | 'ready'
+  can_cancel?: boolean
   can_check_payment?: boolean
   payment_state?: 'checking' | 'verifying' | 'processing' | 'review'
   payments?: Array<{

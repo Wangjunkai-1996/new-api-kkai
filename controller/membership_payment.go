@@ -2,6 +2,8 @@ package controller
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -67,8 +69,11 @@ func membershipStripeEnvironment(apiKey string) string {
 }
 
 func obtainMembershipCheckout(ctx context.Context, order *model.MembershipOrder) (*membershipCheckout, error) {
+	var epaySnapshot *service.MembershipEpaySnapshot
 	if order.Provider == model.PaymentProviderEpay {
-		if _, err := service.MembershipEpayGateway(ctx, order); err != nil {
+		var err error
+		epaySnapshot, err = service.MembershipEpayGateway(ctx, order)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -84,6 +89,36 @@ func obtainMembershipCheckout(ctx context.Context, order *model.MembershipOrder)
 		}
 		if err := validateMembershipCheckout(&checkout); err != nil {
 			return nil, err
+		}
+		if epaySnapshot != nil && epaySnapshot.EpayRSA != nil {
+			// Refresh only the timestamp and signature. In particular, preserve
+			// the original notification and return URLs across configuration changes.
+			fields := checkout.FormFields
+			client, err := epaySnapshot.EpayRSA.Client(epaySnapshot.APIURL, epaySnapshot.MerchantID, epaySnapshot.APIKey)
+			if err != nil {
+				return nil, service.ErrMembershipPaymentUnavailable
+			}
+			if checkout.PaymentURL != "" || checkout.SubmitURL != client.BaseUrl.JoinPath(epay.PurchaseRSAUrl).String() ||
+				fields["pid"] != epaySnapshot.MerchantID || fields["out_trade_no"] != order.TradeNo ||
+				fields["type"] != order.PaymentMethod || fields["sign_type"] != epay.SignTypeRSA ||
+				fields["money"] != decimal.NewFromInt(order.AmountMinor).Shift(-2).StringFixed(2) {
+				return nil, service.ErrMembershipPaymentEvidence
+			}
+			// The merchant signed this saved request. Verify it with the merchant public key.
+			// The SDK reports an expired timestamp only after verifying the signature.
+			key, err := epay.ParseRSAPrivateKey(client.Config.MerchantPrivateKey)
+			if err != nil {
+				return nil, service.ErrMembershipPaymentUnavailable
+			}
+			client.Config.PlatformPublicKey = base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PublicKey(&key.PublicKey))
+			verified, err := client.Verify(fields)
+			if !errors.Is(err, epay.ErrInvalidTimestamp) && (err != nil || verified == nil || !verified.VerifyStatus) {
+				return nil, service.ErrMembershipPaymentEvidence
+			}
+			checkout.FormFields, err = client.SignParams(fields)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return &checkout, nil
 	}

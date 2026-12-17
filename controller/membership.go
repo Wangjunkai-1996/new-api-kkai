@@ -59,8 +59,10 @@ type membershipOrderView struct {
 	ResolutionNote    string                  `json:"resolution_note,omitempty"`
 	Payments          []membershipPaymentView `json:"payments,omitempty"`
 	CanCheckPayment   bool                    `json:"can_check_payment,omitempty"`
+	CanCancel         *bool                   `json:"can_cancel,omitempty"`
 	PaymentState      string                  `json:"payment_state,omitempty"`
 	epay              bool
+	cancelBlocked     bool
 }
 
 type membershipPaymentView struct {
@@ -84,7 +86,10 @@ func membershipOrderResponse(order *model.MembershipOrder, admin bool) (*members
 	view := &membershipOrderView{ID: order.ID, TradeNo: order.TradeNo, TierID: order.TierID,
 		TierName: terms.Tier.Name, PriceMinor: order.AmountMinor, AmountMinor: order.AmountMinor, Currency: order.Currency,
 		Quota: terms.Tier.Quota, Action: terms.Action, Status: order.Status, AccountID: order.AccountID,
-		CreatedAt: order.CreatedAt, PaidAt: order.PaidAt, CheckoutState: order.CheckoutState, epay: order.Provider == model.PaymentProviderEpay}
+		CreatedAt: order.CreatedAt, PaidAt: order.PaidAt, ExpiresAt: order.ExpiresAt, CheckoutState: order.CheckoutState, epay: order.Provider == model.PaymentProviderEpay}
+	view.cancelBlocked = (order.CheckoutState != "" && order.CheckoutState != "ready") ||
+		order.PaidAt > 0 || order.ReceiptKey != nil || order.ReceiptID != "" || len(order.Payments) > 0 ||
+		order.ResolvedAt != 0 || order.Resolution != "" || order.ExceptionReason != ""
 	if view.epay && order.ExceptionReason == model.MembershipLegacyCredentialReview && order.PaidAt == 0 && (order.Status == model.MembershipOrderPending || order.Status == model.MembershipOrderClosed) {
 		view.PaymentState = "review"
 	}
@@ -94,7 +99,6 @@ func membershipOrderResponse(order *model.MembershipOrder, admin bool) (*members
 	view.UserID = order.UserID
 	view.Provider = order.Provider
 	view.PaymentMethod = order.PaymentMethod
-	view.ExpiresAt = order.ExpiresAt
 	view.ReceiptID = order.ReceiptID
 	view.ActualAmountMinor = order.ActualAmountMinor
 	view.ActualCurrency = order.ActualCurrency

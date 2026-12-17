@@ -44,6 +44,7 @@ import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { MembershipCenter } from '.'
 import {
+  cancelMembershipOrder,
   checkMembershipPayment,
   createMembershipOrder,
   getMembershipCatalog,
@@ -77,6 +78,7 @@ import type {
 } from './types'
 
 vi.mock('./api', () => ({
+  cancelMembershipOrder: vi.fn(),
   checkMembershipPayment: vi.fn(),
   createMembershipOrder: vi.fn(),
   getMembershipCatalog: vi.fn(),
@@ -188,6 +190,7 @@ beforeEach(() => {
       data: { quota: 123450000 } as UserWalletData,
     })
   vi.mocked(createMembershipOrder).mockReset()
+  vi.mocked(cancelMembershipOrder).mockReset()
   vi.mocked(checkMembershipPayment).mockReset()
   vi.mocked(getMembershipCatalog).mockReset()
   vi.mocked(getMembershipOrder).mockReset()
@@ -1418,6 +1421,74 @@ describe('membership payment safety', () => {
       )
       expect(onHandled).toHaveBeenCalledOnce()
       expect(getMembershipSelf).toHaveBeenCalledOnce()
+    }
+  )
+
+  const pendingOrder: MembershipOrder = {
+    id: 1,
+    trade_no: 'pending-1',
+    tier_id: tier.id,
+    tier_name: tier.name,
+    status: 'pending',
+    price_minor: 9900,
+    currency: 'CNY',
+    quota: tier.quota,
+    created_at: 1000,
+    checkout_state: 'ready',
+  }
+
+  it('allows cancelling an expired checkout after a stalled check without resuming payment', async () => {
+    const order: MembershipOrder = {
+      ...pendingOrder,
+      expires_at: 3700,
+      payment_state: 'checking',
+      can_cancel: true,
+    }
+    const closed = { ...order, status: 'closed', payment_state: undefined }
+    vi.mocked(getMembershipOrders)
+      .mockResolvedValueOnce([order])
+      .mockResolvedValue([closed])
+    vi.mocked(cancelMembershipOrder).mockResolvedValue(closed)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MembershipOrders />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByText('Order expired')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Continue payment' })
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(cancelMembershipOrder).not.toHaveBeenCalled()
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel order' })
+    )
+    expect(await screen.findByText('Order closed')).toBeVisible()
+    expect(cancelMembershipOrder).toHaveBeenCalledExactlyOnceWith(
+      order.trade_no,
+      expect.anything()
+    )
+    expect(resumeMembershipPayment).not.toHaveBeenCalled()
+  })
+
+  it.each([{ payment_state: 'checking' }, { can_cancel: false }] as const)(
+    'protects a pending order with %j from cancellation',
+    async (state) => {
+      vi.mocked(getMembershipOrders).mockResolvedValue([
+        { ...pendingOrder, ...state },
+      ])
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MembershipOrders />
+        </QueryClientProvider>
+      )
+      expect(
+        await screen.findByRole('button', { name: 'Continue payment' })
+      ).toBeEnabled()
+      expect(
+        screen.queryByRole('button', { name: 'Cancel order' })
+      ).not.toBeInTheDocument()
     }
   )
 

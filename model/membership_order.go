@@ -177,6 +177,9 @@ func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error)
 			if err := lockForUpdate(tx).First(&pending, state.PendingOrderID).Error; err != nil {
 				return err
 			}
+			if pending.UserID != input.UserID {
+				return ErrMembershipConflict
+			}
 			if pending.Status == MembershipOrderPending && pending.ExpiresAt > now && pending.TierID == input.TierID && pending.ReleaseID == input.ReleaseID && pending.Provider == input.Provider && pending.PaymentMethod == input.PaymentMethod {
 				var previous MembershipOrderTerms
 				if err := common.UnmarshalJsonStr(pending.Terms, &previous); err != nil {
@@ -199,20 +202,8 @@ func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error)
 				}
 			}
 			if pending.Status == MembershipOrderPending {
-				if membershipCheckoutRequiresManualReview(&pending) {
-					return fmt.Errorf("%w: existing payment checkout requires review", ErrMembershipConflict)
-				}
-				if err := tx.Model(&pending).Update("status", MembershipOrderClosed).Error; err != nil {
+				if err := closePendingMembershipOrderTx(tx, &pending, paymentSchemaReady, now, "replaced"); err != nil {
 					return err
-				}
-				if paymentSchemaReady {
-					reason := "replaced"
-					if pending.ExpiresAt <= now {
-						reason = "expired"
-					}
-					if err := tx.Model(&MembershipPaymentCheck{}).Where("order_id = ?", pending.ID).Updates(map[string]any{"close_reason": reason, "updated_at": now}).Error; err != nil {
-						return err
-					}
 				}
 			}
 		}
@@ -326,6 +317,71 @@ func ListMembershipOrdersBefore(userID int, status string, limit int, beforeID i
 	return orders, err
 }
 
+// The caller holds the user, membership state and order locks. Keep the
+// original check scheduled so a late payment can still be reconciled.
+func closePendingMembershipOrderTx(tx *gorm.DB, order *MembershipOrder, paymentSchemaReady bool, now int64, reason string) error {
+	// Only managed Epay forms can be retired automatically after expiry.
+	// Remote sessions may still be payable after the local deadline.
+	replaceCheckout := reason == "replaced" && order.CheckoutState != ""
+	if replaceCheckout && (order.Provider != PaymentProviderEpay || !paymentSchemaReady || order.ExpiresAt <= 0 || order.ExpiresAt > now) {
+		return ErrMembershipConflict
+	}
+	switch order.CheckoutState {
+	case "", "ready":
+	case "creating":
+		if !replaceCheckout || order.CheckoutData != "" || order.CheckoutStartedAt <= 0 || now-order.CheckoutStartedAt < int64(membershipEpayCheckoutRecoveryAfter/time.Second) {
+			return ErrMembershipConflict
+		}
+	default:
+		return ErrMembershipConflict
+	}
+	if order.PaidAt > 0 || order.ReceiptKey != nil || order.ReceiptID != "" {
+		return ErrMembershipPaymentReview
+	}
+	if order.ResolvedAt != 0 || order.Resolution != "" || order.ExceptionReason != "" {
+		return ErrMembershipConflict
+	}
+	var receipts int64
+	if err := tx.Model(&MembershipPaymentReceipt{}).Where("order_id = ?", order.ID).Count(&receipts).Error; err != nil {
+		return err
+	}
+	if receipts > 0 {
+		return ErrMembershipPaymentReview
+	}
+	if paymentSchemaReady && order.Provider == PaymentProviderEpay {
+		var check MembershipPaymentCheck
+		err := lockForUpdate(tx).First(&check, "order_id = ?", order.ID).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if replaceCheckout && (err != nil || check.EncryptedSnapshot == "" || check.UserID != order.UserID || check.TradeNo != order.TradeNo) {
+			return ErrMembershipConflict
+		}
+		if err == nil {
+			if check.CallbackReceivedAt > 0 || (check.ClaimToken != "" && check.ClaimUntil > now) {
+				return ErrMembershipPaymentChecking
+			}
+			if check.Status != MembershipPaymentPending || check.CloseReason != "" {
+				return ErrMembershipConflict
+			}
+		}
+		var evidence int64
+		if err := tx.Model(&MembershipPaymentEvidence{}).Where("order_id = ?", order.ID).Count(&evidence).Error; err != nil {
+			return err
+		}
+		if evidence > 0 {
+			return ErrMembershipPaymentReview
+		}
+		if order.ExpiresAt <= now {
+			reason = "expired"
+		}
+		if err := tx.Model(&MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Updates(map[string]any{"close_reason": reason, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Model(order).Update("status", MembershipOrderClosed).Error
+}
+
 func CloseMembershipOrder(tradeNo string, userID int) (*MembershipOrder, error) {
 	initial, err := GetMembershipOrder(tradeNo, userID)
 	if err != nil {
@@ -342,56 +398,8 @@ func CloseMembershipOrder(tradeNo string, userID int) (*MembershipOrder, error) 
 			return err
 		}
 		now := common.GetTimestamp()
-		closeReason := ""
 		if result.Status == MembershipOrderPending {
-			if result.CheckoutState == "creating" {
-				return ErrMembershipConflict
-			}
-			if result.PaidAt > 0 {
-				return ErrMembershipPaymentReview
-			}
-			if paymentSchemaReady {
-				var receipts int64
-				if err := tx.Model(&MembershipPaymentReceipt{}).Where("order_id = ?", result.ID).Count(&receipts).Error; err != nil {
-					return err
-				}
-				if receipts > 0 {
-					return ErrMembershipPaymentReview
-				}
-				if result.Provider == PaymentProviderEpay {
-					var check MembershipPaymentCheck
-					err := lockForUpdate(tx).First(&check, "order_id = ?", result.ID).Error
-					if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-						return err
-					}
-					if err == nil {
-						if check.CallbackReceivedAt > 0 || (check.ClaimToken != "" && check.ClaimUntil > now) {
-							return ErrMembershipPaymentChecking
-						}
-						if check.Status != MembershipPaymentPending {
-							return ErrMembershipConflict
-						}
-					}
-					var evidence int64
-					if err := tx.Model(&MembershipPaymentEvidence{}).Where("order_id = ?", result.ID).Count(&evidence).Error; err != nil {
-						return err
-					}
-					if evidence > 0 {
-						return ErrMembershipPaymentReview
-					}
-				}
-			}
-			result.Status = MembershipOrderClosed
-			if err := tx.Save(&result).Error; err != nil {
-				return err
-			}
-			closeReason = "cancelled"
-			if result.ExpiresAt <= now {
-				closeReason = "expired"
-			}
-		}
-		if paymentSchemaReady && closeReason != "" {
-			if err := tx.Model(&MembershipPaymentCheck{}).Where("order_id = ?", result.ID).Updates(map[string]any{"close_reason": closeReason, "updated_at": now}).Error; err != nil {
+			if err := closePendingMembershipOrderTx(tx, &result, paymentSchemaReady, now, "cancelled"); err != nil {
 				return err
 			}
 		}
@@ -885,7 +893,7 @@ func SaveMembershipCheckoutClaim(tradeNo string, startedAt int64, data string) e
 	if len(data) > 65536 || common.UnmarshalJsonStr(data, &decoded) != nil {
 		return ErrMembershipInvalidInput
 	}
-	query := DB.Model(&MembershipOrder{}).Where("trade_no = ? AND checkout_state = ?", tradeNo, "creating")
+	query := DB.Model(&MembershipOrder{}).Where("trade_no = ? AND status = ? AND checkout_state = ? AND expires_at > ?", tradeNo, MembershipOrderPending, "creating", common.GetTimestamp())
 	if startedAt > 0 {
 		query = query.Where("checkout_started_at = ?", startedAt)
 	}
@@ -903,21 +911,6 @@ const (
 	membershipEpayCheckoutRecoveryAfter = 10 * time.Minute
 	membershipRemoteCheckoutReviewAfter = 5 * time.Minute
 )
-
-// membershipCheckoutRequiresManualReview reports checkout states that may
-// already be payable at an upstream provider. Such orders must not be closed
-// implicitly when a user starts a different purchase.
-func membershipCheckoutRequiresManualReview(order *MembershipOrder) bool {
-	if order == nil || order.CheckoutState == "" {
-		return false
-	}
-	if order.CheckoutState == "creating" && order.Provider == PaymentProviderEpay && order.CheckoutData == "" {
-		// Epay only signs a local form; no remote checkout exists before the
-		// form is saved as ready. Stale claims are recoverable by ClaimMembershipCheckout.
-		return false
-	}
-	return true
-}
 
 // ReleaseMembershipEpayCheckout only resets a failed local form-generation
 // claim. Remote providers may already have created a payable checkout and must

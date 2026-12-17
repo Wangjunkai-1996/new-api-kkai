@@ -395,6 +395,117 @@ func TestMembershipPaymentEvidenceSurvivesFailureAndConcurrentRetry(t *testing.T
 	assert.EqualValues(t, 1, receipts)
 }
 
+func TestMembershipExpiredCheckoutRetryAndLatePayment(t *testing.T) {
+	user, catalog := setupMembershipPaymentTest(t)
+	ctx := context.Background()
+	order := createMembershipPaymentTestOrder(t, user.Id, catalog, "expired-checkout")
+	now := common.GetTimestamp()
+	require.NoError(t, DB.Model(order).Updates(map[string]any{
+		"created_at": now - 3600, "expires_at": now, "checkout_state": "ready", "checkout_data": "{}",
+	}).Error)
+	require.NoError(t, DB.Model(&MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Updates(map[string]any{
+		"last_source": "admin", "last_error": "query timed out", "claim_token": "abandoned", "claim_until": now - 1,
+	}).Error)
+
+	replacement := createMembershipPaymentTestOrder(t, user.Id, catalog, "replacement")
+	require.NotEqual(t, order.ID, replacement.ID)
+	retry := createMembershipPaymentTestOrder(t, user.Id, catalog, "retry")
+	assert.Equal(t, replacement.ID, retry.ID)
+	require.NoError(t, DB.First(order, order.ID).Error)
+	assert.Equal(t, MembershipOrderClosed, order.Status)
+	check, err := GetMembershipPaymentCheck(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "expired", check.CloseReason)
+	assert.Equal(t, MembershipPaymentPending, check.Status)
+	assert.Equal(t, "encrypted-test-snapshot", check.EncryptedSnapshot)
+
+	// A payment made before expiry but discovered after replacement must be
+	// recorded for review without granting a second membership or losing the new order.
+	input := claimMembershipPaymentTest(t, order, "late-receipt")
+	evidence, err := PersistVerifiedMembershipPayment(ctx, input)
+	require.NoError(t, err)
+	paid, err := RetryVerifiedMembershipPayment(ctx, evidence.ID)
+	require.NoError(t, err)
+	assert.Equal(t, MembershipOrderException, paid.Status)
+	self, err := GetMembershipSelf(user.Id)
+	require.NoError(t, err)
+	assert.Nil(t, self.Account)
+	var state MembershipUserState
+	require.NoError(t, DB.First(&state, "user_id = ?", user.Id).Error)
+	assert.Equal(t, replacement.ID, state.PendingOrderID)
+}
+
+func TestMembershipExpiredCheckoutReplacementIsAtomic(t *testing.T) {
+	user, catalog := setupMembershipPaymentTest(t)
+	order := createMembershipPaymentTestOrder(t, user.Id, catalog, "abandoned")
+	now := common.GetTimestamp()
+	require.NoError(t, DB.Model(order).Updates(map[string]any{
+		"created_at": now - 3600, "expires_at": now - 1, "checkout_state": "creating", "checkout_started_at": now - 900,
+	}).Error)
+	require.ErrorIs(t, SaveMembershipCheckoutClaim(order.TradeNo, now-900, "{}"), ErrMembershipConflict)
+	// Force the new insert to fail after the old order was retired.
+	_, err := CreateMembershipOrder(MembershipOrderInput{UserID: user.Id, TierID: "gold", ReleaseID: catalog.ReleaseID, Provider: PaymentProviderEpay, PaymentMethod: "alipay", TradeNo: order.TradeNo, ExpiresAt: now + 600, MerchantID: "merchant", PaymentSnapshot: "encrypted-test-snapshot"})
+	require.Error(t, err)
+	require.NoError(t, DB.First(order, order.ID).Error)
+	assert.Equal(t, MembershipOrderPending, order.Status)
+	check, err := GetMembershipPaymentCheck(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Empty(t, check.CloseReason)
+	replacement := createMembershipPaymentTestOrder(t, user.Id, catalog, "after-rollback")
+	assert.NotEqual(t, order.ID, replacement.ID)
+	require.NoError(t, DB.First(order, order.ID).Error)
+	assert.Equal(t, MembershipOrderClosed, order.Status)
+}
+
+func TestMembershipExpiredCheckoutReplacementGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"callback", ErrMembershipPaymentChecking},
+		{"active claim", ErrMembershipPaymentChecking},
+		{"receipt", ErrMembershipPaymentReview},
+		{"evidence", ErrMembershipPaymentReview},
+		{"review", ErrMembershipConflict},
+		{"missing snapshot", ErrMembershipConflict},
+		{"active checkout", ErrMembershipConflict},
+		{"remote checkout", ErrMembershipConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user, catalog := setupMembershipPaymentTest(t)
+			order := createMembershipPaymentTestOrder(t, user.Id, catalog, "protected")
+			now := common.GetTimestamp()
+			require.NoError(t, DB.Model(order).Updates(map[string]any{"expires_at": now - 1, "checkout_state": "ready"}).Error)
+			check := DB.Model(&MembershipPaymentCheck{}).Where("order_id = ?", order.ID)
+			switch tc.name {
+			case "callback":
+				require.NoError(t, WakeMembershipPaymentCheck(context.Background(), order.ID, "callback"))
+			case "active claim":
+				claimMembershipPaymentTest(t, order, "in-flight")
+			case "receipt":
+				require.NoError(t, DB.Create(&MembershipPaymentReceipt{OrderID: order.ID, ReceiptKey: "received"}).Error)
+			case "evidence":
+				require.NoError(t, DB.Create(&MembershipPaymentEvidence{OrderID: order.ID, ReceiptKey: "verified", Status: MembershipPaymentReview}).Error)
+			case "review":
+				require.NoError(t, check.Update("status", MembershipPaymentReview).Error)
+			case "missing snapshot":
+				require.NoError(t, check.Update("encrypted_snapshot", "").Error)
+			case "active checkout":
+				require.NoError(t, DB.Model(order).Updates(map[string]any{"checkout_state": "creating", "checkout_started_at": now}).Error)
+			case "remote checkout":
+				require.NoError(t, DB.Model(order).Update("provider", PaymentProviderStripe).Error)
+			}
+			_, err := CreateMembershipOrder(MembershipOrderInput{UserID: user.Id, TierID: "gold", ReleaseID: catalog.ReleaseID, Provider: PaymentProviderEpay, PaymentMethod: "alipay", TradeNo: "replacement", ExpiresAt: now + 600, MerchantID: "merchant", PaymentSnapshot: "encrypted-test-snapshot"})
+			require.ErrorIs(t, err, tc.want)
+			var state MembershipUserState
+			require.NoError(t, DB.First(&state, "user_id = ?", user.Id).Error)
+			assert.Equal(t, order.ID, state.PendingOrderID)
+			require.NoError(t, DB.First(order, order.ID).Error)
+			assert.Equal(t, MembershipOrderPending, order.Status)
+		})
+	}
+}
+
 func TestMembershipPaymentTimeAndReviewBoundaries(t *testing.T) {
 	cases := []struct {
 		name        string

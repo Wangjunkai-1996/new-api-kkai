@@ -61,6 +61,10 @@ import {
 import type { MembershipOrder } from '../types'
 import { ResolveMembershipOrderDialog } from './resolve-order-dialog'
 
+function isCheckoutExpired(order: MembershipOrder): boolean {
+  return !!order.expires_at && order.expires_at * 1000 <= Date.now()
+}
+
 export function MembershipOrderStatus(props: { order: MembershipOrder }) {
   const { t } = useTranslation()
   let label = t('Payment status unknown')
@@ -70,6 +74,12 @@ export function MembershipOrderStatus(props: { order: MembershipOrder }) {
     label = t('Payment verification needs review')
   } else if (props.order.status === 'success') {
     label = t('Membership activated')
+  } else if (
+    props.order.status === 'pending' &&
+    props.order.payment_state !== 'verifying' &&
+    isCheckoutExpired(props.order)
+  ) {
+    label = t('Order expired')
   } else if (
     props.order.payment_state === 'checking' ||
     props.order.payment_state === 'verifying'
@@ -389,6 +399,7 @@ export function MembershipOrders(props: { admin?: boolean }) {
             )}
             {!props.admin &&
               order.status === 'pending' &&
+              !isCheckoutExpired(order) &&
               order.payment_state !== 'verifying' && (
                 <Button
                   variant='outline'
@@ -409,7 +420,7 @@ export function MembershipOrders(props: { admin?: boolean }) {
             {!props.admin &&
               order.status === 'pending' &&
               order.checkout_state !== 'creating' &&
-              order.payment_state !== 'checking' &&
+              (order.can_cancel ?? order.payment_state !== 'checking') &&
               order.payment_state !== 'verifying' &&
               order.payment_state !== 'processing' &&
               order.payment_state !== 'review' && (

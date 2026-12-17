@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Calcium-Ion/go-epay/epay"
@@ -166,6 +167,55 @@ func TestMembershipEpayCheckoutKeepsFrozenPriceAndSignedForm(t *testing.T) {
 	var user model.User
 	require.NoError(t, db.First(&user, 7).Error)
 	assert.EqualValues(t, 123, user.Quota)
+}
+
+func TestMembershipEpayRSAResumeRefreshesFrozenForm(t *testing.T) {
+	settings := operation_setting.GetPaymentSetting()
+	original := *settings
+	t.Cleanup(func() { *settings = original })
+	merchantPrivate, merchantPublic := newEpayRSAKeyPairForTest(t)
+	platformPrivate, platformPublic := newEpayRSAKeyPairForTest(t)
+	settings.EpaySignType = operation_setting.EpaySignTypeRSA
+	settings.EpayMerchantPrivateKey, settings.EpayPlatformPublicKey = merchantPrivate, platformPublic
+	db, order := membershipEpayFixture(t)
+	platform, err := epay.NewClient(&epay.Config{
+		PartnerID: operation_setting.EpayId, SignType: epay.SignTypeRSA,
+		MerchantPrivateKey: platformPrivate, PlatformPublicKey: merchantPublic,
+	}, operation_setting.PayAddress)
+	require.NoError(t, err)
+	first, err := obtainMembershipCheckout(t.Context(), order)
+	require.NoError(t, err)
+	// Generate an authentic, stale form under the fake clock without waiting.
+	synctest.Test(t, func(t *testing.T) {
+		first.FormFields, err = GetEpayClient().SignParams(first.FormFields)
+		require.NoError(t, err)
+	})
+	_, err = platform.Verify(first.FormFields)
+	require.ErrorIs(t, err, epay.ErrInvalidTimestamp)
+	payload, err := common.Marshal(first)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(order).Update("checkout_data", string(payload)).Error)
+
+	settings.EpaySignType = operation_setting.EpaySignTypeMD5
+	operation_setting.EpayId = "new-merchant"
+	operation_setting.CustomCallbackAddress = "https://new-callback.example.com"
+	system_setting.ServerAddress = "https://new-dashboard.example.com"
+	resumed, err := obtainMembershipCheckout(t.Context(), order)
+	require.NoError(t, err)
+	verified, err := platform.Verify(resumed.FormFields)
+	require.NoError(t, err)
+	require.True(t, verified.VerifyStatus)
+	for _, field := range []string{"sign", "timestamp"} {
+		assert.NotEqual(t, first.FormFields[field], resumed.FormFields[field])
+		delete(first.FormFields, field)
+		delete(resumed.FormFields, field)
+	}
+	assert.Equal(t, first, resumed)
+
+	tampered := strings.Replace(string(payload), "callback.example.com", "changed.example.com", 1)
+	require.NoError(t, db.Model(order).Update("checkout_data", tampered).Error)
+	_, err = obtainMembershipCheckout(t.Context(), order)
+	require.ErrorIs(t, err, service.ErrMembershipPaymentEvidence)
 }
 
 func TestMembershipEpayLocalCheckoutFailureCanRetry(t *testing.T) {

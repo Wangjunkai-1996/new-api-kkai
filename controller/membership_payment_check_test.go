@@ -97,6 +97,41 @@ func TestMembershipPaymentCheckDoesNotClaimSchedulingForCompleteOrder(t *testing
 	assert.Equal(t, "checkout", check.LastSource)
 }
 
+func TestMembershipPaymentProgressCancellationAfterCheckTimeout(t *testing.T) {
+	db, order := membershipEpayFixture(t)
+	now := common.GetTimestamp()
+	require.NoError(t, db.Model(order).Updates(map[string]any{
+		"checkout_state": "ready", "created_at": now - 3600, "expires_at": now - 60,
+	}).Error)
+	require.NoError(t, db.Model(&model.MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Updates(map[string]any{
+		"last_source": "self", "last_error": "PAYMENT_QUERY_TRANSPORT_UNAVAILABLE", "claim_token": "private-claim", "claim_until": now + 60,
+	}).Error)
+	router := gin.New()
+	router.GET("/orders", func(c *gin.Context) { c.Set("id", order.UserID) }, GetMembershipOrders)
+	assertCancellation := func(allowed bool) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/orders", nil))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		assert.NotContains(t, response.Body.String(), "private-claim")
+		var body struct {
+			Data []membershipOrderView `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
+		require.Len(t, body.Data, 1)
+		view := body.Data[0]
+		assert.Equal(t, now-60, view.ExpiresAt)
+		assert.Equal(t, "checking", view.PaymentState)
+		require.NotNil(t, view.CanCancel)
+		assert.Equal(t, allowed, *view.CanCancel)
+	}
+	assertCancellation(false)
+	require.NoError(t, db.Model(&model.MembershipPaymentCheck{}).Where("order_id = ?", order.ID).Update("claim_until", now-1).Error)
+	assertCancellation(true)
+	require.NoError(t, db.Create(&model.MembershipPaymentEvidence{OrderID: order.ID, ReceiptKey: "prior-review", Status: model.MembershipPaymentReview}).Error)
+	assertCancellation(false)
+}
+
 func TestMembershipPaymentProgressDistinguishesReviewFromVerifiedMoney(t *testing.T) {
 	db, order := membershipEpayFixture(t)
 	router := gin.New()
@@ -203,6 +238,9 @@ func TestMembershipPaymentCallbackUpdatesProgressAndBlocksCheckoutReuse(t *testi
 	callback()
 	view := getOrder()
 	assert.Equal(t, "verifying", view.PaymentState)
+	assert.Equal(t, order.ExpiresAt, view.ExpiresAt)
+	require.NotNil(t, view.CanCancel)
+	assert.False(t, *view.CanCancel)
 	assert.True(t, view.CanCheckPayment)
 	assert.Zero(t, view.PaidAt)
 	firstCallbackAt := common.GetTimestamp() - (2 * model.PaymentFollowUpDelaySeconds)
