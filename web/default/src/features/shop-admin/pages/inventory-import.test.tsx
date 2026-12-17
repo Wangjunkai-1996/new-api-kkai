@@ -156,13 +156,13 @@ describe('inventory import', () => {
     expect(screen.getByLabelText('Redemption codes')).toBeInTheDocument()
   })
 
-  it('previews account/password lines and commits exactly those encrypted-delivery fields', async () => {
+  it('previews standalone keys alongside account credentials and commits the same fields', async () => {
     const view = mount(account.id)
     expect(
       screen.getByText('Advanced JSON import').closest('details')
     ).not.toHaveAttribute('open')
-    fireEvent.change(screen.getByLabelText('Accounts and passwords'), {
-      target: { value: 'alice@example.com\t pa ss \nbob\tsecret\n' },
+    fireEvent.change(screen.getByLabelText('Keys or account credentials'), {
+      target: { value: 'BY-TEST-123\r\n\r\nalice@example.com\t pa ss \n' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Preview import' }))
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
@@ -174,17 +174,17 @@ describe('inventory import', () => {
       template_version: '3',
       rows: [
         {
+          identity: 'BY-TEST-123',
+          secret_fields: [
+            { key: 'account_identifier', value: '—' },
+            { key: 'password', value: 'BY-TEST-123' },
+          ],
+        },
+        {
           identity: 'alice@example.com',
           secret_fields: [
             { key: 'account_identifier', value: 'alice@example.com' },
             { key: 'password', value: ' pa ss ' },
-          ],
-        },
-        {
-          identity: 'bob',
-          secret_fields: [
-            { key: 'account_identifier', value: 'bob' },
-            { key: 'password', value: 'secret' },
           ],
         },
       ],
@@ -202,7 +202,7 @@ describe('inventory import', () => {
     expect(run.mock.calls[0][3]).toMatchObject({
       key: '11111111-1111-4111-8111-111111111111',
     })
-    expect(screen.getByLabelText('Accounts and passwords')).toHaveValue('')
+    expect(screen.getByLabelText('Keys or account credentials')).toHaveValue('')
     expect(finishRecovery).toHaveBeenCalledWith('import-commit', account.id)
   })
 
@@ -227,7 +227,7 @@ describe('inventory import', () => {
 
   it('rejects malformed simple rows without sending credentials or echoing them in errors', async () => {
     mount(account.id)
-    fireEvent.change(screen.getByLabelText('Accounts and passwords'), {
+    fireEvent.change(screen.getByLabelText('Keys or account credentials'), {
       target: { value: 'alice\tsecret\textra' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Preview import' }))
@@ -239,7 +239,7 @@ describe('inventory import', () => {
   it('retains advanced JSON for custom fields and clears sensitive input when switching products', async () => {
     const view = mount(custom.id)
     expect(
-      screen.queryByLabelText('Accounts and passwords')
+      screen.queryByLabelText('Keys or account credentials')
     ).not.toBeInTheDocument()
     expect(
       screen.getByText('Advanced JSON import').closest('details')

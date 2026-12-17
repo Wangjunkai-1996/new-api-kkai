@@ -318,30 +318,35 @@ function InventoryImport(props: { productId: string }) {
         parsed = rowsSchema.parse(JSON.parse(source))
       } else {
         if (!format) throw new Error()
-        const lines = source.replaceAll('\r\n', '\n').split('\n')
-        while (lines.at(-1) === '') lines.pop()
+        const lines = source.split(/\r?\n/).filter((line) => line.trim())
         if (lines.some((line) => line.includes('\r') || line.includes('\0'))) {
           throw new Error()
         }
         parsed = rowsSchema.parse(
           lines.map((line) => {
             if (format === 'card') {
-              if (!line.trim() || line.includes('\t')) throw new Error()
+              if (line.includes('\t')) throw new Error()
               const code = line.trim()
               return {
                 identity: code,
                 secret_fields: [{ key: 'card_code', value: code }],
               }
             }
-            const pair = line.split('\t')
-            if (pair.length !== 2 || !pair[0].trim() || !pair[1].trim()) {
+            const [identifier, password, extra] = line.split('\t')
+            const identity = identifier.trim()
+            if (extra !== undefined || password?.trim() === '') {
               throw new Error()
             }
+            // The account template requires both fields. Deliver a standalone
+            // key only in the password field and deduplicate by the key itself.
             return {
-              identity: pair[0].trim(),
+              identity,
               secret_fields: [
-                { key: 'account_identifier', value: pair[0].trim() },
-                { key: 'password', value: pair[1] },
+                {
+                  key: 'account_identifier',
+                  value: password === undefined ? '—' : identity,
+                },
+                { key: 'password', value: password ?? identity },
               ],
             }
           })
@@ -387,14 +392,14 @@ function InventoryImport(props: { productId: string }) {
           <p className='shop-muted'>
             {format === 'account'
               ? t(
-                  'One account and password per line, separated by a tab. Maximum 200 lines.'
+                  'Enter one key per line. Buyers receive keys in the password field. You can also separate an account and password with a tab. Maximum 200 lines.'
                 )
               : t('One redemption code per line. Maximum 200 lines.')}
           </p>
           <Textarea
             aria-label={
               format === 'account'
-                ? t('Accounts and passwords')
+                ? t('Keys or account credentials')
                 : t('Redemption codes')
             }
             autoComplete='off'
