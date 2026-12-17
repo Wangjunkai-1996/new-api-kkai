@@ -21,6 +21,52 @@ type walletRefundUsageOptions struct {
 	allowDebt        bool
 }
 
+// The caller holds the user lock. Older manual credits changed the balance
+// without a lot. Only cover an exact, trigger-evidenced gap. Keep the original
+// changes unclassified and the funds ineligible for automatic cash refunds.
+func spendableWalletLotsTx(tx *gorm.DB, userID int, balance int64) ([]WalletRefundFundingLot, error) {
+	var lots []WalletRefundFundingLot
+	if err := lockForUpdate(tx).Where("user_id = ? AND available_quota > 0", userID).Order("CASE WHEN top_up_id > 0 THEN 0 ELSE 1 END, completed_at, top_up_id, id").Find(&lots).Error; err != nil {
+		return nil, err
+	}
+	gap := max(balance, 0)
+	for _, lot := range lots {
+		if !lot.balanced() {
+			return nil, ErrWalletRefundFunding
+		}
+		gap -= min(gap, lot.AvailableQuota)
+	}
+	if gap == 0 {
+		return lots, nil
+	}
+	var changes []WalletRefundFundingChange
+	if err := lockForUpdate(tx).Where("user_id = ? AND kind = ? AND reference = ?", userID, "", "").Order("id").Find(&changes).Error; err != nil {
+		return nil, err
+	}
+	for _, change := range changes {
+		if change.BeforeQuota < 0 || change.AfterQuota <= change.BeforeQuota || change.AfterQuota-change.BeforeQuota > gap {
+			return nil, ErrWalletRefundFunding
+		}
+		gap -= change.AfterQuota - change.BeforeQuota
+	}
+	if gap != 0 {
+		return nil, ErrWalletRefundFunding
+	}
+	for _, change := range changes {
+		key := "change:" + strconv.FormatInt(change.ID, 10)
+		amount := change.AfterQuota - change.BeforeQuota
+		lot := WalletRefundFundingLot{UserID: userID, SourceKind: "unknown", SourceKey: key, TotalQuota: amount, AvailableQuota: amount, CompletedAt: common.GetTimestamp()}
+		if err := tx.Create(&lot).Error; err != nil {
+			return nil, err
+		}
+		if err := walletRefundUpdated(tx.Model(&change).Where("kind = ? AND reference = ?", "", "").UpdateColumn("reference", key)); err != nil {
+			return nil, err
+		}
+		lots = append(lots, lot)
+	}
+	return lots, nil
+}
+
 func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target int64, decision string, options walletRefundUsageOptions) (bool, error) {
 	if !WalletRefundTrackingEnabled() {
 		return false, nil
@@ -92,21 +138,20 @@ func setWalletRefundUsageTx(tx *gorm.DB, userID int, requestID string, target in
 	}
 	funded := delta
 	oldDebt := usage.UnfundedQuota
-	if tracked && delta > 0 {
+	// Trusted relays reserve zero. Verify funding before dispatch as well as
+	// at settlement, when the upstream work can no longer be cancelled.
+	if tracked && (delta > 0 || (options.synchronousRelay && decision == "reserve" && target == 0 && delta == 0)) {
 		if options.allowDebt {
 			funded = min(delta, max(int64(0), user.Quota))
 		}
 		left := funded
-		var lots []WalletRefundFundingLot
-		if err := lockForUpdate(tx).Where("user_id = ? AND available_quota > 0", userID).Order("CASE WHEN top_up_id > 0 THEN 0 ELSE 1 END, completed_at, top_up_id, id").Find(&lots).Error; err != nil {
+		lots, err := spendableWalletLotsTx(tx, userID, user.Quota)
+		if err != nil {
 			return true, err
 		}
 		for _, lot := range lots {
 			if left == 0 {
 				break
-			}
-			if !lot.balanced() {
-				return true, ErrWalletRefundFunding
 			}
 			take := min(left, lot.AvailableQuota)
 			if err := walletRefundUpdated(tx.Model(&lot).Where("available_quota >= ?", take).Updates(map[string]any{"available_quota": gorm.Expr("available_quota - ?", take), "reserved_quota": gorm.Expr("reserved_quota + ?", take)})); err != nil {

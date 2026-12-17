@@ -53,17 +53,55 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int64) (*UserQ
 		after := quota.IntPart()
 		// An unchanged override is a successful operation, including on MySQL
 		// configurations that count only changed rows in RowsAffected.
-		if after != user.Quota {
-			result := tx.Model(&User{}).Where("id = ?", userID).Update("quota", after)
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != 1 {
-				return gorm.ErrRecordNotFound
+		adjustment = UserQuotaAdjustment{UserID: user.Id, Username: user.Username, Before: user.Quota, After: after}
+		if after == user.Quota {
+			return nil
+		}
+		tracked := false
+		if WalletRefundTrackingEnabled() && user.TenantID == 0 {
+			var err error
+			tracked, err = walletRefundAccountTracked(tx, userID)
+			if err != nil {
+				return err
 			}
 		}
-		adjustment = UserQuotaAdjustment{UserID: user.Id, Username: user.Username, Before: user.Quota, After: after}
-		return nil
+
+		// Spend the funded part through the same FIFO as other wallet debits.
+		// An override below zero can still record the remaining debt.
+		before := user.Quota
+		if tracked && before > 0 && after < before {
+			debit := before - max(after, 0)
+			key := "admin:" + common.GetUUID()
+			if _, err := SetWalletRefundUsageTx(tx, userID, key, debit, "reserve"); err != nil {
+				return err
+			}
+			if _, err := SetWalletRefundUsageTx(tx, userID, key, debit, "settle"); err != nil {
+				return err
+			}
+			before -= debit
+			if before == after {
+				return nil
+			}
+		}
+		if err := walletRefundUpdated(tx.Model(&User{}).Where("id = ?", userID).Update("quota", after)); err != nil {
+			return err
+		}
+		if !tracked {
+			return nil
+		}
+		key := "admin:" + common.GetUUID()
+		if after < before {
+			if err := classifyWalletRefundChange(tx, userID, before, after, "admin_debt", key); err != nil {
+				return err
+			}
+			return bumpRefundWalletVersion(tx, userID)
+		}
+		if before < 0 && after > math.MaxInt64+before {
+			return ErrUserQuotaOverflow
+		}
+		// Manual credits have no proof of cash payment. Preserve refund review.
+		lot := WalletRefundFundingLot{SourceKind: "unknown", SourceKey: key, CompletedAt: common.GetTimestamp(), TotalQuota: after - before}
+		return walletRefundCaptureCreditTx(tx, userID, lot, before)
 	})
 	if err != nil {
 		return nil, err
