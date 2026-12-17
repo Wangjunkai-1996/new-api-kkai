@@ -38,6 +38,7 @@ type ShopOrderDetail struct {
 	Snapshot             ShopOrderSnapshot
 	Deliveries           []ShopDelivery
 	CurrentDelivery      *ShopDelivery
+	AppealDeadline       int64
 	Attempts             []ShopPaymentAttempt
 	Receipts             []ShopPaymentReceipt
 	Aftersales           []ShopAftersale
@@ -361,6 +362,13 @@ func GetShopOrderDetail(db *gorm.DB, scope ShopScope, publicID string) (*ShopOrd
 			return nil, e
 		}
 		r.CurrentDelivery = &d
+		if r.Snapshot.DeliveryType == "manual" {
+			deadlines, err := shopManualAppealDeadlines(db, []int64{o.ID})
+			if err != nil {
+				return nil, err
+			}
+			r.AppealDeadline = deadlines[o.ID]
+		}
 	}
 	if o.EffectiveReceiptID != nil {
 		var count int64

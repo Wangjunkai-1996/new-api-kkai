@@ -443,6 +443,8 @@ function ProductPlaceholder(props: {
   } else if (props.productType === 'card') {
     icon = Ticket01Icon
     label = t('Card code')
+  } else if (props.productType === 'service') {
+    label = t('Manual service')
   }
   return (
     <div
@@ -463,6 +465,9 @@ export function ProductTerms(props: { product: Partial<Product> }) {
       <h2>{t('Before you purchase')}</h2>
       {product.usage_conditions && (
         <p className='whitespace-pre-wrap'>{product.usage_conditions}</p>
+      )}
+      {product.delivery_type === 'manual' && (
+        <p>{t('You can appeal within 24 hours of the first delivery.')}</p>
       )}
       {[
         [t('Delivery terms'), product.delivery_policy?.public_terms],

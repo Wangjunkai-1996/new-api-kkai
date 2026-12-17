@@ -141,7 +141,7 @@ Summary：`id,version,name,summary,category_id,cover,price,delivery_type,availab
 | `weekly_windows` | business 必填的 `{weekday:1..7,start:"09:00",end:"18:00"}` 数组；每周最多 14 段，同日不重叠，跨午夜拆段，elapsed 时为空。未营业区间不计工作时长；首版无假期日历/复杂排班引擎。实际承诺需要节假日规则时先调整政策/范围，不能静默按自然时长算 |
 | SLA 起算 | 取可信付款完成时间与原必要资料首次齐全时间的较晚者；按快照服务日历计算一次绝对 delivery_due_at。工作时长按本地窗口对应的真实时间区间累计，DST 缺失时间跳过、重复时间按真实经过分钟累计，结果存UTC；重复提交不能重新起算 |
 | SLA 暂停 | pause_on_missing_input 默认不替运营决定，须显式配置。只有事先约定且后台明确请求原定必要字段时记录暂停起止；单次暂停只能结算一次，保留原deadline与调整事件，不能通过普通备注或风险解除改期 |
-| `view_policy` | `{duration_seconds,first_start:"delivered_at",replacement_start:"delivered_at",expired_action:"deny_reveal",public_terms}`；duration_seconds 正整数且计算不溢出；每次交付保存自身绝对截止。D1 采用交付完成起算的首版建议，真实时长仍待运营输入 |
+| `view_policy` | 仅凭据类商品需要 `{duration_seconds,first_start:"delivered_at",replacement_start:"delivered_at",expired_action:"deny_reveal",public_terms}`。duration_seconds 为正整数且计算不溢出。每次交付保存自身绝对截止。人工服务使用空对象 |
 | `warranty_policy` | `{mode,start_event,duration_seconds,fixed_end_at,public_terms}`；mode 为 none（无额外商业质保但保留售后规则）、duration 或 fixed_end；duration 的 start_event 为 paid_at 或 first_delivered_at，fixed_end 只使用明确UTC截止，其余无关字段为null。补发不重算原质保；不同承诺须先修改契约 |
 | `refund_policy` | `{goods_refund_mode:"full_only",execution:"manual_original_channel",public_terms}`；公开条款不能为空；不由前端文本决定退款资格 |
 | `entitlement_policy` | `{mode:"duration"或"fixed_end"或"described",start_event,duration_seconds,fixed_end_at,public_terms}`；记录实际商品有效期和起算依据；described 只用于服务结果等无法统一成时间的权益，说明必填，不承诺无限有效；补发不自动延长 |
@@ -151,6 +151,8 @@ Summary：`id,version,name,summary,category_id,cover,price,delivery_type,availab
 ### 4.2 OrderSummary / OrderDetail
 
 Summary：`order_no,version,product_snapshot:{name,cover,specification},quantity:1,total,created_at,purchase_state,payment_state,delivery_state,aftersale_state,refund_state,display_status,notice_codes,allowed_actions`。
+
+已交付的人工订单在列表和详情中均返回 `appeal_deadline`，等于首次交付时间加 24 小时（UTC）。补发不重置期限。买家可在截止前新建申诉，到期后仍能查看历史并继续处理已提交的案件。付款后尚未交付的订单保留原售后入口。自动交付规则不变。
 
 Detail 在此基础上增加：
 
@@ -238,13 +240,15 @@ checkout kind 首版按选定渠道仅实现其需要的 `redirect / qr`；只�
 
 ### 5.2 订单、履约与售后
 
+人工服务使用 `product_type=service`、`delivery_type=manual`、`delivery_fields=[]` 和正数 `manual_capacity`。买家所需资料在 `buyer_input_schema` 中勾选。付款匹配后沿用 `manual_paid` 通知。资料齐全且无交付限制时，客服办妥后可直接确认交付，无需认领或买家确认。服务订单不提供凭据领取或补发。
+
 | 方法与路径 | 请求/响应要点 |
 | --- | --- |
 | GET `/orders`、`/orders/:order_no` | 筛选 order_no/user_id/product_id/时间/交付/退款/风险；详情包含快照、脱敏事实、可操作项；不返回全部秘密 |
 | GET `/orders/:order_no/buyer-input` | 按履约需要读取必要完整资料、记录访问；列表始终脱敏 |
 | POST `/orders/:order_no/claim` | expected_version；登记处理责任人，不改变收款或证明交付完成 |
 | POST `/orders/:order_no/request-input` | expected_version、missing_field_keys、public_reason；限原字段，保持原 SLA 起点 |
-| POST `/orders/:order_no/deliveries` | expected_version、secret_fields、instructions、reason、证明；仅已付款人工订单首交付；原子完成，重复请求返回脱敏既有交付 |
+| POST `/orders/:order_no/deliveries` | 仅已付款人工订单首交付，提交 expected_version、reason 和安全证明。账号、卡密另交 secret_fields，可附 instructions。人工服务两项留空。原子完成，重复请求返回脱敏既有交付 |
 | POST `/orders/:order_no/retry-delivery` | expected_version、reason；对可恢复自动交付异常调度原任务，不是强制已交付 |
 | POST `/orders/:order_no/risk-hold` | expected_version、internal_reason、public_reason、evidence_refs；原子阻止新交付/补发/揭示，保留资金事实 |
 | POST `/orders/:order_no/risk-release` | expected_version、reason、evidence_refs、证明；只解除风险事实，重新检查所有限制 |
@@ -311,6 +315,7 @@ checkout kind 首版按选定渠道仅实现其需要的 `redirect / qr`；只�
 | 409 `SHOP_REFUND_CONFLICT` / `SHOP_EVIDENCE_CONFLICT` | 退款/在途/争议/证据不一致 | 保留原责任，进入核实；不得提示直接再退 |
 | 403 `SHOP_REVEAL_BLOCKED` | 风险/退款/争议禁止领取 | 清当前明文，只显示公开原因 |
 | 410 `SHOP_REVEAL_EXPIRED` | 当前版本查看期限已过 | 清明文；保留售后和历史进度入口 |
+| 410 `SHOP_APPEAL_EXPIRED` | 首次人工交付已满 24 小时 | 关闭新申诉入口，保留已有案件 |
 | 429 `SHOP_RATE_LIMITED` | 下单/查单/领取/导入限流 | 按真实 Retry-After 或有限退避，不改变资金状态 |
 | 503 `SHOP_CHANNEL_UNAVAILABLE` | 渠道不可用 | 下单前禁支付；已创建尝试仍继续核实 |
 | 503 `SHOP_SECRET_UNAVAILABLE` | 密钥缺失/解密或内容校验失败 | 不回传密文；后台保留异常，不重新分配或收费 |

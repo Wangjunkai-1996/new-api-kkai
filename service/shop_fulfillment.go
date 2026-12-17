@@ -214,6 +214,10 @@ func DeliverShopOrder(ctx context.Context, db *gorm.DB, c model.ShopCommand, in 
 			return nil, err
 		}
 		command.StockUnitID, command.StockVersion = stock.ID, stock.Version
+	} else if snapshot.IsManualService() {
+		if !c.Admin || c.ActorID <= 0 || in.AftersalePublicID != "" || len(in.SecretFields) != 0 || in.Instructions != "" {
+			return nil, model.ErrShopAction
+		}
 	} else {
 		if c.ActorID <= 0 || !c.Admin {
 			return nil, model.ErrShopAction

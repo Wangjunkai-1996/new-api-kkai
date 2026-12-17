@@ -110,6 +110,9 @@ export function ShopErrorNotice(props: { error: unknown; retry?: () => void }) {
   if (code === 'SHOP_REVEAL_EXPIRED') {
     message = t('The viewing period has ended.')
   }
+  if (code === 'SHOP_APPEAL_EXPIRED') {
+    message = t('The 24-hour appeal period has ended.')
+  }
   if (code === 'SHOP_REVEAL_BLOCKED') {
     message = t(
       'Delivery details are temporarily unavailable. Check the order for the next step.'

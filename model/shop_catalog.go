@@ -88,6 +88,12 @@ type ShopOrderSnapshot struct {
 	Retention       ShopRetentionPolicy `json:"retention"`
 }
 
+// A service is completed outside the shop. Only this explicit product kind
+// may finish without issuing credentials.
+func (s ShopOrderSnapshot) IsManualService() bool {
+	return s.DeliveryType == "manual" && s.ProductKind == "service" && len(s.Terms.DeliveryFields) == 0
+}
+
 func shopTimeAdd(start, seconds int64) (int64, error) {
 	if start <= 0 || seconds <= 0 || seconds > math.MaxInt64-start || start+seconds > 253402300799 {
 		return 0, ErrShopInvalid
@@ -252,7 +258,14 @@ func ValidateShopProduct(p *ShopProduct, publish bool) error {
 	if len(p.TermsJSON) > 65536 || common.UnmarshalJsonStr(p.TermsJSON, &t) != nil {
 		return ErrShopInvalid
 	}
-	if t.TemplateVersion <= 0 || len(t.DeliveryFields) == 0 || len(t.DeliveryFields) > 12 || len(t.BuyerInputSchema) > 3 || !shopRequired(t.UsageConditions, 8000) {
+	if p.ProductKind == "service" {
+		if p.DeliveryType != "manual" || len(t.DeliveryFields) != 0 || p.ManualCapacity <= 0 {
+			return ErrShopInvalid
+		}
+	} else if len(t.DeliveryFields) == 0 {
+		return ErrShopInvalid
+	}
+	if t.TemplateVersion <= 0 || len(t.DeliveryFields) > 12 || len(t.BuyerInputSchema) > 3 || !shopRequired(t.UsageConditions, 8000) {
 		return ErrShopInvalid
 	}
 	seen := map[string]bool{}
@@ -280,12 +293,14 @@ func ValidateShopProduct(p *ShopProduct, publish bool) error {
 	} else if d.SLA != nil {
 		return ErrShopInvalid
 	}
-	v := t.ViewPolicy
-	if v.FirstStart != "delivered_at" || v.ReplacementStart != "delivered_at" || v.ExpiredAction != "deny_reveal" || !shopRequired(v.PublicTerms, 8000) {
-		return ErrShopInvalid
-	}
-	if _, err := shopTimeAdd(1, v.DurationSeconds); err != nil {
-		return err
+	if p.ProductKind != "service" {
+		v := t.ViewPolicy
+		if v.FirstStart != "delivered_at" || v.ReplacementStart != "delivered_at" || v.ExpiredAction != "deny_reveal" || !shopRequired(v.PublicTerms, 8000) {
+			return ErrShopInvalid
+		}
+		if _, err := shopTimeAdd(1, v.DurationSeconds); err != nil {
+			return err
+		}
 	}
 	if err := shopValidatePeriod(t.WarrantyPolicy, true); err != nil {
 		return err

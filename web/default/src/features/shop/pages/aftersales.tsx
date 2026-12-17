@@ -37,6 +37,7 @@ import {
   ShopTime,
 } from '../components/common'
 import { useShopAction, useShopIdentity, useShopQuery } from '../hooks/use-shop'
+import { appealRemainingMs } from '../lib'
 import {
   aftersaleSchema,
   orderSchema,
@@ -53,7 +54,11 @@ const requestSchema = z.object({
 export function AftersalesPage(props: { orderNo: string }) {
   const { t } = useTranslation()
   const base = `/api/shop/orders/${shopPath(props.orderNo)}`
-  const order = useShopQuery(base, orderSchema)
+  const order = useShopQuery(base, orderSchema, {
+    poll: (data) => appealRemainingMs(data) || false,
+  })
+  const appeal = order.data?.appeal_deadline
+  const expired = appealRemainingMs(order.data) === 0
   const cases = useShopQuery(`${base}/aftersales`, pageSchema(aftersaleSchema))
   const action = useShopAction()
   const identity = useShopIdentity()
@@ -82,15 +87,14 @@ export function AftersalesPage(props: { orderNo: string }) {
   return (
     <>
       <ShopHeading
-        eyebrow={t('We are here to help')}
-        title={t('After-sales support')}
+        title={appeal ? t('Appeals') : t('After-sales support')}
         description={props.orderNo}
       >
         <Link to='/shop/orders/$orderNo' params={{ orderNo: props.orderNo }}>
           {t('Back to order')}
         </Link>
       </ShopHeading>
-      <div className='shop-columns'>
+      <div className={appeal ? 'shop-stack mx-auto max-w-2xl' : 'shop-columns'}>
         <div className='shop-stack'>
           <ShopErrorNotice
             error={cases.error ?? order.error}
@@ -100,14 +104,17 @@ export function AftersalesPage(props: { orderNo: string }) {
             }}
           />
           {cases.isPending && <ShopLoading />}
-          {cases.data?.items.length === 0 && <ShopEmpty />}
+          {expired && (
+            <p role='status'>{t('The 24-hour appeal period has ended.')}</p>
+          )}
+          {!appeal && cases.data?.items.length === 0 && <ShopEmpty />}
           {cases.data?.items.map((item) => (
             <AftersaleConversation key={item.id} item={item} />
           ))}
         </div>
         {order.data?.allowed_actions.includes('create_aftersale') && (
           <form
-            className='shop-panel shop-receipt'
+            className={appeal ? 'shop-panel' : 'shop-panel shop-receipt'}
             onSubmit={form.handleSubmit(async (values) => {
               const response = await action.run(
                 `${base}/aftersales`,
@@ -117,7 +124,12 @@ export function AftersalesPage(props: { orderNo: string }) {
               if (response) form.reset()
             })}
           >
-            <h2>{t('Request support')}</h2>
+            <h2>{appeal ? t('File an appeal') : t('Request support')}</h2>
+            {appeal && (
+              <p>
+                {t('Appeal deadline')} <ShopTime value={appeal} />
+              </p>
+            )}
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor='shop-issue'>
@@ -146,7 +158,9 @@ export function AftersalesPage(props: { orderNo: string }) {
                 >
                   {[
                     ['investigate', t('Please investigate')],
-                    ['replace', t('Replacement')],
+                    ...(order.data.product_snapshot.product_type === 'service'
+                      ? []
+                      : [['replace', t('Replacement')]]),
                     ['refund', t('Refund')],
                   ].map(([value, label]) => (
                     <NativeSelectOption key={value} value={value}>

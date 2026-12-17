@@ -6,6 +6,27 @@ import (
 	"gorm.io/gorm"
 )
 
+// Only the first delivery starts the 24-hour window. Replacements never
+// restart it, even when version 1 has fallen out of the order history.
+func shopManualAppealDeadlines(db *gorm.DB, orderIDs []int64) (map[int64]int64, error) {
+	if len(orderIDs) == 0 {
+		return nil, nil
+	}
+	var first []ShopDelivery
+	if err := db.Select("order_id", "delivered_at").Where("order_id IN ? AND version_no = ?", orderIDs, 1).Find(&first).Error; err != nil {
+		return nil, err
+	}
+	deadlines := make(map[int64]int64, len(first))
+	for _, delivery := range first {
+		deadline, err := shopTimeAdd(delivery.DeliveredAt, 24*60*60)
+		if err != nil {
+			return nil, err
+		}
+		deadlines[delivery.OrderID] = deadline
+	}
+	return deadlines, nil
+}
+
 type ShopAftersaleInput struct {
 	Command           ShopCommand
 	OrderPublicID     string
@@ -77,6 +98,22 @@ func CreateShopAftersale(db *gorm.DB, in ShopAftersaleInput) (*ShopAftersale, er
 				return err
 			}
 			return shopRemember(tx, c, "create-aftersale", in.OrderPublicID, "aftersale", result.PublicID, nil)
+		}
+		snapshot, err := shopSnapshot(order)
+		if err != nil {
+			return err
+		}
+		if snapshot.IsManualService() && in.DesiredResolution == "replace" {
+			return ErrShopInvalid
+		}
+		if snapshot.DeliveryType == "manual" && order.CurrentDeliveryID != nil {
+			deadlines, err := shopManualAppealDeadlines(tx, []int64{order.ID})
+			if err != nil {
+				return err
+			}
+			if now >= deadlines[order.ID] {
+				return ErrShopAppealExpired
+			}
 		}
 		rec, err := shopRecord("sa_", now)
 		if err != nil {

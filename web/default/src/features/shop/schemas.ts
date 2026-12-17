@@ -215,6 +215,7 @@ export const orderSchema = z.object({
   paid_at: nullableDate,
   delivery_due_at: nullableDate,
   delivered_at: nullableDate,
+  appeal_deadline: nullableDate,
   server_time: dateSchema.optional(),
   current_delivery: deliverySchema.nullable().optional(),
   delivery_history: z.array(deliverySchema).default([]),

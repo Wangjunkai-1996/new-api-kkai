@@ -30,7 +30,7 @@ func shopRespondAftersale(c *gin.Context, id string, status int) {
 		return
 	}
 	out := shopAftersaleDTO(*row, detail.Order, shopScope(c).Admin)
-	if shopScope(c).Admin && row.State == "processing" && detail.Order.CurrentDeliveryID != nil && !model.ShopOrderDeliveryBlocked(detail) {
+	if shopScope(c).Admin && row.State == "processing" && detail.Order.CurrentDeliveryID != nil && !detail.Snapshot.IsManualService() && !model.ShopOrderDeliveryBlocked(detail) {
 		out["allowed_actions"] = append(out["allowed_actions"].([]string), "replace")
 	}
 	messages, _, err := model.ListShopAftersaleMessages(shopDB(c), shopScope(c), id, 1, 100)

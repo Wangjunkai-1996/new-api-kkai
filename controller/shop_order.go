@@ -94,7 +94,8 @@ func shopOrderDTO(d *model.ShopOrderDetail, admin bool) gin.H {
 	if o.DeliveryState != "delivered" && (o.PurchaseState == "open" || o.PaymentState == "paid") && len(s.Terms.BuyerInputSchema) > 0 {
 		actions = append(actions, "provide_input")
 	}
-	if o.PaymentState == "paid" && aftersale != "pending" && aftersale != "processing" && refund != "succeeded" {
+	appealOpen := s.DeliveryType != "manual" || o.CurrentDeliveryID == nil || now < d.AppealDeadline
+	if appealOpen && o.PaymentState == "paid" && aftersale != "pending" && aftersale != "processing" && refund != "succeeded" {
 		actions = append(actions, "create_aftersale")
 	}
 	if o.RiskHold {
@@ -116,7 +117,7 @@ func shopOrderDTO(d *model.ShopOrderDetail, admin bool) gin.H {
 			fields = append(fields, gin.H{"key": f.Key, "label": f.Label, "masked_value": "••••••"})
 		}
 		item := gin.H{"id": v.PublicID, "version": shopID(v.Version), "delivered_at": shopTime(v.DeliveredAt), "view_expires_at": shopTime(v.ViewExpiresAt), "masked_fields": fields, "instructions": v.Instructions, "can_reveal": can, "unavailable_reason_code": nil}
-		if !can {
+		if !can && !s.IsManualService() {
 			item["unavailable_reason_code"] = "SHOP_REVEAL_BLOCKED"
 			if now >= v.ViewExpiresAt {
 				item["unavailable_reason_code"] = "SHOP_REVEAL_EXPIRED"
@@ -175,7 +176,10 @@ func shopOrderDTO(d *model.ShopOrderDetail, admin bool) gin.H {
 	if received == nil {
 		delete(out["payment_summary"].(gin.H), "received")
 	}
-	if o.ActiveAftersaleID != nil {
+	if d.AppealDeadline > 0 {
+		out["appeal_deadline"] = shopTime(d.AppealDeadline)
+	}
+	if o.ActiveAftersaleID != nil || len(d.Aftersales) > 0 {
 		actions = append(actions, "view_aftersale")
 		out["allowed_actions"] = actions
 	}
@@ -188,7 +192,7 @@ func shopOrderDTO(d *model.ShopOrderDetail, admin bool) gin.H {
 		if len(s.Terms.BuyerInputSchema) > 0 && o.BuyerInputPurgedAt == 0 {
 			adminActions = append(adminActions, "view_buyer_input")
 		}
-		if !blocked && o.CurrentDeliveryID == nil && s.DeliveryType == "manual" && o.InputCompleteAt > 0 {
+		if !blocked && o.CurrentDeliveryID == nil && s.DeliveryType == "manual" && o.InputCompleteAt > 0 && o.DeliveryState != "awaiting_input" {
 			adminActions = append(adminActions, "deliver")
 		}
 		if slices.Contains(actions, "reveal") {

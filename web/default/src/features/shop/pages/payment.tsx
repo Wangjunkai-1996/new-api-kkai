@@ -205,7 +205,9 @@ function PaymentSession(props: { orderNo: string }) {
                 />
               }
             >
-              {t('View delivery details')}
+              {data.product_snapshot.product_type === 'service'
+                ? t('View order')
+                : t('View delivery details')}
             </Button>
           )}
           {canPay && (

@@ -90,6 +90,36 @@ function save() {
 }
 
 describe('product editor', () => {
+  it('creates a manual service without inventory, credentials or a viewing period', async () => {
+    render(<ProductEditorPage />)
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Membership' },
+    })
+    fireEvent.change(screen.getByLabelText('Product type'), {
+      target: { value: 'service' },
+    })
+    expect(screen.queryByLabelText('Delivery type')).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('Viewing period in seconds')
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Require account identifier'))
+    save()
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    const body = run.mock.calls[0][2]
+    expect(body).toMatchObject({
+      product_type: 'service',
+      delivery_type: 'manual',
+      delivery_fields: [],
+      buyer_input_schema: [{ key: 'account_identifier', required: true }],
+      delivery_policy: { mode: 'manual', sla: { duration_minutes: 1440 } },
+      manual_capacity: 10,
+    })
+    expect(body.view_policy).toEqual({})
+    expect(body.delivery_policy.public_terms).not.toMatch(
+      /password|code|automatically/i
+    )
+  })
+
   it('creates a card-code draft with publishable automatic defaults and no buyer input', async () => {
     render(<ProductEditorPage />)
     expect(screen.getByLabelText('Specification')).toHaveAttribute(

@@ -53,6 +53,8 @@ func shopModelError(c *gin.Context, err error) {
 		status, code = 403, "SHOP_REVEAL_BLOCKED"
 	case errors.Is(err, model.ErrShopRevealExpired):
 		status, code = 410, "SHOP_REVEAL_EXPIRED"
+	case errors.Is(err, model.ErrShopAppealExpired):
+		status, code = 410, "SHOP_APPEAL_EXPIRED"
 	default:
 		for _, known := range []error{model.ErrShopVersion, model.ErrShopIdempotency, model.ErrShopPaused, model.ErrShopProductChanged, model.ErrShopStock, model.ErrShopCapacity, model.ErrShopPendingLimit, model.ErrShopAction, model.ErrShopPaymentUnresolved, model.ErrShopEvidence, model.ErrShopRefund, model.ErrShopResponsibilities} {
 			if errors.Is(err, known) {

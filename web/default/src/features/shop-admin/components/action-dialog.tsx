@@ -111,6 +111,76 @@ export function AdminActionDialog<T>(props: AdminAction<T>) {
       window.removeEventListener('pagehide', clear)
     }
   }, [binding, form, cancelVerification])
+  const submit = async (values: Record<string, string>) => {
+    setValidation(null)
+    try {
+      const body = props.body(values)
+      const mine = generation.current
+      const key = await action.prepare(props.path, body, props.method)
+      if (
+        mine !== generation.current ||
+        currentBinding.current !== binding ||
+        identity !== shopIdentity() ||
+        document.hidden
+      ) {
+        return
+      }
+      let proof: string | undefined
+      if (props.proof) {
+        const operation = await props.proof(values, key)
+        const result = await verification.requestVerification({
+          ...operation,
+          title: props.label,
+          description: props.description,
+        })
+        if (
+          !result ||
+          mine !== generation.current ||
+          currentBinding.current !== binding ||
+          identity !== shopIdentity() ||
+          document.hidden
+        ) {
+          return
+        }
+        proof = result.proof_token
+      }
+      const result = await action.run(props.path, props.schema, body, {
+        key,
+        proof,
+        method: props.method,
+      })
+      if (result !== undefined) {
+        props.onSuccess?.(result)
+        close()
+      }
+    } catch (failure) {
+      setValidation(
+        failure instanceof ShopError
+          ? failure
+          : new ShopError('SHOP_VALIDATION_FAILED')
+      )
+    }
+  }
+  // With no fields to review, secure verification is the confirmation.
+  if (props.proof && !props.fields?.length) {
+    return (
+      <>
+        <Button
+          disabled={
+            props.disabled ||
+            action.pending ||
+            verification.isActive ||
+            form.formState.isSubmitting
+          }
+          onClick={() => void form.handleSubmit(submit)()}
+        >
+          {props.label}
+        </Button>
+        <ShopErrorNotice error={validation ?? action.error} />
+        <SecureVerificationDialog {...verification.dialogProps} />
+      </>
+    )
+  }
   return (
     <>
       <Button
@@ -141,65 +211,7 @@ export function AdminActionDialog<T>(props: AdminAction<T>) {
             <DialogTitle>{props.label}</DialogTitle>
             <DialogDescription>{props.description}</DialogDescription>
           </DialogHeader>
-          <form
-            onSubmit={(event) => {
-              void form.handleSubmit(async (values) => {
-                setValidation(null)
-                try {
-                  const body = props.body(values)
-                  const mine = generation.current
-                  const key = await action.prepare(
-                    props.path,
-                    body,
-                    props.method
-                  )
-                  if (
-                    mine !== generation.current ||
-                    currentBinding.current !== binding ||
-                    identity !== shopIdentity() ||
-                    document.hidden
-                  ) {
-                    return
-                  }
-                  let proof: string | undefined
-                  if (props.proof) {
-                    const operation = await props.proof(values, key)
-                    const result = await verification.requestVerification({
-                      ...operation,
-                      title: props.label,
-                      description: props.description,
-                    })
-                    if (
-                      !result ||
-                      mine !== generation.current ||
-                      currentBinding.current !== binding ||
-                      identity !== shopIdentity() ||
-                      document.hidden
-                    ) {
-                      return
-                    }
-                    proof = result.proof_token
-                  }
-                  const result = await action.run(
-                    props.path,
-                    props.schema,
-                    body,
-                    { key, proof, method: props.method }
-                  )
-                  if (result !== undefined) {
-                    props.onSuccess?.(result)
-                    close()
-                  }
-                } catch (failure) {
-                  setValidation(
-                    failure instanceof ShopError
-                      ? failure
-                      : new ShopError('SHOP_VALIDATION_FAILED')
-                  )
-                }
-              })(event)
-            }}
-          >
+          <form onSubmit={(event) => void form.handleSubmit(submit)(event)}>
             <FieldGroup>
               {props.fields?.map((field) => (
                 <Field key={field.name}>

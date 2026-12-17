@@ -31,6 +31,7 @@ var (
 	ErrShopRefund            = errors.New("SHOP_REFUND_CONFLICT")
 	ErrShopRevealBlocked     = errors.New("SHOP_REVEAL_BLOCKED")
 	ErrShopRevealExpired     = errors.New("SHOP_REVEAL_EXPIRED")
+	ErrShopAppealExpired     = errors.New("SHOP_APPEAL_EXPIRED")
 	ErrShopSecret            = errors.New("SHOP_SECRET_UNAVAILABLE")
 	ErrShopResponsibilities  = errors.New("SHOP_ACCOUNT_HAS_RESPONSIBILITIES")
 )

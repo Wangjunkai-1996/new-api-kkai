@@ -277,3 +277,43 @@ func TestShopCreateOrderSnapshotsTermsAndReservesLastImportedUnit(t *testing.T) 
 	assert.Equal(t, reservedVersion, stock.Version)
 	assert.Equal(t, order.ID, *stock.ReservedOrderID)
 }
+
+func TestShopManualReplacementKeepsFirstAppealDeadline(t *testing.T) {
+	db := shopTestDB(t)
+	order, _, _ := shopTestPaidInventory(t, db)
+	snapshot, err := shopSnapshot(&order)
+	require.NoError(t, err)
+	snapshot.DeliveryType = "manual"
+	snapshot.ProductKind = "card"
+	snapshot.Terms.DeliveryFields = []ShopField{{Key: "card_code", Label: "Code", Required: true}}
+	encoded, err := common.Marshal(snapshot)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&order).Update("snapshot_json", string(encoded)).Error)
+	input := ShopFulfillInput{Command: shopTestCommand("first-delivery", order.Version, 300), OrderPublicID: order.PublicID, DeliveryPublicID: "first", Reason: "Delivered"}
+	_, err = FulfillShopOrder(db, input)
+	require.ErrorIs(t, err, ErrShopSecret)
+	input.Secret = ShopSecret{Ciphertext: "first-ciphertext", KeyVersion: "k1"}
+	_, err = FulfillShopOrder(db, input)
+	require.NoError(t, err)
+	buyer := shopTestCommand("request-replacement", 0, 301)
+	buyer.Admin, buyer.ActorID = false, 1
+	appeal := ShopAftersaleInput{Command: buyer, OrderPublicID: order.PublicID, IssueType: "unusable", DesiredResolution: "replace", Description: "Invalid code"}
+	row, err := CreateShopAftersale(db, appeal)
+	require.NoError(t, err)
+	row, err = DecideShopAftersale(db, ShopAftersaleDecisionInput{Command: shopTestCommand("accept-appeal", row.Version, 302), AftersalePublicID: row.PublicID, Decision: "accept", PublicReason: "Accepted"})
+	require.NoError(t, err)
+	require.NoError(t, db.First(&order, order.ID).Error)
+	input.Command = shopTestCommand("replace-delivery", row.Version, 400)
+	input.AftersalePublicID, input.OrderVersion = row.PublicID, order.Version
+	input.Secret.Ciphertext, input.DeliveryPublicID = "second-ciphertext", "second"
+	_, err = FulfillShopOrder(db, input)
+	require.NoError(t, err)
+	detail, err := GetShopOrderDetail(db, ShopScope{UserID: 1, TenantID: PlatformTenantID}, order.PublicID)
+	require.NoError(t, err)
+	require.NotNil(t, detail.CurrentDelivery)
+	assert.Equal(t, int64(400), detail.CurrentDelivery.DeliveredAt)
+	assert.Equal(t, int64(300+86400), detail.AppealDeadline)
+	appeal.Command.Key, appeal.Command.Now = "expired-appeal", 300+86400
+	_, err = CreateShopAftersale(db, appeal)
+	assert.ErrorIs(t, err, ErrShopAppealExpired)
+}

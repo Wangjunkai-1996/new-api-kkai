@@ -43,6 +43,7 @@ import {
 } from '../components/common'
 import { DeliveryDetails } from '../components/delivery'
 import { useShopQuery } from '../hooks/use-shop'
+import { appealRemainingMs } from '../lib'
 import { eventSchema, orderSchema, pageSchema } from '../schemas'
 
 export function OrdersPage(props: {
@@ -164,7 +165,7 @@ export function OrderPage(props: { orderNo: string }) {
   const query = useShopQuery(
     `/api/shop/orders/${shopPath(props.orderNo)}`,
     orderSchema,
-    { poll: 30_000 }
+    { poll: (data) => Math.min(30_000, appealRemainingMs(data) || 30_000) }
   )
   const [eventsPage, setEventsPage] = useState(0)
   const events = useShopQuery(
@@ -179,10 +180,16 @@ export function OrderPage(props: { orderNo: string }) {
     )
   }
   const order = query.data
+  const service = order.product_snapshot.product_type === 'service'
+  const canAppeal = order.allowed_actions.includes('create_aftersale')
+  const appealExpired = appealRemainingMs(order) === 0
+  let supportLabel = t('After-sales support')
+  if (order.appeal_deadline) {
+    supportLabel = canAppeal ? t('File an appeal') : t('View appeals')
+  }
   return (
     <>
       <ShopHeading
-        eyebrow={t('Order details')}
         title={order.product_snapshot.name}
         description={order.order_no}
       >
@@ -215,9 +222,16 @@ export function OrderPage(props: { orderNo: string }) {
               ))}
             </section>
           )}
-          <DeliveryDetails order={order} />
+          {service && order.display_status === 'pending_delivery' && (
+            <p>
+              {t(
+                'Payment received. Our team will complete your service and update this order.'
+              )}
+            </p>
+          )}
+          {!service && <DeliveryDetails order={order} />}
           {order.allowed_actions.includes('provide_input') ||
-          order.product_snapshot.buyer_input_schema?.length ? (
+          (!service && order.product_snapshot.buyer_input_schema?.length) ? (
             <BuyerInput order={order} />
           ) : null}
           <section className='shop-panel'>
@@ -273,12 +287,27 @@ export function OrderPage(props: { orderNo: string }) {
               </dd>
             </div>
             <div>
-              <dt>{t('Delivery due at')}</dt>
+              <dt>
+                {order.delivered_at ? t('Delivered at') : t('Delivery due at')}
+              </dt>
               <dd>
-                <ShopTime value={order.delivery_due_at} />
+                <ShopTime value={order.delivered_at ?? order.delivery_due_at} />
               </dd>
             </div>
+            {order.appeal_deadline && (
+              <div>
+                <dt>{t('Appeal deadline')}</dt>
+                <dd>
+                  <ShopTime value={order.appeal_deadline} />
+                </dd>
+              </div>
+            )}
           </dl>
+          {appealExpired && (
+            <p className='shop-muted'>
+              {t('The 24-hour appeal period has ended.')}
+            </p>
+          )}
           {!order.delivery_due_at &&
             order.delivery_state === 'awaiting_input' && (
               <p className='shop-muted'>
@@ -308,8 +337,7 @@ export function OrderPage(props: { orderNo: string }) {
               {t('Continue payment')}
             </Button>
           )}
-          {(order.allowed_actions.includes('create_aftersale') ||
-            order.allowed_actions.includes('view_aftersale')) && (
+          {(canAppeal || order.allowed_actions.includes('view_aftersale')) && (
             <Button
               variant='outline'
               nativeButton={false}
@@ -320,7 +348,7 @@ export function OrderPage(props: { orderNo: string }) {
                 />
               }
             >
-              {t('After-sales support')}
+              {supportLabel}
             </Button>
           )}
           <Button variant='outline' onClick={() => void query.refetch()}>

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 
@@ -72,10 +72,7 @@ export function AdminProductsPage() {
   )
   return (
     <>
-      <ShopHeading
-        title={t('Products')}
-        description={t('Manage your accounts and redemption codes.')}
-      >
+      <ShopHeading title={t('Products')}>
         <Button
           nativeButton={false}
           render={<Link to='/shop-admin/products/new' />}
@@ -92,12 +89,7 @@ export function AdminProductsPage() {
       />
       {products.isPending && <ShopLoading />}
       {products.data?.items.length === 0 && (
-        <ShopEmpty
-          title={t('No products yet')}
-          description={t(
-            'Create an account or redemption code product to get started.'
-          )}
-        />
+        <ShopEmpty title={t('No products yet')} />
       )}
       {Boolean(products.data?.items.length) && (
         <div className='shop-table-wrap'>
@@ -285,27 +277,15 @@ function ProductEditor(props: {
       category_id: p?.category_id ?? '',
       price: p ? priceInput(p.price) : '',
       cover: p?.cover?.url ?? '',
-      usage_conditions: p
-        ? p.usage_conditions
-        : t(
-            'Use the account or code according to the product description. Keep delivered credentials private.'
-          ),
+      usage_conditions: p?.usage_conditions ?? '',
       delivery_terms: p?.delivery_policy?.public_terms ?? '',
       view_terms: p
         ? (p.view_policy?.public_terms ?? '')
         : t(
             'Save your credentials after delivery. They are available in this order during the viewing period.'
           ),
-      warranty_terms: p
-        ? (p.warranty_policy?.public_terms ?? '')
-        : t(
-            'No additional warranty is included. Contact support if the delivered account or code is invalid.'
-          ),
-      refund_terms: p
-        ? (p.refund_policy?.public_terms ?? '')
-        : t(
-            'For missing or invalid delivery, request after-sales support from the order. Approved refunds return through the original payment channel.'
-          ),
+      warranty_terms: p?.warranty_policy?.public_terms ?? '',
+      refund_terms: p?.refund_policy?.public_terms ?? '',
       entitlement_terms: p
         ? (p.entitlement_policy?.public_terms ?? '')
         : t('Validity and included benefits follow the product description.'),
@@ -348,10 +328,44 @@ function ProductEditor(props: {
     },
   })
   const cover = useWatch({ control: form.control, name: 'cover' })
-  const deliveryType = useWatch({
+  const service =
+    useWatch({ control: form.control, name: 'product_type' }) === 'service'
+  const selectedDelivery = useWatch({
     control: form.control,
     name: 'delivery_type',
   })
+  const deliveryType = service ? 'manual' : selectedDelivery
+  const defaults: Record<string, string> = {
+    usage_conditions: service
+      ? t(
+          'Please check your details before ordering. Never share passwords or verification codes.'
+        )
+      : t(
+          'Use the account or code according to the product description. Keep delivered credentials private.'
+        ),
+    delivery_terms: t(
+      'After payment is confirmed, your account or code is delivered automatically in this order.'
+    ),
+    warranty_terms: t(
+      'No additional warranty is included. Contact support if the delivered account or code is invalid.'
+    ),
+    refund_terms: t(
+      'For missing or invalid delivery, request after-sales support from the order. Approved refunds return through the original payment channel.'
+    ),
+  }
+  if (deliveryType === 'manual') {
+    defaults.delivery_terms = service
+      ? t(
+          'Our team will handle your order after payment. Check this order for completion.'
+        )
+      : t(
+          'After payment is confirmed, the seller delivers your account or code in this order within the stated delivery time.'
+        )
+    defaults.refund_terms = t(
+      'Approved refunds return through the original payment channel.'
+    )
+    defaults.warranty_terms = t('No additional warranty is included.')
+  }
   const slaClock = useWatch({ control: form.control, name: 'sla_clock' })
   const warrantyMode = useWatch({
     control: form.control,
@@ -367,6 +381,7 @@ function ProductEditor(props: {
       {area ? (
         <Textarea
           id={`product-${name}`}
+          placeholder={p ? undefined : defaults[name]}
           maxLength={8000}
           {...form.register(name)}
         />
@@ -396,6 +411,36 @@ function ProductEditor(props: {
       </NativeSelect>
     </Field>
   )
+  const buyerFields = [
+    ['account_identifier', t('Require account identifier')],
+    ['contact_email', t('Require contact email')],
+    ['order_note', t('Require order note')],
+  ].map(([key, label]) => {
+    if (!service) {
+      return select(key, label, [
+        ['false', t('No')],
+        ['true', t('Yes')],
+      ])
+    }
+    return (
+      <Controller
+        key={key}
+        control={form.control}
+        name={key}
+        render={({ field }) => (
+          <label className='flex min-h-11 cursor-pointer items-center gap-2 text-sm'>
+            <input
+              type='checkbox'
+              className='accent-primary size-5'
+              checked={field.value === 'true'}
+              onChange={(event) => field.onChange(String(event.target.checked))}
+            />
+            {label}
+          </label>
+        )}
+      />
+    )
+  })
   const period = (prefix: string, v: Record<string, string>) => ({
     mode: v[`${prefix}_mode`],
     start_event: v[`${prefix}_mode`] === 'duration' ? v[`${prefix}_start`] : '',
@@ -405,16 +450,12 @@ function ProductEditor(props: {
         : 0,
     fixed_end_at:
       v[`${prefix}_mode`] === 'fixed_end' ? v[`${prefix}_end`] || null : null,
-    public_terms: v[`${prefix}_terms`],
+    public_terms:
+      v[`${prefix}_terms`] || (p ? '' : defaults[`${prefix}_terms`]),
   })
   return (
     <>
-      <ShopHeading
-        title={p ? t('Edit product') : t('New product')}
-        description={t(
-          'Add product details, import accounts or codes, then publish. Delivery fields are set up automatically.'
-        )}
-      />
+      <ShopHeading title={p ? t('Edit product') : t('New product')} />
       <form
         className='shop-stack'
         onSubmit={form.handleSubmit(async (v) => {
@@ -431,7 +472,7 @@ function ProductEditor(props: {
               return
             }
             const windows =
-              v.delivery_type === 'manual' &&
+              deliveryType === 'manual' &&
               v.sla_clock === 'business' &&
               v.windows.trim()
                 ? v.windows
@@ -455,7 +496,7 @@ function ProductEditor(props: {
                 : []
             if (windows.length > 14) throw new Error()
             if (
-              v.delivery_type === 'manual' &&
+              deliveryType === 'manual' &&
               v.sla_clock === 'business' &&
               v.timezone
             ) {
@@ -485,17 +526,19 @@ function ProductEditor(props: {
               ]
             }
             if (p?.delivery_fields.length) fields = p.delivery_fields
+            if (service) fields = []
             const body = {
               ...(p ? { expected_version: p.version } : {}),
               name: v.name,
               summary: v.summary,
               specification: v.specification,
               product_type: p?.product_type ?? v.product_type,
-              delivery_type: v.delivery_type,
+              delivery_type: deliveryType,
               category_id: v.category_id,
               cover: { url: v.cover, alt: v.name },
               ...(price ? { price } : {}),
-              usage_conditions: v.usage_conditions,
+              usage_conditions:
+                v.usage_conditions || (p ? '' : defaults.usage_conditions),
               template_version: v.template_version,
               delivery_fields: fields,
               buyer_input_schema: [
@@ -511,22 +554,16 @@ function ProductEditor(props: {
                     ) ?? { key, label, required: true }
                 ),
               delivery_policy: {
-                mode: v.delivery_type,
-                public_terms:
-                  v.delivery_terms ||
-                  (v.delivery_type === 'automatic'
-                    ? t(
-                        'After payment is confirmed, your account or code is delivered automatically in this order.'
-                      )
-                    : t(
-                        'After payment is confirmed, the seller delivers your account or code in this order within the stated delivery time.'
-                      )),
+                mode: deliveryType,
+                public_terms: v.delivery_terms || defaults.delivery_terms,
                 sla:
-                  v.delivery_type === 'manual'
+                  deliveryType === 'manual'
                     ? {
                         clock: v.sla_clock,
                         duration_minutes: parseShopInteger(
-                          v.sla_minutes || '0'
+                          v.sla_minutes || '0',
+                          1,
+                          525600
                         ),
                         timezone: v.timezone,
                         pause_on_missing_input: v.pause === 'true',
@@ -535,21 +572,27 @@ function ProductEditor(props: {
                       }
                     : null,
               },
-              view_policy: {
-                duration_seconds: parseShopInteger(v.view_seconds || '0'),
-                first_start: 'delivered_at',
-                replacement_start: 'delivered_at',
-                expired_action: 'deny_reveal',
-                public_terms: v.view_terms,
-              },
+              view_policy: service
+                ? {}
+                : {
+                    duration_seconds: parseShopInteger(v.view_seconds || '0'),
+                    first_start: 'delivered_at',
+                    replacement_start: 'delivered_at',
+                    expired_action: 'deny_reveal',
+                    public_terms: v.view_terms,
+                  },
               warranty_policy: period('warranty', v),
               entitlement_policy: period('entitlement', v),
               refund_policy: {
                 goods_refund_mode: 'full_only',
                 execution: 'manual_original_channel',
-                public_terms: v.refund_terms,
+                public_terms:
+                  v.refund_terms || (p ? '' : defaults.refund_terms),
               },
-              manual_capacity: parseShopInteger(v.manual_capacity || '0'),
+              manual_capacity: parseShopInteger(
+                v.manual_capacity || '0',
+                service ? 1 : 0
+              ),
               inventory_identity_domain:
                 v.inventory_identity_domain ||
                 `shop:${p?.product_type ?? v.product_type}`,
@@ -591,11 +634,13 @@ function ProductEditor(props: {
             {select('product_type', t('Product type'), [
               ['account', t('Account')],
               ['card', t('Card code')],
+              ['service', t('Manual service')],
             ])}
-            {select('delivery_type', t('Delivery type'), [
-              ['automatic', t('Automatic delivery')],
-              ['manual', t('Manual delivery')],
-            ])}
+            {!service &&
+              select('delivery_type', t('Delivery type'), [
+                ['automatic', t('Automatic delivery')],
+                ['manual', t('Manual delivery')],
+              ])}
           </FieldGroup>
           <ProductCoverUpload
             value={cover}
@@ -604,19 +649,34 @@ function ProductEditor(props: {
             }
             onBusy={setUploading}
           />
-          <p className='shop-muted'>
-            {deliveryType === 'automatic'
-              ? t(
-                  'Import accounts or codes into inventory after saving. Each paid order receives one item automatically; buyers do not need to provide extra information.'
-                )
-              : t(
-                  'After payment, enter the account and password or redemption code on the order to deliver it.'
-                )}
-          </p>
+          {service && (
+            <p className='shop-muted'>
+              {t(
+                'No inventory needed. After payment, complete the service and mark the order as delivered.'
+              )}
+            </p>
+          )}
+          {!service && (
+            <p className='shop-muted'>
+              {deliveryType === 'automatic'
+                ? t(
+                    'Import accounts or codes into inventory after saving. Each paid order receives one item automatically; buyers do not need to provide extra information.'
+                  )
+                : t(
+                    'After payment, enter the account and password or redemption code on the order to deliver it.'
+                  )}
+            </p>
+          )}
           {deliveryType === 'manual' && (
             <FieldGroup className='grid sm:grid-cols-2'>
               {input('manual_capacity', t('Manual delivery capacity'))}
               {input('sla_minutes', t('Delivery duration in minutes'))}
+              <div className='flex flex-wrap gap-x-6 sm:col-span-2'>
+                {buyerFields}
+              </div>
+              <p className='shop-muted sm:col-span-2'>
+                {t('You can appeal within 24 hours of the first delivery.')}
+              </p>
             </FieldGroup>
           )}
         </section>
@@ -630,10 +690,14 @@ function ProductEditor(props: {
             )}
           </p>
           <FieldGroup className='mt-4 grid sm:grid-cols-2'>
-            {input('low_stock_threshold', t('Low stock threshold'))}
-            {input(
-              'inventory_identity_domain',
-              t('Duplicate check group (optional)')
+            {deliveryType === 'automatic' && (
+              <>
+                {input('low_stock_threshold', t('Low stock threshold'))}
+                {input(
+                  'inventory_identity_domain',
+                  t('Duplicate check group (optional)')
+                )}
+              </>
             )}
             {deliveryType === 'manual' && (
               <>
@@ -659,23 +723,18 @@ function ProductEditor(props: {
                 ])}
               </>
             )}
-            {[
-              ['account_identifier', t('Require account identifier')],
-              ['contact_email', t('Require contact email')],
-              ['order_note', t('Require order note')],
-            ].map(([key, label]) =>
-              select(key, label, [
-                ['false', t('No')],
-                ['true', t('Yes')],
-              ])
-            )}
+            {deliveryType !== 'manual' && buyerFields}
           </FieldGroup>
           <h2 className='mt-6'>{t('Product terms')}</h2>
           <FieldGroup>
             {input('usage_conditions', t('Usage conditions'), true)}
             {input('delivery_terms', t('Delivery terms'), true)}
-            {input('view_seconds', t('Viewing period in seconds'))}
-            {input('view_terms', t('Viewing period'), true)}
+            {!service && (
+              <>
+                {input('view_seconds', t('Viewing period in seconds'))}
+                {input('view_terms', t('Viewing period'), true)}
+              </>
+            )}
             {['warranty', 'entitlement'].map((prefix) => (
               <FieldGroup key={prefix} className='grid sm:grid-cols-2'>
                 {select(

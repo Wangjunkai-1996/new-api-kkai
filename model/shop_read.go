@@ -249,6 +249,7 @@ func ListShopOrderSummaries(db *gorm.DB, scope ShopScope, filter ShopOrderFilter
 	}
 	orderIDs, deliveryIDs, aftersaleIDs, receiptIDs, attemptIDs := []int64{}, []int64{}, []int64{}, []int64{}, []int64{}
 	indices := make(map[int64]int, len(orders))
+	var manualDelivered []int64
 	for i, order := range orders {
 		rows[i].Order = order
 		if rows[i].Snapshot, err = shopSnapshot(&order); err != nil {
@@ -258,6 +259,9 @@ func ListShopOrderSummaries(db *gorm.DB, scope ShopScope, filter ShopOrderFilter
 		orderIDs = append(orderIDs, order.ID)
 		if order.CurrentDeliveryID != nil {
 			deliveryIDs = append(deliveryIDs, *order.CurrentDeliveryID)
+			if rows[i].Snapshot.DeliveryType == "manual" {
+				manualDelivered = append(manualDelivered, order.ID)
+			}
 		}
 		if order.ActiveAftersaleID != nil {
 			aftersaleIDs = append(aftersaleIDs, *order.ActiveAftersaleID)
@@ -268,6 +272,13 @@ func ListShopOrderSummaries(db *gorm.DB, scope ShopScope, filter ShopOrderFilter
 		if order.ActiveAttemptID != nil {
 			attemptIDs = append(attemptIDs, *order.ActiveAttemptID)
 		}
+	}
+	deadlines, err := shopManualAppealDeadlines(db, manualDelivered)
+	if err != nil {
+		return nil, 0, err
+	}
+	for id, deadline := range deadlines {
+		rows[indices[id]].AppealDeadline = deadline
 	}
 	var deliveries []ShopDelivery
 	var aftersales []ShopAftersale

@@ -141,12 +141,23 @@ export function AdminOrderPage(props: { orderNo: string }) {
   if (!query.data) return <ShopErrorNotice error={query.error} />
   const order = query.data
   const fields = order.product_snapshot.delivery_fields ?? []
+  const service =
+    order.product_snapshot.product_type === 'service' && fields.length === 0
+  const inputOptions = (order.product_snapshot.buyer_input_schema ?? [])
+    .filter((field) => field.required)
+    .map((field) => ({ value: field.key, label: field.label }))
+  if (inputOptions.length > 1) {
+    inputOptions.push({
+      value: inputOptions.map((option) => option.value).join(','),
+      label: t('All'),
+    })
+  }
+  const completed = t('Mark as delivered')
   const templateVersion = order.product_snapshot.template_version
   const can = (action: string) => order.allowed_actions.includes(action)
   return (
     <>
       <ShopHeading
-        eyebrow={t('Order details')}
         title={order.product_snapshot.name}
         description={order.order_no}
       >
@@ -156,59 +167,24 @@ export function AdminOrderPage(props: { orderNo: string }) {
         <div className='shop-stack'>
           <section className='shop-panel'>
             <h2>{t('Delivery operations')}</h2>
-            <p>
-              {t('Delivery due at')} <ShopTime value={order.delivery_due_at} />
-            </p>
+            {order.delivered_at ? (
+              <p>
+                {t('Delivered at')} <ShopTime value={order.delivered_at} />
+              </p>
+            ) : (
+              <p>
+                {t('Delivery due at')}{' '}
+                <ShopTime value={order.delivery_due_at} />
+              </p>
+            )}
             <div className='shop-actions'>
-              {can('claim') && (
+              {!service && can('claim') && (
                 <AdminActionDialog
                   label={t('Claim order')}
                   description={order.order_no}
                   path={`${base}/claim`}
                   schema={orderSchema}
                   body={() => ({ expected_version: order.version })}
-                />
-              )}
-              {can('request_input') && (
-                <AdminActionDialog
-                  label={t('Request missing information')}
-                  description={t(
-                    'Only request fields defined by the product snapshot.'
-                  )}
-                  path={`${base}/request-input`}
-                  schema={orderSchema}
-                  fields={[
-                    {
-                      name: 'missing_field_keys',
-                      label: t('Missing field keys'),
-                    },
-                    {
-                      name: 'public_reason',
-                      label: t('Reason visible to buyer'),
-                      type: 'textarea',
-                    },
-                  ]}
-                  body={(values) => {
-                    const keys = values.missing_field_keys
-                      .split(/[\s,]+/)
-                      .filter(Boolean)
-                    if (
-                      !keys.length ||
-                      keys.some(
-                        (key) =>
-                          !order.product_snapshot.buyer_input_schema?.some(
-                            (field) => field.key === key
-                          )
-                      )
-                    ) {
-                      throw new Error()
-                    }
-                    return {
-                      expected_version: order.version,
-                      missing_field_keys: [...new Set(keys)],
-                      public_reason: values.public_reason,
-                    }
-                  }}
                 />
               )}
               {can('retry_delivery') && (
@@ -228,28 +204,38 @@ export function AdminOrderPage(props: { orderNo: string }) {
               )}
               {can('deliver') && templateVersion && (
                 <AdminActionDialog
-                  label={t('Deliver manually')}
-                  description={t(
-                    'Delivery values are encrypted by the server and never stored in browser caches.'
-                  )}
+                  label={service ? completed : t('Deliver manually')}
+                  description={
+                    service
+                      ? t(
+                          'Confirm that the service is complete. The buyer has 24 hours to appeal.'
+                        )
+                      : t(
+                          'Delivery values are encrypted by the server and never stored in browser caches.'
+                        )
+                  }
                   path={`${base}/deliveries`}
                   schema={orderSchema}
-                  fields={[
-                    ...fields.map((field) => ({
-                      name: field.key,
-                      label: field.label,
-                      type: 'password' as const,
-                      optional: !field.required,
-                      maxLength: field.max_length ?? 8000,
-                    })),
-                    {
-                      name: 'instructions',
-                      label: t('Delivery instructions'),
-                      type: 'textarea',
-                      optional: true,
-                    },
-                    { name: 'reason', label: t('Reason') },
-                  ]}
+                  fields={
+                    service
+                      ? []
+                      : [
+                          ...fields.map((field) => ({
+                            name: field.key,
+                            label: field.label,
+                            type: 'password' as const,
+                            optional: !field.required,
+                            maxLength: field.max_length ?? 8000,
+                          })),
+                          {
+                            name: 'instructions',
+                            label: t('Delivery instructions'),
+                            type: 'textarea',
+                            optional: true,
+                          },
+                          { name: 'reason', label: t('Reason') },
+                        ]
+                  }
                   body={(values) => ({
                     expected_version: order.version,
                     secret_fields: fields
@@ -259,7 +245,7 @@ export function AdminOrderPage(props: { orderNo: string }) {
                         value: values[field.key] ?? '',
                       })),
                     instructions: values.instructions,
-                    reason: values.reason,
+                    reason: service ? completed : values.reason,
                   })}
                   proof={(values, key) => ({
                     scope: 'shop.delivery.create',
@@ -269,10 +255,37 @@ export function AdminOrderPage(props: { orderNo: string }) {
                       expected_version: order.version,
                       idempotency_key: key,
                       details: {
-                        reason: values.reason,
+                        reason: service ? completed : values.reason,
                         template_version: templateVersion,
                       },
                     },
+                  })}
+                />
+              )}
+              {can('request_input') && (
+                <AdminActionDialog
+                  label={t('Request missing information')}
+                  description={t(
+                    'Only request fields defined by the product snapshot.'
+                  )}
+                  path={`${base}/request-input`}
+                  schema={orderSchema}
+                  fields={[
+                    {
+                      name: 'missing_field_keys',
+                      label: t('Required information'),
+                      options: inputOptions,
+                    },
+                    {
+                      name: 'public_reason',
+                      label: t('Reason visible to buyer'),
+                      type: 'textarea',
+                    },
+                  ]}
+                  body={(values) => ({
+                    expected_version: order.version,
+                    missing_field_keys: values.missing_field_keys.split(','),
+                    public_reason: values.public_reason,
                   })}
                 />
               )}
@@ -309,36 +322,43 @@ export function AdminOrderPage(props: { orderNo: string }) {
               </div>
             )}
           </section>
-          <RiskActions order={order} base={base} />
-          <section className='shop-panel'>
-            <h2>{t('Delivery history')}</h2>
-            {[
-              ...(order.current_delivery ? [order.current_delivery] : []),
-              ...order.delivery_history,
-            ]
-              .filter(
-                (delivery, index, list) =>
-                  list.findIndex((item) => item.id === delivery.id) === index
-              )
-              .map((delivery) => (
-                <div key={delivery.id} className='shop-stack'>
-                  <p>
-                    {delivery.id} · <ShopTime value={delivery.delivered_at} />
-                  </p>
-                  {can('reveal_delivery') && (
-                    <AdminPrivateReveal
-                      path={`${base}/deliveries/${shopPath(
-                        delivery.id
-                      )}/reveal`}
-                      target={order.order_no}
-                      version={order.version}
-                      scope='shop.delivery.reveal'
-                      deliveryId={delivery.id}
-                    />
-                  )}
-                </div>
-              ))}
-          </section>
+          <details open={Boolean(order.risk_hold)}>
+            <summary className='cursor-pointer font-medium'>
+              {t('Risk review')}
+            </summary>
+            <RiskActions order={order} base={base} />
+          </details>
+          {!service && (
+            <section className='shop-panel'>
+              <h2>{t('Delivery history')}</h2>
+              {[
+                ...(order.current_delivery ? [order.current_delivery] : []),
+                ...order.delivery_history,
+              ]
+                .filter(
+                  (delivery, index, list) =>
+                    list.findIndex((item) => item.id === delivery.id) === index
+                )
+                .map((delivery) => (
+                  <div key={delivery.id} className='shop-stack'>
+                    <p>
+                      {delivery.id} · <ShopTime value={delivery.delivered_at} />
+                    </p>
+                    {can('reveal_delivery') && (
+                      <AdminPrivateReveal
+                        path={`${base}/deliveries/${shopPath(
+                          delivery.id
+                        )}/reveal`}
+                        target={order.order_no}
+                        version={order.version}
+                        scope='shop.delivery.reveal'
+                        deliveryId={delivery.id}
+                      />
+                    )}
+                  </div>
+                ))}
+            </section>
+          )}
           <section className='shop-panel'>
             <h2>{t('Order progress')}</h2>
             <ol className='shop-timeline'>
@@ -405,7 +425,6 @@ function RiskActions(props: { order: Order; base: string }) {
   const order = props.order
   return (
     <section className='shop-panel'>
-      <h2>{t('Risk review')}</h2>
       {order.risk_hold && <p>{order.risk_hold.public_reason}</p>}
       <div className='shop-actions'>
         {order.allowed_actions.includes('risk_hold') && (

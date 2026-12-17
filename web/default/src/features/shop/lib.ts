@@ -16,7 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { moneySchema, type Money } from './schemas'
+import { moneySchema, type Money, type Order } from './schemas'
+
+export function appealRemainingMs(order?: Order) {
+  if (!order?.appeal_deadline || !order.server_time) return undefined
+  return Math.max(
+    0,
+    Date.parse(order.appeal_deadline) - Date.parse(order.server_time)
+  )
+}
 
 export function parsePrice(
   value: string,

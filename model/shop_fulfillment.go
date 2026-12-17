@@ -158,13 +158,16 @@ func FulfillShopOrder(db *gorm.DB, in ShopFulfillInput) (*ShopDelivery, error) {
 		if !shopRequired(in.DeliveryPublicID, 64) || !shopBoundedText(in.Instructions, 8000) {
 			return ErrShopInvalid
 		}
-		expires, err := shopTimeAdd(now, snapshot.Terms.ViewPolicy.DurationSeconds)
-		if err != nil {
-			return err
-		}
-		retention, err := shopTimeAdd(now, snapshot.Retention.SecretAfterDeliverySeconds)
-		if err != nil {
-			return err
+		var expires, retention int64
+		if !snapshot.IsManualService() {
+			expires, err = shopTimeAdd(now, snapshot.Terms.ViewPolicy.DurationSeconds)
+			if err != nil {
+				return err
+			}
+			retention, err = shopTimeAdd(now, snapshot.Retention.SecretAfterDeliverySeconds)
+			if err != nil {
+				return err
+			}
 		}
 		result = ShopDelivery{ShopRecord: ShopRecord{PublicID: in.DeliveryPublicID, Version: 1, CreatedAt: now, UpdatedAt: now}, OrderID: order.ID, VersionNo: 1, Instructions: in.Instructions, DeliveredAt: now, ViewExpiresAt: expires, CreatorID: c.ActorID, SecretRetentionUntil: max(expires, retention)}
 		if aftersale != nil {
@@ -195,6 +198,10 @@ func FulfillShopOrder(db *gorm.DB, in ShopFulfillInput) (*ShopDelivery, error) {
 				return err
 			}
 			result.StockUnitID = &stock.ID
+		} else if snapshot.IsManualService() {
+			if c.ActorID <= 0 || replacement || in.Secret.Ciphertext != "" || in.Instructions != "" || in.StockUnitID != 0 {
+				return ErrShopAction
+			}
 		} else {
 			if c.ActorID <= 0 || in.Secret.Ciphertext == "" || in.Secret.KeyVersion == "" || c.HashKeyVersion == "" {
 				return ErrShopSecret
