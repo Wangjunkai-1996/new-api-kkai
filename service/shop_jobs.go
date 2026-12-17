@@ -42,7 +42,7 @@ func RegisterShopOutbox(processor *KKAIOutboxProcessor, db *gorm.DB, workerID st
 		return ErrKKAIOutboxInvalidConfiguration
 	}
 	handler := ShopOutboxHandler{DB: db, WorkerID: workerID, LockTimeout: processor.lockTimeout}
-	for _, topic := range []string{model.ShopTopicReceipt, model.ShopTopicFulfillment, model.ShopTopicNotification} {
+	for _, topic := range []string{model.ShopTopicReceipt, model.ShopTopicFulfillment, model.ShopTopicNotification, model.ShopTopicAdminNotification} {
 		if err := processor.Register(topic, handler.Handle); err != nil {
 			return err
 		}
@@ -131,6 +131,8 @@ func (h ShopOutboxHandler) Handle(ctx context.Context, event model.KKAIOutboxEve
 			return nil // Stable exceptions remain in the order queue until an explicit retry.
 		}
 		return err
+	case model.ShopTopicAdminNotification:
+		return h.sendAdminNotification(ctx, db, event)
 	case model.ShopTopicNotification:
 		var payload struct {
 			SchemaVersion int    `json:"schema_version"`

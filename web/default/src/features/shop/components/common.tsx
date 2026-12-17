@@ -131,6 +131,9 @@ export function ShopErrorNotice(props: { error: unknown; retry?: () => void }) {
       'New purchases are paused. Your existing orders remain available.'
     )
   }
+  if (code === 'SHOP_NOTIFICATION_EMAIL_UNAVAILABLE') {
+    message = t('Configure SMTP or Resend to send email notifications.')
+  }
   if (
     code === 'SHOP_CHANNEL_UNAVAILABLE' ||
     code === 'SHOP_PAYMENT_UNAVAILABLE'

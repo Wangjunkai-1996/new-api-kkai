@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/mail"
 	"net/smtp"
 	"slices"
@@ -42,21 +43,23 @@ func smtpTLSConfig() *tls.Config {
 	}
 }
 
-func newSMTPClient(addr string) (*smtp.Client, error) {
-	if SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled) {
-		conn, err := tls.Dial("tcp", addr, smtpTLSConfig())
-		if err != nil {
-			return nil, err
-		}
-		client, err := smtp.NewClient(conn, SMTPServer)
-		if err != nil {
+func newSMTPClient(addr string, deadline time.Time) (*smtp.Client, error) {
+	dialer := net.Dialer{Deadline: deadline}
+	conn, err := dialer.Dial("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if !deadline.IsZero() {
+		if err := conn.SetDeadline(deadline); err != nil {
 			_ = conn.Close()
 			return nil, err
 		}
-		return client, nil
 	}
-
-	client, err := smtp.Dial(addr)
+	if SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled) {
+		return smtp.NewClient(tls.Client(conn, smtpTLSConfig()), SMTPServer)
+	}
+	host, _, _ := net.SplitHostPort(addr)
+	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +86,15 @@ func SendEmail(subject string, receiver string, content string) error {
 // SendEmailWithSenderName uses the site's display name while retaining the
 // platform SMTP sender account and delivery configuration.
 func SendEmailWithSenderName(subject string, receiver string, content string, senderName string) error {
+	return sendEmail(subject, receiver, content, senderName, false)
+}
+
+// SendNotificationEmail bounds SMTP work for queued notifications.
+func SendNotificationEmail(subject, receiver, content string) error {
+	return sendEmail(subject, receiver, content, SystemName, true)
+}
+
+func sendEmail(subject, receiver, content, senderName string, notification bool) error {
 	if strings.ContainsAny(senderName, "\r\n") {
 		return fmt.Errorf("invalid email sender name")
 	}
@@ -121,8 +133,11 @@ func SendEmailWithSenderName(subject string, receiver string, content string, se
 	auth := getSMTPAuth()
 	addr := fmt.Sprintf("%s:%d", SMTPServer, SMTPPort)
 	to := strings.Split(receiver, ";")
-	var err error
-	client, err := newSMTPClient(addr)
+	var deadline time.Time
+	if notification {
+		deadline = time.Now().Add(20 * time.Second)
+	}
+	client, err := newSMTPClient(addr, deadline)
 	if err != nil {
 		return err
 	}
@@ -153,6 +168,11 @@ func SendEmailWithSenderName(subject string, receiver string, content string, se
 		return err
 	}
 	err = client.Quit()
+	if notification {
+		// DATA already received a 250 reply. Retrying a failed QUIT would
+		// resubmit the same accepted message.
+		return nil
+	}
 	if err != nil {
 		SysError(LogText("failed to send email to %s: %v", receiver, err))
 	}

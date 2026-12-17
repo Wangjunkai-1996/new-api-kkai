@@ -84,6 +84,7 @@ func newKKAIOutboxRuntimeWorker(
 				{topic: model.ShopTopicReceipt, handler: handlers.shop},
 				{topic: model.ShopTopicFulfillment, handler: handlers.shop},
 				{topic: model.ShopTopicNotification, handler: handlers.shop},
+				{topic: model.ShopTopicAdminNotification, handler: handlers.shop},
 			},
 		},
 	}

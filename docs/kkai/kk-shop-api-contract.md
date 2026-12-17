@@ -204,6 +204,8 @@ checkout kind 首版按选定渠道仅实现其需要的 `redirect / qr`；只�
 | 方法与路径 | 请求/响应要点 |
 | --- | --- |
 | GET、PATCH `/settings` | 查询/更新 `new_orders_enabled`、首发渠道/币种选择、预留和未付款单限额、运营提醒阈值及保留政策；支付凭据仍由原支付设置管理。GET 的 `payment_methods` 只读投影原支付配置，PATCH 不接受独立方法列表；修改带 expected_version 和 reason。关闭只停止新增，密钥缺失或参数未确认不得启用 |
+| POST `/notifications/test` | 携带 `Idempotency-Key` 和 `expected_version`，使用已保存且启用的渠道各排入一条测试通知。成功返回 HTTP 202 和 `data.queued=true` |
+| GET `/notifications` | 仅主站管理员可查。按入队顺序倒序返回最近 10 条渠道记录，`data.items[]` 含 `id,kind,channel,order_no,status,created_at`。测试记录的 `order_no` 为空字符串 |
 | GET `/overview` | `from,to,currency`；默认近30天、已配置单币种，响应标注实际区间。订单新增数及实收按订单创建/渠道付款时间统计，退款按成功资金调整核实时间统计；待办覆盖所有未解决责任，不受区间截断。不混币计算净收益，合计超过金额契约时返回 `SHOP_AMOUNT_LIMIT_EXCEEDED` |
 | GET、POST `/categories` | 单层名称/排序；name 必填，POST 返回新 category；无层级分类框架 |
 | PATCH `/categories/:category_id` | name、sort_order、expected_version；有关联商品的分类不做物理删除 |
@@ -217,6 +219,14 @@ checkout kind 首版按选定渠道仅实现其需要的 `redirect / qr`；只�
 | GET `/inventory/import-requests/:key` | product_id；仅原管理员/主站/import-commit作用域；返回 `{status:recorded或not_observed,batch_id:null或字符串,inserted_count:null或整数}`；不重放库存正文 |
 | POST `/inventory/:unit_id/quarantine` | expected_version、reason；禁止新预留/交付；若已关联订单同时形成交付异常，不靠库存隔离代替订单风险暂停 |
 | POST `/inventory/:unit_id/reveal` | expected_version（库存version）、reason + 操作证明；单条、no-store、独立审计；已售秘密按原订单与保留政策检查，不提供批量导出 |
+
+`/settings` 的 `notifications` 配置管理员订单通知。两种渠道默认关闭，三个事件默认选中。PATCH 省略整个对象时保留原配置，提交时需同时提供以下渠道字段和三个事件开关。
+
+- `email_enabled`、`email` 控制单个接收邮箱。启用或更换启用中的邮箱时，如果平台未配置 SMTP 或 Resend，返回 HTTP 409 和 `SHOP_NOTIFICATION_EMAIL_UNAVAILABLE`。
+- `pushplus_enabled` 控制微信推送。可选的 `pushplus_token` 仅写入，加密存储。省略或留空沿用原令牌，停用后可用 `clear_pushplus_token=true` 删除。响应只返回 `email_configured` 和 `pushplus_configured` 表示发信服务和令牌的配置情况，不返回令牌或密文。
+- `manual_paid` 在人工订单首次匹配有效收款时触发，`buyer_input_completed` 在已付款人工订单的资料从缺失变为齐全时触发，`aftersale_created` 在任意交付类型新建售后申请时触发。启用渠道时至少选择一个事件。
+
+各渠道独立入队和重试。记录状态包括 `pending`（等待发送）、`retrying`（重试中）、`submitted`（渠道已受理，无法确认终端送达）、`failed`（失败）和 `skipped`（发送前发现订阅关闭或接收目标已变更）。通知正文不含买家提交的资料、交付凭据或售后描述。
 
 导入单批建议上限 200 条 / 1 MiB（两者先达到者生效），服务端约束并同步 UI。preview 无入库副作用且不需幂等键；commit 必须幂等。两个接口请求体均属秘密，禁入 access log、错误详情和自动管理员请求体审计。无需新增导入草稿表/后台解析任务；预览与确认间保持短期组件内存，离开清空。
 

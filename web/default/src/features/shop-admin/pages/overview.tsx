@@ -21,7 +21,7 @@ import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import type { z } from 'zod'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -45,6 +45,11 @@ import {
 import { useShopAction, useShopQuery } from '@/features/shop/hooks/use-shop'
 import { parsePrice, parseShopInteger, priceInput } from '@/features/shop/lib'
 import { overviewSchema, settingsSchema } from '@/features/shop/schemas'
+
+import {
+  OrderNotifications,
+  type NotificationDraft,
+} from '../components/order-notifications'
 
 export function AdminOverviewPage() {
   const { t } = useTranslation()
@@ -116,6 +121,21 @@ function SettingsForm(props: { settings: z.infer<typeof settingsSchema> }) {
   const { t } = useTranslation()
   const action = useShopAction()
   const data = props.settings
+  const [notificationError, setNotificationError] = useState<
+    'email' | 'token' | 'events'
+  >()
+  const [draft, setDraft] = useState<NotificationDraft>()
+  const saved = data.notifications
+  const notifications =
+    saved &&
+    (draft ?? {
+      email_enabled: saved.email_enabled,
+      email: saved.email,
+      pushplus_enabled: saved.pushplus_enabled,
+      manual_paid: saved.manual_paid,
+      buyer_input_completed: saved.buyer_input_completed,
+      aftersale_created: saved.aftersale_created,
+    })
   const currency = data.currency ?? 'CNY'
   const exponent = data.currency_exponent ?? 2
   const [validation, setValidation] = useState('')
@@ -201,6 +221,40 @@ function SettingsForm(props: { settings: z.infer<typeof settingsSchema> }) {
         className='grid w-full gap-5 xl:grid-cols-2'
         onSubmit={form.handleSubmit(async (values) => {
           setValidation('')
+          if (notifications) {
+            const {
+              email,
+              email_enabled,
+              pushplus_token,
+              pushplus_enabled,
+              manual_paid,
+              buyer_input_completed,
+              aftersale_created,
+            } = notifications
+            if (
+              (email_enabled || email) &&
+              !z.email().max(254).safeParse(email).success
+            ) {
+              return setNotificationError('email')
+            }
+            if (
+              (pushplus_token &&
+                !/^[a-zA-Z0-9_-]{16,128}$/.test(pushplus_token)) ||
+              (pushplus_enabled &&
+                !saved.pushplus_configured &&
+                !pushplus_token)
+            ) {
+              return setNotificationError('token')
+            }
+            if (
+              (email_enabled || pushplus_enabled) &&
+              !manual_paid &&
+              !buyer_input_completed &&
+              !aftersale_created
+            ) {
+              return setNotificationError('events')
+            }
+          }
           try {
             const minimum = parsePrice(values.min, currency, exponent)
             const maximum = parsePrice(values.max, currency, exponent)
@@ -246,13 +300,17 @@ function SettingsForm(props: { settings: z.infer<typeof settingsSchema> }) {
                     parseShopInteger(values[key], 1, 253402300798),
                   ])
                 ),
+                ...(notifications ? { notifications } : {}),
                 reason:
                   values.reason.trim() ||
                   'Store settings updated from admin console',
               },
               { method: 'PATCH' }
             )
-            if (updated) toast.success(t('Settings updated successfully'))
+            if (updated) {
+              setDraft(undefined)
+              toast.success(t('Settings updated successfully'))
+            }
           } catch {
             setAdvancedOpen(true)
             setValidation(t('Check numeric limits, currency and date values.'))
@@ -346,6 +404,19 @@ function SettingsForm(props: { settings: z.infer<typeof settingsSchema> }) {
             </p>
           )}
         </section>
+        {saved && notifications && (
+          <OrderNotifications
+            saved={saved}
+            version={data.version}
+            draft={notifications}
+            saving={action.pending}
+            error={notificationError}
+            onChange={(next) => {
+              setNotificationError(undefined)
+              setDraft(next)
+            }}
+          />
+        )}
         <details
           className='shop-panel xl:col-span-2'
           open={advancedOpen}

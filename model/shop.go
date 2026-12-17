@@ -36,9 +36,10 @@ var (
 )
 
 const (
-	ShopTopicReceipt      = "shop.payment.receipt.v1"
-	ShopTopicFulfillment  = "shop.fulfillment.v1"
-	ShopTopicNotification = "shop.notification.v1"
+	ShopTopicReceipt           = "shop.payment.receipt.v1"
+	ShopTopicFulfillment       = "shop.fulfillment.v1"
+	ShopTopicNotification      = "shop.notification.v1"
+	ShopTopicAdminNotification = "shop.admin.notification.v1"
 )
 
 type ShopRecord struct {
@@ -49,8 +50,8 @@ type ShopRecord struct {
 	UpdatedAt int64  `gorm:"autoUpdateTime:false;not null"`
 }
 type ShopSecret struct {
-	Ciphertext string
-	KeyVersion string
+	Ciphertext string `json:"ciphertext"`
+	KeyVersion string `json:"key_version"`
 }
 type ShopScope struct {
 	UserID   int

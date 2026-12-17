@@ -19,11 +19,20 @@ For commercial licensing, please contact support@quantumnous.com
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ShopEventSummary } from './common'
+import { ShopError } from '../api'
+import { ShopErrorNotice, ShopEventSummary } from './common'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
+
+it('explains how to configure unavailable shop email notifications', () => {
+  const error = new ShopError('SHOP_NOTIFICATION_EMAIL_UNAVAILABLE', 409)
+  render(<ShopErrorNotice error={error} />)
+  expect(
+    screen.getByText('Configure SMTP or Resend to send email notifications.')
+  ).toBeVisible()
+})
 
 describe('order timeline summaries', () => {
   it.each([

@@ -449,7 +449,7 @@ func MatchShopPaymentReceipt(db *gorm.DB, receiptID, now int64) (*ShopPaymentRec
 			orderFields["paid_at"] = result.ProviderPaidAt
 			orderFields["effective_receipt_id"] = result.ID
 			orderFields["delivery_state"] = "pending"
-			if order.InputCompleteAt == 0 || order.MissingInputKeysJSON != "" && order.MissingInputKeysJSON != "[]" {
+			if order.missingBuyerInput() {
 				orderFields["delivery_state"] = "awaiting_input"
 			}
 			if snapshot.DeliveryType == "manual" && !order.ManualCapacityHeld {
@@ -469,6 +469,11 @@ func MatchShopPaymentReceipt(db *gorm.DB, receiptID, now int64) (*ShopPaymentRec
 			}
 			if err = shopEnqueue(tx, ShopTopicFulfillment, shopEventKey("first-delivery", order.ID, 1), order.PublicID, map[string]any{"schema_version": 1, "order_id": order.ID, "order_public_id": order.PublicID}, now); err != nil {
 				return err
+			}
+			if snapshot.DeliveryType == "manual" {
+				if err = enqueueShopOrderNotification(tx, order, "manual_paid", 1, now); err != nil {
+					return err
+				}
 			}
 		}
 		if identity && result.AmountMinor == order.AmountMinor && result.Currency == order.Currency && result.CurrencyExponent == order.CurrencyExponent && result.PricingVerified && result.ProviderPaidAt > 0 {

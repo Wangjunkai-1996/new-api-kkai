@@ -92,6 +92,9 @@ func CreateShopAftersale(db *gorm.DB, in ShopAftersaleInput) (*ShopAftersale, er
 		if err = shopCaseEvent(tx, c, order, nil, &result.ID, nil, "aftersale_created", "public", in.Description, nil); err != nil {
 			return err
 		}
+		if err = enqueueShopOrderNotification(tx, order, "aftersale_created", result.ID, now); err != nil {
+			return err
+		}
 		return shopRemember(tx, c, "create-aftersale", in.OrderPublicID, "aftersale", result.PublicID, nil)
 	})
 	return &result, err

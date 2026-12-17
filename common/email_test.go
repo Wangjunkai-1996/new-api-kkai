@@ -23,15 +23,16 @@ import (
 )
 
 type fakeSMTPServer struct {
-	listener          net.Listener
-	host              string
-	port              int
-	cert              tls.Certificate
-	advertiseSTARTTLS bool
-	authMechanisms    []string
-	messages          chan string
-	authCommands      chan string
-	startTLSCommands  chan string
+	listener           net.Listener
+	host               string
+	port               int
+	cert               tls.Certificate
+	advertiseSTARTTLS  bool
+	dataReplyThenClose string
+	authMechanisms     []string
+	messages           chan string
+	authCommands       chan string
+	startTLSCommands   chan string
 }
 
 func newFakeSMTPServer(t *testing.T) *fakeSMTPServer {
@@ -39,6 +40,10 @@ func newFakeSMTPServer(t *testing.T) *fakeSMTPServer {
 }
 
 func newFakeSMTPServerWithSTARTTLSAdvertisement(t *testing.T, advertiseSTARTTLS bool) *fakeSMTPServer {
+	return newFakeSMTPServerWithDataReply(t, advertiseSTARTTLS, "")
+}
+
+func newFakeSMTPServerWithDataReply(t *testing.T, advertiseSTARTTLS bool, dataReplyThenClose string) *fakeSMTPServer {
 	t.Helper()
 
 	cert, err := newTestTLSCertificate()
@@ -53,15 +58,16 @@ func newFakeSMTPServerWithSTARTTLSAdvertisement(t *testing.T, advertiseSTARTTLS 
 	require.NoError(t, err)
 
 	server := &fakeSMTPServer{
-		listener:          listener,
-		host:              host,
-		port:              port,
-		cert:              cert,
-		advertiseSTARTTLS: advertiseSTARTTLS,
-		authMechanisms:    []string{"PLAIN", "LOGIN"},
-		messages:          make(chan string, 1),
-		authCommands:      make(chan string, 1),
-		startTLSCommands:  make(chan string, 1),
+		listener:           listener,
+		host:               host,
+		port:               port,
+		cert:               cert,
+		advertiseSTARTTLS:  advertiseSTARTTLS,
+		dataReplyThenClose: dataReplyThenClose,
+		authMechanisms:     []string{"PLAIN", "LOGIN"},
+		messages:           make(chan string, 1),
+		authCommands:       make(chan string, 1),
+		startTLSCommands:   make(chan string, 1),
 	}
 	go server.serve()
 	return server
@@ -192,6 +198,10 @@ func (s *fakeSMTPServer) serve() {
 				data.WriteString(dataLine)
 			}
 			s.messages <- data.String()
+			if s.dataReplyThenClose != "" {
+				_ = writeSMTPLine(rw, s.dataReplyThenClose)
+				return
+			}
 			if err := writeSMTPLine(rw, "250 2.0.0 Queued"); err != nil {
 				return
 			}
@@ -267,6 +277,51 @@ func withSMTPSettings(t *testing.T) {
 		SMTPToken = originalSMTPToken
 		SystemName = originalSystemName
 	})
+}
+
+func TestNewSMTPClientDeadlineCoversServerGreetingAndTLS(t *testing.T) {
+	withSMTPSettings(t)
+	SMTPServer, SMTPPort, SMTPStartTLSEnabled = "127.0.0.1", 25, false
+	for _, implicitTLS := range []bool{false, true} {
+		SMTPSSLEnabled = implicitTLS
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = listener.Close() })
+		// The listening socket accepts TCP but never sends a greeting or TLS reply.
+		_, err = newSMTPClient(listener.Addr().String(), time.Now().Add(100*time.Millisecond))
+		var netErr net.Error
+		require.ErrorAs(t, err, &netErr)
+		assert.True(t, netErr.Timeout())
+	}
+}
+
+func TestSendNotificationEmailDisconnectAfterData(t *testing.T) {
+	withSMTPSettings(t)
+	SMTPAccount, SMTPFrom, SMTPToken = "", "shop@example.com", ""
+	SMTPSSLEnabled, SMTPStartTLSEnabled = false, false
+	for _, tc := range []struct {
+		name, reply string
+		send        func(string, string, string) error
+		wantErr     bool
+	}{
+		{"accepted notification", "250 2.0.0 Queued", SendNotificationEmail, false},
+		{"rejected notification", "451 4.3.0 Try again", SendNotificationEmail, true},
+		{"legacy caller still observes QUIT failure", "250 2.0.0 Queued", SendEmail, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newFakeSMTPServerWithDataReply(t, false, tc.reply)
+			t.Cleanup(server.close)
+			SMTPServer, SMTPPort = server.host, server.port
+			err := tc.send("Order update", "recipient@example.com", "<p>Order paid</p>")
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Len(t, server.messages, 1)
+			assert.Contains(t, <-server.messages, "<p>Order paid</p>")
+		})
+	}
 }
 
 func TestSendEmailUsesExplicitStartTLSWithInsecureCertificate(t *testing.T) {
@@ -417,7 +472,7 @@ func TestNewSMTPClientHonorsExplicitStartTLSWhenPortIs465(t *testing.T) {
 	SMTPStartTLSEnabled = true
 	SMTPInsecureSkipVerify = true
 
-	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port))
+	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port), time.Time{})
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -440,7 +495,7 @@ func TestNewSMTPClientKeepsImplicitTLSForLegacyPort465(t *testing.T) {
 	SMTPStartTLSEnabled = false
 	SMTPInsecureSkipVerify = true
 
-	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port))
+	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port), time.Time{})
 	require.NoError(t, err)
 	defer client.Close()
 }

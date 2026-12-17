@@ -457,9 +457,13 @@ func ExpireShopOrder(db *gorm.DB, id string, now int64) error {
 		return shopEvent(tx, ShopCommand{Now: now}, &o.ID, nil, "order_expired", "public", "", nil)
 	})
 }
+func (o *ShopOrder) missingBuyerInput() bool {
+	return o.InputCompleteAt <= 0 || o.MissingInputKeysJSON != "" && o.MissingInputKeysJSON != "[]"
+}
+
 func shopPolicyDates(o *ShopOrder, s ShopOrderSnapshot, now int64) (map[string]any, error) {
 	f := map[string]any{}
-	if o.PaidAt > 0 && o.InputCompleteAt > 0 && (o.MissingInputKeysJSON == "" || o.MissingInputKeysJSON == "[]") && o.SLAStartedAt == 0 && s.Terms.DeliveryPolicy.SLA != nil {
+	if o.PaidAt > 0 && !o.missingBuyerInput() && o.SLAStartedAt == 0 && s.Terms.DeliveryPolicy.SLA != nil {
 		start := max(o.PaidAt, o.InputCompleteAt)
 		due, e := ShopSLADeadline(start, s.Terms.DeliveryPolicy.SLA)
 		if e != nil {
@@ -560,6 +564,7 @@ func UpdateShopBuyerInput(db *gorm.DB, in ShopBuyerInputUpdate) (*ShopOrder, err
 			return ErrShopInvalid
 		}
 		f := map[string]any{"buyer_input_ciphertext": in.Secret.Ciphertext, "buyer_input_key_version": in.Secret.KeyVersion}
+		wasMissing := o.missingBuyerInput()
 		if complete {
 			o.MissingInputKeysJSON = "[]"
 			if o.InputCompleteAt == 0 {
@@ -617,6 +622,11 @@ func UpdateShopBuyerInput(db *gorm.DB, in ShopBuyerInputUpdate) (*ShopOrder, err
 		}
 		if e = shopEvent(tx, c, &o.ID, nil, "buyer_input_updated", "public", "", nil); e != nil {
 			return e
+		}
+		if complete && wasMissing && o.PaymentState == "paid" && s.DeliveryType == "manual" {
+			if e = enqueueShopOrderNotification(tx, o, "buyer_input_completed", o.Version, shopNow(c.Now)); e != nil {
+				return e
+			}
 		}
 		result = o
 		return shopRemember(tx, c, "buyer-input", in.OrderPublicID, "order", o.PublicID, nil)

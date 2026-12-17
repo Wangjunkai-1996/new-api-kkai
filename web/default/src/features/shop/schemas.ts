@@ -398,6 +398,34 @@ export const reminderSchema = z.object({
   delivery_exception_seconds: z.number(),
   refund_verification_seconds: z.number(),
 })
+export const notificationSettingsSchema = z.object({
+  email_enabled: z.boolean(),
+  email: z.string(),
+  email_configured: z.boolean(),
+  pushplus_enabled: z.boolean(),
+  pushplus_configured: z.boolean(),
+  manual_paid: z.boolean(),
+  buyer_input_completed: z.boolean(),
+  aftersale_created: z.boolean(),
+})
+export const notificationHistorySchema = z.object({
+  items: z.array(
+    z.object({
+      id: idSchema,
+      kind: z.enum([
+        'manual_paid',
+        'buyer_input_completed',
+        'aftersale_created',
+        'test',
+      ]),
+      channel: z.enum(['email', 'pushplus']),
+      order_no: z.string(),
+      status: z.enum(['pending', 'submitted', 'failed', 'retrying', 'skipped']),
+      created_at: dateSchema,
+    })
+  ),
+})
+export const notificationTestSchema = z.object({ queued: z.literal(true) })
 export const settingsSchema = z.object({
   payment_ready: z.boolean().optional(),
   current_provider_account_ref: z.string().optional(),
@@ -417,6 +445,7 @@ export const settingsSchema = z.object({
   max_amount_minor: z.string().optional(),
   retention_policy: retentionSchema.nullable().optional(),
   reminder_policy: reminderSchema.nullable().optional(),
+  notifications: notificationSettingsSchema.optional(),
 })
 export function pageSchema<T extends z.ZodType>(item: T) {
   return z.object({

@@ -29,11 +29,25 @@ func shopSettingsDTO(value *model.ShopSettings) (gin.H, error) {
 	if value.ReminderPolicyJSON != "" && common.UnmarshalJsonStr(value.ReminderPolicyJSON, &reminders) != nil {
 		return nil, model.ErrShopInvalid
 	}
+	notifications, err := value.NotificationSettings()
+	if err != nil {
+		return nil, err
+	}
 	methods := []string{}
 	for _, method := range service.ShopConfiguredPaymentMethods() {
 		methods = append(methods, method.ID)
 	}
 	out := gin.H{"version": shopID(value.Version), "new_orders_enabled": value.SalesEnabled, "provider": value.Provider, "provider_account_ref": value.ProviderAccountRef, "environment": value.Environment, "currency": nil, "currency_exponent": value.CurrencyExponent, "payment_methods": methods, "reservation_minutes": value.ReservationSeconds / 60, "pending_order_limit": value.MaxUnpaidOrders, "min_amount_minor": shopID(value.MinAmountMinor), "max_amount_minor": shopID(value.MaxAmountMinor), "retention_policy": retention, "reminder_policy": reminders}
+	out["notifications"] = gin.H{
+		"email_enabled":         notifications.EmailEnabled,
+		"email":                 notifications.Email,
+		"email_configured":      service.ShopNotificationEmailConfigured(),
+		"pushplus_enabled":      notifications.PushPlusEnabled,
+		"pushplus_configured":   notifications.PushPlusToken.Ciphertext != "" && notifications.PushPlusToken.KeyVersion != "",
+		"manual_paid":           notifications.ManualPaid,
+		"buyer_input_completed": notifications.BuyerInputCompleted,
+		"aftersale_created":     notifications.AftersaleCreated,
+	}
 	if value.Currency != "" {
 		out["currency"] = value.Currency
 	}
@@ -80,6 +94,7 @@ func UpdateShopSettings(c *gin.Context) {
 		MaxAmountMinor     string                    `json:"max_amount_minor"`
 		RetentionPolicy    model.ShopRetentionPolicy `json:"retention_policy"`
 		ReminderPolicy     model.ShopReminderPolicy  `json:"reminder_policy"`
+		Notifications      *shopNotificationInput    `json:"notifications,omitempty"`
 		Reason             string                    `json:"reason"`
 	}
 	if !shopBind(c, &in, 16384) {
@@ -112,16 +127,42 @@ func UpdateShopSettings(c *gin.Context) {
 		shopModelError(c, err)
 		return
 	}
-	reminders, err := common.Marshal(in.ReminderPolicy)
+	// Older clients omit notifications. Preserve the stored destinations and
+	// let UpdateShopSettings enforce the version under its transaction lock.
+	var policy model.ShopReminderSettings
+	if command.ExpectedVersion > 0 {
+		stored, err := model.GetShopSettings(shopDB(c))
+		if err != nil {
+			shopModelError(c, err)
+			return
+		}
+		if stored.ReminderPolicyJSON != "" && common.UnmarshalJsonStr(stored.ReminderPolicyJSON, &policy) != nil {
+			shopModelError(c, model.ErrShopInvalid)
+			return
+		}
+	}
+	previous, ok := shopCommitted(c, command, "settings", "1")
+	if !ok {
+		return
+	}
+	policy.ShopReminderPolicy = in.ReminderPolicy
+	if previous == nil && in.Notifications != nil {
+		policy.Notifications, err = in.Notifications.settings(policy.Notifications)
+		if errors.Is(err, errShopNotificationEmailUnavailable) {
+			shopError(c, 409, errShopNotificationEmailUnavailable.Error())
+			return
+		}
+		if err != nil {
+			shopModelError(c, err)
+			return
+		}
+	}
+	reminders, err := common.Marshal(policy)
 	if err != nil {
 		shopModelError(c, err)
 		return
 	}
 	value := model.ShopSettings{SalesEnabled: *in.NewOrdersEnabled, Provider: in.Provider, ProviderAccountRef: in.ProviderAccountRef, Environment: in.Environment, Currency: in.Currency, CurrencyExponent: 2, MinAmountMinor: minimum, MaxAmountMinor: maximum, ReservationSeconds: in.ReservationMinutes * 60, MaxUnpaidOrders: in.PendingOrderLimit, PolicyVersion: command.ExpectedVersion + 1, RetentionPolicyJSON: string(retention), ReminderPolicyJSON: string(reminders)}
-	previous, ok := shopCommitted(c, command, "settings", "1")
-	if !ok {
-		return
-	}
 	if previous == nil && value.SalesEnabled && !service.ShopPaymentReady(&value) {
 		shopModelError(c, service.ErrShopChannelUnavailable)
 		return
@@ -140,6 +181,7 @@ func UpdateShopSettings(c *gin.Context) {
 }
 
 var errShopAmountLimit = errors.New("SHOP_AMOUNT_LIMIT_EXCEEDED")
+var errShopNotificationEmailUnavailable = errors.New("SHOP_NOTIFICATION_EMAIL_UNAVAILABLE")
 
 // Accumulate minor units without database-specific SUM casts, rejecting totals
 // above the public money contract instead of overflowing or rounding them.

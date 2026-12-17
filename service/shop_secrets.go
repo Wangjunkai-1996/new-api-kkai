@@ -113,7 +113,7 @@ func shopSecretAAD(binding ShopSecretBinding) ([]byte, error) {
 		return nil, ErrShopSecretUnavailable
 	}
 	switch binding.Purpose {
-	case "inventory", "delivery", "buyer_input", "payment_snapshot", "checkout":
+	case "inventory", "delivery", "buyer_input", "payment_snapshot", "checkout", "pushplus_token":
 	default:
 		return nil, ErrShopSecretUnavailable
 	}
