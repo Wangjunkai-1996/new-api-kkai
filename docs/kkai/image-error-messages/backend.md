@@ -8,7 +8,7 @@ NewAPI 在一次图片尝试失败后，根据已有事实解释失败原因。�
 
 | reason | 自家图片服务的旧响应证据 | 提示和机器参数 |
 | --- | --- | --- |
-| `chat_endpoint_unsupported` | GPT 图片模型通过聊天接口调用可信网关时，返回 HTTP 400、`invalid_request_error` 和完整消息 `This model is not supported on the Chat Completions endpoint`。 | 引导用户在工具里切换到「图片生成」模式，或使用图片工作室。无参数。 |
+| `chat_endpoint_unsupported` | 顶层 GPT 图片模型请求，入站路径和可信图片网关出站路径一致，返回 HTTP 400、`invalid_request_error`。`/v1/chat/completions` 严格匹配旧消息 `This model is not supported on the Chat Completions endpoint`。`/v1/responses` 要求专用码 `image_endpoint_unsupported` 和非空消息。普通 503 不匹配。 | 引导用户在工具里切换到「图片生成」模式，或使用图片工作室。无参数。 |
 | `generation_image_field_unsupported` | `/v1/images/generations` 返回 `Unsupported field 'image'.`，原始 `param` 为 `image` 或由可信转发路径省略。 | 提示用户移除参考图，或切换到图片编辑后上传原图。开发者可改用 `/v1/images/edits`，以 `multipart/form-data` 上传参考图。无参数。 |
 | `edit_mask_unsupported` | `/v1/images/edits` 返回 `Upload field 'mask' is unsupported. Upload reference files as image or image[].`，`param` 为 `mask` 或由可信转发路径省略。 | 提示该模型无法只修改涂选区域。可上传原图并描述想改哪里，需要限制修改范围时使用支持局部编辑的工具。无参数。 |
 | `edit_style_unsupported` | `/v1/images/edits` 返回 `Field 'style' is unsupported for image edits.` | “这次编辑带了模型不支持的风格设置。请联系工具客服检查图片编辑设置。”客户端只有确认风格能清除且提交后不会由默认值补回时，才建议取消所选风格并把画风写进编辑要求。无参数。 |

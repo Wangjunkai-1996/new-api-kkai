@@ -307,16 +307,27 @@ func TestImageErrorDescriptionAttemptLogs(t *testing.T) {
 }
 
 func TestImageChatRejectionAttemptLog(t *testing.T) {
+	for path, body := range map[string]string{
+		"/v1/chat/completions": `{"error":{"type":"invalid_request_error","message":"This model is not supported on the Chat Completions endpoint"}}`,
+		"/v1/responses":        `{"error":{"type":"invalid_request_error","code":"image_endpoint_unsupported","message":"Use the Images API."}}`,
+	} {
+		t.Run(path, func(t *testing.T) {
+			checkImageChatRejectionAttemptLog(t, path, body)
+		})
+	}
+}
+
+func checkImageChatRejectionAttemptLog(t *testing.T, path, body string) {
+	t.Helper()
 	db := imageErrorLogTestDB(t)
 	const origin = "http://image.test"
-	const path = "/v1/chat/completions"
 	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, path, nil)
 	c.Set("original_model", "gpt-image-2.5")
 	resp := &http.Response{
 		Request: httptest.NewRequest(http.MethodPost, origin+path, nil), StatusCode: http.StatusBadRequest,
-		Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","message":"This model is not supported on the Chat Completions endpoint"}}`)),
+		Body: io.NopCloser(strings.NewReader(body)),
 	}
 	apiErr := RelayErrorHandler(c.Request.Context(), resp, false)
 	ProcessChannelErrorAfterPolicy(c, types.ChannelError{ChannelId: 49}, apiErr, &relaycommon.RelayInfo{}, false)

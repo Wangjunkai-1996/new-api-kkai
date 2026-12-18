@@ -2,7 +2,7 @@
 # 中文（简体）翻译文件
 
 image_studio.prompt_too_long: "提示词不能超过 {{.Max}} 个字符。"
-image_error.chat_endpoint_unsupported: "这个模型只能用来生图。请在工具里切换到「图片生成」模式再试。如果找不到这个选项，可以使用图片工作室。"
+image_error.chat_endpoint_unsupported: "当前生图模型不支持聊天模式。请在工具里切换到「图片生成」模式。如果找不到这个选项，可以直接使用本站的「图片工作室」生图。"
 image_error.edit_style_unsupported: "这次图片编辑带了当前图片服务不支持的“风格”设置。如果你使用的工具可以关闭“风格”，请关闭后重试。找不到这个选项时，请把这条提示和请求编号发给该工具客服。"
 image_error.generation_image_field_unsupported: "只用文字生成图片时，请移除参考图。想以这张图为基础修改，请切换到图片编辑，再上传原图。"
 image_error.edit_mask_unsupported: "这个模型暂时不能只修改涂选的区域。你可以只上传原图，用文字说明想改哪里。如果一定要只改选中的区域，请使用支持局部编辑的工具。"

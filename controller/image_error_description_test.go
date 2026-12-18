@@ -33,6 +33,8 @@ func TestImageErrorChatEndpointUnsupported(t *testing.T) {
 	const requestID = "public-chat-request"
 	const message = "This model is not supported on the Chat Completions endpoint"
 	const body = `{"error":{"type":"invalid_request_error","message":"` + message + `"}}`
+	const responses = "/v1/responses"
+	const rejection = `{"error":{"type":"invalid_request_error","code":"image_endpoint_unsupported","message":"This image model requires the Images API. Use /v1/images/generations or /v1/images/edits."}}`
 	t.Setenv("KKAI_IMAGE_OUTCOME_GATEWAY_ORIGIN", origin)
 
 	parse := func(t *testing.T, c *gin.Context, target string, status int, payload string) *types.NewAPIError {
@@ -73,10 +75,31 @@ func TestImageErrorChatEndpointUnsupported(t *testing.T) {
 			assert.Contains(t, public.Message, requestID)
 		}
 	})
+	t.Run("responses image model uses the same localized hint", func(t *testing.T) {
+		c := request(responses, "gpt-image-2.6-flare", "zh-CN")
+		apiErr := parse(t, c, origin+responses, 400, rejection)
+		status, public := kkaiPublicOpenAIError(c, apiErr)
+		assert.Equal(t, 400, status)
+		assert.Equal(t, "invalid_request_error", public.Type)
+		assert.Equal(t, "image_endpoint_unsupported", public.Code)
+		assert.Equal(t, types.ImageErrorChatEndpointUnsupported, gjson.GetBytes(public.Metadata, "image_error.reason").String())
+		assert.Contains(t, public.Message, "当前生图模型不支持聊天模式")
+		assert.Contains(t, public.Message, "图片生成")
+		assert.Contains(t, public.Message, "图片工作室")
+		assert.Contains(t, public.Message, requestID)
+	})
 	for _, tc := range []struct {
 		name, target, inbound, model, body string
 		status                             int
 	}{
+		{"untrusted responses", "http://other.test" + responses, responses, model, rejection, 400},
+		{"responses via chat", origin + responses, chat, model, rejection, 400},
+		{"chat via responses", origin + chat, responses, model, body, 400},
+		{"responses text model", origin + responses, responses, "gpt-5", rejection, 400},
+		{"responses wrong status", origin + responses, responses, model, rejection, 503},
+		{"responses unknown code", origin + responses, responses, model, strings.Replace(rejection, "image_endpoint_unsupported", "invalid_request", 1), 400},
+		{"responses extra field", origin + responses, responses, model, strings.Replace(rejection, `"code":`, `"param":"model","code":`, 1), 400},
+		{"responses exhausted", origin + responses, responses, model, `{"error":{"type":"api_error","code":"account_pool_exhausted","message":"Service temporarily unavailable"}}`, 503},
 		{"untrusted gateway", "http://other.test" + chat, chat, model, body, 400},
 		{"other outbound path", origin + "/v1/responses", chat, model, body, 400},
 		{"other inbound path", origin + chat, "/v1/images/generations", model, body, 400},
@@ -91,6 +114,7 @@ func TestImageErrorChatEndpointUnsupported(t *testing.T) {
 			apiErr := parse(t, c, tc.target, tc.status, tc.body)
 			status, public := kkaiPublicOpenAIError(c, apiErr)
 			assert.Equal(t, tc.status, status)
+			assert.False(t, gjson.GetBytes(public.Metadata, "image_error").Exists())
 			assert.NotContains(t, public.Message, "image generation mode")
 			assert.NotContains(t, public.Message, "Image Studio")
 		})

@@ -14,11 +14,12 @@ import (
 )
 
 const imageModelChatRejection = "This model is not supported on the Chat Completions endpoint"
+const imageEndpointUnsupported = "image_endpoint_unsupported"
 
 // This is a display hint for the gateway's chat rejection, never image execution evidence.
 func isGatewayImageChatRejection(resp *http.Response, body []byte) bool {
 	if resp.StatusCode != http.StatusBadRequest || !isImageGatewayOrigin(resp.Request) ||
-		resp.Request.URL.EscapedPath() != "/v1/chat/completions" || len(body) > 64<<10 || !utf8.Valid(body) {
+		len(body) > 64<<10 || !utf8.Valid(body) {
 		return false
 	}
 	var envelope map[string]map[string]string
@@ -26,14 +27,29 @@ func isGatewayImageChatRejection(resp *http.Response, body []byte) bool {
 		return false
 	}
 	detail := envelope["error"]
-	return len(detail) == 2 && detail["type"] == "invalid_request_error" && detail["message"] == imageModelChatRejection
+	if detail["type"] != "invalid_request_error" {
+		return false
+	}
+	switch resp.Request.URL.EscapedPath() {
+	case "/v1/chat/completions":
+		return len(detail) == 2 && detail["message"] == imageModelChatRejection
+	case "/v1/responses":
+		return len(detail) == 3 && detail["code"] == imageEndpointUnsupported && strings.TrimSpace(detail["message"]) != ""
+	}
+	return false
 }
 
 func IsImageChatRejection(c *gin.Context, err *types.NewAPIError) bool {
-	return err != nil && err.ImageDescription.Valid() && err.ImageDescription.Reason == types.ImageErrorChatEndpointUnsupported &&
-		c != nil && c.Request != nil && c.Request.Method == http.MethodPost && c.Request.URL != nil &&
-		c.Request.URL.EscapedPath() == "/v1/chat/completions" &&
-		strings.HasPrefix(strings.ToLower(common.GetContextKeyString(c, constant.ContextKeyOriginalModel)), "gpt-image-")
+	if err == nil || !err.ImageDescription.Valid() || err.ImageDescription.Reason != types.ImageErrorChatEndpointUnsupported ||
+		c == nil || c.Request == nil || c.Request.Method != http.MethodPost || c.Request.URL == nil ||
+		!strings.HasPrefix(strings.ToLower(common.GetContextKeyString(c, constant.ContextKeyOriginalModel)), "gpt-image-") {
+		return false
+	}
+	// Keep the verified outbound contract bound to its matching client endpoint.
+	if err.GetOriginalErrorCode() == imageEndpointUnsupported {
+		return c.Request.URL.EscapedPath() == "/v1/responses"
+	}
+	return c.Request.URL.EscapedPath() == "/v1/chat/completions"
 }
 
 var (

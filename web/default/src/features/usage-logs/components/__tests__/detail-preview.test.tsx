@@ -419,9 +419,29 @@ test('shows the image model chat rejection in Chinese in the admin log details',
   const dialog = within(await screen.findByRole('dialog'))
   expect(
     dialog.getByText(
-      '聊天模式无法使用这个图片模型。请切换到「图片生成」模式，或使用图片工作室。'
+      '当前生图模型不支持聊天模式。请切换到「图片生成」模式，或直接使用本站的「图片工作室」生图。'
     )
   ).toBeVisible()
+})
+
+test('explains a Responses image rejection in the usage log', async () => {
+  i18n.addResourceBundle('zh', 'translation', zh.translation)
+  await i18n.changeLanguage('zh')
+  const preview = renderPreview(
+    {
+      request_path: '/v1/responses',
+      image_error: { reason: 'chat_endpoint_unsupported' },
+    },
+    true,
+    5,
+    'image_endpoint_unsupported'
+  )
+  expect(preview).toHaveTextContent('当前生图模型不支持聊天模式')
+  expect(preview).toHaveTextContent('请在工具里切换到「图片生成」模式')
+  fireEvent.click(preview)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText('chat_endpoint_unsupported')).toBeVisible()
+  expect(dialog.getByText(/^请在工具里切换.*图片工作室/)).toBeVisible()
 })
 
 test('quota saturation remains first and only billing adds to the counter', () => {
