@@ -196,17 +196,12 @@ describe('personal settings security integration', () => {
     expect(
       await within(verification).findByText('Two-Factor Authentication')
     ).toBeVisible()
-    expect(
-      within(verification).getByRole('switch', { name: 'Record IP Address' })
-    ).toBeVisible()
     const access = screen.getByRole('region', { name: 'Sessions & Access' })
     expect(within(access).getByText('Access tokens')).toBeVisible()
     expect(
       await within(access).findByText('No active login sessions')
     ).toBeVisible()
-    expect(
-      screen.getByRole('switch', { name: 'Record IP Address' })
-    ).toBeVisible()
+    expect(within(verification).getByText('Record IP Address')).toBeVisible()
     expect(
       within(screen.getByRole('region', { name: 'Account Actions' })).getByRole(
         'button',
@@ -256,16 +251,13 @@ describe('personal settings security integration', () => {
     await renderPage()
     await waitFor(() =>
       expect(
-        screen.getAllByRole('button', { name: 'Save Settings' })
-      ).toHaveLength(2)
+        screen.getByRole('button', { name: 'Save Settings' })
+      ).toBeVisible()
     )
     expect(
       screen.getByRole('button', { name: 'Change Password' })
     ).toBeVisible()
     expect(screen.getByText('Account Bindings')).toBeVisible()
-    expect(
-      screen.getByRole('switch', { name: 'Record IP Address' })
-    ).toBeVisible()
     expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual(
       expect.arrayContaining([
         '/api/user/passkey',

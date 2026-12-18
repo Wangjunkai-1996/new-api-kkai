@@ -355,33 +355,35 @@ const NotificationSettings = ({
     <Card
       className='!rounded-2xl shadow-sm border-0'
       footer={
-        <div className='flex justify-end gap-3'>
-          {activeTabKey === 'sidebar' ? (
-            // 边栏设置标签页的按钮
-            <>
-              <Button
-                type='tertiary'
-                onClick={resetSidebarModules}
-                className='!rounded-lg'
-              >
-                {t('重置为默认')}
-              </Button>
-              <Button
-                type='primary'
-                onClick={saveSidebarSettings}
-                loading={sidebarLoading}
-                className='!rounded-lg'
-              >
+        activeTabKey !== 'privacy' && (
+          <div className='flex justify-end gap-3'>
+            {activeTabKey === 'sidebar' ? (
+              // 边栏设置标签页的按钮
+              <>
+                <Button
+                  type='tertiary'
+                  onClick={resetSidebarModules}
+                  className='!rounded-lg'
+                >
+                  {t('重置为默认')}
+                </Button>
+                <Button
+                  type='primary'
+                  onClick={saveSidebarSettings}
+                  loading={sidebarLoading}
+                  className='!rounded-lg'
+                >
+                  {t('保存设置')}
+                </Button>
+              </>
+            ) : (
+              // 其他标签页的通用保存按钮
+              <Button type='primary' onClick={handleSubmit}>
                 {t('保存设置')}
               </Button>
-            </>
-          ) : (
-            // 其他标签页的通用保存按钮
-            <Button type='primary' onClick={handleSubmit}>
-              {t('保存设置')}
-            </Button>
-          )}
-        </div>
+            )}
+          </div>
+        )
       }
     >
       {/* 卡片头部 */}
@@ -783,17 +785,11 @@ const NotificationSettings = ({
               }
               itemKey='privacy'
             >
-              <div className='py-4'>
-                <Form.Switch
-                  field='recordIpLog'
-                  label={t('记录请求与错误日志IP')}
-                  checkedText={t('开')}
-                  uncheckedText={t('关')}
-                  onChange={(value) => handleFormChange('recordIpLog', value)}
-                  extraText={t(
-                    '开启后，仅"消费"和"错误"日志将记录您的客户端IP地址',
-                  )}
-                />
+              <div className='flex items-center justify-between gap-4 py-4'>
+                <Typography.Text>{t('记录请求与错误日志IP')}</Typography.Text>
+                <Typography.Text type='secondary'>
+                  {t('已启用')}
+                </Typography.Text>
               </div>
             </TabPane>
 

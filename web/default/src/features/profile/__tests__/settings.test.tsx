@@ -63,38 +63,26 @@ function sentBody(put: { mock: { calls: unknown[][] } }): unknown {
   return JSON.parse(JSON.stringify(put.mock.calls[0][1]))
 }
 
-describe('user settings saves across profile and security', () => {
-  it('updates IP recording without resubmitting unrelated notification settings', async () => {
-    const get = vi.spyOn(api, 'get')
-    const put = vi
-      .spyOn(api, 'put')
-      .mockResolvedValue({ data: { success: true } })
-    await updateUserSettings({ record_ip_log: false })
-    expect(get).not.toHaveBeenCalled()
-    expect(put).toHaveBeenCalledWith('/api/user/setting', {
-      record_ip_log: false,
-    })
-  })
-
+describe('user settings saves', () => {
   it('preserves explicit false and zero values in partial settings updates', async () => {
     const put = vi
       .spyOn(api, 'put')
       .mockResolvedValue({ data: { success: true } })
     await updateUserSettings({
-      record_ip_log: false,
+      quota_warning_enabled: false,
       quota_warning_threshold: 0,
     })
     expect(put).toHaveBeenCalledWith('/api/user/setting', {
-      record_ip_log: false,
+      quota_warning_enabled: false,
       quota_warning_threshold: 0,
     })
   })
 
   it('returns transport failures to the caller for retry', async () => {
     vi.spyOn(api, 'put').mockRejectedValue(new Error('offline'))
-    await expect(updateUserSettings({ record_ip_log: false })).rejects.toThrow(
-      'offline'
-    )
+    await expect(
+      updateUserSettings({ quota_warning_enabled: false })
+    ).rejects.toThrow('offline')
   })
 
   it('an unsuccessful settings write is returned to the caller', async () => {
@@ -104,13 +92,13 @@ describe('user settings saves across profile and security', () => {
     vi.spyOn(api, 'put').mockResolvedValue({
       data: { success: false, message: 'Save failed' },
     })
-    expect(await updateUserSettings({ record_ip_log: true })).toEqual({
+    expect(await updateUserSettings({ quota_warning_enabled: true })).toEqual({
       success: false,
       message: 'Save failed',
     })
   })
 
-  it('saving a stale notification form keeps the current IP setting and the notification edits', async () => {
+  it('saves notification edits without resubmitting the legacy IP preference', async () => {
     const onUpdate = vi.fn()
     vi.spyOn(api, 'get').mockResolvedValue({
       data: {

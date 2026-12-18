@@ -80,10 +80,6 @@ func PrepareImageStudioBillingCommit(
 	if generationID <= 0 {
 		return ErrImageStudioQuoteStale
 	}
-	clientIP := ""
-	if userSetting, err := model.GetUserSetting(relayInfo.UserId, false); err == nil && userSetting.RecordIpLog {
-		clientIP = c.ClientIP()
-	}
 	request, ok := relayInfo.Request.(*dto.ImageRequest)
 	if !ok {
 		return ErrImageStudioQuoteStale
@@ -112,7 +108,7 @@ func PrepareImageStudioBillingCommit(
 	accounting := model.ImageGenerationAccountingPayload{
 		GenerationID: generationID, TargetQuota: params.Quota, AssessedQuota: relayInfo.MembershipAssessedQuota, CountStatistics: totalTokens > 0,
 		Username: c.GetString("username"), UpstreamRequestID: c.GetString(common.UpstreamRequestIdKey),
-		ClientIP: clientIP, NodeName: common.NodeName, LogParams: params,
+		ClientIP: c.ClientIP(), NodeName: common.NodeName, LogParams: params,
 		OutputCount:        outputCount,
 		PricingSnapshot:    cloneImagePricingSnapshot(relayInfo.ImagePricingSnapshot),
 		PricingActualCount: pricingActualCount,

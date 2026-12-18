@@ -42,8 +42,6 @@ func TestUpdateUserSettingPreservesOmittedFieldsAndValidatesNotificationTarget(t
 		UpstreamModelUpdateNotifyEnabled: true, AcceptUnsetRatioModel: true, RecordIpLog: true,
 		SidebarModules: `{"chat":false}`, BillingPreference: "wallet_only", Language: "zh",
 	}
-	privacy := initial
-	privacy.RecordIpLog = false
 	pricing := initial
 	pricing.AcceptUnsetRatioModel = false
 	token := initial
@@ -56,7 +54,6 @@ func TestUpdateUserSettingPreservesOmittedFieldsAndValidatesNotificationTarget(t
 	adminNotify := initial
 	adminNotify.UpstreamModelUpdateNotifyEnabled = false
 	unconfigured := dto.UserSetting{}
-	unconfiguredPrivacy := dto.UserSetting{RecordIpLog: true}
 
 	tests := []struct {
 		name    string
@@ -66,8 +63,8 @@ func TestUpdateUserSettingPreservesOmittedFieldsAndValidatesNotificationTarget(t
 		admin   bool
 		success bool
 	}{
-		{"privacy only", initial, `{"record_ip_log":false}`, privacy, false, true},
-		{"privacy without notifications", unconfigured, `{"record_ip_log":true}`, unconfiguredPrivacy, false, true},
+		{"legacy IP setting ignored", initial, `{"record_ip_log":false}`, initial, false, true},
+		{"legacy IP setting does not affect a valid update", unconfigured, `{"record_ip_log":false,"accept_unset_model_ratio_model":true}`, dto.UserSetting{AcceptUnsetRatioModel: true}, false, true},
 		{"pricing only", initial, `{"accept_unset_model_ratio_model":false}`, pricing, false, true},
 		{"same notify type preserves target and priority", initial, `{"notify_type":"gotify"}`, initial, false, true},
 		{"token only", initial, `{"gotify_token":"replacement-token"}`, token, false, true},

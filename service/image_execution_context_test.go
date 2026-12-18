@@ -54,12 +54,14 @@ func TestImageAsyncAccountingIntentAndRecoverableStateCommitTogether(t *testing.
 	c, info, db, generation := newImageStudioDeliveryBillingFixture(t, 76, 1, 300)
 	fence := imageExecutionFenceFixture(t, db, generation)
 	c.Request = c.Request.WithContext(WithImageExecutionFence(context.Background(), generation.ID, fence))
+	c.Request.RemoteAddr = "198.51.100.76:54321"
 	require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("state", model.ImageGenerationExecutionDispatching).Error)
 	require.NoError(t, PrepareImageStudioBillingCommit(c, info, 1, model.RecordConsumeLogParams{ChannelId: 3, ModelName: generation.Model, TokenId: generation.TokenID, Quota: 200}))
 	require.NoError(t, PrepareImageStudioDeliveryBilling(c, 1, 1))
 	accounting, err := model.GetImageGenerationAccounting(context.Background(), db, generation.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 200, accounting.TargetQuota)
+	assert.Equal(t, "198.51.100.76", accounting.ClientIP)
 	var execution model.KKAIImageExecution
 	require.NoError(t, db.First(&execution, "generation_id = ?", generation.ID).Error)
 	assert.Equal(t, model.ImageGenerationExecutionResultReady, execution.State)
