@@ -862,6 +862,22 @@ export function useCommonLogsColumns(
       },
 
       {
+        accessorKey: 'ip',
+        header: t('IP'),
+        size: 156,
+        cell: function ClientIpCell({ row }) {
+          const { sensitiveVisible } = useUsageLogsContext()
+          const ip = row.original.ip
+          if (!ip) return '—'
+
+          return (
+            <span dir='ltr' className='font-mono [overflow-wrap:anywhere]'>
+              {sensitiveVisible ? ip : '••••'}
+            </span>
+          )
+        },
+      },
+      {
         accessorKey: 'content',
         header: t('Details'),
         cell: function DetailsCell({ row }) {

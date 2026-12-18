@@ -24,7 +24,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -67,6 +67,7 @@ async function renderLogs(props: {
   activeSubscription: boolean
   membershipResponse?: Promise<unknown>
   usageStats?: { quota: number; task_refunded_quota: number }
+  logIps?: string[]
 }) {
   useAuthStore
     .getState()
@@ -79,6 +80,7 @@ async function renderLogs(props: {
       type: 2,
       content: '',
       quota: 5000,
+      ip: props.logIps?.[index],
       other: JSON.stringify({ billing_source: source }),
     })
   )
@@ -272,4 +274,34 @@ test('loads reseller usage logs without requesting platform subscriptions', asyn
       .mock.calls.some(([url]) => url.startsWith('/api/subscription/'))
   ).toBe(false)
   expect(screen.queryByRole('img', { name: 'Wallet' })).not.toBeInTheDocument()
+})
+
+test('shows client IPs by default and supports masking and toggling the column', async () => {
+  const user = userEvent.setup()
+  const ip = '2001:db8:85a3:8d3:1319:8a2e:370:7348'
+  await renderLogs({
+    role: ROLE.SUPER_ADMIN,
+    enabledPlans: [],
+    activeSubscription: false,
+    logIps: [ip],
+  })
+
+  const table = screen.getByRole('table')
+  expect(
+    within(table).getByRole('columnheader', { name: /\bip\b/i })
+  ).toBeVisible()
+  expect(within(table).getByRole('cell', { name: ip })).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Hide' }))
+  expect(within(table).queryByText(ip)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Show' }))
+  expect(within(table).getByText(ip)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'View' }))
+  const ipOption = screen.getByRole('menuitemcheckbox', { name: 'IP' })
+  expect(ipOption).toBeChecked()
+  await user.click(ipOption)
+  expect(
+    within(table).queryByRole('columnheader', { name: /\bip\b/i })
+  ).not.toBeInTheDocument()
 })
