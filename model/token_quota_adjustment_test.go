@@ -53,16 +53,16 @@ func adjustTokenQuotaForTest(t *testing.T, user User, token Token, action string
 func TestTokenQuotaAdjustmentRollbackPreservesTokenAndIdempotency(t *testing.T) {
 	user, token := setupTokenQuotaAdjustmentModelTest(t, 100, 40, common.TokenStatusEnabled)
 	const callbackName = "test:token_quota_adjustment_idempotency_failure"
-	require.NoError(t, DB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+	require.NoError(t, DB.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Table == "kkai_idempotency_keys" {
 			tx.AddError(errors.New("injected idempotency write failure"))
 		}
 	}))
-	t.Cleanup(func() { _ = DB.Callback().Create().Remove(callbackName) })
+	t.Cleanup(func() { _ = DB.Callback().Update().Remove(callbackName) })
 
 	_, err := adjustTokenQuotaForTest(t, user, token, "increase", 30, "rollback-1")
 	require.Error(t, err)
-	require.NoError(t, DB.Callback().Create().Remove(callbackName))
+	require.NoError(t, DB.Callback().Update().Remove(callbackName))
 	var stored Token
 	require.NoError(t, DB.First(&stored, token.Id).Error)
 	assert.Equal(t, 100, stored.RemainQuota)
@@ -75,6 +75,39 @@ func TestTokenQuotaAdjustmentRollbackPreservesTokenAndIdempotency(t *testing.T) 
 	require.NoError(t, err)
 	assert.False(t, result.Replayed)
 	assert.Equal(t, int64(130), result.AfterQuota)
+}
+
+func TestTokenQuotaAdjustmentRepairsNegativeBalance(t *testing.T) {
+	user, token := setupTokenQuotaAdjustmentModelTest(t, -20, 40, common.TokenStatusExhausted)
+	for _, tc := range []struct {
+		action string
+		quota  int64
+	}{
+		{"increase", 19},
+		{"decrease", 1},
+	} {
+		_, err := adjustTokenQuotaForTest(t, user, token, tc.action, tc.quota, "below-zero")
+		require.ErrorIs(t, err, ErrTokenQuotaInsufficient)
+	}
+	stored := getTokenFromDB(t, token.Id)
+	assert.Equal(t, -20, stored.RemainQuota)
+
+	result, err := adjustTokenQuotaForTest(t, user, token, "increase", 20, "below-zero")
+	require.NoError(t, err)
+	want := TokenQuotaAdjustment{TokenID: token.Id, BeforeQuota: -20, ChangeQuota: 20, AfterQuota: 0}
+	assert.Equal(t, want, *result)
+	assert.Equal(t, common.TokenStatusExhausted, getTokenFromDB(t, token.Id).Status)
+
+	_, err = adjustTokenQuotaForTest(t, user, token, "increase", 5, "positive")
+	require.NoError(t, err)
+	result, err = adjustTokenQuotaForTest(t, user, token, "increase", 20, "below-zero")
+	require.NoError(t, err)
+	want.Replayed = true
+	assert.Equal(t, want, *result)
+	stored = getTokenFromDB(t, token.Id)
+	assert.Equal(t, 5, stored.RemainQuota)
+	assert.Equal(t, common.TokenStatusEnabled, stored.Status)
+	assert.Equal(t, 40, stored.UsedQuota)
 }
 
 func TestTokenQuotaAdjustmentConcurrentSameRequestAppliesOnce(t *testing.T) {

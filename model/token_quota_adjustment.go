@@ -101,21 +101,20 @@ func AdjustTokenQuota(ctx context.Context, input TokenQuotaAdjustmentInput) (*To
 		}
 		tokenKey = token.Key
 		var existing KKAIIdempotencyKey
-		lookupErr := lockForUpdate(tx).Where("user_id = ? AND operation = ? AND key = ?", input.UserID, tokenQuotaAdjustmentOperation, requestKey).First(&existing).Error
+		lookupErr := lockForUpdate(tx).Where(map[string]any{
+			"user_id": input.UserID, "operation": tokenQuotaAdjustmentOperation, "key": requestKey,
+		}).First(&existing).Error
 		if lookupErr == nil {
 			if existing.RequestHash != requestHash || existing.ResourceType != "token_quota" || existing.ResourceID == "" {
 				return ErrTokenQuotaIdempotency
 			}
 			before, parseErr := strconv.ParseInt(existing.ResourceID, 10, 64)
-			if parseErr != nil || before < 0 {
+			if parseErr != nil || before < int64(common.MinQuota) || before > int64(common.MaxQuota) {
 				return ErrTokenQuotaUnavailable
 			}
 			change := input.Quota
 			if input.Action == "decrease" {
 				change = -change
-			}
-			if before > int64(common.MaxQuota) || before < 0 || (change > 0 && before > math.MaxInt64-change) {
-				return ErrTokenQuotaUnavailable
 			}
 			after := before + change
 			if after < 0 || after > int64(common.MaxQuota) {
@@ -141,7 +140,7 @@ func AdjustTokenQuota(ctx context.Context, input TokenQuotaAdjustmentInput) (*To
 			return ErrTokenQuotaUnlimited
 		}
 		before := int64(token.RemainQuota)
-		if before < 0 {
+		if before < int64(common.MinQuota) || before > int64(common.MaxQuota) {
 			return ErrTokenQuotaUnavailable
 		}
 		change := input.Quota
@@ -152,7 +151,7 @@ func AdjustTokenQuota(ctx context.Context, input TokenQuotaAdjustmentInput) (*To
 		if after < 0 {
 			return ErrTokenQuotaInsufficient
 		}
-		if after > int64(common.MaxQuota) || (change > 0 && before > math.MaxInt64-change) {
+		if after > int64(common.MaxQuota) {
 			return ErrTokenQuotaOverflow
 		}
 		if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
@@ -170,9 +169,13 @@ func AdjustTokenQuota(ctx context.Context, input TokenQuotaAdjustmentInput) (*To
 		if updated.RowsAffected != 1 {
 			return ErrTokenQuotaUnavailable
 		}
-		if err := tx.Model(&KKAIIdempotencyKey{}).Where("id = ? AND resource_id = ''", reservation.ID).
-			Updates(map[string]any{"resource_type": "token_quota", "resource_id": strconv.FormatInt(before, 10)}).Error; err != nil {
-			return fmt.Errorf("bind token quota idempotency record: %w", err)
+		bound := tx.Model(&KKAIIdempotencyKey{}).Where("id = ? AND resource_id = ''", reservation.ID).
+			Updates(map[string]any{"resource_type": "token_quota", "resource_id": strconv.FormatInt(before, 10)})
+		if bound.Error != nil {
+			return fmt.Errorf("bind token quota idempotency record: %w", bound.Error)
+		}
+		if bound.RowsAffected != 1 {
+			return ErrTokenQuotaUnavailable
 		}
 		result = &TokenQuotaAdjustment{TokenID: input.TokenID, BeforeQuota: before, ChangeQuota: change, AfterQuota: after}
 		return nil
