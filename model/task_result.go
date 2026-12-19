@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"github.com/QuantumNous/new-api/common"
 	"slices"
 	"strings"
 
@@ -28,6 +29,9 @@ func (t *Task) PublicData() json.RawMessage {
 	if t == nil || t.IsAssetHostedResult() {
 		return nil
 	}
+	if t.Status == TaskStatusFailure && len(t.Data) > 0 {
+		return json.RawMessage(common.PublicErrorFieldsJSON(string(t.Data)))
+	}
 	return t.Data
 }
 
@@ -41,7 +45,10 @@ func (t *Task) PublicFailReason() string {
 		}
 		return AssetHostedTaskPublicFailureReason
 	}
-	return t.PublicFailureReason(t.FailReason)
+	if !t.IsAssetHostedResult() && t.Status == TaskStatusSuccess && t.HasLegacyResultURL() {
+		return t.FailReason
+	}
+	return common.PublicErrorText(t.PublicFailureReason(t.FailReason))
 }
 
 // PublicFailureReason is the single disclosure boundary for provider failure

@@ -283,8 +283,12 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 	ss := relayInfo.StreamStatus
 	outcome := ss.OutcomeSnapshot()
 	status := "ok"
-	if !ss.IsNormalEnd() || outcome.HasErrors || outcome.Response == relaycommon.ResponseOutcomeFailed {
+	emptyFailure := ss.EndedWithoutEvent()
+	if !ss.IsNormalEnd() || outcome.HasErrors || outcome.Response == relaycommon.ResponseOutcomeFailed || emptyFailure {
 		status = "error"
+	}
+	if emptyFailure {
+		other.SetPublic("empty_failure", true)
 	}
 	streamInfo := map[string]interface{}{
 		"status":     status,
@@ -294,13 +298,13 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 		streamInfo["response_status"] = string(outcome.Response)
 	}
 	if ss.EndError != nil {
-		streamInfo["end_error"] = ss.EndError.Error()
+		streamInfo["end_error"] = common.PublicError(ss.EndError).Error()
 	}
 	if ss.ErrorCount > 0 {
 		streamInfo["error_count"] = ss.ErrorCount
 		messages := make([]string, 0, len(ss.Errors))
 		for _, e := range ss.Errors {
-			messages = append(messages, e.Message)
+			messages = append(messages, common.PublicErrorText(e.Message))
 		}
 		streamInfo["errors"] = messages
 	}

@@ -148,6 +148,9 @@ func TestGetStatusExposesPasskeyAndTelegramConfiguration(t *testing.T) {
 }
 
 func TestSendEmailVerificationRejectsAccountEmailPolicyViolations(t *testing.T) {
+	previousVerification := common.EmailVerificationEnabled
+	common.EmailVerificationEnabled = true
+	t.Cleanup(func() { common.EmailVerificationEnabled = previousVerification })
 	previousDomainRestriction, previousAliasRestriction := common.EmailDomainRestrictionEnabled, common.EmailAliasRestrictionEnabled
 	previousWhitelist := common.EmailDomainWhitelist
 	common.EmailDomainRestrictionEnabled, common.EmailAliasRestrictionEnabled = true, true

@@ -48,6 +48,16 @@ func addNewRecord(type_ int, id int, value int64) {
 	}
 }
 
+func pendingBatchUpdateDelta(type_ int, id int) int64 {
+	if !common.BatchUpdateEnabled {
+		return 0
+	}
+	batchUpdateLocks[type_].Lock()
+	delta := batchUpdateStores[type_][id]
+	batchUpdateLocks[type_].Unlock()
+	return delta
+}
+
 func batchUpdate() {
 	// check if there's any data to update
 	hasData := false

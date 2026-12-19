@@ -237,6 +237,13 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 	}
 }
 
+func (log *Log) formatForViewer(visibility logOtherVisibility, tenantCustomer bool) {
+	if log.Type == LogTypeError || log.Type == LogTypeRefund {
+		log.Content = common.PublicErrorText(log.Content)
+	}
+	log.Other = common.PublicErrorFieldsJSON(formatLogOtherJSON(log.Other, visibility, tenantCustomer))
+}
+
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].ChannelName = ""
@@ -244,7 +251,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 		if tenantCustomer {
 			logs[i].ChannelId = 0
 		}
-		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityUser, tenantCustomer)
+		logs[i].formatForViewer(logOtherVisibilityUser, tenantCustomer)
 	}
 	assignDisplayLogIds(logs, startIdx)
 }
@@ -253,7 +260,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 // admin_info. Root callers must not pass their results through this formatter.
 func FormatAdminLogs(logs []*Log) {
 	for i := range logs {
-		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityAdmin, false)
+		logs[i].formatForViewer(logOtherVisibilityAdmin, false)
 	}
 }
 
@@ -261,7 +268,7 @@ func FormatAdminLogs(logs []*Log) {
 // without removing root-only diagnostics.
 func FormatRootLogs(logs []*Log) {
 	for i := range logs {
-		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityRoot, false)
+		logs[i].formatForViewer(logOtherVisibilityRoot, false)
 	}
 }
 
@@ -837,7 +844,7 @@ func StreamAllLogs(ctx context.Context, filter LogFilter, role int, fn func(*Log
 			}
 			log.ChannelName = name
 		}
-		log.Other = formatLogOtherJSON(log.Other, visibility, false)
+		log.formatForViewer(visibility, false)
 		return fn(log)
 	})
 }

@@ -92,6 +92,9 @@ func captureAccountEmail(t *testing.T, send func()) *mail.Message {
 }
 
 func TestTenantAccountEmailsUseSiteBranding(t *testing.T) {
+	previousVerification := common.EmailVerificationEnabled
+	common.EmailVerificationEnabled = true
+	t.Cleanup(func() { common.EmailVerificationEnabled = previousVerification })
 	require.NoError(t, i18n.Init())
 	previousDB, previousName := model.DB, common.SystemName
 	previousServer, previousPort, previousAccount, previousFrom, previousToken := common.SMTPServer, common.SMTPPort, common.SMTPAccount, common.SMTPFrom, common.SMTPToken

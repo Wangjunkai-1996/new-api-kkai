@@ -14,7 +14,7 @@ Transitive dependencies should be audited before a final external release.
 | ----------- | ----------- | --------- | ----------------------------------------------------- | ------------------------------------------ | -------------------------------------------------- |
 | backend  | production  | Go        | `github.com/Calcium-Ion/go-epay`                        | `v0.0.6`                             | MIT                     |
 | backend     | production  | Go        | `github.com/abema/go-mp4`                             | `v1.4.1`                             | MIT                                                |
-| backend     | production  | Go        | `github.com/andybalholm/brotli`                       | `v1.2.0`                                   | MIT                                                |
+| backend     | production  | Go        | `github.com/andybalholm/brotli`                       | `v1.2.7`                                   | MIT                                                |
 | backend     | production  | Go        | `github.com/anknown/ahocorasick`                      | `v0.0.0-20190904063843-d75dbd5169c0` | MIT                                                |
 | backend     | production  | Go        | `github.com/aws/aws-sdk-go-v2`                        | `v1.41.5`                            | Apache-2.0                                         |
 | backend     | production  | Go        | `github.com/aws/aws-sdk-go-v2/credentials`            | `v1.19.10`                           | Apache-2.0                                         |
@@ -56,12 +56,12 @@ Transitive dependencies should be audited before a final external release.
 | backend     | production  | Go        | `github.com/tiktoken-go/tokenizer`                    | `v0.8.1`                                   | MIT                                                |
 | backend     | production  | Go        | `github.com/waffo-com/waffo-go`                       | `v1.3.2`                                   | MIT                                                |
 | backend     | production  | Go        | `github.com/yapingcat/gomedia`                        | `v0.0.0-20240906162731-17feea57090c` | MIT                                                |
-| backend     | production  | Go        | `golang.org/x/crypto`                                 | `v0.52.0`                                  | BSD-3-Clause                                       |
-| backend     | production  | Go        | `golang.org/x/image`                                  | `v0.43.0`                            | BSD-3-Clause                                       |
-| backend     | production  | Go        | `golang.org/x/net`                                    | `v0.55.0`                                  | BSD-3-Clause                                       |
-| backend     | production  | Go        | `golang.org/x/sync`                                   | `v0.21.0`                            | BSD-3-Clause                                       |
-| backend     | production  | Go        | `golang.org/x/sys`                                    | `v0.45.0`                                  | BSD-3-Clause                                       |
-| backend     | production  | Go        | `golang.org/x/text`                                   | `v0.38.0`                            | BSD-3-Clause                                       |
+| backend     | production  | Go        | `golang.org/x/crypto`                                 | `v0.61.0`                                  | BSD-3-Clause                                       |
+| backend     | production  | Go        | `golang.org/x/image`                                  | `v0.49.0`                            | BSD-3-Clause                                       |
+| backend     | production  | Go        | `golang.org/x/net`                                    | `v0.65.0`                                  | BSD-3-Clause                                       |
+| backend     | production  | Go        | `golang.org/x/sync`                                   | `v0.25.0`                            | BSD-3-Clause                                       |
+| backend     | production  | Go        | `golang.org/x/sys`                                    | `v0.51.0`                                  | BSD-3-Clause                                       |
+| backend     | production  | Go        | `golang.org/x/text`                                   | `v0.45.0`                            | BSD-3-Clause                                       |
 | backend     | production  | Go        | `gopkg.in/yaml.v3`                                    | `v3.0.1`                             | Apache-2.0 OR MIT                                  |
 | backend     | production  | Go        | `gorm.io/driver/mysql`                                | `v1.5.7`                                   | MIT                                                |
 | backend     | production  | Go        | `gorm.io/driver/postgres`                             | `v1.5.9`                                   | MIT                                                |
@@ -216,7 +216,7 @@ Transitive dependencies should be audited before a final external release.
 | web/default | production  | npm       | `@uppy/aws-s3`                                        | `5.1.0`                                    | MIT                                                |
 | web/default | production  | npm       | `@uppy/core`                                          | `5.2.0`                                    | MIT                                                |
 | web/default | production  | npm       | `@uppy/react`                                         | `5.2.0`                                    | MIT                                                |
-| web/default | production  | npm       | `dompurify`                                           | `3.4.17`                                   | (MPL-2.0 OR Apache-2.0)                            |
+| web/default | production  | npm       | `dompurify`                                           | `3.5.1`                                   | (MPL-2.0 OR Apache-2.0)                            |
 | web/default | production  | npm       | `katex`                                               | `0.18.4`                                   | MIT                                                |
 | web/default | production  | npm       | `marked`                                              | `18.2.0`                                   | MIT                                                |
 | web/default | production  | npm       | `node-forge`                                          | `1.4.0`                                    | (BSD-3-Clause OR GPL-2.0)                          |
@@ -251,7 +251,7 @@ The fork uses `github.com/dlclark/regexp2/v2` v2.5.1 (MIT); its source and
 license remain in the module dependency distribution.
 
 The dependency update also selects `github.com/go-jose/go-jose/v4` v4.1.6
-| backend  | production  | Go        | `github.com/klauspost/compress`                         | `v1.18.7`                            | BSD-3-Clause            |
+| backend  | production  | Go        | `github.com/klauspost/compress`                         | `v1.20.2`                            | BSD-3-Clause            |
 The moejs profile used for PGO comes from the pinned moejs module.
 
 ## Container Media Materials

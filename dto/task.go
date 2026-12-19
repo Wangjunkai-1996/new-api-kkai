@@ -5,6 +5,7 @@ import (
 )
 
 type TaskError struct {
+	Upstream *TaskUpstreamError `json:"-"`
 	// NoRetry prevents duplicate upstream work after an accepted response.
 	NoRetry            bool   `json:"-"`
 	Code               string `json:"code"`
@@ -35,34 +36,34 @@ func (t *TaskResponse[T]) IsSuccess() bool {
 }
 
 type TaskDto struct {
-	ID                   int64           `json:"id"`
-	CreatedAt            int64           `json:"created_at"`
-	UpdatedAt            int64           `json:"updated_at"`
-	TaskID               string          `json:"task_id"`
-	Platform             string          `json:"platform"`
-	UserId               int             `json:"user_id"`
-	Group                string          `json:"group"`
-	ChannelId            int             `json:"channel_id"`
-	Quota                int             `json:"quota"`
-	Billing              *TaskBilling    `json:"billing,omitempty"`
-	Media                *TaskVideoMedia `json:"media,omitempty"`
-	Failure              *TaskFailure   `json:"failure,omitempty"`
+	ID                   int64            `json:"id"`
+	CreatedAt            int64            `json:"created_at"`
+	UpdatedAt            int64            `json:"updated_at"`
+	TaskID               string           `json:"task_id"`
+	Platform             string           `json:"platform"`
+	UserId               int              `json:"user_id"`
+	Group                string           `json:"group"`
+	ChannelId            int              `json:"channel_id"`
+	Quota                int              `json:"quota"`
+	Billing              *TaskBilling     `json:"billing,omitempty"`
+	Media                *TaskVideoMedia  `json:"media,omitempty"`
+	Failure              *TaskFailure     `json:"failure,omitempty"`
 	Poster               *TaskVideoPoster `json:"poster,omitempty"`
-	Action               string          `json:"action"`
-	Status               string          `json:"status"`
-	FailReason           string          `json:"fail_reason"`
-	ResultURL            string          `json:"result_url,omitempty"`
-	LegacyVideoAvailable bool            `json:"legacy_video_available,omitempty"`
-	ResultDiscarded      bool            `json:"result_discarded,omitempty"`
-	SubmitTime           int64           `json:"submit_time"`
-	StartTime            int64           `json:"start_time"`
-	FinishTime           int64           `json:"finish_time"`
-	Progress             string          `json:"progress"`
-	Properties           any             `json:"properties"`
-	Username             string          `json:"username,omitempty"`
-	Data                 json.RawMessage `json:"data"`
-	AdminInfo            *TaskAdminInfo  `json:"admin_info,omitempty"`
-	RootInfo             *TaskRootInfo   `json:"root_info,omitempty"`
+	Action               string           `json:"action"`
+	Status               string           `json:"status"`
+	FailReason           string           `json:"fail_reason"`
+	ResultURL            string           `json:"result_url,omitempty"`
+	LegacyVideoAvailable bool             `json:"legacy_video_available,omitempty"`
+	ResultDiscarded      bool             `json:"result_discarded,omitempty"`
+	SubmitTime           int64            `json:"submit_time"`
+	StartTime            int64            `json:"start_time"`
+	FinishTime           int64            `json:"finish_time"`
+	Progress             string           `json:"progress"`
+	Properties           any              `json:"properties"`
+	Username             string           `json:"username,omitempty"`
+	Data                 json.RawMessage  `json:"data"`
+	AdminInfo            *TaskAdminInfo   `json:"admin_info,omitempty"`
+	RootInfo             *TaskRootInfo    `json:"root_info,omitempty"`
 }
 
 type TaskBilling struct {

@@ -9,10 +9,10 @@ import (
 	"os"
 	"strings"
 
+	"context"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/QuantumNous/new-api/setting/video_studio_setting"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/gin-gonic/gin"
 )
@@ -300,83 +301,139 @@ func GetHomePageContent(c *gin.Context) {
 	serveRevalidatedJSON(c, homePageContent)
 }
 
+// Limit anonymous email work independently of the per-IP request limits.
+const maxAccountEmails = 32
+
+var accountEmailSlots = semaphore.NewWeighted(maxAccountEmails)
+
+// WaitForAccountEmails drains accepted work after HTTP shutdown, before the DB closes.
+func WaitForAccountEmails(ctx context.Context) error {
+	if err := accountEmailSlots.Acquire(ctx, maxAccountEmails); err != nil {
+		return err
+	}
+	accountEmailSlots.Release(maxAccountEmails)
+	return nil
+}
+
+// Keep both the account lookup and provider latency out of the HTTP response.
+// Never pass a pooled Gin context or the original request to the worker.
+func dispatchAccountEmail(c *gin.Context, deliver func(lang, requestID string)) {
+	lang, requestID := i18n.StatedLang(c), c.GetString(common.RequestIdKey)
+	if !accountEmailSlots.TryAcquire(1) {
+		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Please try again later."))
+		return
+	}
+	go func() {
+		defer accountEmailSlots.Release(1)
+		defer func() {
+			if recover() != nil {
+				common.SysError(common.LogText("Account email worker panicked (request %s)", requestID))
+			}
+		}()
+		deliver(lang, requestID)
+	}()
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+}
+
 func SendEmailVerification(c *gin.Context) {
+	requireEmail, err := passwordRegistrationPolicy()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !requireEmail {
+		common.ApiErrorT(c, "Email verification for registration is disabled")
+		return
+	}
 	email, err := service.ValidateAccountEmail(c.Query("email"))
 	if err != nil {
 		writeSecurityOperationError(c, err)
 		return
 	}
 
-	tenantID := model.PlatformTenantID
-	if tenant, ok := middleware.GetTenantContext(c); ok {
-		tenantID = tenant.TenantID
-	}
-	if err := model.EnsureEmailAvailableForTenant(email, 0, tenantID); err != nil {
-		if errors.Is(err, model.ErrEmailAlreadyTaken) {
-			common.ApiErrorI18n(c, i18n.MsgUserEmailAlreadyTaken)
-		} else {
-			common.ApiErrorI18n(c, i18n.MsgDatabaseError)
-		}
-		return
-	}
 	siteName, err := accountEmailSiteName(c)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	code := common.GenerateVerificationCode(6)
-	common.RegisterVerificationCodeWithKey(tenantEmailVerificationKey(c, email), code, common.EmailVerificationPurpose)
-	// The address may not belong to an account yet, so the mail follows the
-	// request language.
-	systemName := map[string]any{"SystemName": html.EscapeString(siteName)}
-	subject := i18n.T(c, i18n.MsgEmailVerificationSubject, map[string]any{"SystemName": siteName})
-	content := fmt.Sprintf("<p>%s</p>"+
-		"<p>%s</p>"+
-		"<p>%s</p>",
-		i18n.T(c, i18n.MsgEmailVerificationGreeting, systemName),
-		i18n.T(c, i18n.MsgEmailVerificationCode, map[string]any{"Code": code}),
-		i18n.T(c, i18n.MsgEmailVerificationValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
-	err = common.SendEmailWithSenderName(subject, email, content, siteName)
-	if err != nil {
-		common.ApiError(c, err)
-		return
+	tenantID := model.PlatformTenantID
+	if tenant, ok := middleware.GetTenantContext(c); ok {
+		tenantID = tenant.TenantID
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
+	key := tenantEmailVerificationKey(c, email)
+	dispatchAccountEmail(c, func(lang, requestID string) {
+		if err := model.EnsureEmailAvailableForTenant(email, 0, tenantID); err != nil {
+			if !errors.Is(err, model.ErrEmailAlreadyTaken) {
+				common.SysError(common.LogText("Registration email lookup failed (request %s, error %T)", requestID, err))
+			}
+			return
+		}
+		if enabled, err := passwordRegistrationPolicy(); err != nil || !enabled {
+			return
+		}
+		code := common.GenerateVerificationCode(6)
+		common.RegisterVerificationCodeWithKey(key, code, common.EmailVerificationPurpose)
+
+		systemName := map[string]any{"SystemName": html.EscapeString(siteName)}
+		subject := i18n.Translate(lang, i18n.MsgEmailVerificationSubject, map[string]any{"SystemName": siteName})
+		content := fmt.Sprintf("<p>%s</p>"+
+			"<p>%s</p>"+
+			"<p>%s</p>",
+			i18n.Translate(lang, i18n.MsgEmailVerificationGreeting, systemName),
+			i18n.Translate(lang, i18n.MsgEmailVerificationCode, map[string]any{"Code": code}),
+			i18n.Translate(lang, i18n.MsgEmailVerificationValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
+		if err := common.SendEmailWithSenderName(subject, email, content, siteName); err != nil {
+			common.ConsumeCodeWithKey(key, code, common.EmailVerificationPurpose)
+			common.SysError(common.LogText("Registration email delivery failed (request %s, error %T)", requestID, err))
+		}
 	})
-	return
 }
 
 func SendPasswordResetEmail(c *gin.Context) {
+	if !requirePasswordLogin(c) {
+		return
+	}
 	email := model.NormalizeEmail(c.Query("email"))
 	if err := common.Validate.Var(email, "required,email"); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	tenantID := model.PlatformTenantID
-	if tenant, ok := middleware.GetTenantContext(c); ok {
-		tenantID = tenant.TenantID
+
+	siteName, err := accountEmailSiteName(c)
+	if err != nil {
+		common.ApiError(c, err)
+		return
 	}
-	if user, err := model.GetUniqueUserByEmailForTenant(email, tenantID); err == nil {
-		siteName, err := accountEmailSiteName(c)
+	common.OptionMapRWMutex.RLock()
+	serverAddress := system_setting.ServerAddress
+	common.OptionMapRWMutex.RUnlock()
+	tenantID := model.PlatformTenantID
+	if tenant, ok := middleware.GetTenantContext(c); ok && tenant.TenantID > model.PlatformTenantID {
+		tenantID = tenant.TenantID
+		serverAddress = "https://" + tenant.Hostname
+	}
+	resetKey := tenantEmailVerificationKey(c, email)
+	dispatchAccountEmail(c, func(lang, requestID string) {
+		user, err := model.GetUniqueUserByEmailForTenant(email, tenantID)
 		if err != nil {
-			logger.LogError(c.Request.Context(), "failed to resolve password reset email site: "+err.Error())
-			c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+			if !errors.Is(err, model.ErrEmailNotFound) {
+				common.SysError(common.LogText("Password reset lookup failed (request %s, error %T)", requestID, err))
+			}
+			return
+		}
+		common.OptionMapRWMutex.RLock()
+		enabled := common.PasswordLoginEnabled
+		common.OptionMapRWMutex.RUnlock()
+		if !enabled || model.NormalizeEmail(user.Email) != email {
 			return
 		}
 		code := common.GenerateVerificationCode(0)
-		resetKey := tenantEmailVerificationKey(c, user.Email)
 		common.RegisterVerificationCodeWithKey(resetKey, code, common.PasswordResetPurpose)
-		serverAddress := system_setting.ServerAddress
-		if tenant, ok := middleware.GetTenantContext(c); ok && tenant.TenantID > model.PlatformTenantID {
-			serverAddress = "https://" + tenant.Hostname
-		}
 		link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", serverAddress, url.QueryEscape(email), url.QueryEscape(code))
-		lang := user.GetSetting().Language
-		if lang == "" {
-			lang = i18n.StatedLang(c)
+		if preferred := user.GetSetting().Language; preferred != "" {
+			lang = preferred
 		}
+
 		systemName := map[string]any{"SystemName": html.EscapeString(siteName)}
 		linkParams := map[string]any{"Link": html.EscapeString(link)}
 		subject := i18n.Translate(lang, i18n.MsgEmailPasswordResetSubject, map[string]any{"SystemName": siteName})
@@ -388,18 +445,10 @@ func SendPasswordResetEmail(c *gin.Context) {
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetLink, linkParams),
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetLinkFallback, linkParams),
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
-		err = common.SendEmailWithSenderName(subject, strings.TrimSpace(user.Email), content, siteName)
-		if err != nil {
-			// Only revoke this delivery. A newer request may already have replaced it.
+		if err := common.SendEmailWithSenderName(subject, strings.TrimSpace(user.Email), content, siteName); err != nil {
 			common.ConsumeCodeWithKey(resetKey, code, common.PasswordResetPurpose)
-			logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", email, err.Error()))
+			common.SysError(common.LogText("Password reset email delivery failed (request %s, error %T)", requestID, err))
 		}
-	} else if err != nil && !errors.Is(err, model.ErrEmailNotFound) {
-		logger.LogWarn(c.Request.Context(), common.LogText("skip password reset email for %s: %s", email, err.Error()))
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
 	})
 }
 
@@ -409,6 +458,9 @@ type PasswordResetRequest struct {
 }
 
 func ResetPassword(c *gin.Context) {
+	if !requirePasswordLogin(c) {
+		return
+	}
 	var req PasswordResetRequest
 	err := common.DecodeJson(c.Request.Body, &req)
 	if err != nil {

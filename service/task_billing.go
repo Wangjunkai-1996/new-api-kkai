@@ -42,7 +42,8 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		return err
 	}
 	if taskIsSubscription(task) {
-		return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+		_, err := model.SettleUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+		return err
 	}
 	if delta > 0 {
 		return model.DecreaseUserQuota(task.UserId, int64(delta), false)

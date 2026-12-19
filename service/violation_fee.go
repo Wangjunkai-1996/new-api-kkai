@@ -217,7 +217,7 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 			if !applied {
 				return true
 			}
-			checkAndSendQuotaNotify(relayInfo, feeQuota-tokenReserved, tokenReserved)
+			checkAndSendQuotaNotify(relayInfo)
 		} else {
 			if relayInfo.Billing != nil {
 				relayInfo.Billing.Refund(ctx)

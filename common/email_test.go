@@ -288,7 +288,7 @@ func TestNewSMTPClientDeadlineCoversServerGreetingAndTLS(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = listener.Close() })
 		// The listening socket accepts TCP but never sends a greeting or TLS reply.
-		_, err = newSMTPClient(listener.Addr().String(), time.Now().Add(100*time.Millisecond))
+		_, err = smtpSettingsSnapshot().newClient(listener.Addr().String(), time.Now().Add(100*time.Millisecond))
 		var netErr net.Error
 		require.ErrorAs(t, err, &netErr)
 		assert.True(t, netErr.Timeout())
@@ -450,7 +450,7 @@ func TestSMTPPlainAuthRejectsRemotePlaintextConnection(t *testing.T) {
 	client, err := smtp.NewClient(conn, SMTPServer)
 	require.NoError(t, err)
 
-	err = client.Auth(getSMTPAuth())
+	err = client.Auth(AutoSMTPAuth(SMTPAccount, SMTPToken))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unencrypted connection")
 
@@ -472,7 +472,7 @@ func TestNewSMTPClientHonorsExplicitStartTLSWhenPortIs465(t *testing.T) {
 	SMTPStartTLSEnabled = true
 	SMTPInsecureSkipVerify = true
 
-	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port), time.Time{})
+	client, err := smtpSettingsSnapshot().newClient(fmt.Sprintf("%s:%d", server.host, server.port), time.Time{})
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -495,7 +495,7 @@ func TestNewSMTPClientKeepsImplicitTLSForLegacyPort465(t *testing.T) {
 	SMTPStartTLSEnabled = false
 	SMTPInsecureSkipVerify = true
 
-	client, err := newSMTPClient(fmt.Sprintf("%s:%d", server.host, server.port), time.Time{})
+	client, err := smtpSettingsSnapshot().newClient(fmt.Sprintf("%s:%d", server.host, server.port), time.Time{})
 	require.NoError(t, err)
 	defer client.Close()
 }
@@ -545,12 +545,13 @@ func TestSendEmailSkipsAuthWhenCredentialsAreIncomplete(t *testing.T) {
 	SMTPInsecureSkipVerify = false
 	SMTPForceAuthLogin = false
 	SMTPAccount = "sender@example.com"
-	SMTPFrom = "sender@example.com"
+	SMTPFrom = ""
 	SMTPToken = ""
 	SystemName = "New API"
 
 	err := SendEmail("Verification", "receiver@example.com", "<p>123456</p>")
 	require.NoError(t, err)
+	require.Empty(t, SMTPFrom, "concurrent deliveries must not write the fallback sender to global settings")
 
 	select {
 	case command := <-server.authCommands:
@@ -561,6 +562,7 @@ func TestSendEmailSkipsAuthWhenCredentialsAreIncomplete(t *testing.T) {
 	select {
 	case message := <-server.messages:
 		require.Contains(t, message, "<p>123456</p>")
+		require.Contains(t, message, "From: \"New API\" <sender@example.com>")
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for SMTP DATA")
 	}

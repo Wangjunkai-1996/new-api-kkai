@@ -38,9 +38,9 @@ func Distribute() func(c *gin.Context) {
 				service.RecordRequestPolicyTermination(c, types.NewErrorWithStatusCode(errors.New("request rejected"), types.ErrorCodeInvalidRequest, c.Writer.Status(), types.ErrOptionWithSkipRetry()))
 			}
 		}()
+		requestPath := common.NormalizeRelayPath(c.Request.URL.Path)
 		constraints := service.GetChannelConstraints(c)
-		requestPath := c.Request.URL.Path
-		if strings.HasPrefix(requestPath, "/pg/images") {
+		if strings.HasPrefix(c.Request.URL.Path, "/pg/images") {
 			requestPath = "/v1/images/generations"
 		}
 		constraints.AddFilter(dto.ChannelFilter{
@@ -106,7 +106,7 @@ func Distribute() func(c *gin.Context) {
 					Ctx:         c,
 					ModelName:   modelRequest.Model,
 					TokenGroup:  usingGroup,
-					RequestPath: c.Request.URL.Path,
+					RequestPath: requestPath,
 					Retry:       common.GetPointer(0),
 				})
 			}

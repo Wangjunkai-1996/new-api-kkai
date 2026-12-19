@@ -51,6 +51,7 @@ func TestStripeTopUpPromotionCodesIgnoreHistoricalMembershipFlag(t *testing.T) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
+			assert.Equal(t, "topup-promotion-test", r.PostForm.Get("metadata[kkai_trade_no]"))
 			checkoutPromotionCodes <- r.PostForm.Get("allow_promotion_codes")
 			_, _ = w.Write([]byte(`{"id":"cs_topup","url":"https://checkout.stripe.com/c/pay/test"}`))
 		case "GET /v1/prices/price_legacy":

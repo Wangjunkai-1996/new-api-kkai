@@ -570,7 +570,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
   const other = parseLogOther(props.log.other)
   const taskRefund = getTaskLogRefund(props.log)
-  const typeConfig = taskRefund ?? getLogTypeConfig(props.log.type)
+  const typeConfig = taskRefund ?? getLogTypeConfig(props.log.type, other)
 
   const isViolation = isViolationFeeLog(other)
   const isRefund = props.log.type === 6

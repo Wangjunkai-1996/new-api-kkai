@@ -52,9 +52,18 @@ func GetPasswordEncryptionKey(c *gin.Context) {
 	})
 }
 
-func Login(c *gin.Context) {
-	if !common.PasswordLoginEnabled {
+func requirePasswordLogin(c *gin.Context) bool {
+	common.OptionMapRWMutex.RLock()
+	enabled := common.PasswordLoginEnabled
+	common.OptionMapRWMutex.RUnlock()
+	if !enabled {
 		common.ApiErrorT(c, "Password login has been disabled by administrator")
+	}
+	return enabled
+}
+
+func Login(c *gin.Context) {
+	if !requirePasswordLogin(c) {
 		return
 	}
 	var loginRequest LoginRequest
@@ -244,17 +253,26 @@ func writeLoginResponse(c *gin.Context, user *model.User, bundle *service.AuthBu
 	})
 }
 
-func Register(c *gin.Context) {
+func passwordRegistrationPolicy() (requireEmail bool, err error) {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
 	if !common.RegisterEnabled {
-		common.ApiErrorT(c, "New user registration has been disabled by administrator")
-		return
+		return false, common.NewMessage("New user registration has been disabled by administrator")
 	}
 	if !common.PasswordRegisterEnabled {
-		common.ApiErrorT(c, "Password registration has been disabled by administrator, please use third-party account verification")
+		return false, common.NewMessage("Password registration has been disabled by administrator, please use third-party account verification")
+	}
+	return common.EmailVerificationEnabled, nil
+}
+
+func Register(c *gin.Context) {
+	requireEmail, err := passwordRegistrationPolicy()
+	if err != nil {
+		common.ApiError(c, err)
 		return
 	}
 	var user model.User
-	err := common.DecodeJson(c.Request.Body, &user)
+	err = common.DecodeJson(c.Request.Body, &user)
 	if err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
@@ -273,7 +291,7 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
 		return
 	}
-	if common.EmailVerificationEnabled {
+	if requireEmail {
 		if user.Email == "" || user.VerificationCode == "" {
 			common.ApiErrorT(c, "Email verification is enabled, please enter email address and verification code")
 			return
@@ -292,7 +310,7 @@ func Register(c *gin.Context) {
 		}
 	}
 	emailForExistCheck := ""
-	if common.EmailVerificationEnabled {
+	if requireEmail {
 		emailForExistCheck = user.Email
 	}
 	exist, err := model.CheckUserExistOrDeletedForTenant(user.Username, emailForExistCheck, tenantID)
@@ -318,7 +336,7 @@ func Register(c *gin.Context) {
 		InviterId:   inviterId,
 		Role:        common.RoleCommonUser, // 明确设置角色为普通用户
 	}
-	if common.EmailVerificationEnabled {
+	if requireEmail {
 		cleanUser.Email = user.Email
 	}
 	var defaultToken *model.Token
@@ -348,6 +366,10 @@ func Register(c *gin.Context) {
 			token.CrossGroupRetry = true
 		}
 		defaultToken = &token
+	}
+	if requireEmail && !common.ConsumeCodeWithKey(tenantEmailVerificationKey(c, user.Email), user.VerificationCode, common.EmailVerificationPurpose) {
+		common.ApiErrorI18n(c, i18n.MsgUserVerificationCodeError)
+		return
 	}
 	// The account, customer membership and initial token are one unit: a token
 	// failure must not leave an orphan account that cannot retry registration.

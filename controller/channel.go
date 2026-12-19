@@ -70,6 +70,7 @@ func parseStatusFilter(statusParam string) int {
 }
 
 func clearChannelInfo(channel *model.Channel) {
+	channel.OtherInfo = common.PublicErrorFieldsJSON(channel.OtherInfo)
 	channel.BalanceDetail = channel.GetBalanceDetail()
 	if channel.ChannelInfo.IsMultiKey {
 		channel.ChannelInfo.MultiKeyDisabledReason = nil
@@ -2071,7 +2072,7 @@ func ManageMultiKeys(c *gin.Context) {
 				Index:        i,
 				Status:       status,
 				DisabledTime: disabledTime,
-				Reason:       reason,
+				Reason:       common.PublicErrorText(reason),
 				KeyPreview:   keyPreview,
 			})
 		}
@@ -2476,7 +2477,7 @@ func OllamaPullModel(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
-			"message": fmt.Sprintf("Failed to pull model: %s", err.Error()),
+			"message": fmt.Sprintf("Failed to pull model: %s", common.PublicError(err)),
 		})
 		return
 	}
@@ -2544,6 +2545,7 @@ func OllamaPullModelStream(c *gin.Context) {
 
 	// 创建进度回调函数
 	progressCallback := func(progress ollama.OllamaPullResponse) {
+		progress.Status = common.PublicErrorText(progress.Status)
 		data, _ := common.Marshal(progress)
 		fmt.Fprintf(c.Writer, "data: %s\n\n", string(data))
 		c.Writer.Flush()
@@ -2554,7 +2556,7 @@ func OllamaPullModelStream(c *gin.Context) {
 
 	if err != nil {
 		errorData, _ := common.Marshal(gin.H{
-			"error": err.Error(),
+			"error": common.PublicError(err).Error(),
 		})
 		fmt.Fprintf(c.Writer, "data: %s\n\n", string(errorData))
 	} else {
@@ -2621,7 +2623,7 @@ func OllamaDeleteModel(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
-			"message": fmt.Sprintf("Failed to delete model: %s", err.Error()),
+			"message": fmt.Sprintf("Failed to delete model: %s", common.PublicError(err)),
 		})
 		return
 	}

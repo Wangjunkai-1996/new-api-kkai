@@ -1,7 +1,14 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stripe/stripe-go/v81/webhook"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -41,4 +48,26 @@ func TestStripeSessionCompletedPropagatesFulfillmentFailure(t *testing.T) {
 
 	err = sessionCompleted(context.Background(), event, "127.0.0.1")
 	require.Error(t, err)
+}
+
+func TestStripeCheckoutRequiresMatchingOrderMetadata(t *testing.T) {
+	previous := setting.StripeWebhookSecret
+	t.Cleanup(func() { setting.StripeWebhookSecret = previous })
+	setting.StripeWebhookSecret = "whsec_checkout_fixture"
+	for _, metadata := range []string{"", "stripe_v2_sub_ref_other"} {
+		payload, err := common.Marshal(map[string]any{
+			"id": "evt_test", "object": "event", "api_version": stripe.APIVersion, "type": stripe.EventTypeCheckoutSessionCompleted,
+			"data": map[string]any{"object": map[string]any{
+				"id": "cs_test", "object": "checkout.session", "client_reference_id": "stripe_v2_sub_ref_123", "metadata": map[string]string{"kkai_trade_no": metadata},
+			}},
+		})
+		require.NoError(t, err)
+		signed := webhook.GenerateTestSignedPayload(&webhook.UnsignedPayload{Payload: payload, Secret: setting.StripeWebhookSecret})
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/stripe/webhook", bytes.NewReader(payload))
+		c.Request.Header.Set("Stripe-Signature", signed.Header)
+		StripeWebhook(c)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	}
 }

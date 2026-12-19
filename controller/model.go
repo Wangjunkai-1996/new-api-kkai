@@ -230,11 +230,15 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
-	if common.GetContextKeyInt64(c, constant.ContextKeyTenantID) > 0 {
-		listTenantModels(c, modelType)
-		return
-	}
+// modelListPolicy applies the same token and pricing visibility rules to
+// the host model lists and to plugin-native model discovery.
+type modelListPolicy struct {
+	acceptUnsetPrice bool
+	limited          bool
+	models           map[string]bool
+}
+
+func requestModelListPolicy(c *gin.Context) modelListPolicy {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel {
 		userId := c.GetInt("id")
@@ -246,6 +250,27 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 
+	limits, _ := common.GetContextKeyType[map[string]bool](c, constant.ContextKeyTokenModelLimit)
+	return modelListPolicy{
+		acceptUnsetPrice: acceptUnsetRatioModel,
+		limited:          common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled),
+		models:           limits,
+	}
+}
+
+func (p modelListPolicy) allows(name string) bool {
+	if p.limited && !p.models[name] && !p.models[ratio_setting.RoutingMatchModelName(name)] {
+		return false
+	}
+	return p.acceptUnsetPrice || helper.HasModelBillingConfig(name)
+}
+
+func ListModels(c *gin.Context, modelType int) {
+	if common.GetContextKeyInt64(c, constant.ContextKeyTenantID) > 0 {
+		listTenantModels(c, modelType)
+		return
+	}
+	policy := requestModelListPolicy(c)
 	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
 	if err != nil {
@@ -257,13 +282,7 @@ func ListModels(c *gin.Context, modelType int) {
 	}
 	ownerGroups := groups.ownerGroups
 	isAutoGroup := service.IsAutoGroup(groups.tokenGroup)
-	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
-	var tokenModelLimit map[string]bool
-	if modelLimitEnable {
-		if limits, ok := common.GetContextKey(c, constant.ContextKeyTokenModelLimit); ok {
-			tokenModelLimit, _ = limits.(map[string]bool)
-		}
-	}
+	modelLimitEnable, tokenModelLimit, acceptUnsetRatioModel := policy.limited, policy.models, policy.acceptUnsetPrice
 	if modelLimitEnable && !isAutoGroup {
 		for allowModel, _ := range tokenModelLimit {
 			if !acceptUnsetRatioModel {
@@ -288,13 +307,8 @@ func ListModels(c *gin.Context, modelType int) {
 			models = model.GetGroupEnabledModels(ownerGroups[0])
 		}
 		for _, modelName := range models {
-			if modelLimitEnable && !tokenModelLimit[ratio_setting.RoutingMatchModelName(modelName)] {
+			if !policy.allows(modelName) {
 				continue
-			}
-			if !acceptUnsetRatioModel {
-				if !helper.HasModelBillingConfig(modelName) {
-					continue
-				}
 			}
 			userModelNames = append(userModelNames, modelName)
 		}

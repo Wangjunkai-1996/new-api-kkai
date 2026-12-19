@@ -29,6 +29,7 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	}
 	if updated.RowsAffected == 1 {
 		updateUserQuotaCacheByDelta(user.Id, quotaDelta)
+		rearmWalletQuotaReminderIfRecovered(user.Id)
 		return nil
 	}
 
@@ -69,6 +70,7 @@ func IncreaseUserQuota(id int, quota int64, db bool) error {
 	if quota == 0 {
 		return nil
 	}
+	defer rearmWalletQuotaReminderIfRecovered(id)
 	if !db && common.BatchUpdateEnabled {
 		updateUserQuotaCacheByDelta(id, quota)
 		addNewRecord(BatchUpdateTypeUserQuota, id, quota)

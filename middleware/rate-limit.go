@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -17,7 +18,19 @@ import (
 
 var timeFormat = "2006-01-02T15:04:05.000Z"
 
+// statusClientClosedRequest is the nginx convention for a request the client
+// abandoned before the server responded. It is never seen by the client and
+// only keeps access logs from counting the abort as a server error.
+const statusClientClosedRequest = 499
+
 var inMemoryRateLimiter common.InMemoryRateLimiter
+
+// requestCanceledByClient reports whether a Redis rate limit failure was caused
+// by the client closing its request. A deadline or any other Redis failure is
+// still a server error, so the limiter keeps failing closed for those.
+func requestCanceledByClient(c *gin.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && errors.Is(c.Request.Context().Err(), context.Canceled)
+}
 
 // tenantRateLimitKey isolates branded traffic while preserving platform keys.
 func tenantRateLimitKey(c *gin.Context, key string) string {
@@ -218,6 +231,10 @@ func userRateLimitFactory(maxRequestNum int, duration int64, mark string) func(c
 func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key string) {
 	allowed, retryAfter, err := redisSlidingWindowTake(c.Request.Context(), key, maxRequestNum, duration, time.Now())
 	if err != nil {
+		if requestCanceledByClient(c, err) {
+			c.AbortWithStatus(statusClientClosedRequest)
+			return
+		}
 		logger.LogError(c.Request.Context(), common.LogText("rate limit check failed (key=%s): %v", key, err))
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return

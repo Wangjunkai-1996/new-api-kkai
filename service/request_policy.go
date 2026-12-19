@@ -161,7 +161,7 @@ func MarkRequestPolicySuccess(c *gin.Context, stream *relaycommon.StreamStatus) 
 		return
 	}
 	state.OutcomeRecorded = true
-	state.Successful = (stream == nil || stream.IsNormalEnd() && !stream.HasErrors()) && !common.GetContextKeyBool(c, constant.ContextKeyResponsesStreamTerminalError)
+	state.Successful = (stream == nil || stream.IsNormalEnd() && !stream.HasErrors() && !stream.ResponseFailed() && !stream.EndedWithoutEvent()) && !common.GetContextKeyBool(c, constant.ContextKeyResponsesStreamTerminalError)
 	decision := PolicyDecision{Action: "success", Reason: "request_completed", Source: "upstream"}
 	if !state.Successful {
 		decision = PolicyDecision{Action: "stop", Reason: "stream_not_successful", Source: "system"}

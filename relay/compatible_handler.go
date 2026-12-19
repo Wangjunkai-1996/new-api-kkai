@@ -81,6 +81,9 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 		service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, info.OriginModelName) {
 		applySystemPromptIfNeeded(c, info, request)
 		usage, newApiErr := textRequestViaResponses(c, info, adaptor, request)
+		if newApiErr == nil {
+			newApiErr = WaiveEmptyStreamFailure(c, info)
+		}
 		service.CaptureFailedRequestUsage(c, info, usage, newApiErr)
 		if newApiErr != nil {
 			return newApiErr

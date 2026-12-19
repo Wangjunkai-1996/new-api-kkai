@@ -116,6 +116,7 @@ func userCheckinWithTransaction(checkin *Checkin, userId int, quotaAwarded int) 
 
 	// 事务成功后更新缓存，避免数据库回滚时留下虚假余额。
 	updateUserQuotaCacheByDelta(userId, int64(quotaAwarded))
+	rearmWalletQuotaReminderIfRecovered(userId)
 
 	return checkin, nil
 }
@@ -135,6 +136,7 @@ func userCheckinWithoutTransaction(checkin *Checkin, userId int, quotaAwarded in
 		DB.Delete(checkin)
 		return nil, common.NewMessage("Check-in failed: quota update error")
 	}
+	rearmWalletQuotaReminderIfRecovered(userId)
 
 	return checkin, nil
 }

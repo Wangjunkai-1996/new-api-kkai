@@ -393,6 +393,7 @@ const (
 	MsgRelaySharedTaskPriceNeedsOverride    = "relay.shared_task_price_needs_override"
 	MsgRelayTaskChannelDisabled             = "relay.task_channel_disabled"
 	MsgRelayGroupSaturated                  = "relay.group_saturated"
+	MsgRelayUpstreamNoOutput                = "relay.upstream_no_output"
 	MsgRelayGroupUpstreamSaturated          = "relay.group_upstream_saturated"
 	MsgRelayRetryGetChannelFailed           = "relay.retry_get_channel_failed"
 	MsgRelayRetryNoAvailableChannel         = "relay.retry_no_available_channel"

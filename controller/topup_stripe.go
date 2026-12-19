@@ -109,7 +109,7 @@ func StripeWebhook(c *gin.Context) {
 	// The untrusted reference only selects the frozen verification key. No
 	// payment state is read from this event until the full body verifies.
 	var untrusted stripe.Event
-	if common.Unmarshal(payload, &untrusted) != nil {
+	if common.Unmarshal(payload, &untrusted) != nil || untrusted.Data == nil {
 		c.AbortWithStatus(400)
 		return
 	}
@@ -142,6 +142,17 @@ func StripeWebhook(c *gin.Context) {
 		return
 	}
 
+	// Keep client_reference_id for adjacent KKAI versions. New legacy and
+	// subscription orders also require the server-set Checkout metadata.
+	if event.Data == nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	ref := event.GetObjectValue("client_reference_id")
+	if strings.HasPrefix(ref, "stripe_v2_") && event.GetObjectValue("metadata", "kkai_trade_no") != ref {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
 	if unmatched {
 		if event.Type != stripe.EventTypeCheckoutSessionCompleted && event.Type != stripe.EventTypeCheckoutSessionAsyncPaymentSucceeded {
 			c.Status(200)
@@ -346,8 +357,6 @@ func genStripeLink(referenceId string, customerId string, email string, amount i
 		return "", errors.New("invalid Stripe API key")
 	}
 
-	stripe.Key = setting.StripeApiSecret
-
 	// Use custom URLs if provided, otherwise use defaults
 	if successURL == "" {
 		successURL = paymentReturnPath("/console/log")
@@ -370,22 +379,36 @@ func genStripeLink(referenceId string, customerId string, email string, amount i
 		AllowPromotionCodes: stripe.Bool(setting.StripePromotionCodesEnabled),
 	}
 
-	if "" == customerId {
-		if "" != email {
+	checkout, err := createStripeCheckoutSession(params, customerId, email)
+	if err != nil {
+		return "", err
+	}
+	return checkout.URL, nil
+}
+
+func createStripeCheckoutSession(params *stripe.CheckoutSessionParams, customerId, email string) (*stripe.CheckoutSession, error) {
+	params.AddMetadata("kkai_trade_no", stripe.StringValue(params.ClientReferenceID))
+	if customerId == "" {
+		if email != "" {
 			params.CustomerEmail = stripe.String(email)
 		}
 
-		params.CustomerCreation = stripe.String(string(stripe.CheckoutSessionCustomerCreationAlways))
+		if stripe.StringValue(params.Mode) == string(stripe.CheckoutSessionModePayment) {
+			params.CustomerCreation = stripe.String(string(stripe.CheckoutSessionCustomerCreationAlways))
+		}
 	} else {
 		params.Customer = stripe.String(customerId)
 	}
 
-	result, err := session.New(params)
+	client := session.Client{B: stripe.GetBackend(stripe.APIBackend), Key: setting.StripeApiSecret}
+	checkout, err := client.New(params)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-
-	return result.URL, nil
+	if checkout.ID == "" || checkout.URL == "" {
+		return nil, errors.New("Stripe returned an incomplete Checkout Session")
+	}
+	return checkout, nil
 }
 
 func GetChargedAmount(count float64, user model.User) float64 {

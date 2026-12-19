@@ -72,6 +72,7 @@ import {
   type PricingConversionPreview,
 } from '@/features/model-pricing/pricing-conversion-dialog'
 import { PricingCurrencySelector } from '@/features/model-pricing/pricing-currency-selector'
+import { ENDPOINT_TYPES } from '@/features/pricing/constants'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
 import { pluginExpressionsEqual } from '@/features/pricing/lib/plugin-pricing'
@@ -364,6 +365,9 @@ export const ModelPricingEditorPanel = forwardRef<
   const taskUsageExamples =
     usageExamplesByModel.get(watchedValues.name.trim()) ??
     pluginVariants?.find((variant) => !variant.stale)?.usage_examples
+  const supportsImages = pricingModels
+    .find((model) => model.model_name === watchedValues.name.trim())
+    ?.supported_endpoint_types?.includes(ENDPOINT_TYPES.IMAGE_GENERATION)
   let taskSecondsField: 'seconds' | 'duration' | null = null
   if (
     taskUsageSchema?.seconds?.type === 'number' &&
@@ -808,6 +812,7 @@ export const ModelPricingEditorPanel = forwardRef<
         currency={currency}
         key={editorReloadToken}
         modelName={watchedValues.name}
+        supportsImages={supportsImages}
         billingExpr={billingExpr}
         displayBillingExpr={displayBillingExpr}
         onDisplayBillingExprChange={setDisplayBillingExpr}
