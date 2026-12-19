@@ -36,7 +36,7 @@ func creditEpochConsoleRoute(path string) bool {
 		"/api/user/pay", "/api/user/amount", "/api/user/stripe/pay", "/api/user/stripe/amount",
 		"/api/user/creem/pay", "/api/user/waffo/pay", "/api/user/waffo/amount",
 		"/api/user/waffo-pancake/pay", "/api/user/waffo-pancake/amount", "/api/user/aff_transfer",
-		"/api/token/", "/api/redemption/":
+		"/api/token/", "/api/token/:id/quota", "/api/redemption/":
 		return true
 	case "/api/subscription/epay/notify", "/api/subscription/epay/return":
 		return false

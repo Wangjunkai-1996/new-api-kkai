@@ -3663,6 +3663,90 @@
         ]
       }
     },
+    "/api/token/{id}/quota": {
+      "post": {
+        "summary": "调整令牌剩余额度",
+        "deprecated": false,
+        "description": "需要登录或带有 api_key:write 权限的个人访问令牌。仅调整指定 API Key 的剩余额度，不修改主账号余额和已用额度。",
+        "tags": [
+          "令牌管理"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "API Key 数字 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "X-KKAI-Credit-Epoch",
+            "in": "header",
+            "description": "切换额度版本后必填，取自 /api/status 的 data.credit_epoch",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "quota",
+                  "request_id"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "increase",
+                      "decrease"
+                    ]
+                  },
+                  "quota": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "调整成功或幂等重放成功",
+            "headers": {}
+          },
+          "400": {
+            "description": "请求参数无效"
+          },
+          "409": {
+            "description": "额度不足、超限、幂等冲突或额度版本不匹配"
+          }
+        },
+        "security": [
+          {
+            "Combination343": []
+          },
+          {
+            "Combination1243": []
+          }
+        ]
+      }
+    },
     "/api/token/batch": {
       "post": {
         "summary": "批量删除令牌",

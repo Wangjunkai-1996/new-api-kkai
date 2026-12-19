@@ -323,6 +323,20 @@ func ValidateUserTokenRecord(token *Token) error {
 	if invalidStatus == 0 || common.RedisEnabled {
 		return err
 	}
+	if invalidStatus == common.TokenStatusExhausted {
+		result := DB.Model(&Token{}).Where("id = ? AND status = ? AND unlimited_quota = ? AND remain_quota <= ?", token.Id, common.TokenStatusEnabled, false, 0).Update("status", common.TokenStatusExhausted)
+		if result.Error != nil {
+			common.SysLog("failed to update token status" + result.Error.Error())
+		}
+		return err
+	}
+	if invalidStatus == common.TokenStatusExpired {
+		result := DB.Model(&Token{}).Where("id = ? AND status = ? AND expired_time <> ? AND expired_time < ?", token.Id, common.TokenStatusEnabled, -1, common.GetTimestamp()).Update("status", common.TokenStatusExpired)
+		if result.Error != nil {
+			common.SysLog("failed to update token status" + result.Error.Error())
+		}
+		return err
+	}
 	token.Status = invalidStatus
 	if updateErr := token.SelectUpdate(); updateErr != nil {
 		common.SysLog("failed to update token status" + updateErr.Error())

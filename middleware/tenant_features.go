@@ -62,7 +62,7 @@ func tenantRouteEnabled(method, route, path string) bool {
 		"POST /api/user/topup/orders/:trade_no/end",
 		"GET /api/user/epay/notify", "POST /api/user/epay/notify",
 		"GET /api/token/", "GET /api/token/search", "GET /api/token/:id", "GET /api/token/:id/models",
-		"GET /api/token/auto-groups", "PATCH /api/token/:id/group", "POST /api/token/:id/key",
+		"GET /api/token/auto-groups", "PATCH /api/token/:id/group", "POST /api/token/:id/key", "POST /api/token/:id/quota",
 		"POST /api/token/", "PUT /api/token/", "DELETE /api/token/:id", "POST /api/token/batch", "POST /api/token/batch/keys",
 		"GET /api/log/self", "GET /api/log/self/stat", "GET /api/log/self/search", "GET /api/log/token",
 		"GET /api/usage/token/", "GET /api/data/self", "GET /api/data/flow/self",

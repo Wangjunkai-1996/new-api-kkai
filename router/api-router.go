@@ -323,7 +323,7 @@ func SetApiRouter(router *gin.Engine) {
 		registerAuthzRoutes(apiRouter)
 		apiRouter.POST("/video-webhook/events/:event/redrive", middleware.DisableCache(), middleware.RootAuth(), middleware.PlatformRootSessionOriginGuard(), middleware.CriticalRateLimit(), controller.RedriveVideoWebhook)
 		tokenRoute := apiRouter.Group("/token")
-		tokenRoute.Use(middleware.UserAuth())
+		tokenRoute.Use(middleware.UserAuth(), middleware.TokenOperationAudit())
 		{
 			tokenRoute.GET("/", controller.GetAllTokens)
 			hooks := tokenRoute.Group("/:id/video-webhook", middleware.DisableCache(), middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("video-webhook"))
@@ -339,6 +339,7 @@ func SetApiRouter(router *gin.Engine) {
 			tokenRoute.PATCH("/:id/group", controller.UpdateTokenGroup)
 			tokenRoute.GET("/:id", controller.GetToken)
 			tokenRoute.POST("/:id/key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
+			tokenRoute.POST("/:id/quota", middleware.CriticalRateLimit(), controller.AdjustTokenQuota)
 			tokenRoute.POST("/", controller.AddToken)
 			tokenRoute.PUT("/", controller.UpdateToken)
 			tokenRoute.DELETE("/:id", controller.DeleteToken)

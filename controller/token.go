@@ -18,6 +18,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 type tokenAutoGroupsInput struct {
@@ -806,4 +807,62 @@ func GetTokenAutoGroups(c *gin.Context) {
 		"groups":    service.GetUserAutoGroupCandidates(userGroup, profile),
 		"max_count": setting.GetMaxTokenAutoGroups(),
 	})
+}
+
+type tokenQuotaAdjustmentRequest struct {
+	Action    string `json:"action"`
+	Quota     int64  `json:"quota"`
+	RequestID string `json:"request_id"`
+}
+
+func AdjustTokenQuota(c *gin.Context) {
+	tokenID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || tokenID <= 0 {
+		writeTokenQuotaAdjustmentError(c, http.StatusBadRequest, "invalid_quota_request", model.ErrTokenQuotaInvalidRequest)
+		return
+	}
+	var request tokenQuotaAdjustmentRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeTokenQuotaAdjustmentError(c, http.StatusBadRequest, "invalid_quota_request", model.ErrTokenQuotaInvalidRequest)
+		return
+	}
+	if request.Quota <= 0 || request.Quota > int64(common.MaxQuota) ||
+		(request.Action != "increase" && request.Action != "decrease") ||
+		request.RequestID == "" || len(request.RequestID) > 128 ||
+		!model.ValidTokenQuotaRequestID(request.RequestID) {
+		writeTokenQuotaAdjustmentError(c, http.StatusBadRequest, "invalid_quota_request", model.ErrTokenQuotaInvalidRequest)
+		return
+	}
+	params := tokenAuditParams(c)
+	params["id"], params["action"], params["quota"], params["request_id"] = tokenID, request.Action, request.Quota, request.RequestID
+	result, err := model.AdjustTokenQuota(c.Request.Context(), model.TokenQuotaAdjustmentInput{
+		UserID: c.GetInt("id"), TenantID: common.GetContextKeyInt64(c, constant.ContextKeyTenantID),
+		TokenID: tokenID, Action: request.Action, Quota: request.Quota, RequestID: request.RequestID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			writeTokenQuotaAdjustmentError(c, http.StatusNotFound, "token_not_found", errors.New("token not found"))
+		case errors.Is(err, model.ErrTokenQuotaInvalidRequest):
+			writeTokenQuotaAdjustmentError(c, http.StatusBadRequest, "invalid_quota_request", err)
+		case errors.Is(err, model.ErrTokenQuotaUnlimited):
+			writeTokenQuotaAdjustmentError(c, http.StatusConflict, "quota_unlimited", err)
+		case errors.Is(err, model.ErrTokenQuotaInsufficient):
+			writeTokenQuotaAdjustmentError(c, http.StatusConflict, "quota_insufficient", err)
+		case errors.Is(err, model.ErrTokenQuotaOverflow):
+			writeTokenQuotaAdjustmentError(c, http.StatusConflict, "quota_overflow", err)
+		case errors.Is(err, model.ErrTokenQuotaIdempotency):
+			writeTokenQuotaAdjustmentError(c, http.StatusConflict, "idempotency_conflict", err)
+		default:
+			writeTokenQuotaAdjustmentError(c, http.StatusServiceUnavailable, "quota_unavailable", errors.New("quota adjustment is temporarily unavailable"))
+		}
+		return
+	}
+	params["before_quota"], params["after_quota"], params["change_quota"], params["replayed"] = result.BeforeQuota, result.AfterQuota, result.ChangeQuota, result.Replayed
+	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
+	common.ApiSuccess(c, result)
+}
+
+func writeTokenQuotaAdjustmentError(c *gin.Context, status int, code string, err error) {
+	common.ApiErrorStatus(c, status, err, gin.H{"code": code})
 }
