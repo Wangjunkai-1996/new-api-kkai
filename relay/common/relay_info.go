@@ -108,6 +108,7 @@ type RelayInfo struct {
 	ClientIsStream         *bool
 	UpstreamIsStream       bool
 	IsStream               bool
+	PersistentReasoning    bool
 	IsGeminiBatchEmbedding bool
 	IsPlayground           bool
 	UsePrice               bool

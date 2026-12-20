@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
@@ -24,6 +25,7 @@ import (
 // The returned adaptor retains route/conversion state for DoRequest/DoResponse.
 func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *dto.OpenAIResponsesRequest) (relaychannel.Adaptor, common.ReplayableBody, io.Closer, *types.NewAPIError) {
 	info.InitChannelMeta(c)
+	info.PersistentReasoning = false
 	if info.RelayMode == relayconstant.RelayModeResponsesCompact && !common.SupportsResponsesCompact(info.ChannelType, info.ApiType) {
 		return nil, nil, nil, types.NewErrorWithStatusCode(
 			fmt.Errorf("unsupported endpoint %q for api type %d", "/v1/responses/compact", info.ApiType),
@@ -64,21 +66,28 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 			return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
 		}
 		var closer io.Closer
-		if !responsesImageGenerationAllowedGroup(info.UsingGroup) {
+		checkPersistent := info.RelayMode == relayconstant.RelayModeResponses && dto.IsGPT63Astra(req.Model)
+		filterImages := !responsesImageGenerationAllowedGroup(info.UsingGroup)
+		if checkPersistent || filterImages {
 			jsonData, err := storage.Bytes()
 			if err != nil {
 				return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
 			}
-			jsonData, filtered, err := enforceResponsesImageGenerationGroupPolicy(jsonData, info.UsingGroup)
-			if err != nil {
-				return nil, nil, nil, newResponsesImageGenerationPolicyError(err)
+			if checkPersistent {
+				info.PersistentReasoning = isAstraPersistentRequest(jsonData)
 			}
-			if filtered {
-				storage, err = common.CreateBodyStorage(jsonData)
+			if filterImages {
+				jsonData, filtered, err := enforceResponsesImageGenerationGroupPolicy(jsonData, info.UsingGroup)
 				if err != nil {
-					return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+					return nil, nil, nil, newResponsesImageGenerationPolicyError(err)
 				}
-				closer = storage
+				if filtered {
+					storage, err = common.CreateBodyStorage(jsonData)
+					if err != nil {
+						return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+					}
+					closer = storage
+				}
 			}
 		}
 		if apiErr := requestplugin.PassThrough(c, info, storage); apiErr != nil {
@@ -133,10 +142,37 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		return nil, nil, nil, apiErr
 	}
 
+	if info.RelayMode == relayconstant.RelayModeResponses {
+		info.PersistentReasoning = isAstraPersistentRequest(jsonData)
+	}
 	logger.LogDebug(c, "requestBody: %s", jsonData)
 	body, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
 	if err != nil {
 		return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 	}
 	return adaptor, body, closer, nil
+}
+
+// Inspect the effective wire request after channel overrides. Codex can change
+// effort between turns using configuration_update items in the input history.
+func isAstraPersistentRequest(body []byte) bool {
+	if !dto.IsGPT63Astra(ojson.GetBytesNoCopy(body, "model").String()) {
+		return false
+	}
+	reasoning := ojson.GetBytesNoCopy(body, "reasoning")
+	effort := reasoning.Get("effort").String()
+	if persistent := reasoning.Get("experimental.persistent"); persistent.Exists() {
+		return persistent.Get("deadline").String() == "24h" && (effort == "" || effort == "disabled")
+	}
+	if input := ojson.GetBytesNoCopy(body, "input"); input.IsArray() {
+		input.ForEach(func(_, item ojson.Result) bool {
+			if item.Get("type").String() == "configuration_update" {
+				if value := item.Get("reasoning.effort"); value.Exists() {
+					effort = value.String()
+				}
+			}
+			return true
+		})
+	}
+	return effort == "disabled"
 }

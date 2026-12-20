@@ -344,7 +344,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			recordResponsesWSPluginError(c, info, apiErr)
 			return apiErr
 		}
-		if info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
+		if info.PersistentReasoning || (info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
 			dispatchCtx, cancel, dispatchErr := service.PrepareMembershipDispatch(s.ctx, info)
 			if dispatchErr != nil {
 				return types.NewError(dispatchErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
@@ -415,7 +415,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if !s.setTarget(target) {
 				return types.NewError(context.Canceled, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
-			if info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
+			if info.PersistentReasoning || (info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
 				dispatchCtx, cancel, dispatchErr := service.PrepareMembershipDispatch(s.ctx, info)
 				if dispatchErr != nil {
 					return types.NewError(dispatchErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())

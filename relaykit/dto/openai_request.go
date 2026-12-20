@@ -356,7 +356,7 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	isGPT6SolLuna := isOpenAIModelSnapshot(modelName, "gpt-6-sol") || isOpenAIModelSnapshot(modelName, "gpt-6-luna")
 	isGPT61Terra := isOpenAIModelSnapshot(modelName, "gpt-6.1-terra")
 	isGPT62 := isOpenAIModelSnapshot(modelName, "gpt-6.2-astra") || isOpenAIModelSnapshot(modelName, "gpt-6.2-sol")
-	if !isGPT5Model && !isGPT6SolLuna && !isGPT61Terra && !isGPT62 && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") && !isOpenAIModelSnapshot(modelName, "gpt-6.1-sol") && !isOpenAIModelSnapshot(modelName, "gpt-6.3-astra") {
+	if !isGPT5Model && !isGPT6SolLuna && !isGPT61Terra && !isGPT62 && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") && !isOpenAIModelSnapshot(modelName, "gpt-6.1-sol") && !IsGPT63Astra(modelName) {
 		return capabilities
 	}
 	capabilities.UseMaxCompletionTokens = true
@@ -390,6 +390,10 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	capabilities.SupportsTopP = supportsSampling
 	capabilities.SupportsLogProbs = supportsSampling
 	return capabilities
+}
+
+func IsGPT63Astra(model string) bool {
+	return isOpenAIModelSnapshot(model, "gpt-6.3-astra")
 }
 
 func isOpenAIModelSnapshot(modelName, baseModel string) bool {
@@ -1267,10 +1271,11 @@ func (r *OpenAIResponsesRequest) GetToolsMap() []map[string]any {
 }
 
 type Reasoning struct {
-	Effort  string          `json:"effort,omitempty"`
-	Summary string          `json:"summary,omitempty"`
-	Mode    json.RawMessage `json:"mode,omitempty"`
-	Context json.RawMessage `json:"context,omitempty"`
+	Experimental json.RawMessage `json:"experimental,omitempty"`
+	Effort       string          `json:"effort,omitempty"`
+	Summary      string          `json:"summary,omitempty"`
+	Mode         json.RawMessage `json:"mode,omitempty"`
+	Context      json.RawMessage `json:"context,omitempty"`
 }
 
 type Input struct {

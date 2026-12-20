@@ -465,3 +465,96 @@ func TestPrepareResponsesRequestEgressReadsTheFinalizedBody(t *testing.T) {
 		})
 	}
 }
+
+func TestAstraPersistentResponsesWire(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	const input = `{"model":"gpt-6.3-astra","input":"test","reasoning":{"summary":"auto","experimental":{"persistent":{"deadline":"24h"}}},"tools":[{"type":"clock"},{"type":"function","name":"work"}],"stream":true}`
+	for _, tc := range []struct {
+		name    string
+		channel int
+		pass    bool
+	}{
+		{"openai", constant.ChannelTypeOpenAI, false},
+		{"codex", constant.ChannelTypeCodex, false},
+		{"sub2", constant.ChannelTypeSub2API, false},
+		{"passthrough", constant.ChannelTypeSub2API, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(input))
+			c.Request.Header.Set("Content-Type", "application/json")
+			t.Cleanup(func() { common.CleanupBodyStorage(c) })
+			common.SetContextKey(c, constant.ContextKeyOriginalModel, model)
+			common.SetContextKey(c, constant.ContextKeyChannelType, tc.channel)
+			common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{PassThroughBodyEnabled: tc.pass})
+			var req dto.OpenAIResponsesRequest
+			require.NoError(t, common.UnmarshalBodyReusable(c, &req))
+			info := &relaycommon.RelayInfo{Request: &req, OriginModelName: model, RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses, RequestURLPath: "/v1/responses", IsStream: true}
+			_, body, closer, apiErr := PrepareResponsesRequest(c, info, &req)
+			require.Nil(t, apiErr)
+			sent, err := io.ReadAll(body)
+			require.NoError(t, err)
+			require.NoError(t, closer.Close())
+			assert.True(t, info.PersistentReasoning)
+			frame, apiErr := buildResponsesWSCreatePayload(c, info, req, nil, "")
+			require.Nil(t, apiErr)
+			assert.Equal(t, "response.create", gjson.GetBytes(frame, "type").String())
+			assert.True(t, info.PersistentReasoning)
+			for _, wire := range [][]byte{sent, frame} {
+				assert.JSONEq(t, gjson.Get(input, "reasoning").Raw, gjson.GetBytes(wire, "reasoning").Raw)
+				assert.JSONEq(t, gjson.Get(input, "tools").Raw, gjson.GetBytes(wire, "tools").Raw)
+			}
+			if !tc.pass {
+				common.SetContextKey(c, constant.ContextKeyChannelParamOverride, map[string]any{"reasoning": map[string]any{"effort": "high"}})
+				_, _, retry, apiErr := PrepareResponsesRequest(c, info, &req)
+				require.Nil(t, apiErr)
+				require.NoError(t, retry.Close())
+				assert.False(t, info.PersistentReasoning, "an ordinary retry must use its own timeout")
+			}
+		})
+	}
+}
+
+func TestAstraPersistentModes(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{`{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"}}`, true},
+		{`{"model":"gpt-6.3-astra-2026-12-01","reasoning":{"effort":"low"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}]}`, true},
+		{`{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"},"input":[{"type":"configuration_update","reasoning":{"effort":"high"}}]}`, false},
+		{`{"model":"gpt-6.3-astra","reasoning":{"effort":"max"},"tools":[{"type":"clock"}]}`, false},
+		{`{"model":"gpt-6.3-astra","reasoning":{"experimental":{"persistent":{"deadline":"72h"}}}}`, false},
+		{`{"model":"gpt-6.3-astra-other","reasoning":{"effort":"disabled"}}`, false},
+		{`{"model":"gpt-6.2-astra","reasoning":{"effort":"disabled"}}`, false},
+	} {
+		assert.Equal(t, tc.want, isAstraPersistentRequest([]byte(tc.body)), tc.body)
+	}
+}
+
+func TestAstraPersistentCodexWebSocketTurns(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+	common.SetContextKey(c, constant.ContextKeyOriginalModel, model)
+	common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeSub2API)
+	for _, tc := range []struct {
+		message    string
+		persistent bool
+	}{
+		{`{"type":"response.create","model":"gpt-6.3-astra","input":"start","reasoning":{"effort":"disabled"}}`, true},
+		{`{"type":"response.create","model":"gpt-6.3-astra","input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}],"reasoning":{"effort":"low"}}`, true},
+		{`{"type":"response.create","model":"gpt-6.3-astra","input":"continue","reasoning":{"effort":"high"}}`, false},
+	} {
+		create, _, err := normalizeResponsesWSTestMessage([]byte(tc.message))
+		require.NoError(t, err)
+		info := relaycommon.GenRelayInfoResponses(c, &create.Request)
+		info.IsStream = true
+		wire, apiErr := buildResponsesWSCreatePayload(c, info, create.Request, nil, "")
+		require.Nil(t, apiErr)
+		assert.Equal(t, tc.persistent, info.PersistentReasoning)
+		for _, key := range []string{"reasoning", "input"} {
+			assert.JSONEq(t, gjson.Get(tc.message, key).Raw, gjson.GetBytes(wire, key).Raw)
+		}
+	}
+}

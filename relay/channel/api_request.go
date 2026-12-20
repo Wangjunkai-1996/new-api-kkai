@@ -792,6 +792,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	// transparent stream retries.
 	relayClient := *client
 	relayClient.CheckRedirect = keepUpstreamRedirectResponse
+	if info.PersistentReasoning {
+		relayClient.Timeout = service.PersistentResponsesTimeout
+	}
 	// Negotiate the timing comment after all client/header overrides.
 	req.Header.Del("X-Sub2-TTFT")
 	if info.IsStream && (info.ApiType == systemconstant.APITypeOpenAI || info.ApiType == systemconstant.APITypeSub2API) {

@@ -150,3 +150,30 @@ func TestMembershipDispatchPersistsAndEnforcesTheSameDeadline(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, deadline, secondDeadline, "a safe retry must not extend the original authorization deadline")
 }
+
+func TestPersistentResponsesDispatch(t *testing.T) {
+	_, user := setupMembershipServiceTest(t)
+	info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: "persistent-dispatch", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: 3}, UsingGroup: "gpt", IsPlayground: true, OriginModelName: "test-model", PriceData: types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}}, PersistentReasoning: true}
+	for _, member := range []bool{false, true} {
+		if member {
+			input, err := PrepareMembershipReservation(info, 100)
+			require.NoError(t, err)
+			record, err := model.ReserveMembershipBilling(input)
+			require.NoError(t, err)
+			require.NoError(t, ApplyMembershipReservation(info, record))
+		}
+		start := time.Now()
+		ctx, cancel, err := PrepareMembershipDispatch(context.Background(), info)
+		require.NoError(t, err)
+		deadline, ok := ctx.Deadline()
+		cancel()
+		require.True(t, ok)
+		assert.True(t, deadline.After(start.Add(24*time.Hour)))
+		assert.False(t, deadline.After(time.Now().Add(24*time.Hour+5*time.Minute)))
+		if member {
+			stored, err := model.GetMembershipBillingRecord(info.RequestId)
+			require.NoError(t, err)
+			assert.Equal(t, deadline.Unix()+60, stored.ReviewAfter)
+		}
+	}
+}
