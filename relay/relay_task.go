@@ -220,6 +220,11 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		}
 	}
 
+	if info.TokenGroup == service.CustomTokenGroup && (originTask.Group == "" || originTask.Group != info.UsingGroup ||
+		!model.IsChannelEnabledForGroupModel(originTask.Group, info.OriginModelName, originTask.ChannelId)) {
+		return service.TaskErrorWrapperLocal(errors.New("origin task group is unavailable"), "origin_task_group_unavailable", http.StatusForbidden)
+	}
+
 	// 锁定到原始任务的渠道（重试时复用同一渠道，轮换 key）
 	ch, err := model.GetChannelById(originTask.ChannelId, true)
 	if err != nil {

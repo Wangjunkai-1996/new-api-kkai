@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/gin-gonic/gin"
@@ -80,88 +82,125 @@ func recordRedisRequest(ctx context.Context, rdb *redis.Client, key string, maxC
 
 // Redis限流处理器
 func redisRateLimitHandler(subject string, duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx := context.Background()
-		rdb := common.RDB
+	return withModelLimit(func(c *gin.Context) (func(bool), int, string) {
+		return reserveRedisModelLimit(c, subject, duration, totalMaxCount, successMaxCount)
+	})
+}
 
-		// 1. 检查成功请求数限制
-		successKey := tenantRateLimitKey(c, fmt.Sprintf("rateLimit:%s:%s", ModelRequestRateLimitSuccessCountMark, subject))
-		allowed, err := checkRedisRateLimit(ctx, rdb, successKey, successMaxCount, duration)
+func reserveRedisModelLimit(c *gin.Context, subject string, duration int64, totalMaxCount, successMaxCount int) (func(bool), int, string) {
+	ctx := context.Background()
+	rdb := common.RDB
+
+	// 1. 检查成功请求数限制
+	successKey := tenantRateLimitKey(c, fmt.Sprintf("rateLimit:%s:%s", ModelRequestRateLimitSuccessCountMark, subject))
+	allowed, err := checkRedisRateLimit(ctx, rdb, successKey, successMaxCount, duration)
+	if err != nil {
+		fmt.Println(common.LogText("failed to check the successful request limit: %s", err.Error()))
+		return nil, http.StatusInternalServerError, "rate_limit_check_failed"
+	}
+	if !allowed {
+		return nil, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount})
+	}
+
+	//2.检查总请求数限制并记录总请求（当totalMaxCount为0时会自动跳过，使用令牌桶限流器
+	if totalMaxCount > 0 {
+		totalKey := tenantRateLimitKey(c, fmt.Sprintf("rateLimit:%s", subject))
+		// 初始化
+		tb := limiter.New(ctx, rdb)
+		allowed, err = tb.Allow(
+			ctx,
+			totalKey,
+			limiter.WithCapacity(rateLimitCapacity(totalMaxCount, duration)),
+			limiter.WithRate(int64(totalMaxCount)),
+			limiter.WithRequested(duration),
+		)
+
 		if err != nil {
-			fmt.Println(common.LogText("failed to check the successful request limit: %s", err.Error()))
-			abortWithOpenAiMessage(c, http.StatusInternalServerError, "rate_limit_check_failed")
-			return
+			fmt.Println(common.LogText("failed to check the total request limit: %s", err.Error()))
+			return nil, http.StatusInternalServerError, "rate_limit_check_failed"
 		}
+
 		if !allowed {
-			abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount}))
-			return
-		}
-
-		//2.检查总请求数限制并记录总请求（当totalMaxCount为0时会自动跳过，使用令牌桶限流器
-		if totalMaxCount > 0 {
-			totalKey := tenantRateLimitKey(c, fmt.Sprintf("rateLimit:%s", subject))
-			// 初始化
-			tb := limiter.New(ctx, rdb)
-			allowed, err = tb.Allow(
-				ctx,
-				totalKey,
-				limiter.WithCapacity(rateLimitCapacity(totalMaxCount, duration)),
-				limiter.WithRate(int64(totalMaxCount)),
-				limiter.WithRequested(duration),
-			)
-
-			if err != nil {
-				fmt.Println(common.LogText("failed to check the total request limit: %s", err.Error()))
-				abortWithOpenAiMessage(c, http.StatusInternalServerError, "rate_limit_check_failed")
-				return
-			}
-
-			if !allowed {
-				abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitTotalReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": totalMaxCount}))
-				return
-			}
-		}
-
-		// 4. 处理请求
-		c.Next()
-
-		// 5. 如果请求成功，记录成功请求
-		if modelRequestSucceeded(c) {
-			recordRedisRequest(ctx, rdb, successKey, successMaxCount)
+			return nil, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitTotalReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": totalMaxCount})
 		}
 	}
+
+	return func(success bool) {
+		if success {
+			recordRedisRequest(ctx, rdb, successKey, successMaxCount)
+		}
+	}, 0, ""
 }
 
 // 内存限流处理器
 func memoryRateLimitHandler(subject string, duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
 	inMemoryRateLimiter.Init(time.Duration(setting.ModelRequestRateLimitDurationMinutes) * time.Minute)
 
-	return func(c *gin.Context) {
-		totalKey := tenantRateLimitKey(c, ModelRequestRateLimitCountMark+subject)
-		successKey := tenantRateLimitKey(c, ModelRequestRateLimitSuccessCountMark+subject)
+	return withModelLimit(func(c *gin.Context) (func(bool), int, string) {
+		return reserveMemoryModelLimit(c, subject, duration, totalMaxCount, successMaxCount)
+	})
+}
 
-		// 1. 检查总请求数限制（当totalMaxCount为0时跳过）
-		if totalMaxCount > 0 && !inMemoryRateLimiter.Request(totalKey, totalMaxCount, duration) {
-			abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitTotalReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": totalMaxCount}))
+func reserveMemoryModelLimit(c *gin.Context, subject string, duration int64, totalMaxCount, successMaxCount int) (func(bool), int, string) {
+	totalKey := tenantRateLimitKey(c, ModelRequestRateLimitCountMark+subject)
+	successKey := tenantRateLimitKey(c, ModelRequestRateLimitSuccessCountMark+subject)
+
+	// 1. 检查总请求数限制（当totalMaxCount为0时跳过）
+	if totalMaxCount > 0 && !inMemoryRateLimiter.Request(totalKey, totalMaxCount, duration) {
+		return nil, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitTotalReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": totalMaxCount})
+	}
+
+	var reservation *common.RateLimitReservation
+	if successMaxCount > 0 {
+		reservation = inMemoryRateLimiter.Reserve(successKey, successMaxCount, duration)
+		if reservation == nil {
+			return nil, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount})
+		}
+	}
+	return reservation.Complete, 0, ""
+}
+
+// A reservation belongs to one logical request, even when it tries several channels.
+func withModelLimit(acquire func(*gin.Context) (func(bool), int, string)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		finish, status, message := acquire(c)
+		if status != 0 {
+			abortWithOpenAiMessage(c, status, message)
 			return
 		}
-
-		var reservation *common.RateLimitReservation
-		if successMaxCount > 0 {
-			reservation = inMemoryRateLimiter.Reserve(successKey, successMaxCount, duration)
-			if reservation == nil {
-				abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount}))
-				return
-			}
-			defer reservation.Complete(false)
-		}
-
-		// 3. 处理请求
+		success := false
+		defer func() { finish(success) }()
 		c.Next()
-
-		// 4. 如果请求成功，记录到实际的成功请求计数中
-		reservation.Complete(modelRequestSucceeded(c))
+		success = modelRequestSucceeded(c)
 	}
+}
+
+const customGroupRateChecks = "custom_group_rate_checks"
+
+// ApplyCustomGroupLimit runs after distribution and before an upstream attempt.
+// The outer middleware finalizes successful counts only for the serving group.
+func ApplyCustomGroupLimit(c *gin.Context, group string) *types.NewAPIError {
+	raw, _ := c.Get(customGroupRateChecks)
+	checks, _ := raw.(map[string]func(bool))
+	if checks == nil || checks[group] != nil {
+		return nil
+	}
+	total, success, found := setting.GetGroupRateLimit(group)
+	if !found {
+		return nil
+	}
+	subject := strconv.Itoa(c.GetInt("id")) + ":" + group
+	duration := rateLimitDurationSeconds(setting.ModelRequestRateLimitDurationMinutes)
+	acquire := reserveMemoryModelLimit
+	if common.RedisEnabled {
+		acquire = reserveRedisModelLimit
+	}
+	finish, status, message := acquire(c, subject, duration, total, success)
+	if status != 0 {
+		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCodeInvalidRequest, status, types.ErrOptionWithSkipRetry())
+	}
+	checks[group] = finish
+	return nil
 }
 
 func modelRequestSucceeded(c *gin.Context) bool {
@@ -215,7 +254,16 @@ func ModelRequestRateLimit() func(c *gin.Context) {
 			username = ""
 		}
 		_, _, userOverride := setting.GetUserRateLimit(c.GetInt("id"), username)
-		if _, _, groupOverride := setting.GetGroupRateLimit(group); groupOverride && !userOverride {
+		done := false
+		if group == common.CustomTokenGroup && !userOverride {
+			checks := make(map[string]func(bool))
+			c.Set(customGroupRateChecks, checks)
+			defer func() {
+				for g, finish := range checks {
+					finish(done && g == common.GetContextKeyString(c, constant.ContextKeyUsingGroup) && modelRequestSucceeded(c))
+				}
+			}()
+		} else if _, _, groupOverride := setting.GetGroupRateLimit(group); groupOverride && !userOverride {
 			subject += ":" + group
 		}
 
@@ -225,6 +273,7 @@ func ModelRequestRateLimit() func(c *gin.Context) {
 		} else {
 			memoryRateLimitHandler(subject, duration, totalMaxCount, successMaxCount)(c)
 		}
+		done = true
 	}
 }
 

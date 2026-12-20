@@ -26,12 +26,16 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
+import { CUSTOM_GROUP } from '../../constants'
 import { apiKeySchema, type ApiKey } from '../../types'
 
 const contractState = vi.hoisted(() => ({
   capabilities: ['token_user_quota_query'],
 }))
 
+vi.mock('@/features/site-config', () => ({
+  useSiteConfig: () => ({ data: { tenant_id: 0 } }),
+}))
 vi.mock('@/hooks/use-console-contract', () => ({
   useConsoleContract: () => ({
     contract: {
@@ -85,7 +89,7 @@ function installApiFixtures(
   createdPayloads: Array<Record<string, unknown>>,
   currentRow?: ApiKey
 ) {
-  apiClient.get = async (url) => {
+  apiClient.get = async (url, config) => {
     if (currentRow && url === `/api/token/${currentRow.id}`) {
       return { data: { success: true, data: currentRow } }
     }
@@ -99,6 +103,25 @@ function installApiFixtures(
       case '/api/user/self/groups':
         return { data: { success: true, data: userGroups } }
       case '/api/token/auto-groups':
+        if (
+          (config as { params?: { group?: string } })?.params?.group ===
+          CUSTOM_GROUP
+        ) {
+          return {
+            data: {
+              success: true,
+              data: {
+                groups: ['vip', 'default'],
+                max_count: 3,
+                model_match_names: { shared: ['shared-*'] },
+                models: {
+                  default: ['shared', 'default-only'],
+                  vip: ['shared', 'vip-only'],
+                },
+              },
+            },
+          }
+        }
         return {
           data: {
             success: true,
@@ -117,7 +140,10 @@ function installApiFixtures(
   }
 }
 
-async function renderDrawer(currentRow?: ApiKey): Promise<void> {
+async function renderDrawer(
+  currentRow?: ApiKey,
+  target?: string
+): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -154,6 +180,9 @@ async function renderDrawer(currentRow?: ApiKey): Promise<void> {
           <ApiKeysMutateDrawer
             open
             currentRow={currentRow}
+            groupEdit={
+              target && currentRow ? { id: currentRow.id, target } : undefined
+            }
             onOpenChange={() => undefined}
           />
         </ApiKeysProvider>
@@ -220,9 +249,9 @@ function selectComboboxOption(
   if (groupSearch instanceof HTMLInputElement) {
     changeInput(groupSearch, optionDescription)
   }
-  const option = [
-    ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
-  ].find((candidate) => candidate.textContent?.includes(optionDescription))
+  const option = [...screen.getAllByRole('option')].find((candidate) =>
+    candidate.textContent?.includes(optionDescription)
+  )
   if (!option) {
     throw new Error(`Expected option containing "${optionDescription}"`)
   }
@@ -238,6 +267,134 @@ afterEach(() => {
     renderedDrawer.queryClient.clear()
     renderedDrawer = null
   }
+})
+
+describe('custom group drafts', () => {
+  const key = apiKeySchema.parse({
+    id: 9,
+    name: 'Aggregate',
+    key: '',
+    status: 1,
+    group: CUSTOM_GROUP,
+    auto_groups: ['vip', 'default'],
+    cross_group_retry: false,
+    unlimited_quota: true,
+    remain_quota: 0,
+    used_quota: 0,
+    expired_time: -1,
+    created_time: 1,
+    accessed_time: 0,
+    model_limits_enabled: true,
+    model_limits: 'shared',
+  })
+
+  test('only commits selected members on save and defaults to automatic fallback', async () => {
+    contractState.capabilities = ['token_custom_group']
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderDrawer()
+    changeInput(getControlByLabel('Name'), 'Aggregate')
+    fireEvent.click(getControlByLabel('Group'))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Custom group routing' })
+    )
+    fireEvent.click(
+      await screen.findByRole('option', { name: /Priority access/ })
+    )
+    fireEvent.click(screen.getByRole('option', { name: /Standard access/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await screen.findByText('Shared model routes')
+    expect(payloads).toHaveLength(0)
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      group: CUSTOM_GROUP,
+      auto_groups: ['vip', 'default'],
+      cross_group_retry: true,
+    })
+  })
+
+  test('cancelling a replacement leaves the previous order and retry setting untouched', async () => {
+    contractState.capabilities = ['token_custom_group']
+    installApiFixtures([], key)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    await renderDrawer(key)
+    fireEvent.click(findButton('Add group', true))
+    fireEvent.click(
+      await screen.findByRole('option', { name: /Priority access/ })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const save = await screen.findByRole('button', { name: 'Save changes' })
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(save)
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(put.mock.calls[0][1]).toMatchObject({
+      group: CUSTOM_GROUP,
+      auto_groups: ['vip', 'default'],
+      cross_group_retry: false,
+    })
+    put.mockRestore()
+  })
+
+  test('previews only models authorized by a server-provided alias', async () => {
+    contractState.capabilities = ['token_custom_group']
+    const keyed = { ...key, model_limits: 'shared-*' }
+    installApiFixtures([], keyed)
+    await renderDrawer(keyed)
+    expect(screen.getByText('shared')).toBeVisible()
+    expect(screen.queryByText('vip-only')).toBeNull()
+    expect(screen.queryByText('default-only')).toBeNull()
+    expect(screen.queryByText(/View all/)).toBeNull()
+  })
+
+  test('keeps disabled fallback, previews the first matching group and preserves model limits after reorder', async () => {
+    contractState.capabilities = ['token_custom_group']
+    installApiFixtures([], key)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    await renderDrawer(key)
+    const route = screen.getByText('shared').parentElement
+    expect(route).toHaveTextContent('Priority access')
+    expect(route).not.toHaveTextContent('Standard access')
+    expect(screen.queryByText('vip-only')).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move Standard access up' })
+    )
+    expect(route).toHaveTextContent('Standard access')
+    expect(route).not.toHaveTextContent('Priority access')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(put.mock.calls[0][1]).toMatchObject({
+      group: CUSTOM_GROUP,
+      auto_groups: ['default', 'vip'],
+      cross_group_retry: false,
+      model_limits: 'shared',
+    })
+    expect(put.mock.calls[0][1]).not.toHaveProperty('confirm_custom_group_exit')
+    put.mockRestore()
+  })
+  test('requires saving the draft before confirming departure from a custom group', async () => {
+    contractState.capabilities = ['token_custom_group']
+    installApiFixtures([], key)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    await renderDrawer(key, 'default')
+    expect(screen.getByText(/Saving will clear/)).toBeVisible()
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(put.mock.calls[0][1]).toMatchObject({
+      group: 'default',
+      auto_groups: [],
+      cross_group_retry: false,
+      confirm_custom_group_exit: true,
+    })
+    put.mockRestore()
+  })
 })
 
 describe('API key provider group selection', () => {

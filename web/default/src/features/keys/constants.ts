@@ -70,6 +70,7 @@ export const API_KEY_STATUS_OPTIONS = Object.values(API_KEY_STATUSES).map(
 // Default Values
 // ============================================================================
 
+export const CUSTOM_GROUP = '__kkai_custom_v1__' as const
 export const DEFAULT_GROUP = '' as const
 
 // ============================================================================

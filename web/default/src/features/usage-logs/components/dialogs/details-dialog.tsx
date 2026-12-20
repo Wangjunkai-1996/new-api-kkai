@@ -834,6 +834,19 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
 
+          {other?.custom_group_from && props.log.group && (
+            <DetailRow
+              label={t('Group failover')}
+              value={
+                <span>
+                  {groupDisplayNames[other.custom_group_from] ||
+                    other.custom_group_from}{' '}
+                  → {groupDisplayNames[props.log.group] || props.log.group}
+                </span>
+              }
+            />
+          )}
+
           {showAdminIp && (
             <DetailRow
               label={t('IP Address')}

@@ -163,8 +163,8 @@ func TestAutoGroupAuthAndDistributionRespectAccess(t *testing.T) {
 		{name: "profile permission denied", key: "denied", model: "zz-vip-model", status: http.StatusForbidden, errorMessage: "auto3"},
 		{name: "deleted profile denied", key: "deleted", model: "zz-vip-model", status: http.StatusForbidden, errorMessage: "auto4"},
 		{name: "model limit denied", key: "limitedauto2", model: "zz-shared-model", status: http.StatusForbidden, errorMessage: "zz-shared-model"},
-		{name: "unauthorized candidate denied", key: "auto2", model: "zz-restricted-model", status: http.StatusServiceUnavailable, errorMessage: "auto2"},
-		{name: "other profile model denied", key: "auto2", model: "zz-default-model", status: http.StatusServiceUnavailable, errorMessage: "auto2"},
+		{name: "unauthorized candidate denied", key: "auto2", model: "zz-restricted-model", status: http.StatusNotFound, errorMessage: "model_not_found"},
+		{name: "other profile model denied", key: "auto2", model: "zz-default-model", status: http.StatusNotFound, errorMessage: "model_not_found"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"`+tc.model+`"}`))

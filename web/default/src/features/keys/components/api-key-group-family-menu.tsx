@@ -16,25 +16,30 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Check, Info, Search, X } from 'lucide-react'
+import { Dialog } from '@base-ui/react/dialog'
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Info,
+  Layers,
+  ListChecks,
+  Search,
+  X,
+} from 'lucide-react'
 import {
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
+import { Button } from '@/components/ui/button'
 
 import {
   resolveApiKeyGroupFamily,
@@ -45,10 +50,26 @@ import type { ApiKeyGroupOption } from './api-key-group-combobox'
 import { ApiKeyGroupSignal } from './api-key-group-signal'
 import { ApiKeyGroupBrand, ApiKeyGroupRatio } from './api-key-group-trigger'
 
-type Section = {
+type Entry = {
+  option: ApiKeyGroupOption
   family: ApiKeyGroupFamily
   label: string
-  entries: { option: ApiKeyGroupOption; search: string }[]
+  search: string
+}
+
+type MenuProps = {
+  options: ApiKeyGroupOption[]
+  keyName?: string
+  statusContent?: ReactNode
+  selected?: string
+  onSelect?: (id: string) => void
+  onEdit?: () => void
+  customCount?: number
+  members?: {
+    selected: string[]
+    maxCount: number
+    onConfirm: (ids: string[]) => void
+  }
 }
 
 function familyRank(family: ApiKeyGroupFamily) {
@@ -60,387 +81,531 @@ function familyRank(family: ApiKeyGroupFamily) {
   return 5
 }
 
-function revealInScrollport(container: HTMLElement, item: HTMLElement) {
-  const box = container.getBoundingClientRect()
-  const target = item.getBoundingClientRect()
-  if (target.top < box.top) {
-    container.scrollTop += target.top - box.top
-  } else if (target.bottom > box.bottom) {
-    container.scrollTop += target.bottom - box.bottom
-  }
-  if (target.left < box.left) {
-    container.scrollLeft += target.left - box.left
-  } else if (target.right > box.right) {
-    container.scrollLeft += target.right - box.right
-  }
-}
+type Filter = { query: string; family: string | null; only: boolean }
+const initial: Filter = { query: '', family: null, only: false }
 
-export function ApiKeyGroupFamilyMenu(props: {
-  options: ApiKeyGroupOption[]
-  selected?: string
-  onSelect: (key: string) => void
-  query: string
-  onQueryChange: (value: string) => void
-  onCompositionChange: (value: boolean) => void
-  open: boolean
-  statusContent?: ReactNode
-}) {
+export function ApiKeyGroupFamilyMenu(props: MenuProps) {
   const { t } = useTranslation()
-  // Undefined follows the saved group until the user chooses a provider or All.
-  const [familyFilter, setFamilyFilter] = useState<string | null>()
-  const [cursor, setCursor] = useState<string>()
-  const { query, onQueryChange: setQuery } = props
+  const { members } = props
+  const listId = useId()
+  const list = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const rail = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState(false)
   const [details, setDetails] = useState(false)
-  const detailsId = useId()
-  const inputRef = useRef<HTMLInputElement>(null)
-  const railRef = useRef<HTMLDivElement>(null)
-  const plateRef = useRef<HTMLSpanElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-  const activeRowRef = useRef<HTMLDivElement>(null)
-  const filterMotion = useRef<Animation | undefined>(undefined)
-  const sections = useMemo(() => {
-    const families = new Map<string, Section>()
+  const [pending, setPending] = useState(() => members?.selected ?? [])
+  const chips = useRef<HTMLDivElement>(null)
+  const [cursor, setCursor] = useState<string>()
+  // Undefined follows a saved group until the user explicitly browses.
+  const [filter, setFilter] = useState<Filter>()
+  const positions = useRef(new Map<string, number>())
+  const previousSearch = useRef({ all: initial, selected: initial })
+  const previousList = useRef(initial)
+  const full = !!members && pending.length >= members.maxCount
+
+  const entries = useMemo(() => {
     const labels = {
       auto: t('Automatic routing'),
       mixed: t('Multiple providers'),
       other: t('Other groups'),
     }
-    for (const option of props.options) {
-      const family = resolveApiKeyGroupFamily(option)
-      const label =
-        family.kind === 'provider' ? family.name : labels[family.kind]
-      let section = families.get(family.name)
-      if (!section) {
-        section = { family, label, entries: [] }
-        families.set(family.name, section)
-      }
-      const ratio =
-        typeof option.ratio === 'number'
-          ? `${String(option.ratio)}x`
-          : option.ratio
-      const search = normalizeApiKeyGroupSearch(
-        [
-          label,
-          family.name,
-          ...family.aliases,
-          option.value,
-          option.label,
-          option.desc,
-          ratio,
-        ].join(' ')
+    return props.options
+      .map((option) => {
+        const family = resolveApiKeyGroupFamily(option)
+        const label =
+          family.kind === 'provider' ? family.name : labels[family.kind]
+        const ratio =
+          typeof option.ratio === 'number'
+            ? `${String(option.ratio)}x`
+            : option.ratio
+        const search = normalizeApiKeyGroupSearch(
+          [
+            label,
+            family.name,
+            ...family.aliases,
+            option.value,
+            option.label,
+            option.desc,
+            ratio,
+            ...(option.models ?? []),
+          ].join(' ')
+        )
+        return { option, family, label, search }
+      })
+      .sort(
+        (a, b) =>
+          familyRank(a.family) - familyRank(b.family) ||
+          a.label.localeCompare(b.label)
       )
-      section.entries.push({ option, search })
-    }
-    return [...families.values()].sort(
-      (a, b) =>
-        familyRank(a.family) - familyRank(b.family) ||
-        a.label.localeCompare(b.label)
-    )
   }, [props.options, t])
-  const search = normalizeApiKeyGroupSearch(query)
-  const selectedFamily = sections.find(({ entries }) =>
-    entries.some(
-      ({ option }) => option.value === props.selected && !option.disabled
-    )
-  )?.family.name
-  const requestedFamily =
-    familyFilter === undefined ? selectedFamily : familyFilter
-  const activeFamily =
-    !search &&
-    requestedFamily &&
-    sections.some((s) => s.family.name === requestedFamily)
-      ? requestedFamily
-      : null
-  const visible = useMemo(() => {
-    if (!search) {
-      return activeFamily
-        ? sections.filter((s) => s.family.name === activeFamily)
-        : sections
-    }
-    const words = search.split(' ')
-    return sections
-      .map((section) => ({
-        ...section,
-        entries: section.entries.filter((entry) =>
-          words.every((word) => entry.search.includes(word))
-        ),
-      }))
-      .filter((s) => s.entries.length)
-  }, [activeFamily, search, sections])
-
-  const enabledKeys = useMemo(
-    () =>
-      visible.flatMap(({ entries }) =>
-        entries
-          .filter(({ option }) => !option.disabled)
-          .map(({ option }) => option.value)
-      ),
-    [visible]
+  const byId = useMemo(
+    () => new Map(entries.map((row) => [row.option.value, row])),
+    [entries]
   )
-  const startingKey =
-    !search && props.selected && enabledKeys.includes(props.selected)
-      ? props.selected
-      : enabledKeys[0]
-  const activeKey =
-    cursor && enabledKeys.includes(cursor) ? cursor : startingKey
-  const showingStatus = Boolean(props.statusContent)
+  const saved = props.selected && byId.get(props.selected)
+  const savedFamily = saved && !saved.option.disabled ? saved.family.name : null
+  const current = filter ?? { ...initial, family: savedFamily }
+  const { query, only, family } = current
+  const terms = normalizeApiKeyGroupSearch(query).split(' ').filter(Boolean)
+  const candidates = only
+    ? pending.flatMap((id) => byId.get(id) ?? [])
+    : entries
+  const matches = candidates.filter((entry) =>
+    terms.every((word) => entry.search.includes(word))
+  )
+  const counts = new Map<string, number>()
+  for (const entry of matches) {
+    counts.set(entry.family.name, (counts.get(entry.family.name) ?? 0) + 1)
+  }
+  const visible = matches.filter(
+    (entry) => !family || entry.family.name === family
+  )
+  const families = new Map(entries.map((entry) => [entry.family.name, entry]))
+  const enabled = visible.filter(
+    ({ option }) =>
+      !option.disabled && (!full || pending.includes(option.value))
+  )
+  const requested = cursor ?? (query ? undefined : props.selected)
+  const active =
+    enabled.find((row) => row.option.value === requested) ?? enabled[0]
+  const index = active ? visible.indexOf(active) : -1
+  const invalid =
+    pending.length !== new Set(pending).size ||
+    pending.some((id) => !byId.has(id) || byId.get(id)?.option.disabled)
+  const placeholder =
+    props.onEdit || members
+      ? t('Search by provider, group or model')
+      : t('Search by provider or group')
 
+  function browse(next: Filter) {
+    positions.current.set(JSON.stringify(current), list.current?.scrollTop ?? 0)
+    setExpanded(false)
+    setCursor(undefined)
+    setFilter(next)
+  }
+  function search(next: string) {
+    const scope = only ? 'selected' : 'all'
+    if (!query) previousSearch.current[scope] = current
+    if (!next) browse(previousSearch.current[scope])
+    else browse({ ...current, query: next, family: query ? family : null })
+  }
   useLayoutEffect(() => {
-    const list = listRef.current
-    const row = activeRowRef.current
-    if (!props.open || !list) return
-    // cmdk sets this ID on navigation, but not for an externally supplied value.
-    if (!row) {
-      inputRef.current?.removeAttribute('aria-activedescendant')
-      list.removeAttribute('aria-activedescendant')
+    const node = list.current
+    if (!node) return
+    if (filter) {
+      node.scrollTop = positions.current.get(JSON.stringify(filter)) ?? 0
+    } else if (props.selected) {
+      node
+        .querySelector('[data-current]')
+        ?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [filter, props.selected, savedFamily])
+  useLayoutEffect(() => {
+    rail.current
+      ?.querySelector('[aria-pressed=true]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [family, expanded])
+  useLayoutEffect(() => {
+    if (!chips.current) return
+    chips.current.scrollTop = chips.current.scrollHeight
+    chips.current.scrollLeft = chips.current.scrollWidth
+  }, [pending.length])
+  function choose(id: string) {
+    if (!members) {
+      props.onSelect?.(id)
       return
     }
-    inputRef.current?.setAttribute('aria-activedescendant', row.id)
-    list.setAttribute('aria-activedescendant', row.id)
-    if (cursor) return
-    const revealRow = () => revealInScrollport(list, row)
-    revealRow()
-    const observer = new ResizeObserver(revealRow)
-    observer.observe(list)
-    return () => observer.disconnect()
-  }, [props.open, activeKey, cursor, showingStatus])
-
-  // The rail switches from a vertical list to a horizontally scrollable strip.
-  useLayoutEffect(() => {
-    const rail = railRef.current
-    const plate = plateRef.current
-    const selected = rail?.querySelector<HTMLButtonElement>(
-      'button[aria-pressed="true"]'
-    )
-    if (!props.open || !rail || !plate || !selected) return
-    const measure = () => {
-      plate.style.setProperty('--kgrp-plate-x', `${selected.offsetLeft}px`)
-      plate.style.setProperty('--kgrp-plate-y', `${selected.offsetTop}px`)
-      plate.style.setProperty('--kgrp-plate-w', `${selected.offsetWidth}px`)
-      plate.style.setProperty('--kgrp-plate-h', `${selected.offsetHeight}px`)
-      if (rail.parentElement) revealInScrollport(rail.parentElement, selected)
+    if (pending.includes(id)) {
+      setPending(pending.filter((value) => value !== id))
+    } else if (!full) setPending([...pending, id])
+    setCursor(id)
+  }
+  function navigate(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (active && !props.statusContent) choose(active.option.value)
+      return
     }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(rail)
-    ro.observe(selected)
-    return () => ro.disconnect()
-  }, [activeFamily, sections, props.open, showingStatus])
-
-  const changeFamily = (family: string | null) => {
-    setCursor(undefined)
-    setFamilyFilter(family)
-    setQuery('')
-    filterMotion.current?.cancel()
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      filterMotion.current = listRef.current?.animate?.(
-        [
-          { opacity: 0.55, transform: 'translateX(4px)' },
-          { opacity: 1, transform: 'translateX(0)' },
-        ],
-        { duration: 155, easing: 'ease-out' }
+    if (!active || !list.current || props.statusContent) return
+    if (
+      !['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(
+        event.key
       )
+    ) {
+      return
     }
+    if (query && ['Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const position = enabled.indexOf(active)
+    const node = list.current
+    const page = Math.max(
+      1,
+      Math.floor(
+        node.clientHeight /
+          (node.querySelector<HTMLElement>('[role=option]')?.offsetHeight || 46)
+      )
+    )
+    let target = position
+    switch (event.key) {
+      case 'ArrowDown':
+        target = (target + 1) % enabled.length
+        break
+      case 'ArrowUp':
+        target = (target + enabled.length - 1) % enabled.length
+        break
+      case 'PageDown':
+        target += page
+        break
+      case 'PageUp':
+        target -= page
+        break
+      case 'Home':
+        target = 0
+        break
+      case 'End':
+        target = enabled.length - 1
+        break
+    }
+    const next = enabled[Math.max(0, Math.min(target, enabled.length - 1))]
+    setCursor(next.option.value)
+    const rows = node.querySelectorAll<HTMLElement>('[role=option]')
+    const row = rows[visible.indexOf(next)]
+    if (event.key.startsWith('Page')) {
+      node.scrollTop += row.offsetTop - rows[index].offsetTop
+    }
+    row.scrollIntoView?.({ block: 'nearest' })
   }
 
+  function providerButton(
+    name: string | null,
+    label: string,
+    count: number,
+    provider?: ApiKeyGroupFamily
+  ) {
+    return (
+      <button
+        key={name ?? 'all'}
+        type='button'
+        aria-pressed={family === name}
+        disabled={name !== null && !count}
+        onClick={() => browse({ ...current, family: name })}
+      >
+        <ApiKeyGroupBrand family={provider} size={15} />
+        {label}
+        <small aria-hidden>{count}</small>
+      </button>
+    )
+  }
+
+  const sections = new Map<string, ReactNode[]>()
+  visible.forEach((entry, i) => {
+    const key = only ? t('Selected groups') : entry.label
+    const section = sections.get(key) ?? []
+    const checked = members
+      ? pending.includes(entry.option.value)
+      : props.selected === entry.option.value
+    section.push(
+      <GroupRow
+        key={entry.option.value}
+        id={`${listId}-${i}`}
+        entry={entry}
+        active={entry === active}
+        highlight={!!cursor || !!query}
+        terms={terms}
+        checked={checked}
+        multiple={!!members}
+        disabled={!!entry.option.disabled || (full && !checked)}
+        onSelect={choose}
+      />
+    )
+    sections.set(key, section)
+  })
+
   return (
-    <Command
-      label={t('Search groups')}
-      shouldFilter={false}
-      loop
-      value={activeKey ?? ''}
-      onValueChange={setCursor}
-      className='kgrp-command'
-      onCompositionStart={() => props.onCompositionChange(true)}
-      onCompositionEnd={() => props.onCompositionChange(false)}
-    >
-      <div className='kgrp-findbar'>
-        <CommandInput
-          ref={inputRef}
-          value={query}
-          onValueChange={(next) => {
-            setCursor(undefined)
-            setQuery(next)
-          }}
-          placeholder={t('Search by provider or group')}
-          autoComplete='off'
-        />
-        {query && (
-          <button
-            type='button'
-            className='kgrp-clear'
-            aria-label={t('Clear search')}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') event.stopPropagation()
-            }}
-            onClick={() => {
-              setCursor(undefined)
-              setQuery('')
-              inputRef.current?.focus()
-            }}
-          >
-            <X size={15} aria-hidden='true' />
+    <>
+      <div className='kgrp-toolbar'>
+        <Dialog.Close aria-label={t('Back')}>
+          <ArrowLeft size={20} />
+        </Dialog.Close>
+        <Dialog.Title>
+          {members ? t('Custom group routing') : t('Select a group')}
+        </Dialog.Title>
+        {props.keyName && <span>{props.keyName}</span>}
+        {props.onEdit && (
+          <button type='button' onClick={props.onEdit}>
+            <Layers size={16} />
+            {props.customCount === undefined
+              ? t('Custom group routing')
+              : t('Edit routing · {{groups}} groups', {
+                  groups: props.customCount,
+                })}
+            <ChevronRight size={16} />
           </button>
         )}
-        <kbd aria-hidden='true'>esc</kbd>
+        {members && (
+          <button
+            type='button'
+            aria-pressed={only}
+            disabled={!pending.length && !only}
+            onClick={() => {
+              if (!only) previousList.current = current
+              browse(only ? previousList.current : { ...initial, only: true })
+            }}
+          >
+            <ListChecks size={16} />
+            {only ? t('Back to list') : t('Selected only')}
+          </button>
+        )}
       </div>
-      <div
-        className='kgrp-body'
-        style={
-          props.statusContent || !sections.length
-            ? { gridTemplateColumns: 'minmax(0,1fr)' }
-            : undefined
-        }
-      >
-        {!props.statusContent && sections.length > 0 && (
+      <div className='kgrp-findbar'>
+        <Search size={17} aria-hidden />
+        <input
+          ref={input}
+          value={query}
+          autoComplete='off'
+          placeholder={placeholder}
+          aria-label={placeholder}
+          role='combobox'
+          aria-expanded
+          aria-controls={listId}
+          aria-autocomplete='list'
+          aria-activedescendant={
+            !props.statusContent && index >= 0
+              ? `${listId}-${index}`
+              : undefined
+          }
+          onKeyDown={navigate}
+          onChange={(event) => search(event.currentTarget.value)}
+        />
+        <span role='status'>
+          {t('{{groups}} groups', { groups: visible.length })}
+        </span>
+        {query ? (
+          <button
+            type='button'
+            aria-label={t('Clear search')}
+            onClick={() => {
+              search('')
+              input.current?.focus()
+            }}
+          >
+            <X size={16} />
+          </button>
+        ) : (
+          <kbd aria-hidden>/</kbd>
+        )}
+      </div>
+      <div className='kgrp-body'>
+        {!props.statusContent && entries.length > 0 && (
           <div className='kgrp-side'>
             <div className='kgrp-side-label'>{t('Provider')}</div>
             <div
-              className='kgrp-rail'
-              ref={railRef}
+              ref={rail}
               role='group'
               aria-label={t('Provider')}
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape') event.stopPropagation()
-              }}
+              className='kgrp-rail'
+              data-expanded={expanded || undefined}
             >
-              <span ref={plateRef} className='kgrp-plate' aria-hidden='true' />
-              <button
-                type='button'
-                data-family='all'
-                aria-pressed={!activeFamily}
-                onClick={() => changeFamily(null)}
-              >
-                <ApiKeyGroupBrand size={15} />
-                <span>{t('All')}</span>
-                <small aria-hidden='true'>{props.options.length}</small>
-              </button>
-              {sections.map(({ family, label, entries }) => (
-                <button
-                  key={family.name}
-                  type='button'
-                  data-family={family.name.toLowerCase()}
-                  aria-pressed={activeFamily === family.name}
-                  onClick={() => changeFamily(family.name)}
-                >
-                  <ApiKeyGroupBrand family={family} size={15} />
-                  <span>{label}</span>
-                  <small aria-hidden='true'>{entries.length}</small>
-                </button>
-              ))}
+              {providerButton(null, t('All'), matches.length)}
+              {[...families.values()].map(({ family: item, label }) =>
+                providerButton(
+                  item.name,
+                  label,
+                  counts.get(item.name) ?? 0,
+                  item
+                )
+              )}
             </div>
+            <button
+              type='button'
+              aria-expanded={expanded}
+              aria-label={t('Provider')}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <ChevronDown size={16} />
+            </button>
           </div>
         )}
-        <CommandList ref={listRef} label={t('Groups')} className='kgrp-list'>
-          {props.statusContent ? (
-            <div
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape') event.stopPropagation()
-              }}
+        <div className='kgrp-results'>
+          <div className='kgrp-columns'>
+            <span>{only ? t('Selected groups') : t('Group')}</span>
+            <span>{t('Ratio')}</span>
+            <button
+              type='button'
+              aria-expanded={details}
+              aria-label={t('Group status guide')}
+              onClick={() => setDetails(!details)}
             >
-              {props.statusContent}
-            </div>
-          ) : (
-            <>
-              <CommandEmpty className='kgrp-empty'>
-                <Search size={16} aria-hidden='true' />
-                {t('No group found.')}
-              </CommandEmpty>
-              {visible.map(({ family, label, entries }, index) => (
-                <CommandGroup
-                  key={family.name}
-                  value={family.name}
-                  className='kgrp-section'
-                  heading={
-                    <span className='kgrp-heading'>
-                      <ApiKeyGroupBrand family={family} size={14} />
-                      {label}
-                      {index === 0 && (
-                        <small aria-hidden='true'>
-                          {t('Recent requests · 5-minute success rate')}
-                        </small>
-                      )}
-                    </span>
-                  }
-                >
-                  {entries.map(({ option }) => {
-                    const current = option.value === props.selected
-                    const description = option.desc?.trim()
-                    return (
-                      <CommandItem
-                        key={option.value}
-                        ref={
-                          option.value === activeKey ? activeRowRef : undefined
-                        }
-                        value={option.value}
-                        disabled={option.disabled}
-                        data-current={current || undefined}
-                        data-auto-group-effect={
-                          option.isAuto || option.value === 'auto'
-                            ? 'option'
-                            : undefined
-                        }
-                        onSelect={() => props.onSelect(option.value)}
-                        className='kgrp-row'
-                      >
-                        <span className='kgrp-row-copy'>
-                          <span className='kgrp-row-title' title={option.label}>
-                            {option.label}
-                          </span>
-                          <span className='kgrp-sub'>
-                            <ApiKeyGroupRatio ratio={option.ratio} />
-                            {description &&
-                              description !== option.label.trim() && (
-                                <span className='kgrp-desc' title={description}>
-                                  {description}
-                                </span>
-                              )}
-                          </span>
-                        </span>
-                        {option.disabled ? (
-                          <span />
-                        ) : (
-                          <ApiKeyGroupSignal group={option.value} />
-                        )}
-                        <span className='kgrp-tick'>
-                          {current && (
-                            <>
-                              <Check aria-hidden='true' size={14} />
-                              <span className='sr-only'>{t('selected')}</span>
-                            </>
-                          )}
-                        </span>
-                      </CommandItem>
-                    )
-                  })}
-                </CommandGroup>
-              ))}
-            </>
+              {t('5-minute success rate')} <Info size={13} />
+            </button>
+          </div>
+          {details && (
+            <p className='kgrp-details'>
+              {t(
+                'Bars show the last 16 requests from left to right. Long green bars are successes, short orange bars are failures, and gray dots indicate missing samples. The success rate is calculated across all requests in the last 5 minutes.'
+              )}
+            </p>
           )}
-        </CommandList>
+          {props.statusContent}
+          {!props.statusContent && !visible.length && (
+            <div className='kgrp-empty'>
+              <Search size={20} />
+              {t('No group found.')}
+              {entries.length > 0 && (
+                <button type='button' onClick={() => browse(initial)}>
+                  {t('Show all groups')}
+                </button>
+              )}
+            </div>
+          )}
+          <div
+            ref={list}
+            id={listId}
+            className='kgrp-list'
+            role='listbox'
+            aria-label={t('Groups')}
+            aria-multiselectable={!!members}
+          >
+            {!props.statusContent &&
+              Array.from(sections, ([name, rows]) => (
+                <div key={name} role='group' aria-label={name}>
+                  {rows}
+                </div>
+              ))}
+          </div>
+        </div>
       </div>
-      <div className='kgrp-foot'>
-        <span className='kgrp-hints' aria-hidden='true'>
-          <kbd>↑ ↓</kbd> {t('Browse')} <kbd>↵</kbd> {t('Select')}
+      {members ? (
+        <div className='kgrp-selection'>
+          <div ref={chips} className='kgrp-chips'>
+            {!pending.length && (
+              <span>{t('Select groups in order of priority.')}</span>
+            )}
+            {pending.map((id, i) => {
+              const option = byId.get(id)?.option
+              const label = option?.label || id
+              return (
+                <button
+                  key={id}
+                  type='button'
+                  aria-label={t('Remove {{name}}', { name: label })}
+                  onClick={() => choose(id)}
+                >
+                  {i + 1} {label}
+                  {!props.statusContent &&
+                    (!option || option.disabled) &&
+                    ` · ${t('Unavailable')}`}{' '}
+                  <X size={13} />
+                </button>
+              )
+            })}
+          </div>
+          <div className='kgrp-actions'>
+            <strong role='status'>
+              {t('Selected {{total}} / {{limit}}', {
+                total: pending.length,
+                limit: members.maxCount,
+              })}
+            </strong>
+            <span data-warning={full || invalid || undefined}>
+              {full
+                ? t('Remove a group to add another.')
+                : t('You can reorder groups after confirming.')}
+            </span>
+            <Dialog.Close
+              render={<Button type='button' size='sm' variant='outline' />}
+            >
+              {t('Cancel')}
+            </Dialog.Close>
+            <Button
+              type='button'
+              size='sm'
+              disabled={
+                !!props.statusContent ||
+                !pending.length ||
+                pending.length > members.maxCount ||
+                invalid
+              }
+              onClick={() => members.onConfirm(pending)}
+            >
+              {t('Done')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className='kgrp-foot'>
+          <span className='kgrp-hints' aria-hidden>
+            <kbd>↑ ↓</kbd>
+            {t('Browse')}
+            <kbd>Enter</kbd>
+            {t('Select')}
+            <kbd>Esc</kbd>
+            {t('Back')}
+          </span>
+        </div>
+      )}
+    </>
+  )
+}
+
+function GroupRow(props: {
+  entry: Entry
+  id: string
+  active: boolean
+  highlight: boolean
+  terms: string[]
+  checked: boolean
+  multiple: boolean
+  disabled: boolean
+  onSelect: (id: string) => void
+}) {
+  const { t } = useTranslation()
+  const { option, family } = props.entry
+  const models = option.models ?? []
+  const matches = models.filter((model) =>
+    props.terms.some((term) => normalizeApiKeyGroupSearch(model).includes(term))
+  )
+  let desc = option.desc || (option.value !== option.label ? option.value : '')
+  if ((props.multiple || !desc) && models.length) desc = models.join(' · ')
+  if (matches.length) desc = matches.join(' · ')
+  return (
+    <button
+      role='option'
+      type='button'
+      tabIndex={-1}
+      className='kgrp-row'
+      id={props.id}
+      data-current={props.checked || undefined}
+      data-selected={props.highlight && props.active}
+      aria-selected={props.multiple ? props.checked : props.active}
+      disabled={props.disabled}
+      aria-disabled={props.disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => props.onSelect(option.value)}
+    >
+      <span className='kgrp-name'>
+        <ApiKeyGroupBrand family={family} size={15} />
+        <span className='kgrp-row-copy'>
+          <span className='kgrp-row-title' title={option.value}>
+            {option.label}
+          </span>
+          <span className='kgrp-desc' title={desc}>
+            {desc}
+          </span>
         </span>
-        <button
-          type='button'
-          aria-expanded={details}
-          aria-controls={detailsId}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape') event.stopPropagation()
-          }}
-          onClick={() => setDetails((current) => !current)}
-        >
-          <Info aria-hidden='true' size={14} />
-          {t('Group status guide')}
-        </button>
-      </div>
-      <p id={detailsId} className='kgrp-details' hidden={!details}>
-        {t(
-          'Bars show the last 16 requests from left to right. Long green bars are successes, short orange bars are failures, and gray dots indicate missing samples. The success rate is calculated across all requests in the last 5 minutes.'
+      </span>
+      <span className='kgrp-price'>
+        <ApiKeyGroupRatio ratio={option.ratio} />
+      </span>
+      {!option.disabled && <ApiKeyGroupSignal group={option.value} />}
+      <span className='kgrp-tick' data-box={props.multiple || undefined}>
+        {props.checked && (
+          <>
+            <Check size={14} />
+            <span className='sr-only'>{t('selected')}</span>
+          </>
         )}
-      </p>
-    </Command>
+      </span>
+    </button>
   )
 }

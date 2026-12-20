@@ -114,11 +114,10 @@ export function resolveApiKeyGroupFamily(option: {
   value: string
   label: string
   isAuto?: boolean
+  models?: readonly string[]
 }): ApiKeyGroupFamily {
   if (option.isAuto || option.value === 'auto') return AUTO_FAMILY
 
-  // ponytail: the group endpoint supplies names, so unrecognizable names stay
-  // in Other. Prefer explicit model-family metadata when the endpoint exposes it.
   const keyFamilies = getNameFamilies(option.value)
   const labelFamilies =
     option.label === option.value ? keyFamilies : getNameFamilies(option.label)
@@ -132,6 +131,18 @@ export function resolveApiKeyGroupFamily(option: {
     )
   ) {
     return OTHER_FAMILY
+  }
+
+  // Names such as default and IMG carry no provider hint. Fall back to the
+  // authorized model index without changing an explicit or ambiguous label.
+  if (!families.length && option.models) {
+    const providers = new Set<ApiKeyGroupFamily>()
+    for (const model of option.models) {
+      const recognized = getNameFamilies(model)
+      if (!recognized?.length) return OTHER_FAMILY
+      for (const provider of recognized) providers.add(provider)
+    }
+    families.push(...providers)
   }
 
   if (families.length > 1) {

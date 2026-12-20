@@ -1,0 +1,1240 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 密钥 · 自定义聚合分组交互稿</title>
+<link rel="stylesheet" href="../../web/default/src/features/keys/components/api-key-group-picker.css">
+<style>
+:root {
+  color-scheme:dark;
+  --ink:#f3f3f3; --sub:#b8b8b8; --line:#383838; --soft:#303030;
+  --blue:#a6cfff; --action:#326eb0; --tint:#212e3c; --warn:#efb88f;
+  --background:#1f1f1f; --card:#292929; --popover:#2f2f2f; --muted:#303030;
+  --foreground:var(--ink); --popover-foreground:var(--ink); --card-foreground:var(--ink);
+  --border:#ffffff1a; --muted-foreground:var(--sub); --input:#ffffff2b; --ring:#5b9eee;
+  color:var(--ink); background:var(--background);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p,ol { margin:0; padding:0 }
+body { min-height:100dvh; font-size:14px }
+button,input,select { font:inherit; color:inherit }
+button,select,summary { cursor:pointer }
+button { background:none; border:none; padding:0; display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:500 }
+button:disabled { cursor:default; opacity:.34 }
+button:hover:not(:disabled),summary:hover { color:var(--blue) }
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--action); outline-offset:2px }
+input { min-width:0; caret-color:var(--blue) }
+svg { width:17px; height:17px; flex:none; stroke:currentColor; stroke-width:1.8; fill:none; stroke-linejoin:round; stroke-linecap:round; vertical-align:middle }
+svg.brand { stroke:none; fill:currentColor; fill-rule:evenodd }
+[hidden] { display:none!important }
+::selection { background:#255581 }
+small,.note { font-size:13px; color:var(--sub); font-weight:400 }
+.flex,.between,.actions,.identity { display:flex; align-items:center; gap:10px }
+.between { justify-content:space-between }
+.btn { min-height:38px; padding:0 17px; border:1px solid var(--input); border-radius:22px; background:var(--card) }
+.btn:hover:not(:disabled) { background:var(--soft); color:var(--ink) }
+.primary { background:var(--action); border-color:transparent; color:white }
+.primary:hover:not(:disabled) { background:#0664aa; color:white }
+.icon { color:var(--sub); border-radius:7px; width:30px; height:32px; flex:none }
+.icon:hover:not(:disabled) { background:var(--soft) }
+.remove:hover:not(:disabled) { color:#b3332a; background:#fff0ee }
+.stamp { width:38px; height:38px; background:var(--tint); color:var(--blue); border-radius:11px; display:inline-grid; place-items:center; flex:none }
+.stamp svg { width:21px; height:21px }
+.shell { display:grid; grid-template-columns:208px 1fr; min-height:100dvh }
+aside { background:#191919; border-right:1px solid var(--line); padding:22px 14px }
+.logo { font-size:20px; font-weight:650; letter-spacing:.01em; margin:0 12px 28px }
+.logo img { width:31px; height:31px }
+nav div { display:flex; gap:12px; align-items:center; padding:11px 14px; color:var(--sub); margin:3px 0 }
+nav .active { color:var(--blue); font-weight:600; border-radius:10px; background:var(--tint) }
+nav small { display:block; margin:24px 14px 9px }
+main { padding:0 32px; min-width:0 }
+.crumb { height:65px; border-bottom:1px solid var(--line); color:var(--sub); gap:16px }
+h1 { font-size:24px; letter-spacing:-.5px }
+.page-title { margin:27px 0 22px }
+.address,.table { border:1px solid var(--line); border-radius:14px; overflow:auto }
+.address { padding:20px; margin-bottom:26px }
+.address .flex { margin-top:13px }
+code { padding:6px 10px; background:var(--soft); border-radius:6px }
+.table-row { display:grid; grid-template-columns:minmax(140px,1fr) 100px 1fr 125px 80px; padding:17px 20px; align-items:center; border-top:1px solid var(--line); min-width:670px; gap:12px }
+.table-row:first-child { border:0; background:var(--soft); color:var(--sub); padding-block:12px; font-size:13px }
+.status { color:#56c592; font-size:13px; font-weight:500 }
+.status::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:#1ca579; margin:0 7px 2px 0 }
+.link { color:var(--blue); font-weight:550 }
+.link:hover:not(:disabled) { text-decoration:underline }
+.page-note { margin:20px 0; font-size:13px; color:var(--sub) }
+dialog { background:var(--background); padding:0; border:0; color:inherit; max-height:none; max-width:none; overscroll-behavior:contain }
+dialog::backdrop { background:#1116; backdrop-filter:blur(3px) }
+#drawer { margin:0 0 0 auto; width:min(620px,100%); height:100dvh; box-shadow:-12px 0 36px #0f223214; overflow:hidden }
+#drawer[open] { display:flex; flex-direction:column }
+header,footer { padding:16px 24px; flex:none; background:var(--background) }
+header { border-bottom:1px solid var(--line) }
+header h2 { font-size:16px; letter-spacing:-.2px; font-weight:650 }
+header .icon svg { width:20px; height:20px }
+footer { border-top:1px solid var(--line); padding-bottom:max(16px,env(safe-area-inset-bottom)) }
+footer small { font-size:12px }
+.scroll { flex:1; overflow:auto; scrollbar-width:thin; scrollbar-color:#cbd3dc transparent; padding:20px 24px 24px; overscroll-behavior:contain }
+label,.label { display:block; font-weight:550; margin-bottom:8px }
+.field { border:1px solid var(--input); border-radius:10px; width:100%; padding:10px 13px; background:var(--background); height:42px }
+.field:hover { border-color:#98a6b7 }
+.field-block { margin-bottom:14px }
+#keyName { background:var(--card); height:34px; border-radius:20px; padding:5px 12px }
+#keyName::placeholder { color:var(--sub) }
+#basic { align-items:flex-start; gap:12px; margin-bottom:16px }
+#basic .stamp { border-radius:50%; width:32px; height:32px; background:#222c35; color:#55a6ef }
+#basic svg { width:16px; height:16px }
+#basic small { font-size:12px }
+header p { margin-top:4px; color:var(--sub) }
+h3 { font-size:15px; font-weight:600 }
+.count { color:var(--sub); font-size:13px; font-weight:400; margin-left:4px }
+.add { padding:6px 0 6px 10px; font-size:14px }
+.hint { margin:1px 0 12px }
+#rows { list-style:none; border:1px solid var(--input); border-radius:13px; overflow:hidden }
+#rows li + li { border-top:1px solid var(--line) }
+#rows li { background:var(--card) }
+#rows li.moving { background:#243b52 }
+.row { display:grid; grid-template-columns:22px 16px minmax(0,1fr) 54px 92px; gap:8px; align-items:center; min-height:58px; padding:6px 11px }
+.handle { width:22px; height:38px; color:#8793a1; cursor:grab; touch-action:none; user-select:none; display:grid; place-items:center }
+.handle:active { cursor:grabbing }
+.index { font-size:13px; color:var(--sub); text-align:center }
+.identity { min-width:0; justify-content:flex-start; text-align:left; gap:10px; overflow-wrap:anywhere; line-height:1.35 }
+.identity .stamp { width:32px; height:32px; border-radius:9px }
+.identity .stamp svg { width:19px; height:19px }
+.default,.standard { background:#333; color:#eee }
+.enterprise { background:#243447; color:#b8daff }
+.image { background:#37304c; color:#c5b8ff }
+.claude { background:#42302a; color:#ecab83 }
+.gemini { background:#233b38; color:#99d7d0 }
+.identity strong { font-size:14px; font-weight:550 }
+.identity small { display:flex; gap:3px; align-items:center; margin-top:3px; font-size:12px }
+.identity small svg { width:13px; height:13px }
+.identity[aria-expanded=true] small svg { transform:rotate(180deg) }
+.mult { justify-self:end; font-weight:550; font-size:13px; background:var(--soft); padding:3px 8px; border-radius:6px }
+.actions { justify-content:flex-end; gap:0 }
+.actions .icon svg { width:16px; height:16px }
+.models { padding:3px 12px 12px 72px; display:flex; flex-wrap:wrap; gap:6px }
+.models span { padding:4px 8px; border-radius:6px; background:var(--soft); font-size:12px }
+.toggle { margin:20px 0 14px; align-items:flex-start }
+.toggle p { margin-top:5px }
+.switch { width:42px; height:24px; border-radius:18px; background:#646464; padding:3px; flex:none; justify-content:flex-start }
+.switch::before { content:""; width:18px; height:18px; background:white; border-radius:50%; box-shadow:0 1px 3px #172f4533; transition:transform .18s ease-out }
+.switch[aria-checked=true] { background:var(--action) }
+.switch[aria-checked=true]::before { transform:translateX(18px) }
+#preview { background:var(--tint); color:#c9e1ff; border-radius:12px; padding:14px 16px; margin-bottom:12px }
+#preview .flex { font-weight:600; gap:7px }
+#preview button { font-size:13px; color:var(--blue) }
+.preview-row { display:grid; grid-template-columns:120px 1fr; align-items:center; gap:8px; margin-top:12px }
+.preview-row + .preview-row { border-top:1px solid #385067; padding-top:11px }
+.preview-row b { font-size:13px; font-weight:550; overflow-wrap:anywhere }
+.route { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13px }
+.route span { border:1px solid #37506b; border-radius:7px; background:var(--background); padding:4px 8px; color:var(--ink); white-space:normal }
+.route em { font-style:normal; font-weight:600; color:var(--blue); margin-left:5px }
+.route svg { color:#4b789b }
+.details { font-size:12px; color:var(--sub); line-height:1.7 }
+.details svg { width:14px; height:14px; margin-right:5px; vertical-align:-2px }
+.extra { margin-top:20px; border-top:1px solid var(--line) }
+summary { list-style:none; padding:16px 0 8px; font-weight:550 }
+summary::-webkit-details-marker { display:none }
+details[open] summary .note svg { transform:rotate(180deg) }
+.empty { color:var(--sub); text-align:center; padding:24px 12px }
+.error { color:var(--warn); margin-top:8px; font-size:13px }
+/* Reuse the project's group-picker CSS for the trigger, providers, rows and health. */
+#query:focus-visible { outline:none }
+.kgrp-trigger { text-align:left; font-weight:400 }
+.kgrp-trigger:hover:not(:disabled),.kgrp-row:hover:not(:disabled) { color:var(--ink) }
+.kgrp-trigger[data-compact] { min-width:142px }
+.kgrp-brand svg { width:15px; height:15px }
+.kgrp-stamp svg { width:24px; height:24px }
+[data-compact] .kgrp-stamp svg { width:20px; height:20px }
+.kgrp-handle svg,.kgrp-foot svg,.kgrp-heading svg { width:14px; height:14px }
+.kgrp-trigger[data-compact] .kgrp-cross { font-size:12px; margin-top:3px }
+#picker {
+  position:fixed; inset:0 0 auto auto; margin:0; width:min(620px,100dvw); height:100dvh;
+  max-width:none; max-height:none; border:0; border-radius:0; background:#232323;
+  --kgrp-hover:#ffffff0d; --kgrp-selected:#293f56; --panel-line:#ffffff17;
+  --columns:minmax(0,1fr) 58px 104px 24px;
+}
+#picker:not(:popover-open) { display:none }
+#picker::backdrop { background:transparent }
+#picker[data-compact]::backdrop { background:#0003 }
+body:has(#picker:popover-open) { overflow:hidden }
+#picker[data-compact] { border:1px solid #484848; border-radius:15px; box-shadow:0 14px 48px #0008 }
+.picker-head { display:flex; align-items:center; gap:9px; padding:12px 16px 10px 12px; flex:none }
+.picker-head h2 { font-size:17px; font-weight:600; white-space:nowrap }
+.picker-head .icon { color:var(--ink) }
+.picker-head .icon svg { width:20px; height:20px }
+#keyContext { color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px }
+#keyContext::before { content:"/"; margin-right:10px; color:#777 }
+#customAction,#onlySelected {
+  margin-left:auto; color:var(--blue); padding:0 10px; min-height:32px;
+  border-radius:8px; background:#29394b; flex:none; font-size:13px
+}
+#customAction svg,#onlySelected svg { width:16px; height:16px }
+#customAction > span:last-child { display:flex }
+#onlySelected[aria-pressed=false] { background:var(--soft); color:var(--ink) }
+#picker .picker-head button:hover { background:#36485d; color:#e1eeff }
+#picker .kgrp-findbar {
+  margin:0 16px 12px; height:40px; padding:0 10px 0 12px; background:#2e2e2e;
+  border:1px solid var(--input); border-radius:10px; box-shadow:none
+}
+#picker .kgrp-findbar:focus-within { border-color:#6e9fd9; box-shadow:0 0 0 2px #5597ec1c }
+#query { padding:0; font-size:14px; background:none }
+#resultCount,#searchKey { font-size:12px; white-space:nowrap; color:var(--sub) }
+#searchKey { font:12px/19px monospace; padding-inline:6px }
+#picker .kgrp-body { flex:1; max-height:none; grid-template-columns:137px minmax(0,1fr); border-top:1px solid var(--panel-line) }
+#picker .kgrp-side { background:#202020; padding:0 7px 6px; scrollbar-color:#555 transparent }
+#picker .kgrp-side-label,.columns {
+  font-size:12px; color:var(--sub); font-weight:500; flex:none;
+  height:34px; display:flex; align-items:center; margin:0 9px
+}
+#families { gap:2px }
+#families button { justify-content:flex-start; min-height:35px; font-size:13px; gap:7px; padding:6px 8px; border-radius:8px }
+#families button[aria-pressed=true] { background:var(--kgrp-selected); color:#cce5ff; font-weight:550 }
+#families small { color:inherit; font-size:12px; opacity:.88 }
+#picker .kgrp-brand { line-height:1; flex:none }
+#more { display:none }
+.results { display:flex; flex-direction:column; min-height:0; min-width:0; flex:1 }
+#picker .columns,#choices .kgrp-row {
+  display:grid; grid-template-columns:var(--columns); gap:6px; padding-inline:10px; align-items:center
+}
+#picker .columns { margin:0 7px; border-bottom:1px solid var(--panel-line) }
+.columns > :nth-child(2) { text-align:right }
+#guide { justify-self:end; gap:4px; min-height:30px; white-space:nowrap }
+#guide svg { width:13px; height:13px }
+#picker #guideText { display:block; padding:8px 16px; background:#292929; color:var(--sub) }
+#choices { position:relative; padding:4px 7px; flex:1; max-height:none; overflow-anchor:none; scrollbar-color:#555 transparent; outline:none }
+#choices .kgrp-row {
+  min-height:46px; padding-block:4px; border-block:1px solid #232323; font-weight:400; border-radius:8px;
+  position:relative; scroll-margin:3px; background:none; text-align:left
+}
+#choices .kgrp-row:hover:not(:disabled) { background:#ffffff0d }
+#choices .kgrp-row[data-current=true] { background:#26384b }
+#choices .kgrp-row[data-current=true]:hover { background:#2e435a }
+#choices .kgrp-row[data-current=true]::before { display:none }
+#choices .kgrp-row[data-current=true] .kgrp-row-title { color:#dfedff }
+#choices .kgrp-row[data-selected=true] { box-shadow:inset 0 0 0 1px #7ba3ce; background-color:#8ab9ff0a }
+#choices .kgrp-row[data-selected=true][data-current] { background:#293f56 }
+#choices .kgrp-row:disabled { opacity:.46 }
+.choice-name { display:flex; align-items:center; gap:10px; min-width:0 }
+.choice-name > span:last-child { min-width:0 }
+#choices .kgrp-row-title { font-weight:560; font-size:14px; line-height:19px }
+#choices .kgrp-desc { display:block; font-size:12px; line-height:17px; font-weight:400; color:#adadad; white-space:nowrap; text-overflow:ellipsis }
+#choices .kgrp-ratio { justify-self:end; background:none; padding:0; border:0; color:#e2e2e2; font-size:13px; font-weight:500 }
+#choices .kgrp-signal { justify-self:end; gap:3px 5px; font-variant-numeric:tabular-nums }
+#choices .kgrp-row > .kgrp-tick { justify-self:end; color:var(--blue) }
+#choices .box { width:16px; height:16px; border:1px solid #858585; border-radius:5px; display:grid; place-items:center }
+#choices [data-current] .box { border-color:transparent; background:#4387d8 }
+#choices .box svg { color:white; width:13px; height:13px; stroke-width:3 }
+#emptyResult { display:grid; justify-items:center; align-content:center; gap:10px; color:var(--sub); flex:1; min-height:0; overflow:auto }
+#emptyResult svg { width:24px; height:24px }
+#emptyResult strong { font-weight:500; font-size:14px; overflow-wrap:anywhere }
+#selection { border-top:1px solid var(--panel-line); padding:8px 13px 0; flex:none }
+#chips { display:flex; gap:6px; overflow:auto; align-items:center; scrollbar-width:thin; scrollbar-color:#686868 transparent; padding:3px; min-height:36px }
+#chips button { color:#d5e7fa; border-radius:7px; background:#2b3b4d; font-size:12px; padding:5px 8px; white-space:nowrap; gap:6px; flex:none }
+#chips button:hover { background:#344b64 }
+#chips button svg { width:13px; height:13px }
+#chips small { font-size:12px }
+#picker .kgrp-foot { display:flex; border-top:1px solid var(--panel-line); padding:10px 16px max(10px,env(safe-area-inset-bottom)); gap:10px; color:var(--sub); font-size:12px }
+#selection:not([hidden]) + .kgrp-foot { border:0 }
+#picker .kgrp-foot:has(#memberActions:not([hidden])) { justify-content:flex-start }
+#picker .kgrp-foot button { display:inline-flex; font-size:13px; margin:0; padding:0 16px; min-height:34px }
+#pendingCount { font-size:14px; color:var(--ink); font-weight:550; white-space:nowrap }
+#limitHint { color:var(--sub) }
+#limitHint.full { color:var(--warn) }
+#memberActions { margin-left:auto; flex:none }
+@container kgrp-menu (max-width:520px) {
+  #keyContext,#limitHint:not(.full) { display:none }
+  .picker-head { padding:9px 12px 9px 5px; gap:5px }
+  .picker-head h2 { font-size:16px }
+  #customAction,#onlySelected { padding-inline:8px; gap:4px }
+  #picker .kgrp-findbar { margin:0 12px 10px }
+  #picker .kgrp-side { display:flex; padding:5px 6px; align-items:start; overflow:visible; background:transparent }
+  #picker .kgrp-side-label { display:none }
+  #families { flex:1; width:auto; min-width:0; overflow:auto; scrollbar-width:none }
+  #more { display:flex; width:36px; min-height:35px; border-left:1px solid var(--panel-line) }
+  #more[aria-expanded=true] svg { transform:rotate(180deg) }
+  #families.expanded { display:grid; grid-template-columns:repeat(auto-fit,minmax(106px,1fr)); max-height:28dvh; scrollbar-width:thin }
+  #families.expanded small { display:block }
+  .results { --columns:minmax(0,1fr) 45px 95px 19px }
+  #picker .columns,#choices .kgrp-row { gap:4px; padding-inline:6px }
+  #choices .kgrp-row { min-height:50px }
+  .choice-name { gap:7px }
+  #picker .kgrp-foot { padding-inline:12px; gap:6px; justify-content:center }
+  #picker .kgrp-foot button { padding-inline:12px }
+  #selection { padding-inline:9px }
+  #chips { flex-wrap:wrap; gap:4px; max-height:82px }
+  #chips button { gap:4px; padding-inline:6px }
+  #memberActions { gap:6px }
+  #limitHint.full { font-size:11px; text-wrap:balance }
+}
+@container kgrp-menu (max-width:360px) {
+  .choice-name .kgrp-brand,#customAction > span:last-child { display:none }
+  #picker .kgrp-foot button { padding-inline:10px }
+  #choices .kgrp-row-title { font-size:13px }
+  #picker .columns,#choices .kgrp-row { padding-inline:4px; gap:3px }
+  .results { --columns:minmax(0,1fr) 41px 89px 18px }
+}
+@media(pointer:coarse) {
+  #query { font-size:16px }
+  #families button,#more,#picker .kgrp-foot button,#picker .kgrp-findbar { min-height:44px }
+  #chips button { min-height:36px }
+  #picker .picker-head button { min-height:40px }
+  #dismiss { width:40px }
+}
+@media(max-height:500px) {
+  .picker-head { padding-block:3px }
+  #picker .kgrp-findbar { margin-bottom:5px }
+  #selection { padding-top:2px }
+  #chips { flex-wrap:nowrap }
+  #picker .kgrp-foot { padding-block:4px }
+}
+#picker[data-short] #selection,#picker[data-short] .sample { display:none }
+#picker[data-short] .picker-head { padding-block:1px }
+#picker[data-short] .kgrp-findbar { margin-bottom:4px }
+#picker[data-short] .kgrp-foot { padding-block:3px }
+#mode { width:100% }
+#mode .kgrp-card { padding-block:12px }
+#mode .kgrp-stamp { width:38px; height:38px }
+#mode .kgrp-headline { margin:0 }
+#mode .kgrp-headline strong { font-size:16px }
+#mode .kgrp-cross { margin-top:3px; font-size:12px }
+#mode .kgrp-signal[data-variant=trigger] { display:flex; gap:10px }
+#mode .kgrp-signal .kgrp-rate { font-size:14px; letter-spacing:0 }
+.table-row { grid-template-columns:minmax(118px,1fr) 90px minmax(235px,1.7fr) 90px 54px; min-width:688px; padding-block:12px }
+.table-row > span:last-child { text-align:center }
+.table-row .link { justify-self:center }
+.table-row .cell { min-width:0 }
+.table-row .cc { color:#e2f0ff; background:#326eb0; border-radius:10px; padding:5px 9px; white-space:nowrap; font-size:12px }
+.table-row .cc svg { width:14px; height:14px }
+.btn { min-height:34px; padding-inline:13px }
+footer .flex { gap:8px }
+#cancel { background:#292929 }
+#save[inert] { opacity:.4 }
+#drawer .scroll { scrollbar-color:#555 transparent }
+@media(max-width:1050px) { .table-row .cc { display:none } }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+@media(max-width:900px) {
+  .shell { display:block }
+  aside,.address,.crumb { display:none }
+  main { padding:0 16px }
+  .table-row { grid-template-columns:minmax(0,1fr) minmax(143px,1.5fr) 40px; gap:6px; padding:14px 10px; min-width:0; overflow-wrap:anywhere }
+  .table-row > :is(:nth-child(2),:nth-child(4)) { display:none }
+}
+@media(max-width:540px) {
+  .scroll { padding:14px 16px }
+  header,footer { padding:11px 16px }
+  .field-block { margin-bottom:13px }
+  label { margin-bottom:5px }
+  .hint { margin:0 0 9px }
+  header h2 { font-size:18px }
+  .row { grid-template-columns:20px minmax(0,1fr) auto; gap:0 6px; min-height:60px; padding:4px 8px }
+  .index { display:none }
+  .handle,.row .identity { grid-row:span 2 }
+  .row .identity { gap:7px }
+  .row .identity .stamp { width:27px; height:27px }
+  .row .identity .stamp svg { width:17px; height:17px }
+  .mult { padding:1px 6px; font-size:12px; margin-right:7px }
+  .actions .icon { width:31px; height:30px }
+  .preview-row { grid-template-columns:1fr; margin-top:8px; gap:5px }
+  .route { gap:5px }
+  .models { padding-left:36px }
+  .toggle { margin:14px 0 10px }
+  .toggle p { margin-right:-38px; margin-top:4px }
+  .toggle .switch { margin-top:0 }
+  .btn { padding-inline:13px }
+  footer small { max-width:115px }
+  #preview { padding:12px }
+  .field { font-size:16px }
+  .table-row .kgrp-trigger[data-compact] { min-width:0; width:100% }
+  .table-row .kgrp-card { grid-template-columns:24px minmax(0,1fr) 14px; gap:2px 5px; padding:8px 6px }
+  .table-row .kgrp-stamp { width:24px; height:24px }
+  .table-row .kgrp-stamp svg { width:17px; height:17px }
+  .table-row .kgrp-headline strong { font-size:13px }
+  .table-row .kgrp-signal .kgrp-rate { white-space:nowrap }
+  .table-row .kgrp-trigger[data-compact] .kgrp-ticks { width:40px }
+  .table-row .kgrp-cross { white-space:nowrap }
+  .table-row .kgrp-trigger[data-compact] .kgrp-cross { font-size:11px }
+  .table-row .kgrp-handle { width:14px }
+  .page-title { margin:16px 0 }
+  .page-title h1 { font-size:20px }
+}
+@media(prefers-reduced-motion:reduce) { *::before { transition:none!important } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;visibility:hidden" aria-hidden="true">
+<!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<symbol id="iDeepSeek" viewBox="0 0 24 24"><path d="M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z"></path></symbol>
+<symbol id="iDoubao" viewBox="0 0 24 24"><path d="M5.31 15.756c.172-3.75 1.883-5.999 2.549-6.739-3.26 2.058-5.425 5.658-6.358 8.308v1.12C1.501 21.513 4.226 24 7.59 24a6.59 6.59 0 002.2-.375c.353-.12.7-.248 1.039-.378.913-.899 1.65-1.91 2.243-2.992-4.877 2.431-7.974.072-7.763-4.5l.002.001z" fill-opacity=".5"></path><path d="M22.57 10.283c-1.212-.901-4.109-2.404-7.397-2.8.295 3.792.093 8.766-2.1 12.773a12.782 12.782 0 01-2.244 2.992c3.764-1.448 6.746-3.457 8.596-5.219 2.82-2.683 3.353-5.178 3.361-6.66a2.737 2.737 0 00-.216-1.084v-.002zM14.303 1.867C12.955.7 11.248 0 9.39 0 7.532 0 5.883.677 4.545 1.807 2.791 3.29 1.627 5.557 1.5 8.125v9.201c.932-2.65 3.097-6.25 6.357-8.307.5-.318 1.025-.595 1.569-.829 1.883-.801 3.878-.932 5.746-.706-.222-2.83-.718-5.002-.87-5.617h.001z"></path><path d="M17.305 4.961a199.47 199.47 0 01-1.08-1.094c-.202-.213-.398-.419-.586-.622l-1.333-1.378c.151.615.648 2.786.869 5.617 3.288.395 6.185 1.898 7.396 2.8-1.306-1.275-3.475-3.487-5.266-5.323z" fill-opacity=".5"></path></symbol>
+<symbol id="iZhipu" viewBox="0 0 24 24"><path d="M11.991 23.503a.24.24 0 00-.244.248.24.24 0 00.244.249.24.24 0 00.245-.249.24.24 0 00-.22-.247l-.025-.001zM9.671 5.365a1.697 1.697 0 011.099 2.132l-.071.172-.016.04-.018.054c-.07.16-.104.32-.104.498-.035.71.47 1.279 1.186 1.314h.366c1.309.053 2.338 1.173 2.286 2.523-.052 1.332-1.152 2.38-2.478 2.327h-.174c-.715.018-1.274.64-1.239 1.368 0 .124.018.23.053.337.209.373.54.658.96.8.75.23 1.517-.125 1.9-.782l.018-.035c.402-.64 1.17-.96 1.92-.711.854.284 1.378 1.226 1.099 2.167a1.661 1.661 0 01-2.077 1.102 1.711 1.711 0 01-.907-.711l-.017-.035c-.2-.323-.463-.58-.851-.711l-.056-.018a1.646 1.646 0 00-1.954.746 1.66 1.66 0 01-1.065.764 1.677 1.677 0 01-1.989-1.279c-.209-.906.332-1.83 1.257-2.043a1.51 1.51 0 01.296-.035h.018c.68-.071 1.151-.622 1.116-1.333a1.307 1.307 0 00-.227-.693 2.515 2.515 0 01-.366-1.403 2.39 2.39 0 01.366-1.208c.14-.195.21-.444.227-.693.018-.71-.506-1.261-1.186-1.332l-.07-.018a1.43 1.43 0 01-.299-.07l-.05-.019a1.7 1.7 0 01-1.047-2.114 1.68 1.68 0 012.094-1.101zm-5.575 10.11c.26-.264.639-.367.994-.27.355.096.633.379.728.74.095.362-.007.748-.267 1.013-.402.41-1.053.41-1.455 0a1.062 1.062 0 010-1.482zm14.845-.294c.359-.09.738.024.992.297.254.274.344.665.237 1.025-.107.36-.396.634-.756.718-.551.128-1.1-.22-1.23-.781a1.05 1.05 0 01.757-1.26zm-.064-4.39c.314.32.49.753.49 1.206 0 .452-.176.886-.49 1.206-.315.32-.74.5-1.185.5-.444 0-.87-.18-1.184-.5a1.727 1.727 0 010-2.412 1.654 1.654 0 012.369 0zm-11.243.163c.364.484.447 1.128.218 1.691a1.665 1.665 0 01-2.188.923c-.855-.36-1.26-1.358-.907-2.228a1.68 1.68 0 011.33-1.038c.593-.08 1.183.169 1.547.652zm11.545-4.221c.368 0 .708.2.892.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.892.524c-.568 0-1.03-.47-1.03-1.048 0-.579.462-1.048 1.03-1.048zm-14.358 0c.368 0 .707.2.891.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.891.524c-.569 0-1.03-.47-1.03-1.048 0-.579.461-1.048 1.03-1.048zm10.031-1.475c.925 0 1.675.764 1.675 1.706s-.75 1.705-1.675 1.705-1.674-.763-1.674-1.705c0-.942.75-1.706 1.674-1.706zm-2.626-.684c.362-.082.653-.356.761-.718a1.062 1.062 0 00-.238-1.028 1.017 1.017 0 00-.996-.294c-.547.14-.881.7-.752 1.257.13.558.675.907 1.225.783zm0 16.876c.359-.087.644-.36.75-.72a1.062 1.062 0 00-.237-1.019 1.018 1.018 0 00-.985-.301 1.037 1.037 0 00-.762.717c-.108.361-.017.754.239 1.028.245.263.606.377.953.305l.043-.01zM17.19 3.5a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64a.631.631 0 00-.628.64c0 .355.28.64.628.64zm-10.38 0a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64a.631.631 0 00-.628.64c0 .355.279.64.628.64zm-5.182 7.852a.631.631 0 00-.628.64c0 .354.28.639.628.639a.63.63 0 00.627-.606l.001-.034a.62.62 0 00-.628-.64zm5.182 9.13a.631.631 0 00-.628.64c0 .355.279.64.628.64a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm10.38.018a.631.631 0 00-.628.64c0 .355.28.64.628.64a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64zm5.182-9.148a.631.631 0 00-.628.64c0 .354.279.639.628.639a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm-.384-4.992a.24.24 0 00.244-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249c0 .142.122.249.244.249zM11.991.497a.24.24 0 00.245-.248A.24.24 0 0011.99 0a.24.24 0 00-.244.249c0 .133.108.236.223.247l.021.001zM2.011 6.36a.24.24 0 00.245-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249.24.24 0 00.244.249zm0 11.263a.24.24 0 00-.243.248.24.24 0 00.244.249.24.24 0 00.244-.249.252.252 0 00-.244-.248zm19.995-.018a.24.24 0 00-.245.248.24.24 0 00.245.25.24.24 0 00.244-.25.252.252 0 00-.244-.248z"></path></symbol>
+<symbol id="iGrok" viewBox="0 0 24 24"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"></path></symbol>
+<symbol id="iKimi" viewBox="0 0 24 24"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z"></path><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z"></path></symbol>
+<symbol id="iArrowLeft" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></symbol>
+<symbol id="iChevronRight" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></symbol>
+<symbol id="iListChecks" viewBox="0 0 24 24"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></symbol>
+<symbol id="iArrowLeftRight" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"></path><path d="M4 7h16"></path><path d="m16 21 4-4-4-4"></path><path d="M20 17H4"></path></symbol>
+<symbol id="iOpenAI" viewBox="0 0 24 24"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path></symbol>
+<symbol id="iClaude" viewBox="0 0 24 24"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></symbol>
+<symbol id="iGemini" viewBox="0 0 24 24"><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"></path></symbol>
+<symbol id="iImage" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></symbol>
+<symbol id="iLayers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></symbol>
+<symbol id="iKeyRound" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle></symbol>
+<symbol id="iChevronDown" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></symbol>
+<symbol id="iChevronUp" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"></path></symbol>
+<symbol id="iChevronsUpDown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></symbol>
+<symbol id="iX" viewBox="0 0 24 24"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+<symbol id="iPlus" viewBox="0 0 24 24"><path d="M5 12h14"></path><path d="M12 5v14"></path></symbol>
+<symbol id="iGripVertical" viewBox="0 0 24 24"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></symbol>
+<symbol id="iArrowRight" viewBox="0 0 24 24"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></symbol>
+<symbol id="iSearch" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></symbol>
+<symbol id="iCheck" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></symbol>
+<symbol id="iCopy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></symbol>
+<symbol id="iSlidersHorizontal" viewBox="0 0 24 24"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></symbol>
+<symbol id="iShieldCheck" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></symbol>
+<symbol id="iClock3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6h4"></path></symbol>
+<symbol id="iPanelLeft" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path></symbol>
+<symbol id="iLayoutDashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></symbol>
+<symbol id="iChartNoAxesCombined" viewBox="0 0 24 24"><path d="M12 16v5"></path><path d="M16 14.639V21"></path><path d="M20 10.656V21"></path><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path><path d="M4 18.463V21"></path><path d="M8 14.656V21"></path></symbol>
+<symbol id="iWallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></symbol>
+<symbol id="iSettings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id="iBookOpen" viewBox="0 0 24 24"><path d="M12 5v16"></path><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"></path></symbol>
+<symbol id="iSquarePen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></symbol>
+<symbol id="iArrowUp" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></symbol>
+<symbol id="iArrowDown" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></symbol>
+<symbol id="iTrash2" viewBox="0 0 24 24"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></symbol>
+<symbol id="iRefreshCw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></symbol>
+<symbol id="iInfo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></symbol>
+<symbol id="iCircleCheck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></symbol>
+<symbol id="iRoute" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"></circle><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path><circle cx="18" cy="5" r="3"></circle></symbol>
+
+</svg>
+<div class="shell">
+  <aside>
+    <div class="flex logo"><img src="data:image/png;base64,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" alt="">KKAI</div>
+    <nav>
+      <small>控制台</small>
+      <div data-icon="LayoutDashboard">概览</div>
+      <div class="active" data-icon="KeyRound">API 密钥</div>
+      <div data-icon="ChartNoAxesCombined">使用日志</div>
+      <div data-icon="Wallet">钱包</div>
+      <small>个人</small>
+      <div data-icon="Settings">个人设置</div>
+      <div data-icon="BookOpen">使用文档</div>
+    </nav>
+  </aside>
+  <main>
+    <div class="flex crumb" data-icon="PanelLeft">控制台　/　API 密钥</div>
+    <div class="between page-title">
+      <h1>API 密钥</h1>
+      <button class="btn primary" data-icon="Plus" id="create">创建 API 密钥</button>
+    </div>
+    <div class="address"><strong>API 地址</strong><div class="flex">默认线路 <code>https://api.example.com/v1</code></div></div>
+    <div class="table" id="keyList"></div>
+    <p class="page-note" id="message" role="status">交互设计稿 · 仅使用示例数据，刷新页面可还原。</p>
+  </main>
+</div>
+<dialog id="drawer" aria-labelledby="title">
+  <header class="between">
+    <div><h2 id="title">创建 API 密钥</h2><p id="subtitle">通过提供必要信息添加新的 API 密钥。</p></div>
+    <button class="icon" aria-label="关闭" data-icon="X" id="close"></button>
+  </header>
+  <div class="scroll" id="body">
+    <div id="basic" class="flex">
+      <span class="stamp" data-icon="KeyRound"></span>
+      <div><strong>基本信息</strong><br><small>设置令牌的基本信息</small></div>
+    </div>
+    <div class="field-block">
+      <label for="keyName">名称</label>
+      <input class="field" id="keyName" placeholder="输入密钥名称" maxlength="64" autocomplete="off">
+    </div>
+    <div class="field-block">
+      <label for="mode">分组</label>
+      <button id="mode" class="kgrp-trigger" role="combobox" aria-expanded="false" aria-controls="picker" aria-haspopup="dialog"></button>
+      <p class="error" id="clearHint" hidden>保存后会清除这把密钥的自选分组顺序。</p>
+    </div>
+    <section id="custom">
+      <div class="between">
+        <h3>分组优先级 <span class="count" id="count"></span></h3>
+        <button id="add" aria-expanded="false" aria-haspopup="dialog" aria-controls="picker" class="link add" data-icon="Plus">添加分组</button>
+      </div>
+      <p class="note hint">拖动调整顺序。同一模型优先使用排在前面的分组。</p>
+      <ol id="rows" aria-label="已选分组"></ol>
+      <p class="sr" id="announce" aria-live="polite"></p>
+      <div class="between toggle">
+        <div>
+          <h3 id="toggleLabel">自动跨组切换</h3>
+          <p class="note" id="toggleHint"></p>
+        </div>
+        <button class="switch" id="retry" role="switch" aria-checked="true" aria-labelledby="toggleLabel" aria-describedby="toggleHint"></button>
+      </div>
+      <section id="preview" aria-label="模型路由预览"></section>
+      <p class="details" data-icon="Info" id="locked">已锁定报价或会话的请求仅在原组内重试。</p>
+    </section>
+    <details class="extra">
+      <summary class="between"><span class="flex" data-icon="Clock3">有效期</span><span class="flex note"><span id="expiryLabel"></span><span data-icon="ChevronDown"></span></span></summary>
+      <select id="expiry" class="field" aria-label="有效期"><option>永久有效</option><option>7 天</option><option>30 天</option></select>
+    </details>
+  </div>
+  <footer class="between">
+    <small>设计预览 · 示例数据</small>
+    <div class="flex">
+      <button class="btn" id="cancel">关闭</button>
+      <button class="btn primary" id="save">保存更改</button>
+    </div>
+  </footer>
+</dialog>
+<div class="kgrp-popover" popover="auto" id="picker" role="dialog" aria-labelledby="pickerTitle">
+  <div class="picker-head">
+    <button id="dismiss" class="icon" aria-label="返回" data-icon="ArrowLeft"></button>
+    <h2 id="pickerTitle">选择分组</h2>
+    <span id="keyContext"></span>
+    <button id="customAction" data-icon="Layers">
+      <span id="actionTitle">自定义聚合分组</span><span data-icon="ChevronRight"></span>
+    </button>
+    <button id="onlySelected" data-icon="ListChecks" aria-pressed="false">只看已选</button>
+  </div>
+  <div class="kgrp-findbar">
+    <span data-icon="Search"></span>
+    <input id="query" role="combobox" aria-expanded="true" aria-controls="choices" aria-autocomplete="list"
+      placeholder="搜索提供商、分组或模型" aria-label="搜索提供商、分组或模型" autocomplete="off">
+    <span id="resultCount" role="status"></span>
+    <button id="clearSearch" class="icon" aria-label="清空搜索" data-icon="X" hidden></button>
+    <kbd id="searchKey">/</kbd>
+  </div>
+  <div class="kgrp-body">
+    <div class="kgrp-side">
+      <div class="kgrp-side-label">提供商</div>
+      <div class="kgrp-rail" role="group" aria-label="提供商" id="families"></div>
+      <button id="more" data-icon="ChevronDown" aria-expanded="false" aria-controls="families" aria-label="展开提供商"></button>
+    </div>
+    <div class="results">
+      <div class="columns">
+        <span id="nameColumn">分组</span>
+        <span>倍率</span>
+        <button id="guide" aria-label="状态说明" aria-controls="guideText" aria-expanded="false">5 分钟成功率 <span data-icon="Info"></span></button>
+      </div>
+      <p class="kgrp-details" id="guideText" hidden>色条从左到右显示最近 16 次请求。绿色表示成功，橙色表示失败。百分比按最近 5 分钟的全部请求计算。此处为示例数据。</p>
+      <div class="kgrp-list" id="choices" role="listbox" aria-label="分组"></div>
+      <div id="emptyResult" hidden>
+        <span data-icon="Search"></span><strong id="emptyTitle"></strong>
+        <button class="link" id="resetFilter">查看全部分组</button>
+      </div>
+    </div>
+  </div>
+  <div id="selection" hidden>
+    <div id="chips" aria-label="按优先级排列的已选分组"></div>
+  </div>
+  <div class="kgrp-foot">
+    <div class="kgrp-hints" id="shortcuts">
+      <kbd>↑ ↓</kbd> 浏览 <kbd>Enter</kbd> 选择 <kbd>Esc</kbd> 返回
+    </div>
+    <span class="sample">设计预览 · 示例数据</span>
+    <span id="pendingCount" role="status"></span>
+    <span id="limitHint"></span>
+    <div class="flex" id="memberActions">
+      <button id="discard" class="btn">取消</button>
+      <button id="confirmChoices" class="btn primary">完成</button>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id)
+const groups = {
+  auto2: {icon:'Route', name:'GPT – 企业智能分组', desc:'GPT – 企业专用 → GPT – 官 KEY', health:94.59, auto:true},
+  auto: {icon:'Route', name:'GPT – 智能分组', desc:'GPT – 稳定 → GPT – 企业专用', health:97.85, auto:true},
+  fast: {icon:'OpenAI', name:'GPT – 企业 Fast', desc:'低延迟线路', rate:0.25, models:['gpt-5.4'], health:100},
+  pro: {icon:'OpenAI', name:'GPT – 企业专用', desc:'企业级专用分组', rate:0.18, models:['gpt-5.5'], health:93.81},
+  official: {icon:'OpenAI', name:'GPT – 官 KEY', desc:'官方直连', rate:0.25, models:['gpt-5.4','gpt-5.5'], health:100},
+  default: {icon:'OpenAI', name:'default', desc:'GPT 默认分组', rate:1, models:['gpt-5.4'], health:98.7},
+  enterprise: {icon:'OpenAI', name:'gpt-企业', desc:'GPT 企业分组', rate:3, models:['gpt-5.4','gpt-5.5'], health:99.7},
+  image: {icon:'Image', name:'IMG', desc:'GPT 图片生成与编辑', rate:1.5, models:['gpt-image-2'], health:98.3},
+  claude: {icon:'Claude', name:'claudecode-满血企业', desc:'Claude Code 企业专用', rate:2, models:['claude-opus'], health:99.8},
+  standard: {icon:'Claude', name:'Claude-普通', desc:'Claude 通用分组', rate:1, models:['claude-opus','claude-sonnet'], health:89.3},
+  sonnet: {icon:'Claude', name:'Claude – Sonnet', rate:0.5, models:['claude-sonnet'], health:99.32},
+  opus: {icon:'Claude', name:'Claude – Opus', rate:1.8, models:['claude-opus'], health:97.6},
+  kiro: {icon:'Claude', name:'Claude – Kiro 特惠', rate:0.06, models:['claude-sonnet','claude-opus'], health:82.7},
+  code: {icon:'Claude', name:'Claude Code – 稳定', rate:1.2, models:['claude-sonnet','claude-haiku'], health:99.97},
+  haiku: {icon:'Claude', name:'Claude – 轻量', rate:0.15, models:['claude-haiku'], health:98.62},
+  anthropic: {icon:'Claude', name:'Claude – 官方直连', rate:2.5, models:['claude-opus','claude-sonnet','claude-haiku'], health:100},
+  thinking: {icon:'Claude', name:'Claude – 深度思考', rate:1.3, models:['claude-opus','claude-sonnet'], health:96.38},
+  ds: {icon:'DeepSeek', name:'DeepSeek – 对话', rate:0.16, models:['deepseek-chat'], health:98.3},
+  reason: {icon:'DeepSeek', name:'DeepSeek – 推理', rate:0.3, models:['deepseek-reasoner'], health:97.12},
+  doubao: {icon:'Doubao', name:'豆包 – 通用', rate:0.35, models:['doubao-pro','doubao-lite'], health:99.72},
+  gemini: {icon:'Gemini', name:'Gemini', desc:'Gemini 通用分组', rate:0.8, models:['gemini-pro','gemini-flash'], health:98.5},
+  flash: {icon:'Gemini', name:'Gemini – Flash', rate:0.3, models:['gemini-flash'], health:96.22},
+  geminiPro: {icon:'Gemini', name:'Gemini – Pro', rate:1.2, models:['gemini-pro'], health:99.3},
+  glm: {icon:'Zhipu', name:'GLM – 智谱', rate:0.6, models:['glm-5'], health:99.8},
+  grok: {icon:'Grok', name:'Grok – 快速', rate:0.75, models:['grok-fast'], health:98.2},
+  kimi: {icon:'Kimi', name:'Kimi – 长文本', rate:0.28, models:['kimi-k2'], health:99.14},
+  video: {icon:'Layers', name:'视频生成', rate:1.5, models:['video-gen'], health:98.42},
+  audio: {icon:'Layers', name:'语音转写', rate:0.65, models:['whisper-1'], health:97.5},
+  speech: {icon:'Layers', name:'语音合成', rate:0.5, models:['tts-1'], health:98.76},
+  embed: {icon:'Layers', name:'文本向量', rate:0.2, models:['text-embedding-3-small'], health:null}
+}
+const familyNames = {
+  Layers:'全部', Route:'自动路由', OpenAI:'OpenAI', Claude:'Claude', DeepSeek:'DeepSeek',
+  Doubao:'豆包', Gemini:'Gemini', Zhipu:'GLM', Grok:'Grok', Kimi:'Kimi', Other:'其他分组'
+}
+function provider(group) {
+  if (group.icon==='Image') return 'OpenAI'
+  return group.icon==='Layers' ? 'Other' : group.icon
+}
+const keys = [
+  {name:'客户 3', mode:'', order:[], retry:true, expiry:'永久有效'},
+  {name:'日常开发', mode:'custom', order:['default','enterprise','image','claude'], retry:true, expiry:'永久有效'},
+  {name:'图片生成', mode:'image', order:[], retry:true, expiry:'30 天'},
+  {name:'代码助手', mode:'claude', order:[], retry:true, expiry:'永久有效'},
+  {name:'个人测试', mode:'default', order:[], retry:true, expiry:'7 天'}
+]
+const limit = 5
+let draft, current, showAll
+const expanded = new Set()
+function icon(name) {
+  const brand = ['Claude','OpenAI','Gemini','DeepSeek','Zhipu','Kimi','Grok','Doubao'].includes(name)
+  return '<svg aria-hidden="true" class="'+(brand?'brand':'')+'"><use href="#i'+name+'"/></svg>'
+}
+function stamp(id) {
+  return '<span class="stamp '+id+'">'+icon(groups[id].icon)+'</span>'
+}
+for (const node of document.querySelectorAll('[data-icon]')) {
+  node.insertAdjacentHTML('afterbegin', icon(node.dataset.icon))
+}
+function signal(group, variant) {
+  const score = group.health
+  if (score==null) return '<span class="kgrp-signal"><span class="kgrp-rate">暂无数据</span></span>'
+  const ticks = Array.from({length:16},(_,i) => {
+    const failed = (score < 96 && i===5) || (score < 90 && i===12)
+    return '<i class="kgrp-tick" data-result="'+(failed?'failure':'success')+'"></i>'
+  })
+  const status = score >= 99 ? '优秀' : score >= 90 ? '稳定' : '波动'
+  return `<span class="kgrp-signal" data-tone="${score>=90?'healthy':'warning'}" data-variant="${variant}">
+    <span class="kgrp-ticks" aria-hidden="true">${ticks.join('')}</span>
+    <span class="kgrp-rate">${score}%</span>
+    ${variant==='row'?'<span class="kgrp-state">'+status+'</span>':''}
+  </span>`
+}
+function brand(family) {
+  return '<span class="kgrp-brand" data-brand="'+family+'">'+icon(family==='Other'?'Layers':family)+'</span>'
+}
+function ratio(group) {
+  return '<span class="kgrp-ratio">'+(group.auto?'自动':group.rate+'×')+'</span>'
+}
+function trigger(button,item,compact) {
+  const group = groups[item.mode]
+  const custom = item.mode==='custom'
+  const name = custom ? (compact?'自定义聚合':'自定义聚合分组') : group?.name || (compact?'用户分组':'选择一个分组')
+  const description = item.order.length+' 组 · '+(item.retry?'跨组开启':'跨组关闭')
+  button.toggleAttribute('data-empty',!group && !custom)
+  button.toggleAttribute('data-compact',compact)
+  button.innerHTML = `<span class="kgrp-card">
+    <span class="kgrp-stamp">${brand(group ? provider(group) : 'Layers')}</span>
+    <span class="kgrp-identity">
+      ${group ? '<span class="kgrp-eyebrow">当前分组 / '+familyNames[provider(group)]+'</span>' : ''}
+      <span class="kgrp-headline"><strong>${name}</strong>${group ? ratio(group) : ''}</span>
+      ${custom?'<span class="kgrp-cross">'+description+'</span>':''}
+    </span>
+    ${group ? signal(group,'trigger') : ''}
+    <span class="kgrp-handle">${icon('ChevronDown')}</span>
+  </span>`
+}
+function renderList() {
+  $('keyList').innerHTML = '<div class="table-row"><span>名称</span><span>状态</span><span>分组</span><span>有效期</span><span>操作</span></div>'
+  keys.forEach((item,index) => {
+    const row = document.createElement('div')
+    row.className = 'table-row'
+    row.innerHTML = '<strong></strong><span class="status">已启用</span><span></span><span></span><button class="link">编辑</button>'
+    row.children[0].textContent = item.name
+    const cell = row.children[2]
+    cell.className = 'flex cell'
+    cell.innerHTML = '<button class="kgrp-trigger" role="combobox" aria-haspopup="dialog" aria-controls="picker" aria-expanded="false"></button><span class="cc" title="仅展示现有按钮位置">'+icon('ArrowLeftRight')+' CC Switch</span>'
+    const button = cell.querySelector('button')
+    button.setAttribute('aria-label','分组 · '+item.name)
+    trigger(button,item,true)
+    button.onclick = () => openMenu(button,'inline',index)
+    row.children[3].textContent = item.expiry
+    row.querySelector('.link').onclick = () => edit(index)
+    $('keyList').append(row)
+  })
+}
+function edit(index,initialMode) {
+  current = index
+  draft = keys[index] ? structuredClone(keys[index]) :
+    {name:'',mode:'',order:[],retry:true,expiry:'永久有效'}
+  expanded.clear()
+  showAll = false
+  $('title').textContent = keys[index] ? '更新 API 密钥' : '创建 API 密钥'
+  $('keyName').value = draft.name
+  $('subtitle').textContent = keys[index] ? '通过提供必要信息更新 API 密钥。' : '通过提供必要信息添加新的 API 密钥。'
+  if (initialMode) draft.mode = initialMode
+  $('expiry').value = draft.expiry
+  $('expiryLabel').textContent = draft.expiry
+  $('body').querySelector('details').open = false
+  render()
+  $('drawer').showModal()
+  $('body').scrollTop = 0
+  $('close').blur()
+}
+function validate() {
+  $('save').disabled = !$('keyName').value.trim() || (draft.mode==='custom' && !draft.order.length)
+}
+$('create').onclick = () => edit(keys.length)
+$('keyName').oninput = validate
+$('expiry').onchange = () => {
+  draft.expiry = $('expiry').value
+  $('expiryLabel').textContent = draft.expiry
+}
+$('close').onclick = $('cancel').onclick = () => $('drawer').close()
+$('save').onclick = () => {
+  draft.name = $('keyName').value.trim()
+  if (draft.mode!=='custom') draft.order = []
+  keys[current] = draft
+  renderList()
+  $('drawer').close()
+  $('message').textContent = '已保存到本次预览。点击「编辑」可继续调整，刷新页面可还原示例。'
+}
+function render() {
+  trigger($('mode'), draft, false)
+  const custom = draft.mode==='custom'
+  $('custom').hidden = !custom
+  $('clearHint').hidden = custom || keys[current]?.mode!=='custom'
+  validate()
+  if (!custom) return
+  $('count').textContent = draft.order.length+' / '+limit
+  $('add').innerHTML = draft.order.length >= limit ? icon('ListChecks')+'调整分组' : icon('Plus')+'添加分组'
+  $('rows').innerHTML = ''
+  if (!draft.order.length) $('rows').innerHTML = '<li class="empty">请添加至少一个分组</li>'
+  draft.order.forEach((id,i) => {
+    const group = groups[id]
+    const li = document.createElement('li')
+    li.dataset.id = id
+    li.innerHTML = `
+      <div class="row">
+        <span class="handle" title="拖动排序">${icon('GripVertical')}</span>
+        <span class="index">${i+1}</span>
+        <button class="identity" aria-expanded="${expanded.has(id)}" aria-label="查看 ${group.name} 的模型">
+          ${stamp(id)}
+          <span><strong>${group.name}</strong><small>${group.models.length} 个模型 ${icon('ChevronDown')}</small></span>
+        </button>
+        <span class="mult">${group.rate}×</span>
+        <div class="actions">
+          <button class="icon up" aria-label="上移 ${group.name}" ${i===0?'disabled':''}>${icon('ArrowUp')}</button>
+          <button class="icon down" aria-label="下移 ${group.name}" ${i===draft.order.length-1?'disabled':''}>${icon('ArrowDown')}</button>
+          <button class="icon remove" aria-label="移除 ${group.name}">${icon('X')}</button>
+        </div>
+      </div>
+      <div class="models" ${expanded.has(id)?'':'hidden'}>${group.models.map(model=>'<span>'+model+'</span>').join('')}</div>`
+    li.querySelector('.identity').onclick = event => {
+      if (expanded.has(id)) expanded.delete(id)
+      else expanded.add(id)
+      li.querySelector('.models').hidden = !expanded.has(id)
+      event.currentTarget.setAttribute('aria-expanded', expanded.has(id))
+    }
+    li.querySelector('.up').onclick = () => move(i,i-1,'up')
+    li.querySelector('.down').onclick = () => move(i,i+1,'down')
+    li.querySelector('.remove').onclick = () => {
+      draft.order.splice(i,1)
+      expanded.delete(id)
+      render()
+      const next = $('rows').children[Math.min(i,draft.order.length-1)]
+      const target = next?.querySelector('.remove') || $('add')
+      target.focus()
+      $('announce').textContent = '已移除 '+group.name
+    }
+    li.querySelector('.handle').onpointerdown = event => drag(event,li,i)
+    $('rows').append(li)
+  })
+  renderPreview()
+}
+function move(from,to,control) {
+  if (from===to) return
+  const [id] = draft.order.splice(from,1)
+  draft.order.splice(to,0,id)
+  render()
+  const row = $('rows').children[to]
+  if (control) {
+    const button = row.querySelector('.'+control)
+    const focusTarget = button.disabled ? row.querySelector('.identity') : button
+    focusTarget.focus({preventScroll:true})
+  }
+  $('announce').textContent = groups[id].name+' 已移至第 '+(to+1)+' 位'
+}
+function drag(event,li,from) {
+  if (event.button!==0) return
+  const handle = event.currentTarget
+  handle.setPointerCapture(event.pointerId)
+  const items = Array.from($('rows').children)
+  const centers = items.map(node => {
+    const rect = node.getBoundingClientRect()
+    return rect.y+rect.height/2
+  })
+  let target = from
+  li.classList.add('moving')
+  li.style.position = 'relative'
+  li.style.zIndex = 1
+  handle.onpointermove = e => {
+    const nearest = centers.reduce((a,b)=>Math.abs(a-e.clientY)<Math.abs(b-e.clientY)?a:b)
+    target = centers.indexOf(nearest)
+    items.forEach((node,i) => {
+      let offset = 0
+      if (i===from) offset = e.clientY-event.clientY
+      if (from<i && i<=target) offset = -li.offsetHeight
+      if (target<=i && i<from) offset = li.offsetHeight
+      node.style.transform = 'translateY('+offset+'px)'
+    })
+  }
+  handle.onpointerup = () => target===from ? render() : move(from,target)
+  handle.onpointercancel = () => render()
+}
+$('retry').onclick = () => {
+  draft.retry = !draft.retry
+  renderPreview()
+}
+function renderPreview() {
+  trigger($('mode'),draft,false)
+  $('retry').setAttribute('aria-checked',draft.retry)
+  $('toggleHint').textContent = draft.retry ?
+    '首选组不可用时尝试下一组，切换后费用可能更高。' :
+    '每个模型只用首个匹配组。该组不可用时，调用将失败。'
+  $('locked').hidden = !draft.retry || draft.order.length<2
+  const routes = new Map()
+  for (const id of draft.order) {
+    for (const model of groups[id].models) {
+      if (!routes.has(model)) routes.set(model,[])
+      routes.get(model).push(id)
+    }
+  }
+  const shared = [...routes].filter(([,ids])=>ids.length>1)
+  const shown = showAll || !shared.length ? [...routes] : shared
+  $('preview').hidden = !routes.size
+  $('preview').innerHTML = `
+    <div class="between">
+      <span class="flex">${icon('Route')}${showAll || !shared.length?'模型路由预览':'同名模型路由'}</span>
+      ${shared.length && shared.length<routes.size ? '<button id="all">'+(showAll?'只看同名模型':'查看全部 '+routes.size+' 个模型')+icon(showAll?'ChevronUp':'ChevronDown')+'</button>':''}
+    </div>`
+  if ($('all')) $('all').onclick = () => {
+    showAll = !showAll
+    renderPreview()
+    $('all').focus({preventScroll:true})
+  }
+  for (const [model,ids] of shown) {
+    const route = draft.retry ? ids : ids.slice(0,1)
+    const steps = route.map(id=>'<span>'+groups[id].name+'<em>'+groups[id].rate+'×</em></span>')
+    $('preview').insertAdjacentHTML('beforeend','<div class="preview-row"><b>'+model+'</b><div class="route">'+steps.join(icon('ArrowRight'))+'</div></div>')
+  }
+}
+const popup = $('picker')
+const query = $('query')
+const choices = $('choices')
+const positions = new Map()
+let anchor, context, rowIndex, family, pending, highlighted, selectedOnly, searchOrigin
+
+function positionMenu() {
+  if (!popup.matches(':popover-open')) return
+  const viewport = window.visualViewport
+  const height = viewport?.height ?? innerHeight
+  const offset = viewport?.offsetTop ?? 0
+  const floating = context==='inline' && innerWidth>=660 && height>500
+  popup.toggleAttribute('data-compact',floating)
+  popup.toggleAttribute('data-short',height<430)
+  const size = floating ? Math.min(840,Math.round(height*.88)) : height
+  popup.style.height = size+'px'
+  popup.style.top = offset+(height-size)/2+'px'
+  popup.style.left = floating ?
+    Math.max(12,Math.min(anchor.getBoundingClientRect().left,innerWidth-popup.offsetWidth-12))+'px' : 'auto'
+}
+function openMenu(button,source,index) {
+  if (popup.matches(':popover-open')) popup.hidePopover()
+  anchor = button
+  rowIndex = index
+  button.setAttribute('aria-expanded','true')
+  const parent = source==='inline' ? document.body : $('drawer')
+  parent.append(popup)
+  popup.showPopover()
+  changeView(source)
+}
+function changeView(source) {
+  context = source
+  const members = source==='members'
+  const item = source==='inline' ? keys[rowIndex] : draft
+  const group = groups[item.mode]
+  family = group && !members ? provider(group) : 'Layers'
+  pending = item.mode==='custom' ? [...item.order] : group && !group.auto ? [item.mode] : []
+  positions.clear()
+  selectedOnly = false
+  searchOrigin = null
+  query.value = ''
+  $('pickerTitle').textContent = members ? '自定义聚合分组' : '选择分组'
+  $('keyContext').textContent = source==='inline' ? item.name : $('keyName').value.trim() || '新建密钥'
+  $('actionTitle').textContent = item.mode==='custom' ? '编辑聚合 · '+item.order.length+' 组' : '自定义聚合分组'
+  $('customAction').hidden = members
+  for (const id of ['onlySelected','selection','pendingCount','memberActions','limitHint']) $(id).hidden = !members
+  $('shortcuts').hidden = popup.querySelector('.sample').hidden = members
+  choices.setAttribute('aria-multiselectable',members)
+  $('guideText').hidden = true
+  $('guide').setAttribute('aria-expanded','false')
+  expandFamilies(false)
+  positionMenu()
+  refreshMenu()
+  $('families').parentElement.scrollTop = $('families').scrollLeft = 0
+  $('chips').scrollLeft = $('chips').scrollTop = 0
+  $('families').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  if (!members) choices.querySelector('[data-current]')?.scrollIntoView({block:'nearest'})
+  if (matchMedia('(pointer: coarse)').matches) $('dismiss').focus({preventScroll:true})
+  else query.focus({preventScroll:true})
+}
+function renderSelection() {
+  const full = pending.length===limit
+  $('pendingCount').textContent = '已选 '+pending.length+' / '+limit
+  $('limitHint').textContent = full ? '已满，请先移除' : '完成后可调整优先级'
+  $('limitHint').classList.toggle('full',full)
+  $('confirmChoices').disabled = !pending.length
+  $('onlySelected').setAttribute('aria-pressed',selectedOnly)
+  $('onlySelected').lastChild.textContent = selectedOnly ? '返回列表' : '只看已选'
+  $('onlySelected').disabled = !pending.length && !selectedOnly
+  $('chips').replaceChildren()
+  if (!pending.length) $('chips').innerHTML = '<small>勾选多个分组，排在前面的分组优先使用</small>'
+  pending.forEach((id,index)=>{
+    const chip = document.createElement('button')
+    chip.setAttribute('aria-label','移除 '+groups[id].name)
+    chip.innerHTML = (index+1)+' '+groups[id].name+icon('X')
+    chip.onclick = () => selectGroup(id)
+    $('chips').append(chip)
+  })
+}
+function expandFamilies(open) {
+  $('families').classList.toggle('expanded',open)
+  $('more').setAttribute('aria-expanded',open)
+  $('more').setAttribute('aria-label',open?'收起提供商':'展开提供商')
+}
+$('more').onclick = () => expandFamilies(!$('families').classList.contains('expanded'))
+function normalize(text) {
+  return text.toLowerCase().replace(/[\s_–-]/g,'')
+}
+function refreshMenu(scroll=0) {
+  const members = context==='members'
+  const mode = context==='inline' ? keys[rowIndex].mode : draft.mode
+  const terms = query.value.toLowerCase().split(/\s+/).map(normalize).filter(Boolean)
+  const ids = selectedOnly ? pending : Object.keys(groups)
+  const matches = ids.filter(id=>{
+    const g = groups[id]
+    if (members && g.auto) return false
+    const fields = [provider(g),familyNames[provider(g)],g.name,g.desc||'',...(g.models||[])].map(normalize)
+    return terms.every(term=>fields.some(field=>field.includes(term)))
+  })
+  const visible = matches.filter(id=>family==='Layers' || provider(groups[id])===family)
+  const rail = $('families')
+  const previousLeft = rail.scrollLeft
+  rail.replaceChildren()
+  for (const [key,label] of Object.entries(familyNames)) {
+    if (members && key==='Route') continue
+    const count = key==='Layers' ? matches.length : matches.filter(id=>provider(groups[id])===key).length
+    const button = document.createElement('button')
+    button.dataset.family = key.toLowerCase()
+    button.setAttribute('aria-pressed',family===key)
+    button.disabled = !count && key!=='Layers'
+    button.innerHTML = brand(key)+label+'<small>'+count+'</small>'
+    button.onclick = () => {
+      if (!searchOrigin && !selectedOnly) positions.set(family,choices.scrollTop)
+      family = key
+      expandFamilies(false)
+      refreshMenu(searchOrigin || selectedOnly ? 0 : positions.get(key))
+      const current = rail.querySelector('[aria-pressed=true]')
+      current.focus({preventScroll:true})
+      current.scrollIntoView({block:'nearest',inline:'nearest'})
+    }
+    rail.append(button)
+  }
+  rail.scrollLeft = previousLeft
+  if (members) renderSelection()
+  $('resultCount').textContent = visible.length+' 组'
+  $('clearSearch').hidden = !query.value
+  $('searchKey').hidden = !!query.value
+  $('nameColumn').textContent = selectedOnly ? '已选分组' : '分组'
+  $('emptyResult').hidden = !!visible.length
+  $('emptyTitle').textContent = selectedOnly && !pending.length ? '还没有选择分组' : '没有匹配的分组'
+  choices.hidden = !visible.length
+  choices.replaceChildren()
+  for (const id of visible) {
+    const group = groups[id]
+    const checked = members ? pending.includes(id) : mode===id
+    const modelMatches = group.models?.filter(model=>terms.some(term=>normalize(model).includes(term)))
+    const desc = modelMatches?.length ? modelMatches.join(' · ') :
+      group.auto || (!members && group.desc) ? group.desc : group.models.join(' · ')
+    const row = document.createElement('button')
+    row.id = 'choice-'+id
+    row.className = 'kgrp-row'
+    row.tabIndex = -1
+    row.setAttribute('role','option')
+    row.setAttribute('aria-selected',checked)
+    row.disabled = members && pending.length>=limit && !checked
+    if (checked) row.dataset.current = 'true'
+    row.title = [group.name,group.desc,desc].filter(Boolean).filter((v,i,list)=>list.indexOf(v)===i).join(' · ')
+    row.innerHTML = '<span class="choice-name">'+brand(provider(group))+
+      '<span><span class="kgrp-row-title">'+group.name+'</span><span class="kgrp-desc">'+desc+'</span></span></span>'+
+      ratio(group)+signal(group,'row')+
+      '<span class="kgrp-tick'+(members?' box':'')+'">'+(checked?icon('Check'):'')+'</span>'
+    row.onclick = () => selectGroup(id)
+    choices.append(row)
+  }
+  choices.scrollTop = scroll
+  highlight(terms.length ? choices.querySelector('button:enabled') : null)
+}
+function highlight(row) {
+  if (highlighted) delete highlighted.dataset.selected
+  highlighted = row
+  if (!row) {
+    query.removeAttribute('aria-activedescendant')
+    return
+  }
+  row.dataset.selected = 'true'
+  query.setAttribute('aria-activedescendant',row.id)
+}
+function search() {
+  if (query.value && !searchOrigin) {
+    searchOrigin = {family,scroll:choices.scrollTop,left:$('families').scrollLeft}
+    family = 'Layers'
+    $('families').scrollLeft = 0
+  }
+  expandFamilies(false)
+  if (query.value || !searchOrigin) return refreshMenu()
+  family = searchOrigin.family
+  refreshMenu(searchOrigin.scroll)
+  $('families').scrollLeft = searchOrigin.left
+  searchOrigin = null
+}
+query.oninput = search
+$('clearSearch').onclick = () => {
+  query.value = ''
+  search()
+  query.focus({preventScroll:true})
+}
+let beforeSelected
+$('onlySelected').onclick = () => {
+  if (!selectedOnly) beforeSelected = {family,scroll:choices.scrollTop,query:query.value,searchOrigin,left:$('families').scrollLeft}
+  selectedOnly = !selectedOnly
+  family = selectedOnly ? 'Layers' : beforeSelected.family
+  query.value = selectedOnly ? '' : beforeSelected.query
+  searchOrigin = selectedOnly ? null : beforeSelected.searchOrigin
+  expandFamilies(false)
+  refreshMenu(selectedOnly ? 0 : beforeSelected.scroll)
+  $('families').scrollLeft = selectedOnly ? 0 : beforeSelected.left
+}
+$('resetFilter').onclick = () => {
+  query.value = ''
+  selectedOnly = false
+  searchOrigin = null
+  family = 'Layers'
+  $('families').scrollLeft = 0
+  refreshMenu()
+  query.focus({preventScroll:true})
+}
+function selectGroup(id) {
+  if (context==='members') {
+    const adding = !pending.includes(id)
+    if (adding && pending.length>=limit) return
+    const left = $('chips').scrollLeft
+    const top = $('chips').scrollTop
+    const keyboard = document.activeElement===query
+    if (adding) pending.push(id)
+    else pending = pending.filter(value=>value!==id)
+    refreshMenu(choices.scrollTop)
+    $('chips').scrollLeft = adding ? $('chips').scrollWidth : left
+    $('chips').scrollTop = adding ? $('chips').scrollHeight : top
+    const row = $('choice-'+id)
+    highlight(keyboard && row ? row : null)
+    if (keyboard || !matchMedia('(pointer: coarse)').matches) query.focus({preventScroll:true})
+    return
+  }
+  popup.hidePopover()
+  if (context==='inline') {
+    const saved = keys[rowIndex]
+    if (saved.mode==='custom') {
+      edit(rowIndex,id)
+    } else if (saved.mode!==id) {
+      saved.mode = id
+      saved.retry = !!groups[id].auto
+      renderList()
+      $('keyList').querySelectorAll('.kgrp-trigger')[rowIndex].focus({preventScroll:true})
+      $('message').textContent = '已在预览中切换分组。'
+    }
+  } else {
+    draft.mode = id
+    render()
+  }
+}
+$('mode').onclick = () => openMenu($('mode'),'drawer')
+$('add').onclick = () => openMenu($('add'),'members')
+$('customAction').onclick = () => {
+  if (context==='inline') {
+    popup.hidePopover()
+    edit(rowIndex)
+    openMenu($('mode'),'members')
+  } else {
+    changeView('members')
+  }
+}
+$('guide').onclick = () => {
+  $('guideText').hidden = !$('guideText').hidden
+  $('guide').setAttribute('aria-expanded',!$('guideText').hidden)
+}
+$('dismiss').onclick = $('discard').onclick = () => popup.hidePopover()
+$('confirmChoices').onclick = () => {
+  if (draft.mode!=='custom') draft.retry = true
+  draft.mode = 'custom'
+  draft.order = [...pending]
+  popup.hidePopover()
+  render()
+  $('announce').textContent = '已选 '+draft.order.length+' 个分组'
+  $('rows').scrollIntoView({block:'nearest'})
+  anchor.focus({preventScroll:true})
+}
+popup.addEventListener('beforetoggle',event=>{
+  const open = event.newState==='open'
+  for (const el of $('drawer').querySelectorAll('header,#body,footer')) el.inert = open
+  document.querySelector('.shell').inert = open
+  if (!open) {
+    anchor.setAttribute('aria-expanded','false')
+    anchor.focus({preventScroll:true})
+  }
+})
+popup.addEventListener('keydown',event=>{
+  if (event.isComposing || event.keyCode===229) {
+    if (event.key==='Escape') event.preventDefault()
+    return
+  }
+  if (event.key==='Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    popup.hidePopover()
+    return
+  }
+  if (event.key==='/' && event.target!==query) {
+    event.preventDefault()
+    query.focus()
+    return
+  }
+  if (event.key==='Enter' && event.target===query) {
+    event.preventDefault()
+    if (highlighted) highlighted.click()
+    else if (!$('customAction').hidden && query.value && '自定义聚合分组 custom 多分组 跨组'.includes(query.value.trim().toLowerCase())) $('customAction').click()
+    return
+  }
+  if (!['ArrowDown','ArrowUp','PageDown','PageUp','Home','End'].includes(event.key)) return
+  if (event.target===query && query.value && ['Home','End'].includes(event.key)) return
+  const rows = [...choices.querySelectorAll('button:enabled')]
+  if (!rows.length) return
+  event.preventDefault()
+  const pageSize = Math.max(1,Math.floor(choices.clientHeight/rows[0].offsetHeight))
+  const first = rows.findIndex(row=>row.offsetTop>=choices.scrollTop)
+  let index = highlighted ? rows.indexOf(highlighted) : Math.max(0,first)
+  if (event.key==='Home') index = 0
+  else if (event.key==='End') index = rows.length-1
+  else if (event.key==='PageDown') index += pageSize
+  else if (event.key==='PageUp') index -= pageSize
+  else if (highlighted) index += event.key==='ArrowDown'?1:-1
+  else if (event.key==='ArrowUp') index += pageSize-1
+  const next = rows[Math.max(0,Math.min(index,rows.length-1))]
+  if (event.key==='PageUp' || event.key==='PageDown') {
+    choices.scrollTop += next.offsetTop-(highlighted || rows[first] || rows[0]).offsetTop
+  }
+  highlight(next)
+  highlighted.scrollIntoView({block:'nearest'})
+  query.focus({preventScroll:true})
+})
+document.addEventListener('keydown',event=>{
+  if (event.target.matches('.kgrp-trigger') && ['ArrowDown','ArrowUp'].includes(event.key)) {
+    event.preventDefault()
+    event.target.click()
+  }
+})
+window.addEventListener('resize',positionMenu)
+window.visualViewport?.addEventListener('resize',positionMenu)
+window.visualViewport?.addEventListener('scroll',positionMenu)
+renderList()
+function showExample() {
+  if (popup.matches(':popover-open')) popup.hidePopover()
+  if ($('drawer').open) $('drawer').close()
+  window.scrollTo(0,0)
+  switch (location.hash) {
+    case '#list':
+      openMenu($('keyList').querySelector('.kgrp-trigger'),'inline',0)
+      break
+    case '#edit': edit(1); openMenu($('mode'),'drawer'); break
+    case '#configured': edit(1); break
+    case '#members': edit(1); openMenu($('mode'),'members'); break
+    default: edit(keys.length); openMenu($('mode'),'drawer')
+  }
+}
+window.addEventListener('hashchange',showExample)
+showExample()
+</script>
+</body>
+</html>

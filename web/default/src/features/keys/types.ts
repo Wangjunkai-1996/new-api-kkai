@@ -111,7 +111,14 @@ export type ApiKeysDialogType =
   | 'cc-switch'
   | 'video-webhook'
 
+export type GroupEditIntent = {
+  id: number
+  target: string
+}
+
 export interface TokenAutoGroupsConfig {
+  models?: Record<string, string[]>
+  model_match_names?: Record<string, string[]>
   groups: string[]
   max_count: number
 }

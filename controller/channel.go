@@ -593,12 +593,24 @@ func normalizePluginConfig(channel *model.Channel, plugin *jsplugin.LoadedPlugin
 	return nil
 }
 
+func reservedChannelGroup(groups string) bool {
+	for _, g := range strings.Split(groups, ",") {
+		if strings.TrimSpace(g) == common.CustomTokenGroup {
+			return true
+		}
+	}
+	return false
+}
+
 // validateChannel 通用的渠道校验函数
 func validateChannel(channel *model.Channel, isAdd bool) error {
 	if channel == nil {
 		return fmt.Errorf("channel cannot be empty")
 	}
 
+	if reservedChannelGroup(channel.Group) {
+		return fmt.Errorf("reserved token group")
+	}
 	// 校验 channel settings
 	if err := channel.ValidateSettings(); err != nil {
 		return common.NewMessage("Invalid channel settings format: {{error}}", map[string]any{"error": err.Error()})
@@ -1151,6 +1163,10 @@ func EditTagChannels(c *gin.Context) {
 			return
 		}
 		channelTag.HeaderOverride = common.GetPointer[string](trimmed)
+	}
+	if channelTag.Groups != nil && reservedChannelGroup(*channelTag.Groups) {
+		common.ApiErrorI18n(c, i18n.MsgTokenGroupInvalid)
+		return
 	}
 	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.Priority, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
 	if err != nil {

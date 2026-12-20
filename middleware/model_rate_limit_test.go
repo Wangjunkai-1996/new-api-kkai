@@ -249,3 +249,43 @@ func TestResolveModelRequestRateLimitPrecedence(t *testing.T) {
 	assert.Equal(t, 100, total)
 	assert.Equal(t, 90, success)
 }
+
+func TestCustomGroupRateLimitCountsActualGroupOnce(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	enabled, minutes, redis := setting.ModelRequestRateLimitEnabled, setting.ModelRequestRateLimitDurationMinutes, common.RedisEnabled
+	groups, total, success := setting.ModelRequestRateLimitGroup, setting.ModelRequestRateLimitCount, setting.ModelRequestRateLimitSuccessCount
+	t.Cleanup(func() {
+		setting.ModelRequestRateLimitEnabled, setting.ModelRequestRateLimitDurationMinutes, common.RedisEnabled = enabled, minutes, redis
+		setting.ModelRequestRateLimitGroup, setting.ModelRequestRateLimitCount, setting.ModelRequestRateLimitSuccessCount = groups, total, success
+	})
+	setting.ModelRequestRateLimitEnabled, setting.ModelRequestRateLimitDurationMinutes = true, 1
+	setting.ModelRequestRateLimitCount, setting.ModelRequestRateLimitSuccessCount = 0, 0
+	setting.ModelRequestRateLimitGroup = map[string][2]int{"default": {0, 1}, "backup": {0, 1}}
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			common.RedisEnabled = false
+			if backend == "redis" {
+				useRateLimitMiniRedis(t)
+			}
+			id := 7200000 + int(modelRateLimitTestUsers.Add(1))
+			router := gin.New()
+			router.GET("/:group", func(c *gin.Context) {
+				c.Set("id", id)
+				common.SetContextKey(c, constant.ContextKeyTokenGroup, common.CustomTokenGroup)
+			}, ModelRequestRateLimit(), func(c *gin.Context) {
+				for _, group := range []string{"default", c.Param("group"), c.Param("group")} {
+					if err := ApplyCustomGroupLimit(c, group); err != nil {
+						c.Status(err.StatusCode)
+						return
+					}
+					common.SetContextKey(c, constant.ContextKeyUsingGroup, group)
+				}
+				c.Status(http.StatusOK)
+			})
+			assert.Equal(t, 200, performRateLimitRequest(router, "/backup", "127.0.0.1:1000").Code)
+			assert.Equal(t, 429, performRateLimitRequest(router, "/backup", "127.0.0.1:1000").Code)
+			assert.Equal(t, 200, performRateLimitRequest(router, "/default", "127.0.0.1:1000").Code)
+			assert.Equal(t, 429, performRateLimitRequest(router, "/default", "127.0.0.1:1000").Code)
+		})
+	}
+}

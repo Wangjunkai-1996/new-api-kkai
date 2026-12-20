@@ -268,7 +268,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)
 		relayInfo.LastError = newAPIError
-		if service.IsUpstreamPoolExhausted(newAPIError) {
+		if relayInfo.TokenGroup == service.CustomTokenGroup || service.IsUpstreamPoolExhausted(newAPIError) {
 			retryParam.ExcludedChannelIDs = append(retryParam.ExcludedChannelIDs, channel.Id)
 		} else {
 			retryParam.PriorityRetry++
@@ -371,28 +371,26 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 		service.RequestPolicy(c).BeginAttempt(channel, info.UsingGroup)
 		return channel, nil
 	}
+	relay.LockRetryGroup(retryParam, info)
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
-
-	groupRatioInfo := helper.HandleGroupRatio(c, info)
-	if info.ImagePricingSnapshot == nil {
-		info.PriceData.GroupRatioInfo = groupRatioInfo
-	}
 
 	if err != nil {
 		return nil, types.NewError(errors.New(i18n.T(c, i18n.MsgRelayRetryGetChannelFailed, map[string]any{"Group": selectGroup, "Model": info.OriginModelName, "Error": err.Error()})), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
 	if channel == nil {
-		if len(retryParam.ExcludedChannelIDs) > 0 && service.IsUpstreamPoolExhausted(info.LastError) {
+		if info.LastError != nil && len(retryParam.ExcludedChannelIDs) > 0 && (info.TokenGroup == service.CustomTokenGroup || service.IsUpstreamPoolExhausted(info.LastError)) {
 			return nil, info.LastError
 		}
 		return nil, types.NewError(errors.New(i18n.T(c, i18n.MsgRelayRetryNoAvailableChannel, map[string]any{"Group": selectGroup, "Model": info.OriginModelName})), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
 
-	service.RequestPolicy(c).BeginAttempt(channel, selectGroup)
-	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
-	if newAPIError != nil {
+	if newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName); newAPIError != nil {
 		return nil, newAPIError
 	}
+	if billingErr := relay.PrepareRetryPrice(c, info); billingErr != nil {
+		return nil, billingErr
+	}
+	service.RequestPolicy(c).BeginAttempt(channel, selectGroup)
 	return channel, nil
 }
 
@@ -418,6 +416,20 @@ func decideRelayRetry(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types
 	if c.Writer.Written() && (info == nil || info.RelayFormat != types.RelayFormatOpenAIRealtime || info.TargetWs != nil || apiErr.GetErrorCode() != types.ErrorCodeDoRequestFailed) {
 		stop.Reason = "response_started"
 		return stop
+	}
+	if info != nil && info.TokenGroup == service.CustomTokenGroup {
+		// Only explicit rejection responses are safe to replay. Transport
+		// timeouts and remapped errors cannot prove that no work was done.
+		status := apiErr.GetOriginalStatusCode()
+		rejected := status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable ||
+			status == http.StatusUnauthorized || status == http.StatusForbidden
+		if !rejected || info.BillingOutcomeUnknown ||
+			info.BillingHasReportedUsage || info.BillingFailureUsage != nil || info.MembershipHasBillableUsage ||
+			info.ImageOutputCount > 0 || info.HasSendResponse() || info.ReceivedResponseCount > 0 ||
+			service.IsViolationFeeCode(apiErr.GetErrorCode()) || service.HasCSAMViolationMarker(apiErr) {
+			stop.Reason = "unsafe_replay"
+			return stop
+		}
 	}
 	return service.DecideRelayRetry(c, apiErr, retryTimes)
 }

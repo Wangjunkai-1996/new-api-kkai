@@ -22,6 +22,7 @@ import { describe, expect, test, vi } from 'vitest'
 
 import {
   ApiKeyGroupCombobox,
+  ApiKeyGroupMembersPicker,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
 
@@ -258,5 +259,91 @@ describe('ApiKeyGroupCombobox', () => {
     )
     await user.click(screen.getByRole('option', { name: /retired/ }))
     expect(onValueChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('Custom routing', () => {
+  const choices = [
+    ...options,
+    { value: 'IMG', label: 'IMG', models: ['gpt-image-2'] },
+    { value: 'cc', label: 'Claude', models: ['claude-opus'] },
+  ]
+  test('uses a separate action and confirms a cross-provider selection in priority order', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const onEdit = vi.fn()
+    const { unmount } = render(
+      <ApiKeyGroupCombobox
+        options={choices}
+        byModelFamily
+        custom={{ groups: [], onEdit }}
+        onValueChange={onChange}
+      />
+    )
+    await user.click(screen.getByRole('combobox'))
+    await user.click(
+      screen.getByRole('button', { name: 'Custom group routing' })
+    )
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalled()
+    unmount()
+
+    const onConfirm = vi.fn()
+    render(
+      <ApiKeyGroupMembersPicker
+        options={choices}
+        open
+        onOpenChange={vi.fn()}
+        onConfirm={onConfirm}
+        maxCount={2}
+        selected={[]}
+      />
+    )
+    const done = screen.getByRole('button', { name: 'Done' })
+    expect(done).toBeDisabled()
+    expect(screen.queryByRole('option', { name: /Balanced route/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'OpenAI' }))
+    await user.click(screen.getByRole('option', { name: /IMG/ }))
+    const search = screen.getByRole('combobox')
+    await user.type(search, 'claude-opus{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByRole('button', { name: 'OpenAI' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByRole('option', { name: /Premium/ })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Selected only' }))
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    await user.click(screen.getByRole('option', { name: /IMG/ }))
+    await user.click(screen.getByRole('button', { name: 'Back to list' }))
+    await user.click(screen.getByRole('option', { name: /Premium/ }))
+    expect(onConfirm).not.toHaveBeenCalled()
+    await user.click(done)
+    expect(onConfirm).toHaveBeenCalledWith(['cc', 'premium'])
+  })
+
+  test('keeps removed grants visible and prevents stale writes until they are removed', async () => {
+    const user = userEvent.setup()
+    const onConfirm = vi.fn()
+    const onOpenChange = vi.fn()
+    const props = {
+      open: true,
+      maxCount: 2,
+      selected: ['default'],
+      onConfirm,
+      onOpenChange,
+    }
+    const { rerender } = render(
+      <ApiKeyGroupMembersPicker {...props} options={choices} />
+    )
+    await user.click(screen.getByRole('option', { name: /Premium/ }))
+    rerender(<ApiKeyGroupMembersPicker {...props} options={choices.slice(1)} />)
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Remove default' }))
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+    await user.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onConfirm).not.toHaveBeenCalled()
   })
 })

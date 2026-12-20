@@ -88,6 +88,32 @@ func PluginReadChannels(ctx context.Context, groups []string, pinnedID int) ([]C
 	return result, byChannel, err
 }
 
+// ConfiguredModelGroups includes disabled channels, in the caller's order.
+// Keep exact spelling even under case-insensitive database collations.
+func ConfiguredModelGroups(groups []string, modelName string) ([]string, error) {
+	names := []string{modelName}
+	if normalized := ratio_setting.RoutingMatchModelName(modelName); normalized != "" && normalized != modelName {
+		names = append(names, normalized)
+	}
+	var matches []Ability
+	if err := DB.Select("group", "model").Where(map[string]any{"group": groups, "model": names}).Find(&matches).Error; err != nil {
+		return nil, err
+	}
+	configured := make(map[string]bool)
+	for _, match := range matches {
+		if slices.Contains(names, match.Model) {
+			configured[match.Group] = true
+		}
+	}
+	var ordered []string
+	for _, group := range groups {
+		if configured[group] {
+			ordered = append(ordered, group)
+		}
+	}
+	return ordered, nil
+}
+
 // IsModelConfiguredForGroups checks enabled and disabled channel abilities for
 // the requested model and its routing name.
 func IsModelConfiguredForGroups(groups []string, modelName string) (bool, error) {
@@ -131,6 +157,9 @@ func GetChannel(group string, modelName string, retry int, filters []dto.Channel
 			Order("priority DESC, weight DESC").Find(&enabled).Error; err != nil {
 			return nil, err
 		}
+		enabled = slices.DeleteFunc(enabled, func(a Ability) bool {
+			return a.Group != group || a.Model != candidate
+		})
 		if len(enabled) == 0 {
 			continue
 		}

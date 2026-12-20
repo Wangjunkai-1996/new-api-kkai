@@ -707,7 +707,13 @@ func TokenAuth() func(c *gin.Context) {
 
 		userGroup := userCache.Group
 		tokenGroup := token.Group
-		if tenantID := common.GetContextKeyInt64(c, constant.ContextKeyTenantID); tenantID > model.PlatformTenantID {
+		if tokenGroup == service.CustomTokenGroup {
+			if token.TenantID != model.PlatformTenantID || userCache.TenantID != model.PlatformTenantID || common.GetContextKeyInt64(c, constant.ContextKeyTenantID) != model.PlatformTenantID {
+				abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgTokenGroupInvalid), types.ErrorCodeAccessDenied)
+				return
+			}
+			userGroup = tokenGroup
+		} else if tenantID := common.GetContextKeyInt64(c, constant.ContextKeyTenantID); tenantID > model.PlatformTenantID {
 			userGroup, err = service.NewTenantPricingService(model.DB).ResolveTokenGroup(c.Request.Context(), tenantID, userGroup, tokenGroup)
 			if err != nil {
 				if errors.Is(err, model.ErrResellerInvalidCatalog) {
@@ -737,6 +743,10 @@ func TokenAuth() func(c *gin.Context) {
 
 		err = SetupContextForToken(c, token, parts...)
 		if err != nil {
+			return
+		}
+		if tokenGroup == service.CustomTokenGroup && len(service.GetRequestAutoGroupCandidates(c, userCache.Group, tokenGroup)) == 0 {
+			abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgTokenGroupInvalid), types.ErrorCodeAccessDenied)
 			return
 		}
 		c.Next()

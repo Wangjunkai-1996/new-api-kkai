@@ -161,6 +161,11 @@ func parseAutoGroups(jsonString string) ([]string, error) {
 		// Legacy null disables auto routing, just like an empty array.
 		return []string{}, nil
 	}
+	for _, group := range parsed {
+		if strings.TrimSpace(group) == common.CustomTokenGroup {
+			return nil, fmt.Errorf("reserved token group %q", group)
+		}
+	}
 	return parsed, nil
 }
 
@@ -188,7 +193,7 @@ func parseAutoGroupProfiles(jsonString string) (map[string][]string, error) {
 			if strings.TrimSpace(group) == "" {
 				return nil, fmt.Errorf("auto group profile %q has empty group at index %d", name, i)
 			}
-			if group == "auto" {
+			if group == "auto" || strings.TrimSpace(group) == common.CustomTokenGroup {
 				return nil, fmt.Errorf("auto group profile %q cannot reference virtual group %q", name, group)
 			}
 			if _, ok := seen[group]; ok {

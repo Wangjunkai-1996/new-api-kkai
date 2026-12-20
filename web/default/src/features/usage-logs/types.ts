@@ -307,6 +307,7 @@ export interface LogOtherData {
   seconds?: number
   group_ratio?: number
   user_group_ratio?: number
+  custom_group_from?: string
   cache_ratio?: number
   cache_creation_ratio?: number
   cache_creation_ratio_5m?: number

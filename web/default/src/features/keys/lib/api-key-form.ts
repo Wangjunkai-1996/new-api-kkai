@@ -22,7 +22,7 @@ import { z } from 'zod'
 import { isAutoGroupName } from '@/lib/auto-groups'
 import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 
-import { DEFAULT_GROUP } from '../constants'
+import { CUSTOM_GROUP, DEFAULT_GROUP } from '../constants'
 import type { ApiKey, ApiKeyFormData } from '../types'
 
 // ============================================================================
@@ -54,7 +54,36 @@ export function getApiKeyFormSchema(
       tokenCount: z.number().min(1).optional(),
     })
     .superRefine((data, ctx) => {
-      if (isAutoGroupName(data.group, autoGroupNames)) {
+      if (data.group === CUSTOM_GROUP && autoGroupNames?.has(CUSTOM_GROUP)) {
+        const groups = data.auto_groups
+        if (data.auto_groups_mode !== 'custom' || groups.length === 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['auto_groups'],
+            message: t('Select at least one group'),
+          })
+        } else if (groups.length > autoGroupLimit) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['auto_groups'],
+            message: t('Select up to {{max}} groups', { max: autoGroupLimit }),
+          })
+        } else if (
+          new Set(groups).size !== groups.length ||
+          groups.some(
+            (group) =>
+              !group.trim() ||
+              autoGroupNames.has(group) ||
+              !availableAutoGroups?.includes(group)
+          )
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['auto_groups'],
+            message: t('Remove duplicate or unavailable groups before saving.'),
+          })
+        }
+      } else if (isAutoGroupName(data.group, autoGroupNames)) {
         if (
           data.auto_groups_mode === 'custom' &&
           data.auto_groups.length === 0
@@ -88,6 +117,7 @@ export function getApiKeyFormSchema(
       }
 
       if (
+        data.group !== CUSTOM_GROUP &&
         isAutoGroupName(data.group, autoGroupNames) &&
         data.auto_groups_mode === 'custom' &&
         availableAutoGroups &&

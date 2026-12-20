@@ -1,6 +1,7 @@
 import i18next from 'i18next'
 import { describe, expect, test } from 'vitest'
 
+import { CUSTOM_GROUP } from '../constants'
 import { apiKeySchema } from '../types'
 import {
   getApiKeyFormDefaultValues,
@@ -11,6 +12,43 @@ import {
 
 describe('API key group retry defaults', () => {
   const autoGroups = new Set(['auto', 'auto2'])
+
+  test('requires a valid explicit custom order and keeps the retry preference', () => {
+    const routing = new Set([...autoGroups, CUSTOM_GROUP])
+    const schema = getApiKeyFormSchema(i18next.t, 2, routing, [
+      'vip',
+      'default',
+      'extra',
+    ])
+    const values = {
+      ...getApiKeyFormDefaultValues(false),
+      name: 'aggregate',
+      group: CUSTOM_GROUP,
+      auto_groups_mode: 'custom' as const,
+      auto_groups: ['vip', 'default'],
+      cross_group_retry: false,
+    }
+    expect(schema.safeParse(values).success).toBe(true)
+    expect(transformFormDataToPayload(values, routing)).toMatchObject({
+      group: CUSTOM_GROUP,
+      auto_groups: ['vip', 'default'],
+      cross_group_retry: false,
+    })
+    expect(
+      schema.safeParse({ ...values, auto_groups_mode: 'inherit' }).success
+    ).toBe(false)
+    for (const auto_groups of [
+      [],
+      ['vip', 'vip'],
+      ['retired'],
+      ['auto'],
+      ['auto2'],
+      [CUSTOM_GROUP],
+      ['vip', 'default', 'extra'],
+    ]) {
+      expect(schema.safeParse({ ...values, auto_groups }).success).toBe(false)
+    }
+  })
 
   test('keeps cross-group retry enabled for an automatic group', () => {
     const payload = transformFormDataToPayload(

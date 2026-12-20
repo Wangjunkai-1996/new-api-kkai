@@ -218,6 +218,9 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 		if !taskErr.LocalError {
 			policyDetected = processKKAIPolicyTaskError(c, channelError, taskErr)
 		}
+		if relayInfo.TokenGroup == service.CustomTokenGroup {
+			retryParam.ExcludedChannelIDs = append(retryParam.ExcludedChannelIDs, channel.Id)
+		}
 		decision := decideTaskRetry(c, taskErr, common.RetryTimes-retryParam.GetRetry())
 		if c.Writer.Written() || (result != nil && !result.CanRetry()) {
 			decision = service.PolicyDecision{Action: "stop", Reason: "task_accepted", Source: "system"}

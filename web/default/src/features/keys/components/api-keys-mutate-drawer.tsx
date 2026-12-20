@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, KeyRound, Settings2, WalletCards } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, useWatch, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -79,7 +79,7 @@ import {
   getApiKey,
   getTokenAutoGroups,
 } from '../api'
-import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { CUSTOM_GROUP, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
   getApiKeyFormSchema,
   type ApiKeyFormValues,
@@ -87,30 +87,37 @@ import {
   transformFormDataToPayload,
   transformApiKeyToFormDefaults,
 } from '../lib'
-import type { ApiKey } from '../types'
+import { useCustomGroupCatalog } from '../lib/use-custom-group-catalog'
+import type { ApiKey, GroupEditIntent } from '../types'
 import {
   ApiKeyGroupCombobox,
+  ApiKeyGroupMembersPicker,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
+import { CustomGroupRoutes } from './custom-group-routes'
 
 type ApiKeyMutateDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentRow?: ApiKey
+  groupEdit?: GroupEditIntent
 }
 
 export function ApiKeysMutateDrawer({
   open,
   onOpenChange,
   currentRow,
+  groupEdit,
 }: ApiKeyMutateDrawerProps) {
   const { t } = useTranslation()
   const isUpdate = !!currentRow
   const currentRowId = currentRow?.id
   const { triggerRefresh } = useApiKeys()
   const { status, loading: statusLoading } = useStatus()
+  const [membersOpen, setMembersOpen] = useState(false)
+  const groupButton = useRef<HTMLButtonElement>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [selectedCandidateProfile, setSelectedCandidateProfile] =
     useState('auto')
@@ -118,7 +125,7 @@ export function ApiKeysMutateDrawer({
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
-  const { contract } = useConsoleContract()
+  const { contract, loading: contractLoading } = useConsoleContract()
   const supportsQuotaQuery =
     contract?.capabilities.includes('token_user_quota_query') ?? false
   const defaultUseAutoGroup = status?.default_use_auto_group === true
@@ -136,6 +143,8 @@ export function ApiKeysMutateDrawer({
     data: groupsData,
     isFetched: groupsFetched,
     isFetching: groupsFetching,
+    isError: groupsError,
+    refetch: refetchGroups,
   } = useQuery({
     queryKey: ['user-groups'],
     queryFn: async () => requireServerSuccess(await getUserGroups()),
@@ -155,14 +164,19 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
-  const models = modelsData?.data || []
-  const groups = useMemo<ApiKeyGroupOption[]>(
+  const userGroups = useMemo<ApiKeyGroupOption[]>(
     () =>
       Object.entries(groupsData?.data || {}).map(([key, info]) =>
         toUserGroupOption(key, info)
       ),
     [groupsData]
   )
+  const catalog = useCustomGroupCatalog(
+    userGroups,
+    !!contract?.capabilities.includes('token_custom_group'),
+    open
+  )
+  const groups = catalog.options
   const autoGroupNames = useMemo(
     () =>
       new Set(
@@ -170,6 +184,10 @@ export function ApiKeysMutateDrawer({
       ),
     [groups]
   )
+  const routingGroupNames = useMemo(() => {
+    if (!catalog.supported) return autoGroupNames
+    return new Set([...autoGroupNames, CUSTOM_GROUP])
+  }, [autoGroupNames, catalog.supported])
   const backendHasAuto = groups.some((group) => group.value === 'auto')
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
@@ -177,6 +195,7 @@ export function ApiKeysMutateDrawer({
     initializedTarget === formTarget
       ? selectedCandidateProfile
       : apiKeyData?.data?.group || currentRow?.group || 'auto'
+  const customProfile = catalog.supported && candidateGroup === CUSTOM_GROUP
   const autoGroupProfile = isAutoGroupName(candidateGroup, autoGroupNames)
     ? candidateGroup
     : 'auto'
@@ -190,17 +209,18 @@ export function ApiKeysMutateDrawer({
     queryKey: ['token-auto-groups', autoGroupProfile],
     queryFn: async () =>
       requireServerSuccess(await getTokenAutoGroups(autoGroupProfile)),
-    enabled: open,
+    enabled: open && !customProfile,
     staleTime: 0,
   })
   const globalAutoGroups = useMemo(() => {
+    if (customProfile) return catalog.candidates.map((group) => group.value)
     const available = new Set(
       groups.filter((group) => !group.isAuto).map((group) => group.value)
     )
     return (autoGroupsData?.data?.groups || []).filter((group) =>
       available.has(group)
     )
-  }, [autoGroupsData, groups])
+  }, [autoGroupsData, groups, customProfile, catalog.candidates])
   const globalAutoGroupOptions = useMemo(() => {
     const groupsByValue = new Map(groups.map((group) => [group.value, group]))
     return globalAutoGroups.flatMap((group) => {
@@ -208,25 +228,47 @@ export function ApiKeysMutateDrawer({
       return option ? [option] : []
     })
   }, [globalAutoGroups, groups])
+  const maxCount = customProfile
+    ? catalog.query.data?.max_count
+    : autoGroupsData?.data?.max_count
   const maxAutoGroups =
-    Number.isInteger(autoGroupsData?.data?.max_count) &&
-    Number(autoGroupsData?.data?.max_count) > 0
-      ? Number(autoGroupsData?.data?.max_count)
-      : 5
+    Number.isInteger(maxCount) && Number(maxCount) > 0 ? Number(maxCount) : 5
 
   const schema = useMemo(
     () =>
-      getApiKeyFormSchema(t, maxAutoGroups, autoGroupNames, globalAutoGroups),
-    [t, maxAutoGroups, autoGroupNames, globalAutoGroups]
+      getApiKeyFormSchema(
+        t,
+        maxAutoGroups,
+        routingGroupNames,
+        globalAutoGroups
+      ),
+    [t, maxAutoGroups, routingGroupNames, globalAutoGroups]
   )
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(schema),
     defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
   })
   const selectedGroup = useWatch({ control: form.control, name: 'group' })
+  const [keyName, order, retry, modelLimits] = useWatch({
+    control: form.control,
+    name: ['name', 'auto_groups', 'cross_group_retry', 'model_limits'],
+  })
+  const isCustom = catalog.supported && selectedGroup === CUSTOM_GROUP
+  const models = useMemo(() => {
+    if (!isCustom) return modelsData?.data || []
+    return [
+      ...new Set([
+        ...modelLimits,
+        ...catalog.candidates.flatMap((option) =>
+          order.includes(option.value) ? (option.models ?? []) : []
+        ),
+      ]),
+    ]
+  }, [isCustom, modelsData, modelLimits, catalog.candidates, order])
   const savedKey = isUpdate ? apiKeyData?.data : undefined
   const unavailableGroup =
     savedKey?.group &&
+    !(catalog.supported && savedKey.group === CUSTOM_GROUP) &&
     groupsData?.data &&
     !Object.hasOwn(groupsData.data, savedKey.group)
       ? savedKey.group
@@ -252,13 +294,14 @@ export function ApiKeysMutateDrawer({
       )
       // oxlint-disable-next-line react/set-state-in-effect -- Reset the draft identity when the controlled drawer closes.
       setInitializedTarget(null)
+      setMembersOpen(false)
       return
     }
     if (
+      (groupEdit && (contractLoading || catalog.sitePending)) ||
       !groupsFetched ||
       groupsFetching ||
-      !autoGroupsFetched ||
-      autoGroupsFetching
+      (!customProfile && (!autoGroupsFetched || autoGroupsFetching))
     ) {
       return
     }
@@ -269,8 +312,25 @@ export function ApiKeysMutateDrawer({
     if (initializedTarget === target) return
     if (isUpdate && currentRow) {
       if (apiKeyData?.success && apiKeyData.data) {
-        form.reset(transformApiKeyToFormDefaults(apiKeyData.data))
-        setSelectedCandidateProfile(apiKeyData.data.group || 'auto')
+        const defaults = transformApiKeyToFormDefaults(apiKeyData.data)
+        if (catalog.supported && groupEdit?.id === currentRow.id) {
+          if (groupEdit.target === CUSTOM_GROUP) {
+            setMembersOpen(true)
+          } else if (
+            defaults.group === CUSTOM_GROUP &&
+            groups.some((g) => g.value === groupEdit.target)
+          ) {
+            defaults.group = groupEdit.target
+            defaults.auto_groups = []
+            defaults.auto_groups_mode = 'inherit'
+            defaults.cross_group_retry = isAutoGroupName(
+              groupEdit.target,
+              autoGroupNames
+            )
+          }
+        }
+        form.reset(defaults)
+        setSelectedCandidateProfile(defaults.group || 'auto')
         setInitializedTarget(target)
       }
     } else {
@@ -297,13 +357,26 @@ export function ApiKeysMutateDrawer({
     apiKeyFetching,
     maxAutoGroups,
     initializedTarget,
+    groupEdit,
+    catalog.sitePending,
+    contractLoading,
+    customProfile,
+    catalog.supported,
+    groups,
+    autoGroupNames,
   ])
 
   const isFormInitialized = initializedTarget === formTarget
 
   // A saved key can outlive its group. Only replace unsaved choices here.
   useEffect(() => {
-    if (groups.length === 0 || selectedGroup === savedKey?.group) return
+    if (
+      groups.length === 0 ||
+      selectedGroup === savedKey?.group ||
+      selectedGroup === CUSTOM_GROUP
+    ) {
+      return
+    }
     const currentGroup = selectedGroup
     if (currentGroup && !groups.some((g) => g.value === currentGroup)) {
       const fallback =
@@ -319,7 +392,20 @@ export function ApiKeysMutateDrawer({
     }
   }, [groups, form, selectedGroup, savedKey?.group, autoGroupNames])
 
+  const customUnavailable =
+    catalog.query.isError ||
+    !catalog.query.data ||
+    groupsError ||
+    groupsFetching ||
+    catalog.query.isFetching
+  const reservedUnavailable =
+    (selectedGroup === CUSTOM_GROUP || savedKey?.group === CUSTOM_GROUP) &&
+    !catalog.supported &&
+    !userGroups.some((g) => g.value === CUSTOM_GROUP)
   const onSubmit = async (data: ApiKeyFormValues) => {
+    if (membersOpen || reservedUnavailable || (isCustom && customUnavailable)) {
+      return
+    }
     if (
       isAutoGroupName(data.group, autoGroupNames) &&
       (!autoGroupsData?.success || autoGroupsFetching || autoGroupsError)
@@ -328,7 +414,7 @@ export function ApiKeysMutateDrawer({
     }
     setIsSubmitting(true)
     try {
-      const basePayload = transformFormDataToPayload(data, autoGroupNames)
+      const basePayload = transformFormDataToPayload(data, routingGroupNames)
       if (!supportsQuotaQuery) delete basePayload.allow_user_quota_query
 
       if (isUpdate && currentRow) {
@@ -345,6 +431,11 @@ export function ApiKeysMutateDrawer({
         }
         const result = await updateApiKey({
           ...basePayload,
+          ...(catalog.supported &&
+          savedKey?.group === CUSTOM_GROUP &&
+          data.group !== CUSTOM_GROUP
+            ? { confirm_custom_group_exit: true as const }
+            : {}),
           id: currentRow.id,
         })
         if (result.success) {
@@ -417,10 +508,69 @@ export function ApiKeysMutateDrawer({
   const quotaPlaceholder = tokensOnly
     ? t('Enter quota in tokens')
     : t('Enter quota in {{currency}}', { currency: currencyLabel })
+  const memberSelection = useMemo(() => {
+    if (isCustom) return order
+    if (
+      selectedGroup &&
+      (catalog.candidates.some((g) => g.value === selectedGroup) ||
+        (!catalog.query.data &&
+          groups.some(
+            (g) => g.value === selectedGroup && !g.isAuto && g.value !== 'auto'
+          )))
+    ) {
+      return [selectedGroup]
+    }
+    return []
+  }, [
+    isCustom,
+    order,
+    selectedGroup,
+    catalog.candidates,
+    catalog.query.data,
+    groups,
+  ])
   const [autoGroupsMode, unlimitedQuota] = useWatch({
     control: form.control,
     name: ['auto_groups_mode', 'unlimited_quota'],
   })
+
+  const fallbackHint = retry
+    ? t(
+        'If the preferred group is unavailable, the next matching group may cost more.'
+      )
+    : t(
+        'Only the first matching group is used. Requests fail if it is unavailable.'
+      )
+  let catalogStatus: ReactNode
+  if (catalog.query.isError || groupsError) {
+    catalogStatus = (
+      <div
+        className='text-destructive flex items-center justify-center gap-3 text-sm'
+        role='alert'
+      >
+        {t('Failed to load groups')}
+        <Button
+          type='button'
+          variant='outline'
+          size='sm'
+          onClick={() => {
+            if (groupsError) void refetchGroups()
+            if (catalog.query.isError) void catalog.query.refetch()
+          }}
+        >
+          {t('Retry')}
+        </Button>
+      </div>
+    )
+  } else if (!catalog.query.data || !groupsData) {
+    catalogStatus = <span role='status'>{t('Loading...')}</span>
+  } else if (!catalog.candidates.length) {
+    catalogStatus = (
+      <span role='status'>
+        {t('No groups are available for this account.')}
+      </span>
+    )
+  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -475,6 +625,17 @@ export function ApiKeysMutateDrawer({
                     <FormControl>
                       <ApiKeyGroupCombobox
                         byModelFamily
+                        ref={groupButton}
+                        keyName={keyName}
+                        crossGroupRetry={isCustom && !!retry}
+                        custom={
+                          catalog.supported
+                            ? {
+                                groups: isCustom ? order : [],
+                                onEdit: () => setMembersOpen(true),
+                              }
+                            : undefined
+                        }
                         options={groupOptions}
                         value={field.value}
                         onValueChange={(group) => {
@@ -490,7 +651,7 @@ export function ApiKeysMutateDrawer({
                             shouldDirty: true,
                           })
                           form.clearErrors('auto_groups')
-                          if (hadCustomOrder) {
+                          if (hadCustomOrder && !isCustom) {
                             toast.info(
                               t(
                                 'Changing the group restored its default order.'
@@ -515,33 +676,54 @@ export function ApiKeysMutateDrawer({
                 )}
               />
 
-              {isAutoGroupName(selectedGroup, autoGroupNames) && (
+              {catalog.supported &&
+                savedKey?.group === CUSTOM_GROUP &&
+                !isCustom &&
+                isFormInitialized && (
+                  <p className='text-destructive text-sm' role='status'>
+                    {t(
+                      'Saving will clear the custom group order for this API key.'
+                    )}
+                  </p>
+                )}
+              {isAutoGroupName(selectedGroup, routingGroupNames) && (
                 <FormField
                   control={form.control}
                   name='auto_groups'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t('Auto group order')}</FormLabel>
-                      <FormDescription>
-                        {t(
-                          'Choose and order the groups this API key will try.'
-                        )}
-                      </FormDescription>
-                      {autoGroupsError && (
-                        <div role='alert' className='text-destructive text-sm'>
-                          {t('Failed to load groups')}
-                          <Button
-                            type='button'
-                            variant='outline'
-                            size='sm'
-                            onClick={() => void refetchAutoGroups()}
-                          >
-                            {t('Retry')}
-                          </Button>
-                        </div>
+                      {!isCustom && (
+                        <>
+                          <FormLabel>{t('Auto group order')}</FormLabel>
+                          <FormDescription>
+                            {t(
+                              'Choose and order the groups this API key will try.'
+                            )}
+                          </FormDescription>
+                          {autoGroupsError && (
+                            <div
+                              role='alert'
+                              className='text-destructive text-sm'
+                            >
+                              {t('Failed to load groups')}
+                              <Button
+                                type='button'
+                                variant='outline'
+                                size='sm'
+                                onClick={() => void refetchAutoGroups()}
+                              >
+                                {t('Retry')}
+                              </Button>
+                            </div>
+                          )}
+                        </>
                       )}
+                      {isCustom && catalogStatus}
                       <FormControl>
                         <AutoGroupOrderEditor
+                          onEditMembers={
+                            isCustom ? () => setMembersOpen(true) : undefined
+                          }
                           value={field.value}
                           mode={autoGroupsMode}
                           options={globalAutoGroupOptions}
@@ -565,7 +747,7 @@ export function ApiKeysMutateDrawer({
                 />
               )}
 
-              {isAutoGroupName(selectedGroup, autoGroupNames) && (
+              {isAutoGroupName(selectedGroup, routingGroupNames) && (
                 <FormField
                   control={form.control}
                   name='cross_group_retry'
@@ -573,12 +755,16 @@ export function ApiKeysMutateDrawer({
                     <FormItem className={sideDrawerSwitchItemClassName()}>
                       <div className='flex flex-col gap-0.5'>
                         <FormLabel className='text-sm'>
-                          {t('Cross-group retry')}
+                          {isCustom
+                            ? t('Automatic group fallback')
+                            : t('Cross-group retry')}
                         </FormLabel>
                         <FormDescription className='line-clamp-2 text-xs sm:line-clamp-none'>
-                          {t(
-                            'When enabled, if channels in the current group fail, it will try channels in the next group in order.'
-                          )}
+                          {isCustom
+                            ? fallbackHint
+                            : t(
+                                'When enabled, if channels in the current group fail, it will try channels in the next group in order.'
+                              )}
                           <RelatedPolicyLink section='routing' />
                         </FormDescription>
                       </div>
@@ -593,6 +779,15 @@ export function ApiKeysMutateDrawer({
                 />
               )}
 
+              {isCustom && !catalogStatus && (
+                <CustomGroupRoutes
+                  groups={order}
+                  options={catalog.candidates}
+                  modelLimits={modelLimits}
+                  modelMatchNames={catalog.query.data?.model_match_names}
+                  retry={!!retry}
+                />
+              )}
               <FormField
                 control={form.control}
                 name='expired_time'
@@ -871,6 +1066,9 @@ export function ApiKeysMutateDrawer({
             onClick={form.handleSubmit(onSubmit, onInvalid)}
             disabled={
               !isFormInitialized ||
+              membersOpen ||
+              reservedUnavailable ||
+              (isCustom && (customUnavailable || !order.length)) ||
               isSubmitting ||
               (isAutoGroupName(selectedGroup, autoGroupNames) &&
                 (autoGroupsFetching || autoGroupsError))
@@ -880,6 +1078,28 @@ export function ApiKeysMutateDrawer({
             {isSubmitting ? t('Saving...') : t('Save changes')}
           </Button>
         </SheetFooter>
+        {catalog.supported && isFormInitialized && (
+          <ApiKeyGroupMembersPicker
+            open={membersOpen}
+            onOpenChange={setMembersOpen}
+            keyName={keyName}
+            returnFocus={groupButton}
+            options={catalog.candidates}
+            selected={memberSelection}
+            statusContent={catalogStatus}
+            maxCount={catalog.query.data?.max_count ?? 5}
+            onConfirm={(ids) => {
+              form.setValue('group', CUSTOM_GROUP, { shouldDirty: true })
+              setSelectedCandidateProfile(CUSTOM_GROUP)
+              form.setValue('auto_groups_mode', 'custom', { shouldDirty: true })
+              form.setValue('auto_groups', ids, { shouldDirty: true })
+              form.clearErrors('auto_groups')
+              if (!isCustom) {
+                form.setValue('cross_group_retry', true, { shouldDirty: true })
+              }
+            }}
+          />
+        )}
       </SheetContent>
     </Sheet>
   )

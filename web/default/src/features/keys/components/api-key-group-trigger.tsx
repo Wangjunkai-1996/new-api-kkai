@@ -85,6 +85,7 @@ type ApiKeyGroupTriggerProps = ComponentProps<'button'> & {
   compact?: boolean
   pending?: boolean
   confirmed?: boolean
+  customCount?: number
   crossGroupRetry?: boolean
   health?: ReactNode
 }
@@ -98,12 +99,17 @@ export function ApiKeyGroupTrigger({
   compact,
   pending,
   confirmed,
+  customCount,
   crossGroupRetry,
   className,
   disabled,
   ...buttonProps
 }: ApiKeyGroupTriggerProps) {
   const { t } = useTranslation()
+  let groupLabel = option?.label || placeholder || t('Select a group')
+  if (customCount !== undefined) {
+    groupLabel = compact ? t('Custom routing') : t('Custom group routing')
+  }
   let HandleIcon = ChevronDown
   if (confirmed) HandleIcon = Check
   if (pending) HandleIcon = Loader2
@@ -115,6 +121,7 @@ export function ApiKeyGroupTrigger({
       className={cn('kgrp-trigger', className)}
       data-compact={compact || undefined}
       data-empty={!option || undefined}
+      data-custom={customCount !== undefined || undefined}
       data-confirmed={confirmed || undefined}
       aria-busy={pending || undefined}
       disabled={disabled || pending}
@@ -138,15 +145,19 @@ export function ApiKeyGroupTrigger({
             </span>
           )}
           <span className='kgrp-headline'>
-            <strong>
-              {option?.label || placeholder || t('Select a group')}
-            </strong>
+            <strong>{groupLabel}</strong>
             <ApiKeyGroupRatio ratio={option?.ratio} />
             {option?.disabled && (
               <span className='kgrp-unavailable'>{t('Unavailable')}</span>
             )}
           </span>
-          {crossGroupRetry && (
+          {customCount !== undefined && (
+            <span className='kgrp-cross'>
+              {t('{{groups}} groups', { groups: customCount })} ·{' '}
+              {crossGroupRetry ? t('Cross-group on') : t('Cross-group off')}
+            </span>
+          )}
+          {customCount === undefined && crossGroupRetry && (
             <span className='kgrp-cross'>{t('Cross-group')}</span>
           )}
         </span>

@@ -18,8 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { ListChecks, Plus } from 'lucide-react'
 import { Reorder } from 'motion/react'
-import { useMemo, type ComponentProps } from 'react'
+import { useMemo, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AutoGroupOrderItem } from '@/components/auto-group-order-item'
@@ -37,6 +38,7 @@ import {
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
 import { GroupRatioBadge } from './auto-group-visuals'
+import { CustomGroupOrderItem } from './custom-group-routes'
 
 type AutoGroupOrderEditorProps = Omit<ComponentProps<'div'>, 'onChange'> & {
   value: string[]
@@ -44,6 +46,7 @@ type AutoGroupOrderEditorProps = Omit<ComponentProps<'div'>, 'onChange'> & {
   options: ApiKeyGroupOption[]
   globalOptions: ApiKeyGroupOption[]
   maxCount: number
+  onEditMembers?: () => void
   onChange: (value: { groups: string[]; mode: 'inherit' | 'custom' }) => void
   'data-slot'?: string
   'data-form-root'?: string
@@ -53,7 +56,9 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
   const { t } = useTranslation()
   const maxCount =
     Number.isInteger(props.maxCount) && props.maxCount > 0 ? props.maxCount : 5
-  const isInheriting = props.mode === 'inherit'
+  const isCustom = !!props.onEditMembers
+  const [announcement, setAnnouncement] = useState('')
+  const isInheriting = !isCustom && props.mode === 'inherit'
   const atLimit = props.value.length >= maxCount
   const candidates = useMemo(
     () =>
@@ -84,6 +89,17 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
     if (targetIndex < 0 || targetIndex >= props.value.length) return
     const next = [...props.value]
     ;[next[index], next[targetIndex]] = [next[targetIndex], next[index]]
+    if (isCustom) {
+      const group = next[targetIndex]
+      const label =
+        props.options.find((option) => option.value === group)?.label ?? group
+      setAnnouncement(
+        t('{{group}} moved to position {{position}}', {
+          group: label,
+          position: targetIndex + 1,
+        })
+      )
+    }
     props.onChange({ groups: next, mode: 'custom' })
   }
 
@@ -94,47 +110,80 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
       data-form-root={props['data-form-root']}
       role='group'
       tabIndex={-1}
-      aria-label={props['aria-label'] || t('Auto group order')}
+      aria-label={
+        props['aria-label'] ||
+        (isCustom ? t('Group priority') : t('Auto group order'))
+      }
       aria-describedby={props['aria-describedby']}
       aria-invalid={props['aria-invalid']}
       className={cn('flex flex-col gap-3', props.className)}
     >
-      <div className='flex items-center justify-between gap-3'>
-        <p className='text-muted-foreground text-xs' aria-live='polite'>
-          {isInheriting
-            ? t('Using the default Auto order ({{count}} groups)', {
-                count: props.globalOptions.length,
-              })
-            : t('{{count}} / {{max}} groups selected', {
-                count: props.value.length,
-                max: maxCount,
-              })}
-        </p>
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          disabled={isInheriting}
-          onClick={() => {
-            props.onChange({ groups: [], mode: 'inherit' })
-          }}
-        >
-          {t('Restore default Auto order')}
-        </Button>
-      </div>
+      {isCustom ? (
+        <div className='space-y-0.5'>
+          <div className='flex items-center justify-between gap-2'>
+            <span className='text-sm font-medium'>
+              {t('Group priority')}{' '}
+              <span className='text-muted-foreground ms-1 font-normal tabular-nums'>
+                {props.value.length} / {maxCount}
+              </span>
+            </span>
+            <Button
+              variant='link'
+              type='button'
+              size='sm'
+              className='h-auto px-0 text-sm text-blue-700 dark:text-blue-300'
+              onClick={props.onEditMembers}
+            >
+              {atLimit ? <ListChecks /> : <Plus />}
+              {atLimit ? t('Adjust groups') : t('Add group')}
+            </Button>
+          </div>
+          <p className='text-muted-foreground text-[13px]'>
+            {t('Drag to reorder. The first matching group has priority.')}
+          </p>
+          <span className='sr-only' aria-live='polite'>
+            {announcement}
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className='flex items-center justify-between gap-3'>
+            <p className='text-muted-foreground text-xs' aria-live='polite'>
+              {isInheriting
+                ? t('Using the default Auto order ({{count}} groups)', {
+                    count: props.globalOptions.length,
+                  })
+                : t('{{count}} / {{max}} groups selected', {
+                    count: props.value.length,
+                    max: maxCount,
+                  })}
+            </p>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              disabled={isInheriting}
+              onClick={() => {
+                props.onChange({ groups: [], mode: 'inherit' })
+              }}
+            >
+              {t('Restore default Auto order')}
+            </Button>
+          </div>
 
-      <ApiKeyGroupCombobox
-        options={candidates}
-        value={undefined}
-        onValueChange={handleAdd}
-        placeholder={
-          atLimit
-            ? t('Maximum {{max}} groups selected', { max: maxCount })
-            : t('Add Auto group')
-        }
-        disabled={atLimit || candidates.length === 0}
-      />
-
+          <ApiKeyGroupCombobox
+            options={candidates}
+            value={undefined}
+            onValueChange={handleAdd}
+            placeholder={
+              atLimit
+                ? t('Maximum {{max}} groups selected', { max: maxCount })
+                : t('Add Auto group')
+            }
+            disabled={atLimit || candidates.length === 0}
+          />
+        </>
+      )}
       {isInheriting && props.globalOptions.length === 0 && (
         <Empty className='min-h-28 border'>
           <EmptyHeader>
@@ -199,11 +248,15 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
       {!isInheriting && props.value.length === 0 && (
         <Empty className='min-h-24 border'>
           <EmptyHeader>
-            <EmptyTitle>{t('Auto group order')}</EmptyTitle>
+            <EmptyTitle>
+              {isCustom ? t('Group priority') : t('Auto group order')}
+            </EmptyTitle>
             <EmptyDescription>
-              {t(
-                'No valid custom Auto groups remain. Add a group or restore the default order.'
-              )}
+              {isCustom
+                ? t('Select at least one group')
+                : t(
+                    'No valid custom Auto groups remain. Add a group or restore the default order.'
+                  )}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -214,21 +267,37 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
           axis='y'
           values={props.value}
           onReorder={(groups) => props.onChange({ groups, mode: 'custom' })}
-          className='flex flex-col gap-2'
+          className={
+            isCustom
+              ? 'divide-y overflow-hidden rounded-[13px] border'
+              : 'flex flex-col gap-2'
+          }
         >
-          {props.value.map((group, index) => (
-            <AutoGroupOrderItem
-              key={group}
-              group={group}
-              displayName={
-                props.options.find((option) => option.value === group)?.label
-              }
-              index={index}
-              count={props.value.length}
-              onMove={handleMove}
-              onRemove={handleRemove}
-            />
-          ))}
+          {props.value.map((group, index) =>
+            isCustom ? (
+              <CustomGroupOrderItem
+                key={group}
+                group={group}
+                option={props.options.find((option) => option.value === group)}
+                index={index}
+                count={props.value.length}
+                onMove={handleMove}
+                onRemove={handleRemove}
+              />
+            ) : (
+              <AutoGroupOrderItem
+                key={group}
+                group={group}
+                displayName={
+                  props.options.find((option) => option.value === group)?.label
+                }
+                index={index}
+                count={props.value.length}
+                onMove={handleMove}
+                onRemove={handleRemove}
+              />
+            )
+          )}
         </Reorder.Group>
       )}
     </div>

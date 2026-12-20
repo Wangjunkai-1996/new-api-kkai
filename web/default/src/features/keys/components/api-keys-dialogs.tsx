@@ -26,13 +26,19 @@ import { VideoWebhookDialog } from './dialogs/video-webhook-dialog'
 
 export function ApiKeysDialogs() {
   const userId = useAuthStore((state) => state.auth.user?.id)
-  const { open, setOpen, currentRow, resolvedKey } = useApiKeys()
+  const { open, setOpen, currentRow, resolvedKey, groupEdit, setGroupEdit } =
+    useApiKeys()
 
   return (
     <>
       <ApiKeysMutateDrawer
         open={open === 'create' || open === 'update'}
-        onOpenChange={(isOpen) => !isOpen && setOpen(null)}
+        groupEdit={open === 'update' ? groupEdit : undefined}
+        onOpenChange={(isOpen) => {
+          if (isOpen) return
+          setGroupEdit()
+          setOpen(null)
+        }}
         currentRow={open === 'update' ? currentRow || undefined : undefined}
       />
       <ApiKeysDeleteDialog />

@@ -94,6 +94,15 @@ function rowValue(label: string): string | null {
   return screen.getByText(label).nextElementSibling?.textContent ?? null
 }
 
+test('shows the preferred group and actual serving group after failover', () => {
+  const queryClient = renderDetails({
+    custom_group_from: 'primary',
+    group_ratio: 3,
+  })
+  expect(rowValue('Group failover')).toBe('primary → default')
+  queryClient.clear()
+})
+
 test('shows the recorded request and response models in log details', () => {
   const queryClient = renderDetails({
     response_model: {

@@ -82,6 +82,9 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, beforePr
 	}
 	info.SetEstimatePromptTokens(tokens)
 
+	if info.TokenGroup == service.CustomTokenGroup {
+		c.Set(customPricingInput, meta)
+	}
 	priceData, err := helper.ModelPriceHelper(c, info, tokens, meta)
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest))
@@ -128,6 +131,64 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, beforePr
 		}
 	}
 	return nil
+}
+
+const customPricingInput = "custom_pricing_input"
+
+// LockRetryGroup keeps durable authorizations and bound tasks on their
+// originally selected group, while allowing another channel in that group.
+func LockRetryGroup(retry *service.RetryParam, info *relaycommon.RelayInfo) {
+	if retry.TokenGroup == service.CustomTokenGroup && retryGroupBound(info) {
+		retry.LockedGroup = info.UsingGroup
+	}
+}
+
+func retryGroupBound(info *relaycommon.RelayInfo) bool {
+	return info.HasDurableBilling() || info.MembershipPricing != nil ||
+		info.ImagePricingSnapshot != nil || info.TaskRelayInfo != nil || info.MembershipRealtime
+}
+
+// PrepareRetryPrice refreshes the quote before the next upstream send.
+// Tiered requests retain their frozen expression and reprice in the existing
+// PrepareTieredBillingForSelectedGroup step.
+func PrepareRetryPrice(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+	group := common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+	if info.TokenGroup != service.CustomTokenGroup {
+		ratio := helper.HandleGroupRatio(c, info)
+		if info.ImagePricingSnapshot == nil {
+			info.PriceData.GroupRatioInfo = ratio
+		}
+		return nil
+	}
+	if group == info.UsingGroup {
+		return nil
+	}
+	if group == "" || retryGroupBound(info) {
+		return types.NewErrorWithStatusCode(errors.New("retry cannot change the authorized billing group"), types.ErrorCodeInvalidRequest, http.StatusConflict, types.ErrOptionWithSkipRetry())
+	}
+	// A new paid reservation must check available funds even for trusted keys.
+	info.ForcePreConsume = true
+	if info.TieredBillingSnapshot != nil {
+		info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+		return nil
+	}
+	input, _ := c.Get(customPricingInput)
+	meta, ok := input.(*types.TokenCountMeta)
+	if !ok || meta == nil {
+		return types.NewError(errors.New("missing original pricing input"), types.ErrorCodeModelPriceError, types.ErrOptionWithSkipRetry())
+	}
+	price, err := helper.ModelPriceHelper(c, info, info.GetEstimatePromptTokens(), meta)
+	if err != nil {
+		return types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithSkipRetry())
+	}
+	if price.FreeModel {
+		// Existing holds must reach settlement so it can release the delta.
+		if info.Billing != nil {
+			info.PriceData.FreeModel = false
+		}
+		return nil
+	}
+	return service.PreConsumeBilling(c, price.QuotaToPreConsume, info)
 }
 
 // Use the original JSON because passthrough channels can forward fields the

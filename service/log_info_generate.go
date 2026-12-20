@@ -169,6 +169,11 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 	other := model.NewLogOther()
 	other.SetPublic("model_ratio", modelRatio)
 	other.SetPublic("group_ratio", groupRatio)
+	if ctx != nil && relayInfo.TokenGroup == CustomTokenGroup {
+		if first := ctx.GetString(customPreferredGroup); first != "" && first != relayInfo.UsingGroup {
+			other.SetPublic("custom_group_from", first)
+		}
+	}
 	other.SetPublic("completion_ratio", completionRatio)
 	other.SetPublic("cache_tokens", cacheTokens)
 	other.SetPublic("cache_ratio", cacheRatio)

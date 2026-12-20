@@ -14,6 +14,7 @@ func TestConsoleContract(t *testing.T) {
 	// rollout and rollback; contract 4 adds the multimodal Studio protocol.
 	require.Equal(t, []int{3, 4}, contract.APIContracts)
 	assert.Contains(t, contract.Capabilities, "token_group_inline")
+	assert.Contains(t, contract.Capabilities, "token_custom_group")
 	assert.Contains(t, contract.Capabilities, "video_sample_categories")
 	assert.Contains(t, contract.Capabilities, "video_studio_multimodal")
 	assert.Contains(t, contract.Capabilities, "membership_ratio_quotes")

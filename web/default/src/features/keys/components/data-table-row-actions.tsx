@@ -58,8 +58,13 @@ import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { updateApiKeyStatus } from '../api'
-import { API_KEY_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { getTokenModels, updateApiKeyStatus } from '../api'
+import {
+  API_KEY_STATUS,
+  CUSTOM_GROUP,
+  ERROR_MESSAGES,
+  SUCCESS_MESSAGES,
+} from '../constants'
 import { buildAstrLinkImportUrl, getAstrLinkModelGroups } from '../lib'
 import { apiKeySchema } from '../types'
 import { useApiKeys } from './api-keys-provider'
@@ -111,7 +116,14 @@ export function DataTableRowActions<TData>({
         Boolean(apiKey.model_limits?.split(',').some((item) => item.trim()))
 
       let modelsPromise: Promise<string[]>
-      if (hasExplicitLimits) {
+      if (apiKey.group === CUSTOM_GROUP) {
+        // The server resolves virtual groups and intersects current permissions with the key's limits.
+        modelsPromise = getTokenModels(apiKey.id)
+          .then((result) =>
+            result.success && Array.isArray(result.data) ? result.data : []
+          )
+          .catch(() => [])
+      } else if (hasExplicitLimits) {
         modelsPromise = Promise.resolve([])
       } else {
         const groups = getAstrLinkModelGroups({
@@ -146,7 +158,8 @@ export function DataTableRowActions<TData>({
         systemName,
         tokenName: apiKey.name,
         models: fetchedModels,
-        modelLimitsEnabled: apiKey.model_limits_enabled,
+        modelLimitsEnabled:
+          apiKey.group !== CUSTOM_GROUP && apiKey.model_limits_enabled,
         modelLimits: apiKey.model_limits,
         fallbackOrigin,
       })
@@ -325,10 +338,7 @@ export function DataTableRowActions<TData>({
           onClick={async () => {
             const realKey = await resolveRealKey(apiKey.id)
             if (!realKey) return
-            const connStr = encodeChannelConnectionInfo(
-              realKey,
-              serverAddress
-            )
+            const connStr = encodeChannelConnectionInfo(realKey, serverAddress)
             const ok = await copyToClipboard(connStr)
             if (ok) toast.success(t('Copied'))
           }}

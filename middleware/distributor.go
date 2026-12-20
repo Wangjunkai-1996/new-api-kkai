@@ -54,7 +54,7 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		_, pinned, _ := constraints.ResolvedPin()
-		if !pinned {
+		if !pinned || common.GetContextKeyString(c, constant.ContextKeyTokenGroup) == service.CustomTokenGroup {
 			// Select a channel for the user
 			// check token model mapping
 			modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
@@ -127,13 +127,21 @@ func Distribute() func(c *gin.Context) {
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		if channel != nil {
 			if apiErr := SetupContextForSelectedChannel(c, channel, modelRequest.Model); apiErr != nil {
-				abortWithOpenAiMessage(c, http.StatusServiceUnavailable, apiErr.Error())
+				status := http.StatusServiceUnavailable
+				if common.GetContextKeyString(c, constant.ContextKeyTokenGroup) == service.CustomTokenGroup && (apiErr.StatusCode == http.StatusTooManyRequests || apiErr.StatusCode == http.StatusForbidden) {
+					status = apiErr.StatusCode
+				}
+				abortWithOpenAiMessage(c, status, apiErr.Error())
 				return
 			}
 		}
 		c.Next()
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
-			service.RecordChannelAffinity(c, channel.Id)
+			if common.GetContextKeyString(c, constant.ContextKeyTokenGroup) == service.CustomTokenGroup {
+				service.RecordChannelAffinity(c, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
+			} else {
+				service.RecordChannelAffinity(c, channel.Id)
+			}
 		}
 	}
 }
@@ -645,6 +653,16 @@ func getTaskOriginModelName(c *gin.Context) string {
 func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, modelName string) *types.NewAPIError {
 	c.Set("original_model", modelName) // for retry
 	expectedPlugin := c.GetString("expected_task_plugin_key")
+	if common.GetContextKeyString(c, constant.ContextKeyTokenGroup) == service.CustomTokenGroup {
+		group := common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+		if group == "" {
+			return types.NewErrorWithStatusCode(errors.New("missing authorized group"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		if err := ApplyCustomGroupLimit(c, group); err != nil {
+			return err
+		}
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, group)
+	}
 	if channel == nil {
 		logTaskPluginChannelDecision(c, nil, modelName, "channel_rejected", "nil_channel")
 		return types.NewError(errors.New("channel is nil"), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())

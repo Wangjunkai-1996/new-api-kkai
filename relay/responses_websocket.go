@@ -383,7 +383,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				billingPrepared = true
 			} else {
-				info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+				if apiErr = PrepareRetryPrice(c, info); apiErr != nil {
+					return apiErr
+				}
 				if apiErr = service.PrepareTieredBillingForSelectedGroup(c, info); apiErr != nil {
 					return apiErr
 				}
@@ -408,6 +410,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				service.RecordPolicyFailure(c, channel.Id, apiErr, decision)
 				service.ProcessChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, info.ApiKey, channel.GetAutoBan()), apiErr, info)
 				if decision.Action == "retry" {
+					if retry.TokenGroup == service.CustomTokenGroup {
+						LockRetryGroup(retry, info)
+						retry.ExcludedChannelIDs = append(retry.ExcludedChannelIDs, channel.Id)
+					}
 					continue
 				}
 				return apiErr
@@ -899,13 +905,15 @@ func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model stri
 		!reflect.DeepEqual(route.Auth, s.lockedRoute.Auth) {
 		return types.NewErrorWithStatusCode(errors.New("upstream route changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
-	if pin, found, _ := service.GetChannelConstraints(c).ResolvedPin(); found {
+	pin, found, _ := service.GetChannelConstraints(c).ResolvedPin()
+	if found {
 		if pin.ChannelId != s.lockedChannelID {
 			return types.NewErrorWithStatusCode(errors.New("channel pin changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
-	} else {
-		group := common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup)
-		if service.IsAutoGroup(group) {
+	}
+	group := common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup)
+	if !found || group == service.CustomTokenGroup {
+		if service.IsTokenRoutingGroup(group) {
 			if !slices.Contains(service.GetRequestAutoGroupCandidates(c, common.GetContextKeyString(c, appconstant.ContextKeyUserGroup), group), s.lockedGroup) {
 				return types.NewErrorWithStatusCode(errors.New("the connection group is no longer allowed"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 			}
@@ -915,6 +923,12 @@ func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model stri
 		if !appmodel.IsChannelEnabledForGroupModel(group, model, s.lockedChannelID) {
 			return types.NewErrorWithStatusCode(errors.New("the connection channel is no longer allowed for this group and model"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
+	}
+	if common.GetContextKeyString(c, appconstant.ContextKeyTokenGroup) == service.CustomTokenGroup {
+		if err := middleware.ApplyCustomGroupLimit(c, s.lockedGroup); err != nil {
+			return err
+		}
+		common.SetContextKey(c, appconstant.ContextKeyUsingGroup, s.lockedGroup)
 	}
 	for key, value := range s.lockedContext {
 		c.Set(string(key), value)

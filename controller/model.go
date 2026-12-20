@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/relay/channel/ai360"
@@ -22,7 +23,6 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
@@ -203,7 +203,7 @@ type modelListGroups struct {
 func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	tokenGroup := common.GetContextKeyString(c, constant.ContextKeyTokenGroup)
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	if userGroup == "" && (tokenGroup == "" || service.IsAutoGroup(tokenGroup)) {
+	if userGroup == "" && (tokenGroup == "" || service.IsTokenRoutingGroup(tokenGroup)) {
 		var err error
 		userGroup, err = model.GetUserGroup(c.GetInt("id"), false)
 		if err != nil {
@@ -211,11 +211,11 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 		}
 	}
 
-	if service.IsAutoGroup(tokenGroup) {
+	if service.IsTokenRoutingGroup(tokenGroup) {
 		return modelListGroups{
 			userGroup:   userGroup,
 			tokenGroup:  tokenGroup,
-			ownerGroups: service.GetUserAutoGroupCandidates(userGroup, tokenGroup),
+			ownerGroups: service.GetRequestAutoGroupCandidates(c, userGroup, tokenGroup),
 		}, nil
 	}
 
@@ -259,7 +259,7 @@ func requestModelListPolicy(c *gin.Context) modelListPolicy {
 }
 
 func (p modelListPolicy) allows(name string) bool {
-	if p.limited && !p.models[name] && !p.models[ratio_setting.RoutingMatchModelName(name)] {
+	if p.limited && !middleware.TokenModelLimitAllows(p.models, name) {
 		return false
 	}
 	return p.acceptUnsetPrice || helper.HasModelBillingConfig(name)
@@ -283,7 +283,14 @@ func ListModels(c *gin.Context, modelType int) {
 	ownerGroups := groups.ownerGroups
 	isAutoGroup := service.IsAutoGroup(groups.tokenGroup)
 	modelLimitEnable, tokenModelLimit, acceptUnsetRatioModel := policy.limited, policy.models, policy.acceptUnsetPrice
-	if modelLimitEnable && !isAutoGroup {
+	if groups.tokenGroup == service.CustomTokenGroup {
+		catalog, err := loadCustomGroupCatalog(c, ownerGroups, policy)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "model lookup failed"})
+			return
+		}
+		userModelNames = catalog.modelNames()
+	} else if modelLimitEnable && !isAutoGroup {
 		for allowModel, _ := range tokenModelLimit {
 			if !acceptUnsetRatioModel {
 				if !helper.HasModelBillingConfig(allowModel) {
@@ -421,8 +428,21 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
-	if common.GetContextKeyInt64(c, constant.ContextKeyTenantID) > 0 {
-		names, err := tenantModelNames(c, true)
+	tenant := common.GetContextKeyInt64(c, constant.ContextKeyTenantID) > 0
+	if tenant || common.GetContextKeyString(c, constant.ContextKeyTokenGroup) == service.CustomTokenGroup {
+		var names []string
+		var err error
+		if tenant {
+			names, err = tenantModelNames(c, true)
+		} else {
+			var groups modelListGroups
+			groups, err = getModelListGroups(c)
+			if err == nil {
+				var catalog customGroupCatalog
+				catalog, err = loadCustomGroupCatalog(c, groups.ownerGroups, requestModelListPolicy(c))
+				names = catalog.modelNames()
+			}
+		}
 		if err != nil {
 			common.ApiError(c, err)
 			return

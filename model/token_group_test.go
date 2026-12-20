@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,4 +81,33 @@ func TestUpdateGroupFailsClosedWhenCacheFenceCannotBeWritten(t *testing.T) {
 	require.NoError(t, DB.First(&stored, token.Id).Error)
 	assert.Equal(t, "", stored.Group)
 	assert.False(t, stored.CrossGroupRetry)
+}
+
+func TestCustomTokenGroupRechecksWarmCacheAfterEdit(t *testing.T) {
+	truncateTables(t)
+	server := useUserCacheMiniRedis(t)
+	token := createReserveTestToken(t, 100)
+	loaded, err := GetTokenByKey(token.Key, true)
+	require.NoError(t, err)
+	original := *loaded
+	require.Error(t, loaded.UpdateGroup(common.CustomTokenGroup, nil))
+	loaded.Group = common.CustomTokenGroup
+	loaded.CrossGroupRetry = true
+	require.NoError(t, loaded.SetAutoGroups([]string{"vip", "default"}))
+	require.NoError(t, loaded.UpdateFrom(original, false))
+	server.FastForward(time.Duration(tokenCacheFenceSeconds+1) * time.Second)
+	fresh, err := GetTokenByKey(token.Key, false)
+	require.NoError(t, err)
+	cached, err := cacheGetTokenByKey(token.Key)
+	require.NoError(t, err)
+	for _, current := range []*Token{fresh, cached} {
+		assert.Equal(t, common.CustomTokenGroup, current.Group)
+		assert.JSONEq(t, `["vip","default"]`, current.AutoGroups)
+		assert.True(t, current.CrossGroupRetry)
+	}
+	server.Close()
+	previous := *fresh
+	fresh.CrossGroupRetry = false
+	assert.Error(t, fresh.UpdateFrom(previous, false))
+	assert.True(t, getTokenFromDB(t, token.Id).CrossGroupRetry)
 }

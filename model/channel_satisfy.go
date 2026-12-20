@@ -49,22 +49,17 @@ func IsChannelEnabledForAnyGroupModel(groups []string, modelName string, channel
 }
 
 func isChannelEnabledForGroupModelDB(group string, modelName string, channelID int) bool {
-	var count int64
-	err := DB.Model(&Ability{}).
-		Where(map[string]any{"group": group, "model": modelName, "channel_id": channelID, "enabled": true}).
-		Count(&count).Error
-	if err == nil && count > 0 {
-		return true
+	names := []string{modelName}
+	if normalized := ratio_setting.RoutingMatchModelName(modelName); normalized != "" && normalized != modelName {
+		names = append(names, normalized)
 	}
-	normalized := ratio_setting.RoutingMatchModelName(modelName)
-	if normalized == "" || normalized == modelName {
+	var matches []Ability
+	if err := DB.Select("group", "model").Where(map[string]any{"group": group, "model": names, "channel_id": channelID, "enabled": true}).Find(&matches).Error; err != nil {
 		return false
 	}
-	count = 0
-	err = DB.Model(&Ability{}).
-		Where(map[string]any{"group": group, "model": normalized, "channel_id": channelID, "enabled": true}).
-		Count(&count).Error
-	return err == nil && count > 0
+	return slices.ContainsFunc(matches, func(match Ability) bool {
+		return match.Group == group && slices.Contains(names, match.Model)
+	})
 }
 
 func isChannelIDInList(list []int, channelID int) bool {

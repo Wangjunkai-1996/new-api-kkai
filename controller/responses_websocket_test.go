@@ -1608,3 +1608,43 @@ func TestResponsesWebSocketRedactsUpstreamError(t *testing.T) {
 	assert.NotContains(t, string(data), "upstream-first")
 	assert.NotContains(t, string(data), "provider.invalid")
 }
+
+func TestCustomGroupWebSocketRechecksLockedGroup(t *testing.T) {
+	var calls atomic.Int32
+	fixture := newResponsesWSBillingTest(t, `tier("request", fixed(0.002))`, func(ws *websocket.Conn, _ *http.Request) {
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				return
+			}
+			calls.Add(1)
+			if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.completed","response":{"id":"first","status":"completed","usage":{"input_tokens":1000,"output_tokens":10,"total_tokens":1010}}}`)); err != nil {
+				return
+			}
+		}
+	})
+	configureTokenAutoGroupsTest(t, "2", `["default"]`)
+	token := fixture.token
+	previous := *token
+	token.Group = service.CustomTokenGroup
+	token.CrossGroupRetry = true
+	require.NoError(t, token.SetAutoGroups([]string{"default", "vip"}))
+	require.NoError(t, token.UpdateFrom(previous, false))
+	payload := []byte(`{"type":"response.create","model":"ws-billing","input":"hello"}`)
+	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, payload))
+	first := readResponsesWSTestEvent(t, fixture.client)
+	require.Equal(t, "response.completed", first["type"], "%v", first)
+
+	// Removing the locked group must invalidate the existing upstream connection
+	// even though the token still has another authorized group.
+	require.NoError(t, model.DB.First(token, token.Id).Error)
+	previous = *token
+	require.NoError(t, token.SetAutoGroups([]string{"vip"}))
+	require.NoError(t, token.UpdateFrom(previous, false))
+	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, payload))
+	rejected := readResponsesWSTestEvent(t, fixture.client)
+	assert.Equal(t, "error", rejected["type"])
+	assert.Equal(t, float64(http.StatusForbidden), rejected["status"])
+	fixture.closeAndWait(t)
+	assert.EqualValues(t, 1, calls.Load())
+	assertResponsesWSAccounting(t, fixture, []int{1000})
+}

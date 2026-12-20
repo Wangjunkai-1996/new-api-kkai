@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Token struct {
@@ -29,7 +30,7 @@ type Token struct {
 	AllowIps            *string        `json:"allow_ips" gorm:"default:''"`
 	UsedQuota           int            `json:"used_quota" gorm:"default:0"` // used quota
 	Group               string         `json:"group" gorm:"default:''"`
-	CrossGroupRetry     bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
+	CrossGroupRetry     bool           `json:"cross_group_retry"` // 跨分组重试，适用于 Auto 和自定义聚合分组
 	AllowUserQuotaQuery bool           `json:"allow_user_quota_query" gorm:"not null;default:false"`
 	AutoGroups          string         `json:"-" gorm:"type:text"`
 	DeletedAt           gorm.DeletedAt `gorm:"index"`
@@ -452,18 +453,60 @@ func (token *Token) Insert() error {
 
 // Update Make sure your token's fields is completed, because this will update non-zero values
 func (token *Token) Update() (err error) {
+	return token.updateFields(DB.Model(token), false, token.Group == common.CustomTokenGroup)
+}
+
+func nonAggregateToken(db *gorm.DB) *gorm.DB {
+	return db.Where(clause.Or(clause.Eq{Column: "group", Value: nil}, clause.Neq{Column: "group", Value: common.CustomTokenGroup}))
+}
+
+// UpdateFrom protects the edit from concurrent switches into or out of an
+// aggregate. A status-only request must never write back a stale route.
+func (token *Token) UpdateFrom(previous Token, statusOnly bool) error {
+	db := DB.Model(token).Where("user_id = ?", previous.UserId)
+	custom := previous.Group == common.CustomTokenGroup || token.Group == common.CustomTokenGroup
+	if previous.Group == common.CustomTokenGroup {
+		db = db.Where(map[string]any{"group": previous.Group, "cross_group_retry": previous.CrossGroupRetry}).Where("COALESCE(auto_groups,'') = ?", previous.AutoGroups)
+	} else {
+		db = db.Scopes(nonAggregateToken)
+	}
+	return token.updateFields(db, statusOnly, custom)
+}
+
+func (token *Token) updateFields(db *gorm.DB, statusOnly, custom bool) error {
 	// 写库前失效缓存并设置 fence，防止并发读者把过期快照重新写回缓存。
 	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+		if custom {
+			return cacheErr
+		}
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
-	return invalidateTokenCacheAfterMutation(token.Key, DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
-		"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups", "allow_user_quota_query").Updates(token).Error)
+	if statusOnly {
+		db = db.Select("status")
+	} else {
+		db = db.Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
+			"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups", "allow_user_quota_query")
+	}
+	result := db.Updates(token)
+	err := result.Error
+	// MySQL can return zero for an unchanged row.
+	if err == nil && result.RowsAffected == 0 {
+		var saved Token
+		err = DB.Select("group", "auto_groups", "cross_group_retry", "status").First(&saved, token.Id).Error
+		if err == nil && (saved.Group != token.Group || saved.AutoGroups != token.AutoGroups || saved.CrossGroupRetry != token.CrossGroupRetry || saved.Status != token.Status) {
+			err = errors.New("token routing changed, refresh and retry")
+		}
+	}
+	return invalidateTokenCacheAfterMutation(token.Key, err)
 }
 
 // UpdateGroup updates only the token's group routing fields. A nil retry
 // override preserves the existing cross-group retry setting; non-nil values
 // apply the setting for the new group.
 func (token *Token) UpdateGroup(group string, retryOverride *bool) error {
+	if group == common.CustomTokenGroup {
+		return errors.New("custom routing requires an explicit group order")
+	}
 	if token == nil || token.Id == 0 || token.UserId == 0 {
 		return errors.New("token 为空！")
 	}
@@ -487,6 +530,7 @@ func (token *Token) UpdateGroup(group string, retryOverride *bool) error {
 	}
 	result := tx.Model(&Token{}).
 		Where("id = ? AND user_id = ?", token.Id, token.UserId).
+		Scopes(nonAggregateToken).
 		Updates(updates)
 	if result.Error != nil {
 		tx.Rollback()
@@ -494,7 +538,7 @@ func (token *Token) UpdateGroup(group string, retryOverride *bool) error {
 	}
 	if result.RowsAffected == 0 {
 		var existing Token
-		if err := tx.Where("id = ? AND user_id = ?", token.Id, token.UserId).First(&existing).Error; err != nil {
+		if err := tx.Where("id = ? AND user_id = ?", token.Id, token.UserId).Scopes(nonAggregateToken).First(&existing).Error; err != nil {
 			tx.Rollback()
 			return err
 		}

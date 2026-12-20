@@ -21,14 +21,19 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { CUSTOM_GROUP } from '../constants'
 import type { ApiKey } from '../types'
 import { ApiKeyGroupCell } from './api-key-group-cell'
+
+vi.mock('@/features/site-config', () => ({
+  useSiteConfig: () => ({ data: { tenant_id: contractState.tenantId } }),
+}))
 
 vi.mock('@/hooks/use-console-contract', () => ({
   useConsoleContract: () => ({
     contract: {
       capabilities: contractState.supportsInlineGroup
-        ? ['token_group_inline']
+        ? ['token_group_inline', ...contractState.capabilities]
         : [],
     },
   }),
@@ -37,10 +42,12 @@ vi.mock('@/hooks/use-console-contract', () => ({
 const apiMocks = vi.hoisted(() => ({
   getUserGroups: vi.fn(),
   updateApiKeyGroup: vi.fn(),
+  getTokenAutoGroups: vi.fn(),
 }))
 
 const contextMocks = vi.hoisted(() => ({
   setCurrentRow: vi.fn(),
+  setGroupEdit: vi.fn(),
   setOpen: vi.fn(),
   setResolvedKey: vi.fn(),
   resolveRealKey: vi.fn(),
@@ -53,7 +60,11 @@ const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
 }))
 
-const contractState = vi.hoisted(() => ({ supportsInlineGroup: true }))
+const contractState = vi.hoisted(() => ({
+  supportsInlineGroup: true,
+  capabilities: [] as string[],
+  tenantId: 0,
+}))
 
 vi.mock('@/lib/api', () => ({
   getUserGroups: apiMocks.getUserGroups,
@@ -61,6 +72,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('../api', () => ({
   updateApiKeyGroup: apiMocks.updateApiKeyGroup,
+  getTokenAutoGroups: apiMocks.getTokenAutoGroups,
 }))
 
 vi.mock('./api-keys-provider', () => ({
@@ -146,8 +158,51 @@ describe('ApiKeyGroupCell', () => {
   afterEach(() => {
     vi.clearAllMocks()
     contractState.supportsInlineGroup = true
+    contractState.capabilities = []
+    contractState.tenantId = 0
     for (const queryClient of queryClients) queryClient.clear()
     queryClients.length = 0
+  })
+
+  test.each([true, false])(
+    'opens the editor without a PATCH on custom group transitions (exit: %s)',
+    async (exit) => {
+      contractState.capabilities = ['token_custom_group']
+      apiMocks.getTokenAutoGroups.mockResolvedValue({
+        success: true,
+        data: {
+          groups: ['default'],
+          max_count: 5,
+          models: { default: ['gpt-5'] },
+        },
+      })
+      const row = exit
+        ? { ...apiKey, group: CUSTOM_GROUP, auto_groups: ['premium'] }
+        : apiKey
+      const user = userEvent.setup()
+      renderCell(row)
+      await openGroupMenu(user)
+      const button = exit
+        ? await screen.findByRole('option', { name: /Default/ })
+        : await screen.findByRole('button', { name: /Custom group/i })
+      await user.click(button)
+      expect(contextMocks.setGroupEdit).toHaveBeenCalledWith({
+        id: 17,
+        target: exit ? 'default' : CUSTOM_GROUP,
+      })
+      expect(contextMocks.setOpen).toHaveBeenCalledWith('update')
+      expect(apiMocks.updateApiKeyGroup).not.toHaveBeenCalled()
+      expect(contextMocks.resolveRealKey).not.toHaveBeenCalled()
+    }
+  )
+
+  test('skips the custom catalog on tenant sites', async () => {
+    contractState.capabilities = ['token_custom_group']
+    contractState.tenantId = 5
+    renderCell()
+    await openGroupMenu(userEvent.setup())
+    expect(apiMocks.getTokenAutoGroups).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /Custom group/i })).toBeNull()
   })
 
   test('does not issue a request when the current group is selected again', async () => {

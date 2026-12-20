@@ -1,6 +1,8 @@
 package service
 
 import (
+	"math"
+	"sort"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -50,6 +52,9 @@ func GroupInUserUsableGroups(userGroup, groupName string) bool {
 // IsUserTokenGroupUsable reports whether a token may explicitly use group.
 // Empty means that the token follows the user's current group.
 func IsUserTokenGroupUsable(userGroup, group string) bool {
+	if group == CustomTokenGroup {
+		return false
+	}
 	if group == "" {
 		return true
 	}
@@ -82,7 +87,7 @@ func GetUserAutoGroupCandidates(userGroup, autoGroup string) []string {
 	candidates := setting.GetAutoGroupCandidates(autoGroup)
 	result := make([]string, 0, len(candidates))
 	for _, group := range candidates {
-		if setting.ContainsAutoGroupProfile(group) {
+		if group == CustomTokenGroup || setting.ContainsAutoGroupProfile(group) {
 			continue
 		}
 		if _, ok := usableGroups[group]; ok {
@@ -136,6 +141,25 @@ func GetGroupsEnabledModels(groups []string) []string {
 // FilterUserTokenAutoGroups preserves a token's order within the current profile
 // and permissions. An emptied explicit list must never fall back to global Auto.
 func FilterUserTokenAutoGroups(userGroup, profile string, groups []string) []string {
+	if profile == CustomTokenGroup {
+		if len(groups) == 0 || ratio_setting.ContainsGroupRatio(CustomTokenGroup) {
+			return []string{}
+		}
+		usable := GetUserUsableGroups(userGroup)
+		seen := make(map[string]bool, len(groups))
+		filtered := make([]string, 0, len(groups))
+		limit := setting.GetMaxTokenAutoGroups()
+		for _, group := range groups {
+			if seen[group] || strings.TrimSpace(group) == "" || IsTokenRoutingGroup(group) {
+				return []string{}
+			}
+			seen[group] = true
+			if len(filtered) < limit && customGroupAllowed(usable, userGroup, group) {
+				filtered = append(filtered, group)
+			}
+		}
+		return filtered
+	}
 	allowed := GetUserAutoGroupCandidates(userGroup, profile)
 	maxCount := setting.GetMaxTokenAutoGroups()
 	filtered := make([]string, 0, min(len(groups), maxCount))
@@ -165,4 +189,35 @@ func GetRequestAutoGroupCandidates(c *gin.Context, userGroup, profile string) []
 		return []string{}
 	}
 	return FilterUserTokenAutoGroups(userGroup, profile, groups)
+}
+
+const CustomTokenGroup = common.CustomTokenGroup
+
+func IsTokenRoutingGroup(group string) bool {
+	return group == CustomTokenGroup || IsAutoGroup(group)
+}
+
+func customGroupAllowed(usable map[string]string, userGroup, group string) bool {
+	if _, ok := usable[group]; !ok || group == VideoStudioTokenGroup || group == ImageStudioTokenGroup || !ratio_setting.ContainsGroupRatio(group) {
+		return false
+	}
+	ratio := GetUserGroupRatio(userGroup, group)
+	return ratio >= 0 && !math.IsNaN(ratio) && !math.IsInf(ratio, 0)
+}
+
+// CustomTokenGroupOptions is for the editor only. Requests must use the explicit
+// order on the key, even when that order is empty or has lost all permissions.
+func CustomTokenGroupOptions(userGroup string) []string {
+	groups := []string{}
+	if ratio_setting.ContainsGroupRatio(CustomTokenGroup) {
+		return groups
+	}
+	usable := GetUserUsableGroups(userGroup)
+	for group := range usable {
+		if strings.TrimSpace(group) != "" && !IsTokenRoutingGroup(group) && customGroupAllowed(usable, userGroup, group) {
+			groups = append(groups, group)
+		}
+	}
+	sort.Strings(groups)
+	return groups
 }

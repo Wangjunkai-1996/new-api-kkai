@@ -10,6 +10,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/imagepricing"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -440,4 +442,95 @@ func TestWalletRefundFreeRelayCompletesFeeReceipt(t *testing.T) {
 	assert.Equal(t, "release", receipt.State)
 	require.NoError(t, model.DB.First(&user, user.Id).Error)
 	assert.EqualValues(t, -1, user.Quota)
+}
+
+func TestCustomGroupRetryBilling(t *testing.T) {
+	previousSpecial := ratio_setting.GroupGroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(previousSpecial)) })
+	require.NoError(t, ratio_setting.UpdateGroupGroupRatioByJSONString(`{"default":{"vip":1.25}}`))
+	for _, tc := range []struct {
+		name, from, to string
+		before, after  int
+	}{
+		{"higher", "default", "pro", 100, 300},
+		{"user price overrides group price", "default", "vip", 100, 125},
+		{"lower", "pro", "default", 300, 100},
+		{"free to paid", "free", "pro", 0, 300},
+		{"paid to free", "pro", "free", 300, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user, token := setupTenantRequestBilling(t)
+			require.NoError(t, model.DB.AutoMigrate(&model.UserSubscription{}))
+			if model.MembershipEnabled() {
+				require.NoError(t, model.DB.AutoMigrate(model.MembershipModels()...))
+			}
+			require.NoError(t, model.DB.Model(&user).Update("tenant_id", 0).Error)
+			require.NoError(t, model.DB.Model(&token).Update("tenant_id", 0).Error)
+			prices := ratio_setting.ModelPrice2JSONString()
+			t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices)) })
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"custom-test":0.001}`))
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"pro":3,"free":0,"vip":4}`))
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"custom-test","messages":[]}`))
+			c.Request.Header.Set("Content-Type", "application/json")
+			t.Cleanup(func() { common.CleanupBodyStorage(c) })
+			info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, UserGroup: "default", TokenGroup: service.CustomTokenGroup, UsingGroup: tc.from, OriginModelName: "custom-test", Request: &dto.GeneralOpenAIRequest{Model: "custom-test"}, RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeChatCompletions, ForcePreConsume: true}
+			common.SetContextKey(c, constant.ContextKeyAutoGroup, tc.from)
+			require.Nil(t, PrepareRequestBilling(c, info, nil))
+			assert.Equal(t, tc.before, info.PriceData.QuotaToPreConsume)
+			common.SetContextKey(c, constant.ContextKeyAutoGroup, tc.to)
+			require.Nil(t, PrepareRetryPrice(c, info))
+			assert.Equal(t, tc.to, info.UsingGroup)
+			assert.Equal(t, tc.after, info.PriceData.QuotaToPreConsume)
+			require.NotNil(t, info.Billing)
+			assert.Equal(t, max(tc.before, tc.after), info.Billing.GetPreConsumedQuota())
+			require.NoError(t, service.SettleBilling(c, info, tc.after))
+			var wallet model.User
+			var key model.Token
+			require.NoError(t, model.DB.First(&wallet, user.Id).Error)
+			require.NoError(t, model.DB.First(&key, token.Id).Error)
+			assert.Equal(t, user.Quota-int64(tc.after), wallet.Quota)
+			assert.Equal(t, token.RemainQuota-tc.after, key.RemainQuota)
+		})
+	}
+}
+
+func TestCustomGroupLockedAndTieredRetry(t *testing.T) {
+	previous := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previous)) })
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"premium":3}`))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(c, constant.ContextKeyAutoGroup, "premium")
+	for _, info := range []*relaycommon.RelayInfo{
+		{MembershipBillingRequestID: "membership"},
+		{TaskRelayInfo: &relaycommon.TaskRelayInfo{}},
+		{ImagePricingSnapshot: &imagepricing.Snapshot{}},
+	} {
+		info.TokenGroup = service.CustomTokenGroup
+		info.UsingGroup = "default"
+		param := service.RetryParam{Ctx: c, TokenGroup: info.TokenGroup}
+		LockRetryGroup(&param, info)
+		assert.Equal(t, "default", param.LockedGroup)
+		err := PrepareRetryPrice(c, info)
+		require.NotNil(t, err)
+		assert.Equal(t, http.StatusConflict, err.StatusCode)
+		assert.Equal(t, "default", info.UsingGroup)
+	}
+	for _, limit := range []int{299, 300} {
+		info := &relaycommon.RelayInfo{TokenGroup: service.CustomTokenGroup, UsingGroup: "default",
+			Billing:               &imageReservation{limit: limit, held: 100},
+			TieredBillingSnapshot: &billingexpr.BillingSnapshot{BillingMode: "tiered_expr", GroupRatio: 1, EstimatedQuotaBeforeGroup: 100, EstimatedQuotaAfterGroup: 100},
+		}
+		require.Nil(t, PrepareRetryPrice(c, info))
+		err := service.PrepareTieredBillingForSelectedGroup(c, info)
+		if limit < 300 {
+			require.NotNil(t, err)
+			assert.Equal(t, http.StatusForbidden, err.StatusCode)
+			assert.Equal(t, 100, info.Billing.GetPreConsumedQuota())
+		} else {
+			require.Nil(t, err)
+			assert.Equal(t, 300, info.Billing.GetPreConsumedQuota())
+			assert.Equal(t, 3.0, info.TieredBillingSnapshot.GroupRatio)
+		}
+	}
 }

@@ -51,6 +51,7 @@ import {
   useSystemConfigStore,
 } from '@/stores/system-config-store'
 
+import { CUSTOM_GROUP } from '../../constants'
 import { apiKeySchema, type ApiKey } from '../../types'
 import { ApiKeyQuotaCell } from '../api-key-quota-cell'
 import { useApiKeysColumns } from '../api-keys-columns'
@@ -575,6 +576,42 @@ it('opens an AstrLink link with fetched group models for an unlimited key', asyn
     expect(params.get('base_url')).toBe('https://relay.example.com')
     expect(params.get('api_key')).toBe('sk-fake-key-for-test-only')
     expect(params.get('models')).toBe('gpt-5.4,gpt-5.4-mini')
+  } finally {
+    openSpy.mockRestore()
+  }
+})
+
+it('imports the effective token model list for a custom group', async () => {
+  const user = userEvent.setup()
+  const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+  await renderKeysPage(
+    1,
+    {
+      group: CUSTOM_GROUP,
+      auto_groups: ['vip', 'default'],
+      model_limits_enabled: true,
+      model_limits: 'shared,unavailable',
+    },
+    { server_address: 'https://relay.example.com' }
+  )
+  const getSpy = vi.mocked(api.get)
+  const original = getSpy.getMockImplementation()
+  getSpy.mockImplementation(async (url, config) => {
+    if (url === '/api/token/7/models') {
+      return { data: { success: true, data: ['shared'] } }
+    }
+    return original
+      ? original(url, config)
+      : { data: { success: true, data: {} } }
+  })
+  try {
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(screen.getByRole('menuitem', { name: 'AstrLink' }))
+    await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1))
+    expect(
+      new URL(String(openSpy.mock.calls[0][0])).searchParams.get('models')
+    ).toBe('shared')
+    expect(getSpy).toHaveBeenCalledWith('/api/token/7/models')
   } finally {
     openSpy.mockRestore()
   }

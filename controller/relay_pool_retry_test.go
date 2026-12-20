@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -337,6 +338,90 @@ func TestRealtimeRetryAfterClientHandshake(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = client.Close() })
 			assert.Equal(t, tt.want, <-result)
+		})
+	}
+}
+
+func TestCustomGroupRelayRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		initialStatus                 int
+		quota                         int
+		retry                         bool
+		expectedStatus, expectedCalls int
+	}{
+		{"reprice before second send", 503, 10000, true, 200, 1},
+		{"unaffordable new group", 503, 150, true, 403, 0},
+		{"unknown outcome", 502, 10000, true, 502, 0},
+		{"disabled", 503, 10000, false, 503, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupAutoGroupAccessRouter(t)
+			service.InitHttpClient()
+			db := model.DB
+			require.NoError(t, db.AutoMigrate(&model.Log{}, &model.UserSubscription{}))
+			if model.MembershipEnabled() {
+				require.NoError(t, db.AutoMigrate(model.MembershipModels()...))
+			}
+			model.LOG_DB = db
+			previousRetries, previousUnit, previousPrices, previousLog := common.RetryTimes, common.QuotaPerUnit, ratio_setting.ModelPrice2JSONString(), constant.ErrorLogEnabled
+			t.Cleanup(func() {
+				common.RetryTimes, common.QuotaPerUnit, constant.ErrorLogEnabled = previousRetries, previousUnit, previousLog
+				require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
+			})
+			common.RetryTimes, common.QuotaPerUnit, constant.ErrorLogEnabled = 2, 100000, false
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"zz-shared-model":0.001}`))
+			require.NoError(t, db.Model(&model.User{}).Where("id = ?", 1).Update("quota", 10000).Error)
+			token := model.Token{UserId: 1, Key: "customretrykey", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: tc.quota, Group: service.CustomTokenGroup, CrossGroupRetry: tc.retry}
+			require.NoError(t, token.SetAutoGroups([]string{"default", "vip"}))
+			require.NoError(t, db.Create(&token).Error)
+			var firstCalls, backupCalls atomic.Int32
+			first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				firstCalls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.initialStatus)
+				_, _ = fmt.Fprint(w, `{"error":{"code":"upstream_error","type":"api_error","message":"temporarily unavailable"}}`)
+			}))
+			defer first.Close()
+			backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				backupCalls.Add(1)
+				var reserved model.Token
+				if assert.NoError(t, db.First(&reserved, token.Id).Error) {
+					assert.Equal(t, tc.quota-200, reserved.RemainQuota)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, `{"id":"chatcmpl-ok","model":"zz-shared-model","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+			}))
+			defer backup.Close()
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 1).Update("base_url", first.URL).Error)
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2).Update("base_url", backup.URL).Error)
+			router := gin.New()
+			router.POST("/v1/chat/completions", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) { Relay(c, types.RelayFormatOpenAI) })
+			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"zz-shared-model","messages":[{"role":"user","content":"hello"}]}`))
+			request.Header.Set("Authorization", "Bearer sk-"+token.Key)
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			assert.Equal(t, tc.expectedStatus, response.Code, response.Body.String())
+			assert.EqualValues(t, 1, firstCalls.Load())
+			assert.EqualValues(t, tc.expectedCalls, backupCalls.Load())
+			if tc.expectedStatus == http.StatusOK {
+				var charged model.Token
+				require.NoError(t, db.First(&charged, token.Id).Error)
+				assert.Equal(t, tc.quota-200, charged.RemainQuota)
+				var log model.Log
+				require.NoError(t, db.Where("token_id = ? AND type = ?", token.Id, model.LogTypeConsume).First(&log).Error)
+				assert.Equal(t, "vip", log.Group)
+				assert.Equal(t, 200, log.Quota)
+				assert.Contains(t, log.Other, `"custom_group_from":"default"`)
+			} else {
+				// Wallet and token refunds complete asynchronously.
+				require.Eventually(t, func() bool {
+					var key model.Token
+					var wallet model.User
+					return db.First(&key, token.Id).Error == nil && key.RemainQuota == tc.quota && db.First(&wallet, token.UserId).Error == nil && wallet.Quota == 10000
+				}, time.Second, 10*time.Millisecond)
+			}
 		})
 	}
 }

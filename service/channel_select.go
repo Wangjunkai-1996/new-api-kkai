@@ -143,6 +143,8 @@ type RetryParam struct {
 	ExcludedChannelIDs []int
 	PriorityRetry      int
 	resetNextTry       bool
+	LockedGroup        string
+	customGroups       []string
 }
 
 func (p *RetryParam) GetRetry() int {
@@ -171,6 +173,45 @@ func (p *RetryParam) IncreaseRetry() {
 
 func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
+}
+
+const customPreferredGroup = "custom_preferred_group"
+
+// Custom group matching is independent of channel availability. An outage
+// cannot turn a disabled fallback switch into permission to use a later group.
+func (p *RetryParam) customModelGroups() ([]string, error) {
+	c := p.Ctx
+	if common.GetContextKeyInt64(c, constant.ContextKeyTenantID) != model.PlatformTenantID {
+		return nil, errors.New("invalid group")
+	}
+	groups := GetRequestAutoGroupCandidates(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup), CustomTokenGroup)
+	if len(groups) == 0 {
+		return nil, errors.New("no authorized groups")
+	}
+	configured, err := model.ConfiguredModelGroups(groups, p.ModelName)
+	if err != nil || len(configured) == 0 {
+		return nil, err
+	}
+	if p.GetRetry() == 0 {
+		c.Set(customPreferredGroup, configured[0])
+	}
+	if !common.GetContextKeyBool(c, constant.ContextKeyTokenCrossGroupRetry) {
+		configured = configured[:1]
+	}
+	if p.LockedGroup != "" {
+		if !slices.Contains(configured, p.LockedGroup) {
+			return nil, errors.New("authorized group unavailable")
+		}
+		return []string{p.LockedGroup}, nil
+	}
+	if p.GetRetry() > 0 {
+		index := slices.Index(configured, common.GetContextKeyString(c, constant.ContextKeyAutoGroup))
+		if index < 0 {
+			return nil, errors.New("selected group unavailable")
+		}
+		return configured[index:], nil
+	}
+	return configured, nil
 }
 
 // CacheGetRandomSatisfiedChannel tries to get a random channel that satisfies the requirements.
@@ -236,6 +277,28 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	}
 	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
 
+	if param.TokenGroup == CustomTokenGroup {
+		groups := param.customGroups
+		if groups == nil {
+			groups, err = param.customModelGroups()
+			if err != nil {
+				return nil, "", err
+			}
+		}
+		// Failed channel IDs are excluded from the request. Always select
+		// the highest remaining priority without resetting the global budget.
+		for _, group := range groups {
+			channel, err = model.GetRandomSatisfiedChannel(group, param.ModelName, 0, filters)
+			if err != nil {
+				return nil, group, err
+			}
+			if channel != nil {
+				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, group)
+				return channel, group, nil
+			}
+		}
+		return nil, "", nil
+	}
 	if setting.IsAutoGroup(param.TokenGroup) {
 		autoGroups := GetRequestAutoGroupCandidates(param.Ctx, userGroup, param.TokenGroup)
 		if len(autoGroups) == 0 {
@@ -366,6 +429,18 @@ type ChannelSelectError struct {
 // callers. The caller still applies SetupContextForSelectedChannel.
 func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam) (*model.Channel, string, *ChannelSelectError) {
 	tenantID := common.GetContextKeyInt64(c, constant.ContextKeyTenantID)
+	custom := retry.TokenGroup == CustomTokenGroup
+	if custom {
+		groups, err := retry.customModelGroups()
+		if err != nil {
+			return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeGetChannelFailed, Message: "custom group routing unavailable"}
+		}
+		if len(groups) == 0 {
+			return nil, "", &ChannelSelectError{StatusCode: http.StatusNotFound, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorModelNotFound, Params: map[string]any{"Group": retry.TokenGroup, "Model": modelName}, NoAvailableChannel: true}
+		}
+		retry.customGroups = groups
+		defer func() { retry.customGroups = nil }()
+	}
 	if tenantID > 0 {
 		entry, err := ResolveTenantRequestCatalog(c.Request.Context(), tenantID, modelName, retry.TokenGroup)
 		if err != nil {
@@ -403,6 +478,22 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 				FilterKind: kind, Channel: channel,
 			}
 		}
+		if custom {
+			tasks, _ := common.GetContextKeyType[[]*model.Task](c, constant.ContextKeyOriginTasks)
+			for _, group := range retry.customGroups {
+				if !model.IsChannelEnabledForGroupModel(group, modelName, channel.Id) {
+					continue
+				}
+				if slices.ContainsFunc(tasks, func(task *model.Task) bool {
+					return task == nil || task.Group != group || task.ChannelId != channel.Id
+				}) {
+					continue
+				}
+				common.SetContextKey(c, constant.ContextKeyAutoGroup, group)
+				return channel, group, nil
+			}
+			return nil, "", &ChannelSelectError{StatusCode: http.StatusForbidden, Code: types.ErrorCodeAccessDenied, Message: "channel not authorized for group and model"}
+		}
 		return channel, "", nil
 	}
 
@@ -419,9 +510,17 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
 			}
 			if affinitySatisfied {
-				if setting.IsAutoGroup(usingGroup) {
-					userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-					for groupIndex, g := range GetRequestAutoGroupCandidates(c, userGroup, usingGroup) {
+				if IsTokenRoutingGroup(usingGroup) {
+					var candidates []string
+					if custom {
+						candidates = retry.customGroups
+						if RequestPolicy(c).SessionMode != "strict" {
+							candidates = candidates[:1]
+						}
+					} else {
+						candidates = GetRequestAutoGroupCandidates(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup), usingGroup)
+					}
+					for groupIndex, g := range candidates {
 						if model.IsChannelEnabledForGroupModel(g, modelName, preferred.Id) {
 							selectGroup = g
 							common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
@@ -453,7 +552,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		var err error
 		var configured bool
 		channel, selectGroup, err = CacheGetRandomSatisfiedChannel(retry)
-		if channel == nil && err == nil {
+		if custom {
+			configured = true
+		} else if channel == nil && err == nil {
 			groups := []string{usingGroup}
 			if setting.IsAutoGroup(usingGroup) {
 				groups = GetRequestAutoGroupCandidates(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup), usingGroup)

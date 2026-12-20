@@ -851,3 +851,478 @@ For commercial licensing, please contact support@quantumnous.com
     scroll-behavior: auto;
   }
 }
+
+/* Full-height picker in the sheet, floating surface in the keys table. */
+.kgrp-panel {
+  --kgrp-paper: color-mix(in oklab, var(--background) 75%, var(--popover));
+  --kgrp-sidebar: var(--background);
+  --kgrp-selected: color-mix(in oklab, var(--primary) 23%, var(--kgrp-paper));
+  --kgrp-accent: color-mix(in oklab, var(--primary) 55%, var(--foreground));
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 51;
+  width: min(620px, 100dvw);
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 1.5;
+  transition: none;
+  transform: none;
+}
+.kgrp-panel[data-floating] {
+  right: auto;
+  border: 1px solid var(--input);
+  border-radius: 15px;
+  box-shadow: 0 14px 48px #0006;
+}
+.kgrp-panel[data-starting-style],
+.kgrp-panel[data-ending-style] {
+  transform: none;
+  opacity: 1;
+}
+.kgrp-panel button:not(:disabled) {
+  cursor: pointer;
+}
+.kgrp-panel button:disabled {
+  opacity: 0.46;
+}
+.kgrp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 16px 10px 12px;
+  flex: none;
+}
+.kgrp-toolbar h2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.kgrp-toolbar > span {
+  min-width: 0;
+  color: var(--kgrp-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.kgrp-toolbar > span::before {
+  content: '/';
+  margin-right: 10px;
+  opacity: 0.6;
+}
+.kgrp-toolbar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.kgrp-toolbar button:first-child {
+  width: 30px;
+  flex: none;
+}
+.kgrp-toolbar button:last-child {
+  margin-left: auto;
+  color: var(--kgrp-accent);
+  padding: 0 10px;
+  background: var(--kgrp-selected);
+}
+.kgrp-toolbar button svg {
+  flex: none;
+}
+.kgrp-toolbar button[aria-pressed='false'] {
+  background: var(--muted);
+  color: var(--kgrp-ink);
+}
+.kgrp-toolbar button:hover:not(:disabled) {
+  background: var(--kgrp-hover);
+  color: var(--kgrp-ink);
+}
+.kgrp-panel .kgrp-findbar {
+  margin: 0 16px 12px;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  background: var(--muted);
+  border: 1px solid var(--input);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.kgrp-panel .kgrp-findbar:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 12%, transparent);
+}
+.kgrp-panel .kgrp-findbar input {
+  font-size: 14px;
+}
+.kgrp-panel .kgrp-body {
+  flex: 1;
+  max-height: none;
+  grid-template-columns: 137px minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+}
+.kgrp-panel .kgrp-side {
+  padding: 0 7px 6px;
+}
+.kgrp-panel .kgrp-side-label,
+.kgrp-columns {
+  font-size: 12px;
+  color: var(--kgrp-subtle);
+  font-weight: 500;
+  height: 34px;
+  align-items: center;
+  flex: none;
+}
+.kgrp-panel .kgrp-side-label {
+  margin: 0 9px;
+  display: flex;
+}
+.kgrp-panel .kgrp-rail {
+  gap: 2px;
+}
+.kgrp-panel .kgrp-rail button {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.kgrp-panel .kgrp-rail button[aria-pressed='true'] {
+  background: var(--kgrp-selected);
+  color: var(--kgrp-accent);
+}
+.kgrp-panel .kgrp-side > button {
+  display: none;
+}
+.kgrp-results {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  --cols: minmax(0, 1fr) 58px 104px 24px;
+}
+.kgrp-results:only-child {
+  grid-column: 1/-1;
+}
+.kgrp-results:not(:has(.kgrp-signal)) {
+  --cols: minmax(0, 1fr) 58px 24px;
+}
+.kgrp-results:not(:has(.kgrp-signal)) :is(.kgrp-columns button, .kgrp-details) {
+  display: none;
+}
+.kgrp-panel .kgrp-row,
+.kgrp-columns {
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: 6px;
+  padding-inline: 10px;
+  align-items: center;
+}
+.kgrp-columns {
+  margin: 0 7px;
+  border-bottom: 1px solid var(--border);
+}
+.kgrp-columns > :nth-child(2),
+.kgrp-price {
+  text-align: right;
+}
+.kgrp-columns button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 30px;
+  text-align: end;
+  line-height: 1.1;
+}
+.kgrp-columns button svg {
+  flex: none;
+}
+.kgrp-panel .kgrp-details {
+  padding: 8px 16px;
+  background: var(--muted);
+}
+.kgrp-panel .kgrp-list {
+  position: relative;
+  padding: 4px 7px;
+  flex: 1;
+  max-height: none;
+  overflow-anchor: none;
+}
+.kgrp-panel .kgrp-empty {
+  flex-direction: column;
+}
+.kgrp-empty button {
+  color: var(--kgrp-accent);
+}
+.kgrp-panel .kgrp-row {
+  min-height: 46px;
+  padding-block: 4px;
+  border-block: 1px solid var(--kgrp-paper);
+  position: relative;
+  scroll-margin: 3px;
+  text-align: start;
+}
+.kgrp-panel .kgrp-row:hover:not(:disabled) {
+  background: var(--kgrp-hover);
+}
+.kgrp-panel .kgrp-row[data-current='true'] {
+  background: var(--kgrp-selected);
+}
+.kgrp-panel .kgrp-row[data-current='true']::before {
+  display: none;
+}
+.kgrp-panel .kgrp-row[data-current='true'] .kgrp-row-title {
+  color: var(--kgrp-ink);
+}
+.kgrp-panel .kgrp-row[data-selected='true'] {
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+.kgrp-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.kgrp-panel .kgrp-desc {
+  display: block;
+  line-height: 17px;
+  font-size: 12px;
+  color: var(--kgrp-subtle);
+}
+.kgrp-price .kgrp-ratio {
+  background: none;
+  padding: 0;
+  border: 0;
+  color: var(--kgrp-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.kgrp-panel .kgrp-row > .kgrp-tick {
+  justify-self: end;
+}
+.kgrp-panel .kgrp-tick[data-box] {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--kgrp-subtle);
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+}
+.kgrp-panel [data-current] .kgrp-tick[data-box] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+.kgrp-panel .kgrp-signal {
+  max-width: 100%;
+}
+.kgrp-panel .kgrp-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.kgrp-selection,
+.kgrp-panel .kgrp-foot {
+  flex: none;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--kgrp-subtle);
+}
+.kgrp-panel .kgrp-foot,
+.kgrp-actions {
+  padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+}
+.kgrp-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 3px;
+  min-height: 36px;
+  margin: 8px 13px 0;
+}
+.kgrp-chips button {
+  background: var(--kgrp-selected);
+  color: var(--kgrp-ink);
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  flex: none;
+}
+.kgrp-chips button:hover {
+  background: var(--kgrp-hover);
+}
+.kgrp-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kgrp-actions strong {
+  color: var(--kgrp-ink);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.kgrp-actions [data-warning] {
+  color: var(--kgrp-failure);
+}
+.kgrp-actions button:first-of-type {
+  margin-left: auto;
+}
+.kgrp-actions button {
+  min-height: 34px;
+  padding-inline: 16px;
+  border-radius: 20px;
+  font-size: 13px;
+}
+.kgrp-trigger[data-custom] .kgrp-cross {
+  font-size: 12px;
+  margin-top: 3px;
+}
+@container kgrp-menu (max-width:520px) {
+  .kgrp-toolbar > span,
+  .kgrp-actions span:not([data-warning]),
+  .kgrp-panel .kgrp-foot,
+  .kgrp-panel .kgrp-side-label {
+    display: none;
+  }
+  .kgrp-toolbar {
+    padding: 9px 12px 9px 5px;
+    gap: 5px;
+  }
+  .kgrp-toolbar h2 {
+    font-size: 16px;
+  }
+  .kgrp-toolbar button:last-child {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .kgrp-panel .kgrp-findbar {
+    margin: 0 12px 10px;
+  }
+  .kgrp-panel .kgrp-side {
+    display: flex;
+    padding: 5px 6px;
+    align-items: start;
+    overflow: visible;
+    background: transparent;
+  }
+  .kgrp-panel .kgrp-rail {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  .kgrp-panel .kgrp-side > button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-height: 35px;
+    border-left: 1px solid var(--border);
+  }
+  .kgrp-side > button[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+  .kgrp-rail[data-expanded] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+    max-height: 28dvh;
+    scrollbar-width: thin;
+  }
+  .kgrp-rail[data-expanded] button small {
+    display: block;
+  }
+  .kgrp-results {
+    --cols: minmax(0, 1fr) 45px 95px 19px;
+  }
+  .kgrp-panel .kgrp-row,
+  .kgrp-columns {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .kgrp-panel .kgrp-row {
+    min-height: 50px;
+  }
+  .kgrp-name {
+    gap: 7px;
+  }
+  .kgrp-chips {
+    flex-wrap: wrap;
+    gap: 4px;
+    max-height: 82px;
+    margin-inline: 9px;
+  }
+  .kgrp-chips button {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .kgrp-actions {
+    padding-inline: 12px;
+    gap: 6px;
+  }
+  .kgrp-actions button {
+    padding-inline: 10px;
+  }
+  .kgrp-actions [data-warning] {
+    font-size: 11px;
+    text-wrap: balance;
+  }
+}
+@container kgrp-menu (max-width:360px) {
+  .kgrp-name .kgrp-brand {
+    display: none;
+  }
+  .kgrp-panel .kgrp-row-title {
+    font-size: 13px;
+  }
+  .kgrp-panel .kgrp-row,
+  .kgrp-columns {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .kgrp-results {
+    --cols: minmax(0, 1fr) 41px 89px 18px;
+  }
+}
+@media (pointer: coarse) {
+  .kgrp-panel .kgrp-findbar input {
+    font-size: 16px;
+  }
+  .kgrp-panel .kgrp-findbar,
+  .kgrp-panel .kgrp-side > button,
+  .kgrp-actions button {
+    min-height: 44px;
+  }
+  .kgrp-chips button {
+    min-height: 36px;
+  }
+  .kgrp-toolbar button {
+    min-height: 40px;
+  }
+}
+.kgrp-panel[data-short] .kgrp-chips {
+  display: none;
+}
+.kgrp-panel[data-short] .kgrp-toolbar,
+.kgrp-panel[data-short] .kgrp-actions {
+  padding-block: 3px;
+}
+.kgrp-panel[data-short] .kgrp-findbar {
+  margin-bottom: 4px;
+}

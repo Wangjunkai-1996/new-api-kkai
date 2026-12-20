@@ -25,7 +25,7 @@ import {
 import type { CellContext } from '@tanstack/react-table'
 import { isAxiosError } from 'axios'
 import { ArrowRightLeft, Edit3, Loader2, RotateCw } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -37,6 +37,8 @@ import { getUserGroups } from '@/lib/api'
 import { toUserGroupOption } from '@/lib/group-display'
 
 import { updateApiKeyGroup } from '../api'
+import { CUSTOM_GROUP } from '../constants'
+import { useCustomGroupCatalog } from '../lib/use-custom-group-catalog'
 import type { ApiKey } from '../types'
 import {
   ApiKeyGroupCombobox,
@@ -61,6 +63,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     loadingKeys,
     resolveRealKey,
     setCurrentRow,
+    setGroupEdit,
     setOpen,
     setResolvedKey,
     triggerRefresh,
@@ -88,14 +91,22 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     )
   }, [groupsData])
 
+  const [loadModels, setLoadModels] = useState(false)
+  const catalog = useCustomGroupCatalog(
+    availableGroups,
+    !!contract?.capabilities.includes('token_custom_group'),
+    loadModels
+  )
+  const isCustom = catalog.supported && group === CUSTOM_GROUP
   const options = useMemo<ApiKeyGroupOption[]>(() => {
     if (
       !groupsData?.success ||
       !groupsData.data ||
       !group ||
+      isCustom ||
       availableGroups.some((option) => option.value === group)
     ) {
-      return availableGroups
+      return catalog.options
     }
 
     return [
@@ -105,9 +116,9 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
         desc: t('Unavailable'),
         disabled: true,
       },
-      ...availableGroups,
+      ...catalog.options,
     ]
-  }, [availableGroups, groupsData, group, t])
+  }, [availableGroups, catalog.options, groupsData, group, isCustom, t])
 
   const selectedOption = options.find((option) => option.value === group)
   const selectedInfo = groupsData?.data?.[group]
@@ -159,8 +170,18 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     },
   })
 
+  const editGroup = (target: string) => {
+    if (pending) return
+    setGroupEdit({ id: props.apiKey.id, target })
+    setCurrentRow(props.apiKey)
+    setOpen('update')
+  }
   const handleChange = (nextGroup: string) => {
     if (nextGroup === group || pending) return
+    if (isCustom || (catalog.supported && nextGroup === CUSTOM_GROUP)) {
+      editGroup(nextGroup)
+      return
+    }
     mutation.mutate(nextGroup)
   }
 
@@ -214,6 +235,15 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
         {supportsInlineGroup ? (
           <ApiKeyGroupCombobox
             options={options}
+            keyName={props.apiKey.name}
+            custom={
+              catalog.supported
+                ? {
+                    groups: isCustom ? (props.apiKey.auto_groups ?? []) : [],
+                    onEdit: () => editGroup(CUSTOM_GROUP),
+                  }
+                : undefined
+            }
             value={group}
             onValueChange={handleChange}
             compact
@@ -221,6 +251,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
             pending={pending}
             disabled={pending}
             onOpen={() => {
+              if (catalog.supported) setLoadModels(true)
               if (groupsQuery.isStale && !groupsQuery.isFetching) {
                 void groupsQuery.refetch()
               }
@@ -229,7 +260,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
             triggerAriaLabel={`${t('Group')}: ${props.apiKey.name}`}
             placeholder={group || t('User Group')}
             crossGroupRetry={Boolean(
-              isAutoGroup && props.apiKey.cross_group_retry
+              (isAutoGroup || isCustom) && props.apiKey.cross_group_retry
             )}
           />
         ) : (
@@ -248,19 +279,26 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
               <span className='flex min-w-0 items-center gap-1.5 overflow-hidden'>
                 <GroupBadge
                   group={group}
-                  displayName={selectedOption?.label}
+                  displayName={
+                    isCustom
+                      ? t('Custom group ({{count}})', {
+                          count: props.apiKey.auto_groups?.length ?? 0,
+                        })
+                      : selectedOption?.label
+                  }
                   isAutoGroup={isAutoGroup}
                   ratio={ratio}
                   className='max-w-[10rem]'
                 />
-                {isAutoGroup && props.apiKey.cross_group_retry && (
-                  <StatusBadge
-                    label={t('Cross-group')}
-                    variant='info'
-                    copyable={false}
-                    className='hidden shrink-0 text-[10px] xl:inline-flex'
-                  />
-                )}
+                {(isAutoGroup || isCustom) &&
+                  props.apiKey.cross_group_retry && (
+                    <StatusBadge
+                      label={t('Cross-group')}
+                      variant='info'
+                      copyable={false}
+                      className='hidden shrink-0 text-[10px] xl:inline-flex'
+                    />
+                  )}
               </span>
             </span>
             <Edit3 className='text-muted-foreground size-3.5 shrink-0' />
