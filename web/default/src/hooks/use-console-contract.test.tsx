@@ -95,8 +95,15 @@ describe('useConsoleContract', () => {
     expect(apiGet).toHaveBeenCalledExactlyOnceWith('/api/status')
   })
 
-  it('uses only the runtime declaration for independent delivery', async () => {
+  it('enables custom groups only when the independent runtime advertises them', async () => {
     vi.stubEnv('VITE_KKAI_FRONTEND_DELIVERY', 'independent')
+    const activeContract = {
+      ...contract,
+      capabilities: [...contract.capabilities, 'token_custom_group'],
+    }
+    queryClient.setQueryData(STATUS_QUERY_KEY, {
+      console_contract: activeContract,
+    })
     const apiGet = vi.spyOn(api, 'get').mockResolvedValue({ data: contract })
     const { result } = renderHook(() => useConsoleContract(), {
       wrapper: Wrapper,
@@ -110,6 +117,18 @@ describe('useConsoleContract', () => {
       skipErrorHandler: true,
     })
     expect(result.current.required).toBe(true)
+    expect(result.current.contract?.capabilities).not.toContain(
+      'token_custom_group'
+    )
+
+    apiGet.mockResolvedValueOnce({ data: activeContract })
+    await act(() => result.current.retry())
+    await waitFor(() =>
+      expect(result.current.contract?.capabilities).toContain(
+        'token_custom_group'
+      )
+    )
+    expect(result.current.compatible).toBe(true)
   })
 
   it.each([
