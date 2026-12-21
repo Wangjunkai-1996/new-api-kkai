@@ -49,7 +49,7 @@
 
 | 区块 | 核心内容与交互 | 关联路由（`target="_top"`） |
 | --- | --- | --- |
-| **顶部导航** | 品牌微标 + 锚点导航（统一 API / 创作工作台 / 开票与工单）+ 外部业务链接 + 移动端抽屉菜单 | `/pricing`、`/docs/guide/new-user`、`/dashboard`、`/sign-in` |
+| **顶部安全留白** | 不重复渲染内部顶栏（直接复用主站外层 `PublicHeader`，避免 iframe 双顶栏重叠）；内容区按视口比例宽屏自适应（`max-width: 1760px` + `clamp(22px, 5.5vw, 96px)`） | 由主站外层导航承接 |
 | **00 首屏星场（Hero）** | 2,350 粒子 3D 信号烟花 + `KKAI` 矢量 Logo + 主次 CTA + `duomimii_` 微信一键复制信号条 + 右侧 3D 直达舱（4 入口 + 新手引导） | `/keys`、`/image-studio/create`、`/video-studio/create`、`/invoices`、`/pricing`、`/docs/guide/new-user` |
 | **01 统一多协议 API** | 4 协议可切换 cURL 终端（OpenAI Chat / Responses / Claude Native / Gemini Native，支持一键复制）+ **自定义聚合分组跨组容灾演练**（点击模拟 `#1 default` 波动切至 `#2 企业稳定备用组`）+ 分组健康与主流客户端生态 | `/group-status`、`/keys` |
 | **02 在线创作工作台** | **图片创作工作台**（支持 `16:9 / 1:1 / 9:16` 画幅实时预览切换、异步防超时与退费说明）+ **视频创作工作台**（导演视窗、流光遥测进度条与任务队列说明） | `/image-studio/create`、`/image-studio/library`、`/video-studio/create`、`/video-studio/tasks`、`/pricing` |
