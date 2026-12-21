@@ -269,6 +269,30 @@ it('shows recorded effort or a placeholder and hides the column on demand', asyn
   expect(screen.queryByText('xhigh')).not.toBeInTheDocument()
 })
 
+it('shows persistent reasoning mode ahead of the disabled effort value', () => {
+  renderLogs({
+    admin: false,
+    desktop: true,
+    logs: [
+      {
+        ...log,
+        other: JSON.stringify({
+          reasoning_effort: 'disabled',
+          reasoning_mode: 'persistent',
+        }),
+      },
+    ],
+  })
+
+  const effort = screen.getByRole('columnheader', { name: /Effort/ })
+  const headers = screen.getAllByRole('columnheader')
+  const cell = within(screen.getAllByRole('row')[1]).getAllByRole('cell')[
+    headers.indexOf(effort)
+  ]
+  expect(cell).toHaveTextContent(/persistent/i)
+  expect(cell).not.toHaveTextContent(/disabled/i)
+})
+
 it('respects hidden columns and omits admin fields in the self view', () => {
   renderLogs({
     admin: false,

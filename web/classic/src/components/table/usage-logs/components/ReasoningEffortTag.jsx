@@ -28,6 +28,7 @@ const effortColors = new Map([
   ['xhigh', 'purple'],
   ['max', 'amber'],
   ['ultra', 'pink'],
+  ['persistent', 'green'],
 ]);
 
 export default function ReasoningEffortTag({ effort }) {

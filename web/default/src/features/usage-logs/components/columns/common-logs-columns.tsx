@@ -738,7 +738,10 @@ export function useCommonLogsColumns(
       {
         id: 'reasoning_effort',
         header: t('Effort'),
-        accessorFn: (log) => parseLogOther(log.other)?.reasoning_effort,
+        accessorFn: (log) => {
+          const other = parseLogOther(log.other)
+          return other?.reasoning_mode || other?.reasoning_effort
+        },
         cell: ({ getValue }) => (
           <ReasoningEffortBadge effort={getValue<string>()} />
         ),

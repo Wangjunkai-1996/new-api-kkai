@@ -340,6 +340,7 @@ export interface LogOtherData {
   request_rules?: RequestRuleTrace[]
   usage_facts?: Record<string, string | number>
   reasoning_effort?: string
+  reasoning_mode?: string
   image?: boolean
   image_ratio?: number
   image_output?: number

@@ -30,6 +30,25 @@ func newLogInfoTestRelayInfo(start time.Time) relaycommon.RelayInfo {
 	}
 }
 
+func TestGenerateTextOtherInfoRecordsPersistentReasoningMode(t *testing.T) {
+	for _, persistent := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "persistent"}[persistent], func(t *testing.T) {
+			relayInfo := newLogInfoTestRelayInfo(time.Unix(1_700_000_000, 0))
+			relayInfo.ReasoningEffort = "disabled"
+			relayInfo.PersistentReasoning = persistent
+
+			snapshot := GenerateTextOtherInfo(newLogInfoTestContext(), &relayInfo, 1, 1, 1, 0, 0, -1, -1).Snapshot()
+
+			require.Equal(t, "disabled", snapshot["reasoning_effort"])
+			if persistent {
+				require.Equal(t, "persistent", snapshot["reasoning_mode"])
+			} else {
+				require.NotContains(t, snapshot, "reasoning_mode")
+			}
+		})
+	}
+}
+
 func TestGenerateTextOtherInfoUsesUpstreamHeaderForDisplayedFRT(t *testing.T) {
 	start := time.Unix(1_700_000_000, 0)
 	relayInfo := newLogInfoTestRelayInfo(start)

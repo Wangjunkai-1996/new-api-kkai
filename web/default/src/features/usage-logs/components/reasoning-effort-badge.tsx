@@ -27,6 +27,7 @@ const effortColors = new Map([
   ['xhigh', 'text-fuchsia-800 dark:text-fuchsia-200'],
   ['max', 'text-amber-800 dark:text-amber-200'],
   ['ultra', 'text-pink-800 dark:text-pink-200'],
+  ['persistent', 'text-emerald-800 dark:text-emerald-200'],
 ])
 
 export function ReasoningEffortBadge({ effort }: { effort?: string }) {

@@ -1356,10 +1356,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
         )}
 
         {/* Reasoning effort */}
-        {other?.reasoning_effort && (
+        {(other?.reasoning_mode || other?.reasoning_effort) && (
           <DetailRow
             label={t('Reasoning Effort')}
-            value={<ReasoningEffortBadge effort={other.reasoning_effort} />}
+            value={
+              <ReasoningEffortBadge
+                effort={other.reasoning_mode || other.reasoning_effort}
+              />
+            }
           />
         )}
 

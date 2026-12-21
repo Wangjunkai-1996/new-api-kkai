@@ -416,9 +416,11 @@ export const useLogsData = () => {
       logs[i].key = logs[i].id;
       let other = getLogOther(logs[i].other);
       logs[i].reasoning_effort =
-        typeof other?.reasoning_effort === 'string'
-          ? other.reasoning_effort.trim()
-          : '';
+        typeof other?.reasoning_mode === 'string' && other.reasoning_mode.trim()
+          ? other.reasoning_mode.trim()
+          : typeof other?.reasoning_effort === 'string'
+            ? other.reasoning_effort.trim()
+            : '';
       let expandDataLocal = [];
 
       if (isAdminUser && (logs[i].type === 0 || logs[i].type === 2 || logs[i].type === 6)) {
