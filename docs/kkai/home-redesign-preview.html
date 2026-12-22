@@ -11,7 +11,7 @@
         --bg: #02050c;
         --ink: #f4f8ff;
         --muted: rgba(214, 228, 248, 0.68);
-        --soft: rgba(196, 214, 240, 0.44);
+        --soft: rgba(196, 214, 240, 0.68);
         --line: rgba(148, 198, 255, 0.13);
         --line-strong: rgba(122, 206, 255, 0.34);
         --panel: rgba(6, 11, 22, 0.76);
@@ -1431,7 +1431,7 @@
       }
 
       .sim-trigger:hover {
-        background: var(--red);
+        background: #b83228;
         color: #fff;
         box-shadow: 0 0 22px rgba(234, 67, 53, 0.5);
       }
@@ -3546,8 +3546,8 @@
         }
         tabs.forEach((b) => b.addEventListener('click', () => pick(b.dataset.proto)))
         copyBtn.addEventListener('click', async () => {
-          await copyStr(data[cur].raw)
-          copyBtn.textContent = '已复制 ✓'
+          const copied = await copyStr(data[cur].raw)
+          copyBtn.textContent = copied ? '已复制 ✓' : '复制失败，请手动复制'
           setTimeout(() => (copyBtn.textContent = '复制示例'), 1600)
         })
         pick('chat')
@@ -3626,18 +3626,30 @@
 
       // ── 7. Clipboard Helpers ──
       async function copyStr(text) {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(text)
-          return
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text)
+            return true
+          }
+        } catch {
+          // Sandboxed home pages can expose the API but deny clipboard writes.
         }
+        const focused = document.activeElement
         const ta = document.createElement('textarea')
         ta.value = text
+        ta.readOnly = true
         ta.style.position = 'fixed'
         ta.style.opacity = '0'
         document.body.append(ta)
         ta.select()
-        document.execCommand('copy')
-        ta.remove()
+        try {
+          return document.execCommand('copy')
+        } catch {
+          return false
+        } finally {
+          ta.remove()
+          if (focused instanceof HTMLElement) focused.focus({ preventScroll: true })
+        }
       }
 
       document
@@ -3645,9 +3657,9 @@
         ?.addEventListener('click', async (e) => {
           const btn = e.currentTarget
           const pill = btn.querySelector('span')
-          await copyStr('duomimii_')
-          btn.classList.add('copied')
-          if (pill) pill.textContent = '已复制'
+          const copied = await copyStr('duomimii_')
+          btn.classList.toggle('copied', copied)
+          if (pill) pill.textContent = copied ? '已复制' : '复制失败，请手动复制'
           setTimeout(() => {
             btn.classList.remove('copied')
             if (pill) pill.textContent = '点击复制'
@@ -3658,8 +3670,8 @@
         .getElementById('copy-wechat-ops')
         ?.addEventListener('click', async (e) => {
           const btn = e.currentTarget
-          await copyStr('duomimii_')
-          btn.textContent = '✓ 已复制：duomimii_'
+          const copied = await copyStr('duomimii_')
+          btn.textContent = copied ? '✓ 已复制：duomimii_' : '复制失败，请手动复制：duomimii_'
           setTimeout(() => (btn.textContent = '复制微信：duomimii_'), 1800)
         })
     </script>
