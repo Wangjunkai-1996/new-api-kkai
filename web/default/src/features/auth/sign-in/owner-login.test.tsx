@@ -61,7 +61,12 @@ vi.mock('../components/oauth-providers', () => ({
   OAuthProviders: () => <button type='button'>OAuth sign in</button>,
 }))
 vi.mock('../hooks/use-turnstile', () => ({
-  useTurnstile: () => ({ validateTurnstile: () => true }),
+  useTurnstile: () => ({
+    isTurnstileEnabled: false,
+    turnstileWidgetKey: 0,
+    turnstileProps: {},
+    consumeTurnstileToken: () => '',
+  }),
 }))
 vi.mock('../hooks/use-auth-redirect', () => ({
   useAuthRedirect: () => ({ handleLoginResult: state.handleLoginResult }),

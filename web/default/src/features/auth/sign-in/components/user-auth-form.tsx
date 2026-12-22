@@ -43,6 +43,7 @@ import { login, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { loginFormSchema } from '@/features/auth/constants'
+import { useAuthMascot } from '@/features/auth/context/auth-mascot-context'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
 import { beginPasskeyLogin, finishPasskeyLogin } from '@/features/auth/passkey'
@@ -67,7 +68,9 @@ export function UserAuthForm({
   ...props
 }: AuthFormProps & { ownerLogin?: boolean }) {
   const { t } = useTranslation()
+  const { setMood, setTrackingProgress, triggerErrorShake } = useAuthMascot()
   const [isLoading, setIsLoading] = useState(false)
+  const [passwordVisible, setPasswordVisible] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [passkeySupported, setPasskeySupported] = useState(false)
@@ -160,12 +163,16 @@ export function UserAuthForm({
 
   async function onSubmit(data: z.infer<typeof loginFormSchema>) {
     if (requiresLegalConsent && !agreedToLegal) {
+      triggerErrorShake()
       toast.error(legalConsentErrorMessage)
       return
     }
 
     const submittedTurnstileToken = consumeTurnstileToken()
-    if (submittedTurnstileToken === null) return
+    if (submittedTurnstileToken === null) {
+      triggerErrorShake()
+      return
+    }
 
     setIsLoading(true)
     try {
@@ -178,14 +185,17 @@ export function UserAuthForm({
       })
 
       if (res.success) {
+        setMood('success')
         form.setValue('password', '')
         if (await handleLoginResult(res.data, redirectTo, ownerLogin)) {
           toast.success(t('Welcome back!'))
         }
       } else {
+        triggerErrorShake()
         handleServerError(createServerError(res, loginFailedMessage))
       }
     } catch (error: unknown) {
+      triggerErrorShake()
       handleServerError(AuthOperationError.from(error, loginFailedMessage))
     } finally {
       setIsLoading(false)
@@ -219,14 +229,17 @@ export function UserAuthForm({
     try {
       const res = await wechatLoginByCode(wechatCode)
       if (res?.success) {
+        setMood('success')
         handleWeChatDialogChange(false)
         if (await handleLoginResult(res.data, redirectTo)) {
           toast.success(t('Signed in via WeChat'))
         }
       } else {
+        triggerErrorShake()
         handleServerError(createServerError(res, loginFailedMessage))
       }
     } catch (error: unknown) {
+      triggerErrorShake()
       handleServerError(
         new AuthOperationError(loginFailedMessage, undefined, { cause: error })
       )
@@ -272,6 +285,7 @@ export function UserAuthForm({
       }
 
       rememberPasskeyRPID(passkey.rpID)
+      setMood('success')
       if (await handleLoginResult(finish.data, redirectTo)) {
         toast.success(t('Signed in with Passkey'))
       }
@@ -340,12 +354,10 @@ export function UserAuthForm({
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(onSubmit)}
+        onSubmit={form.handleSubmit(onSubmit, () => triggerErrorShake())}
         className={cn('grid gap-4', className)}
         {...props}
       >
-        {hasAlternativeLogin && alternativeLoginMethods}
-
         {passwordLoginEnabled && (
           <>
             {/* Username Field */}
@@ -359,6 +371,23 @@ export function UserAuthForm({
                     <Input
                       placeholder={t('Enter your username or email')}
                       {...field}
+                      onFocus={() => {
+                        setMood('typing')
+                        setTrackingProgress(
+                          Math.min((field.value?.length ?? 0) / 20, 1)
+                        )
+                      }}
+                      onChange={(event) => {
+                        field.onChange(event)
+                        setMood('typing')
+                        setTrackingProgress(
+                          Math.min(event.target.value.length / 20, 1)
+                        )
+                      }}
+                      onBlur={() => {
+                        field.onBlur()
+                        setMood('idle')
+                      }}
                     />
                   </FormControl>
                   <FormMessage />
@@ -377,6 +406,17 @@ export function UserAuthForm({
                     <PasswordInput
                       placeholder={t('Enter password')}
                       {...field}
+                      onFocus={() =>
+                        setMood(passwordVisible ? 'peek' : 'password')
+                      }
+                      onBlur={() => {
+                        field.onBlur()
+                        setMood('idle')
+                      }}
+                      onVisibilityChange={(visible) => {
+                        setPasswordVisible(visible)
+                        setMood(visible ? 'peek' : 'password')
+                      }}
                     />
                   </FormControl>
                   <FormMessage />
@@ -395,7 +435,7 @@ export function UserAuthForm({
             {/* Submit Button */}
             <Button
               type='submit'
-              className='mt-2 w-full justify-center gap-2'
+              className='kkai-auth-submit mt-1 w-full justify-center gap-2'
               disabled={isLoading}
             >
               {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
@@ -404,7 +444,7 @@ export function UserAuthForm({
 
             {/* Turnstile */}
             {isTurnstileEnabled && (
-              <div className='mt-2'>
+              <div className='mt-1'>
                 <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
               </div>
             )}
@@ -417,6 +457,8 @@ export function UserAuthForm({
           onCheckedChange={setAgreedToLegal}
           className='mt-1'
         />
+
+        {hasAlternativeLogin && alternativeLoginMethods}
 
         {!ownerLogin && !hasAlternativeLogin && alternativeLoginMethods}
       </form>

@@ -1,0 +1,1450 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KKAI — 登录与注册页设计预览（方案 B · 居中 3D 舱 × 夸张互动小机器人）</title>
+    <style>
+      :root {
+        --bg-cosmic: #02050c;
+        --surface: rgba(7, 14, 28, 0.78);
+        --input-bg: rgba(3, 8, 19, 0.84);
+        --input-border: rgba(148, 198, 255, 0.16);
+        --input-focus: rgba(92, 225, 255, 0.68);
+        --ink: #f4f8ff;
+        --muted: rgba(214, 228, 248, 0.7);
+        --soft: rgba(190, 210, 238, 0.46);
+        --line: rgba(148, 198, 255, 0.14);
+        --cyan: #5ce1ff;
+        --blue: #2f82ff;
+        --live: #34d399;
+        --amber: #f4c579;
+        --red: #ff6b6b;
+        --cta-bg: linear-gradient(180deg, #ffffff 0%, #e4effe 100%);
+        --cta-ink: #040914;
+        --cta-shadow: 0 14px 32px -6px rgba(47, 130, 255, 0.4);
+        --font-sans:
+          "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+          -apple-system, BlinkMacSystemFont, sans-serif;
+        --font-mono:
+          "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Consolas,
+          monospace;
+      }
+
+      html[data-theme="light"] {
+        --surface: rgba(255, 255, 255, 0.95);
+        --input-bg: #f8fafc;
+        --input-border: rgba(15, 23, 42, 0.14);
+        --input-focus: #2563eb;
+        --ink: #0b1220;
+        --muted: #475569;
+        --soft: #64748b;
+        --line: rgba(15, 23, 42, 0.1);
+        --cta-bg: linear-gradient(180deg, #0b1220 0%, #162238 100%);
+        --cta-ink: #ffffff;
+        --cta-shadow: 0 14px 28px -8px rgba(11, 18, 32, 0.42);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100svh;
+        background: var(--bg-cosmic);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--cyan);
+        outline-offset: 2px;
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ── Full-Screen 3D Signal Field Backdrop ── */
+      .cosmic-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 50% 24%, rgba(47, 130, 255, 0.16), transparent 48%),
+          radial-gradient(circle at 82% 80%, rgba(92, 225, 255, 0.09), transparent 45%),
+          #02050c;
+        pointer-events: none;
+      }
+
+      .signal-canvas {
+        position: absolute;
+        inset: -5%;
+        width: 110%;
+        height: 110%;
+      }
+
+      .cosmic-vignette {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 50% 50%, transparent 22%, rgba(2, 5, 12, 0.72) 100%),
+          repeating-linear-gradient(
+            90deg,
+            rgba(255, 255, 255, 0.015) 0 1px,
+            transparent 1px 120px
+          );
+      }
+
+      /* ── Top Minimal Bar ── */
+      .topbar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 25;
+        height: 68px;
+        padding: 0 clamp(18px, 4vw, 44px);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+
+      .topbar > * {
+        pointer-events: auto;
+      }
+
+      .brand-home {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 900;
+        font-size: 15px;
+        letter-spacing: 0.18em;
+        color: #f4f8ff;
+        padding: 6px 12px 6px 7px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 198, 255, 0.16);
+        background: rgba(5, 11, 24, 0.62);
+        backdrop-filter: blur(12px);
+        transition: border-color 0.18s ease, transform 0.16s ease;
+      }
+
+      .brand-home:hover {
+        border-color: rgba(92, 225, 255, 0.45);
+        transform: translateY(-1px);
+      }
+
+      .brand-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: #040814;
+        border: 1px solid rgba(92, 225, 255, 0.3);
+      }
+
+      .top-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .tool-btn {
+        height: 34px;
+        padding: 0 13px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 198, 255, 0.18);
+        background: rgba(5, 11, 24, 0.66);
+        color: #e6f2ff;
+        backdrop-filter: blur(12px);
+        font-size: 12px;
+        font-weight: 750;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: border-color 0.18s ease, transform 0.16s ease;
+      }
+
+      .tool-btn:hover {
+        border-color: var(--cyan);
+        transform: translateY(-1px);
+      }
+
+      /* ── Centered 3D Stage ── */
+      .center-stage {
+        position: relative;
+        z-index: 5;
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 88px 18px 36px;
+      }
+
+      .cabin-wrap {
+        position: relative;
+        width: 100%;
+        max-width: 452px;
+        perspective: 1200px;
+      }
+
+      /* ── HERO PERCHED INTERACTIVE KKAI CYBER-BOT (Big, Expressive, Unmistakable!) ── */
+      .mascot-perch {
+        position: relative;
+        z-index: 12;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin-bottom: -24px;
+        pointer-events: none;
+      }
+
+      /* Expressive Speech Pill Floating Above Bot */
+      .speech-pill {
+        margin-bottom: 6px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(92, 225, 255, 0.34);
+        background: rgba(5, 12, 26, 0.88);
+        backdrop-filter: blur(12px);
+        color: #dff8ff;
+        font-size: 12.5px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px -6px rgba(92, 225, 255, 0.42);
+        transition:
+          transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+          border-color 0.22s ease,
+          color 0.22s ease,
+          background 0.22s ease;
+      }
+
+      .mascot-perch[data-mood="password"] .speech-pill {
+        border-color: rgba(47, 130, 255, 0.65);
+        color: #a9d6ff;
+        transform: translateY(-2px) scale(1.04);
+      }
+
+      .mascot-perch[data-mood="peek"] .speech-pill {
+        border-color: rgba(244, 197, 121, 0.65);
+        color: var(--amber);
+        transform: translateY(-3px) scale(1.06) rotate(-1.5deg);
+      }
+
+      .mascot-perch[data-mood="error"] .speech-pill {
+        border-color: rgba(255, 107, 107, 0.7);
+        background: rgba(48, 12, 18, 0.92);
+        color: #ffb4b4;
+        transform: scale(1.05);
+      }
+
+      .mascot-perch[data-mood="success"] .speech-pill {
+        border-color: rgba(52, 211, 153, 0.75);
+        background: rgba(6, 36, 28, 0.92);
+        color: #86efac;
+        transform: translateY(-5px) scale(1.08);
+      }
+
+      .bot-aura {
+        position: absolute;
+        top: 34px;
+        width: 170px;
+        height: 110px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(92, 225, 255, 0.28) 0%,
+          rgba(47, 130, 255, 0.14) 45%,
+          transparent 74%
+        );
+        filter: blur(12px);
+        transition: background 0.3s ease, transform 0.3s ease;
+      }
+
+      .mascot-perch[data-mood="error"] .bot-aura {
+        background: radial-gradient(circle, rgba(255, 107, 107, 0.35), transparent 72%);
+      }
+
+      .mascot-perch[data-mood="success"] .bot-aura {
+        background: radial-gradient(circle, rgba(52, 211, 153, 0.42), transparent 72%);
+        transform: scale(1.22);
+      }
+
+      .bot-svg {
+        position: relative;
+        width: 164px;
+        height: 118px;
+        overflow: visible;
+        filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.55));
+        transform-origin: center bottom;
+        animation: botIdleFloat 3.6s ease-in-out infinite;
+        transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      @keyframes botIdleFloat {
+        0%,
+        100% {
+          transform: translateY(0px);
+        }
+        50% {
+          transform: translateY(-4px);
+        }
+      }
+
+      /* Head Rig (rotates/pans dramatically on typing, password, peek, error, success!) */
+      .bot-head-rig {
+        transform-box: fill-box;
+        transform-origin: center 75%;
+        transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      .bot-antenna {
+        transform-box: fill-box;
+        transform-origin: bottom center;
+        animation: antennaSway 3s ease-in-out infinite;
+      }
+
+      @keyframes antennaSway {
+        0%,
+        100% {
+          transform: rotate(-4deg);
+        }
+        50% {
+          transform: rotate(4deg);
+        }
+      }
+
+      .bot-eyes-track {
+        transition: transform 0.16s ease-out;
+      }
+
+      .bot-blink-eye {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: snappyBlink 4.2s ease-in-out infinite;
+      }
+
+      @keyframes snappyBlink {
+        0%,
+        90%,
+        95%,
+        100% {
+          transform: scaleY(1);
+        }
+        92.5% {
+          transform: scaleY(0.08);
+        }
+      }
+
+      /* Paws: Rest on the card rim by default, swing UP dramatically to cover eyes on password! */
+      .paw-left,
+      .paw-right {
+        transform-box: fill-box;
+        transform-origin: center bottom;
+        transition: transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      /* Expression layer visibility */
+      .expr-default,
+      .expr-typing,
+      .expr-password,
+      .expr-peek,
+      .expr-error,
+      .expr-success,
+      .sparks-burst {
+        transition: opacity 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      .expr-typing,
+      .expr-password,
+      .expr-peek,
+      .expr-error,
+      .expr-success,
+      .sparks-burst {
+        opacity: 0;
+      }
+
+      /* ── STATE: TYPING USERNAME (Leans in, tilts head & big pupils track text!) ── */
+      .mascot-perch[data-mood="typing"] .bot-svg {
+        animation: none;
+        transform: translateY(4px) scale(1.03);
+      }
+      .mascot-perch[data-mood="typing"] .expr-default {
+        opacity: 0;
+      }
+      .mascot-perch[data-mood="typing"] .expr-typing {
+        opacity: 1;
+      }
+
+      /* ── STATE: PASSWORD FOCUS (DRAMATIC BOTH PAWS SLAP OVER VISOR + HEAD TILTS BACK!) ── */
+      .mascot-perch[data-mood="password"] .bot-svg {
+        animation: none;
+        transform: translateY(-4px);
+      }
+      .mascot-perch[data-mood="password"] .bot-head-rig {
+        transform: rotate(-8deg) translateY(-4px);
+      }
+      .mascot-perch[data-mood="password"] .paw-left {
+        transform: translate(22px, -43px) rotate(22deg) scale(1.18);
+      }
+      .mascot-perch[data-mood="password"] .paw-right {
+        transform: translate(-22px, -43px) rotate(-22deg) scale(1.18);
+      }
+      .mascot-perch[data-mood="password"] .expr-default {
+        opacity: 0;
+      }
+      .mascot-perch[data-mood="password"] .expr-password {
+        opacity: 1;
+      }
+
+      /* ── STATE: PEEKING AT PASSWORD (LEFT PAW DROPS, HUGE SPARKLE EYE PEEKS DOWN!) ── */
+      .mascot-perch[data-mood="peek"] .bot-svg {
+        animation: none;
+        transform: translateY(2px) scale(1.06);
+      }
+      .mascot-perch[data-mood="peek"] .bot-head-rig {
+        transform: rotate(9deg) translate(3px, 2px);
+      }
+      .mascot-perch[data-mood="peek"] .paw-left {
+        transform: translate(12px, -16px) rotate(12deg) scale(1.05);
+      }
+      .mascot-perch[data-mood="peek"] .paw-right {
+        transform: translate(-22px, -43px) rotate(-22deg) scale(1.18);
+      }
+      .mascot-perch[data-mood="peek"] .expr-default {
+        opacity: 0;
+      }
+      .mascot-perch[data-mood="peek"] .expr-peek {
+        opacity: 1;
+      }
+
+      /* ── STATE: ERROR (RED ANTENNA + BIG HEAD SHAKE + FLUSTERED > < EYES!) ── */
+      .mascot-perch[data-mood="error"] .bot-svg {
+        animation: botHeadShake 0.52s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+      }
+      @keyframes botHeadShake {
+        0%,
+        100% {
+          transform: translateX(0) rotate(0deg);
+        }
+        18% {
+          transform: translateX(-11px) rotate(-11deg);
+        }
+        38% {
+          transform: translateX(11px) rotate(11deg);
+        }
+        58% {
+          transform: translateX(-8px) rotate(-8deg);
+        }
+        78% {
+          transform: translateX(6px) rotate(6deg);
+        }
+      }
+      .mascot-perch[data-mood="error"] .antenna-orb {
+        fill: var(--red);
+      }
+      .mascot-perch[data-mood="error"] .expr-default {
+        opacity: 0;
+      }
+      .mascot-perch[data-mood="error"] .expr-error {
+        opacity: 1;
+      }
+
+      /* ── STATE: SUCCESS (JOYFUL LEAP + HAPPY ^◡^ EYES + CELEBRATION SPARKS + WAVE!) ── */
+      .mascot-perch[data-mood="success"] .bot-svg {
+        animation: botCelebrateJump 0.72s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+      }
+      @keyframes botCelebrateJump {
+        0% {
+          transform: translateY(0) scale(1, 1);
+        }
+        25% {
+          transform: translateY(6px) scale(1.08, 0.9);
+        }
+        62% {
+          transform: translateY(-16px) scale(0.97, 1.07);
+        }
+        100% {
+          transform: translateY(-6px) scale(1.04);
+        }
+      }
+      .mascot-perch[data-mood="success"] .paw-left {
+        transform: translate(-12px, -36px) rotate(-32deg) scale(1.1);
+      }
+      .mascot-perch[data-mood="success"] .paw-right {
+        transform: translate(12px, -36px) rotate(32deg) scale(1.1);
+      }
+      .mascot-perch[data-mood="success"] .antenna-orb {
+        fill: var(--live);
+      }
+      .mascot-perch[data-mood="success"] .expr-default {
+        opacity: 0;
+      }
+      .mascot-perch[data-mood="success"] .expr-success,
+      .mascot-perch[data-mood="success"] .sparks-burst {
+        opacity: 1;
+      }
+
+      /* ── STATE: SIGNUP WAVE (Friendly Hello Wave!) ── */
+      .mascot-perch[data-mood="wave"] .paw-right {
+        animation: friendlyWave 0.85s ease-in-out 2;
+      }
+      @keyframes friendlyWave {
+        0%,
+        100% {
+          transform: translate(10px, -34px) rotate(22deg) scale(1.08);
+        }
+        50% {
+          transform: translate(14px, -40px) rotate(44deg) scale(1.08);
+        }
+      }
+
+      /* ── 3D Floating Obsidian Glass Auth Cabin ── */
+      .auth-card {
+        --mx: 50%;
+        --my: 50%;
+        position: relative;
+        z-index: 6;
+        padding: 36px 32px 26px;
+        border-radius: 26px;
+        border: 1px solid var(--line);
+        background:
+          radial-gradient(
+            420px circle at var(--mx) var(--my),
+            rgba(72, 168, 255, 0.14),
+            transparent 58%
+          ),
+          var(--surface);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        box-shadow:
+          0 34px 90px -28px rgba(0, 0, 0, 0.82),
+          0 0 42px -18px rgba(47, 130, 255, 0.24),
+          inset 0 1px 0 rgba(255, 255, 255, 0.1);
+        transform-style: preserve-3d;
+        transition:
+          transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+          border-color 0.22s ease,
+          background 0.25s ease;
+      }
+
+      html[data-theme="light"] .auth-card {
+        box-shadow:
+          0 32px 80px -24px rgba(2, 5, 12, 0.55),
+          inset 0 1px 0 #ffffff;
+      }
+
+      .auth-card:hover {
+        border-color: rgba(122, 206, 255, 0.34);
+      }
+
+      .auth-card.shake {
+        animation: cardShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+      }
+
+      @keyframes cardShake {
+        15%,
+        85% {
+          transform: translateX(-5px);
+        }
+        30%,
+        70% {
+          transform: translateX(7px);
+        }
+        45%,
+        55% {
+          transform: translateX(-5px);
+        }
+      }
+
+      .card-title-block {
+        text-align: center;
+        margin-bottom: 20px;
+      }
+
+      .card-title-block h1 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 880;
+        letter-spacing: -0.025em;
+      }
+
+      .card-title-block p {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      /* Mode Segmented Switch */
+      .mode-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        padding: 4px;
+        border-radius: 13px;
+        border: 1px solid var(--line);
+        background: var(--input-bg);
+        margin-bottom: 20px;
+      }
+
+      .mode-tab {
+        height: 36px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13.5px;
+        font-weight: 800;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+
+      .mode-tab.active {
+        background: rgba(92, 225, 255, 0.14);
+        color: var(--ink);
+        box-shadow: inset 0 0 0 1px rgba(92, 225, 255, 0.28);
+      }
+
+      html[data-theme="light"] .mode-tab.active {
+        background: #ffffff;
+        color: #0b1220;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+      }
+
+      /* Form Controls */
+      .field-group {
+        display: grid;
+        gap: 14px;
+      }
+
+      .field {
+        display: grid;
+        gap: 6px;
+      }
+
+      .field-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .field label {
+        font-size: 12.5px;
+        font-weight: 750;
+        color: var(--muted);
+      }
+
+      .forgot-link {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--soft);
+        transition: color 0.16s ease;
+      }
+
+      .forgot-link:hover {
+        color: var(--cyan);
+      }
+
+      .input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
+      .input-box {
+        width: 100%;
+        height: 46px;
+        padding: 0 14px;
+        border-radius: 12px;
+        border: 1px solid var(--input-border);
+        background: var(--input-bg);
+        color: var(--ink);
+        font-size: 14px;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .input-box.with-eye {
+        padding-right: 44px;
+      }
+
+      .input-box::placeholder {
+        color: var(--soft);
+      }
+
+      .input-box:focus {
+        outline: none;
+        border-color: var(--input-focus);
+        box-shadow: 0 0 0 3px rgba(92, 225, 255, 0.15);
+      }
+
+      html[data-theme="light"] .input-box:focus {
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+      }
+
+      .eye-btn {
+        position: absolute;
+        right: 8px;
+        width: 32px;
+        height: 32px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--soft);
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        font-size: 15px;
+        transition: color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+      }
+
+      .eye-btn:hover {
+        color: var(--ink);
+        background: rgba(148, 198, 255, 0.12);
+        transform: scale(1.08);
+      }
+
+      .submit-btn {
+        margin-top: 4px;
+        width: 100%;
+        height: 48px;
+        border-radius: 13px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: var(--cta-bg);
+        color: var(--cta-ink);
+        font-size: 14.5px;
+        font-weight: 850;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: var(--cta-shadow);
+        transition: transform 0.16s ease, filter 0.18s ease;
+      }
+
+      .submit-btn:hover {
+        transform: translateY(-1px);
+        filter: brightness(1.04);
+      }
+
+      .form-feedback {
+        min-height: 18px;
+        margin: 8px 0 0;
+        font-size: 12px;
+        font-weight: 750;
+        color: var(--red);
+        text-align: center;
+      }
+
+      .form-feedback.ok {
+        color: var(--live);
+      }
+
+      .or-divider {
+        margin: 16px 0 13px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--soft);
+      }
+
+      .or-divider::before,
+      .or-divider::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+      }
+
+      .alt-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 9px;
+      }
+
+      .alt-btn {
+        height: 42px;
+        border-radius: 11px;
+        border: 1px solid var(--input-border);
+        background: var(--input-bg);
+        color: var(--ink);
+        font-size: 12.5px;
+        font-weight: 750;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: border-color 0.18s ease, transform 0.16s ease;
+      }
+
+      .alt-btn:hover {
+        border-color: rgba(92, 225, 255, 0.45);
+        transform: translateY(-1px);
+      }
+
+      .legal-row {
+        margin-top: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--soft);
+      }
+
+      .legal-row input {
+        accent-color: var(--blue);
+      }
+
+      .legal-row a {
+        color: var(--muted);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      /* Preview-Only Mood Quick-Tester */
+      .demo-strip {
+        margin-top: 16px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 7px;
+      }
+
+      .demo-chip {
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 198, 255, 0.2);
+        background: rgba(5, 11, 24, 0.72);
+        color: rgba(214, 228, 248, 0.8);
+        backdrop-filter: blur(10px);
+        font-size: 11.5px;
+        font-weight: 750;
+        cursor: pointer;
+        transition: color 0.16s ease, border-color 0.16s ease, transform 0.15s ease;
+      }
+
+      .demo-chip:hover {
+        color: var(--cyan);
+        border-color: var(--cyan);
+        transform: translateY(-1px);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Full-Screen 3D Signal Field -->
+    <div class="cosmic-backdrop" aria-hidden="true">
+      <canvas class="signal-canvas" id="auth-signal"></canvas>
+      <div class="cosmic-vignette"></div>
+    </div>
+
+    <!-- Minimal Top Bar -->
+    <header class="topbar">
+      <a class="brand-home" href="/">
+        <span class="brand-icon">
+          <svg viewBox="0 0 36 36" width="24" height="24" fill="none" aria-hidden="true">
+            <ellipse cx="18" cy="18" rx="14" ry="7" transform="rotate(-24 18 18)" stroke="#2f82ff" stroke-opacity="0.8" stroke-width="1.5" />
+            <circle cx="27" cy="11.5" r="2.2" fill="#5ce1ff" />
+            <rect x="7.5" y="10.8" width="21" height="14.8" rx="7.2" fill="#eef6ff" />
+            <rect x="10.4" y="13.4" width="15.2" height="9.6" rx="4.6" fill="#040814" />
+            <circle cx="15" cy="18.2" r="1.8" fill="#5ce1ff" />
+            <path d="M 19.6 18.4 Q 21.1 16.6 22.6 18.4" stroke="#5ce1ff" stroke-width="1.6" stroke-linecap="round" fill="none" />
+          </svg>
+        </span>
+        <span>KKAI</span>
+      </a>
+
+      <div class="top-tools">
+        <button type="button" class="tool-btn" id="btn-theme">☀ 切换浅色卡片</button>
+      </div>
+    </header>
+
+    <!-- Centered 3D Floating Cabin + Perched Expressive Bot -->
+    <main class="center-stage">
+      <div class="cabin-wrap">
+        <!-- Perched Prominent Interactive KKAI Cyber-Bot -->
+        <div class="mascot-perch" id="bot-stage" data-mood="idle" aria-live="polite">
+          <div class="speech-pill" id="bot-caption">✨ 欢迎回到 KKAI</div>
+          <div class="bot-aura" aria-hidden="true"></div>
+
+          <svg class="bot-svg" viewBox="0 0 180 128" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="helmetGrad" x1="90" y1="26" x2="90" y2="112" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff" />
+                <stop offset="72%" stop-color="#e3f0fd" />
+                <stop offset="100%" stop-color="#bfd7f2" />
+              </linearGradient>
+              <linearGradient id="pawGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff" />
+                <stop offset="100%" stop-color="#c9dff6" />
+              </linearGradient>
+              <filter id="botGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3.2" result="b" />
+                <feMerge>
+                  <feMergeNode in="b" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <!-- Celebration Star Sparks (Visible on Login Success) -->
+            <g class="sparks-burst">
+              <path d="M 30 30 L 33 22 L 36 30 L 44 33 L 36 36 L 33 44 L 30 36 L 22 33 Z" fill="#5ce1ff" filter="url(#botGlow)" />
+              <path d="M 146 24 L 148.5 17 L 151 24 L 158 26.5 L 151 29 L 148.5 36 L 146 29 L 139 26.5 Z" fill="#f4c579" filter="url(#botGlow)" />
+              <circle cx="90" cy="4" r="3.5" fill="#34d399" filter="url(#botGlow)" />
+            </g>
+
+            <!-- Articulated Head Rig -->
+            <g class="bot-head-rig" id="bot-head">
+              <!-- Swaying Antenna -->
+              <g class="bot-antenna">
+                <line x1="90" y1="14" x2="90" y2="30" stroke="#5ce1ff" stroke-width="4" stroke-linecap="round" />
+                <circle class="antenna-orb" cx="90" cy="11" r="7" fill="#5ce1ff" filter="url(#botGlow)" />
+              </g>
+
+              <!-- Glowing Ear Pods -->
+              <rect x="19" y="54" width="13" height="28" rx="6.5" fill="#2f82ff" />
+              <rect x="148" y="54" width="13" height="28" rx="6.5" fill="#2f82ff" />
+
+              <!-- Sculptural White Helmet -->
+              <rect x="28" y="28" width="124" height="82" rx="38" fill="url(#helmetGrad)" stroke="#b8d6f5" stroke-width="2" />
+
+              <!-- Deep Obsidian Visor -->
+              <rect x="40" y="39" width="100" height="58" rx="26" fill="#040814" stroke="rgba(92,225,255,0.28)" stroke-width="1.4" />
+              <!-- Subtle Visor Glass Sheen -->
+              <path d="M 56 46 H 104" stroke="rgba(255,255,255,0.14)" stroke-width="3" stroke-linecap="round" />
+
+              <!-- 1. DEFAULT IDLE FACE (Glowing Left Eye + Cute Winking Right Eye) -->
+              <g class="expr-default">
+                <circle class="bot-blink-eye" cx="68" cy="68" r="9" fill="#5ce1ff" filter="url(#botGlow)" />
+                <circle cx="71" cy="65" r="2.8" fill="#ffffff" />
+                <path d="M 83 76 Q 90 83 97 76" stroke="#5ce1ff" stroke-width="3.2" stroke-linecap="round" fill="none" />
+                <path d="M 102 69 Q 111 59 120 69" stroke="#5ce1ff" stroke-width="4" stroke-linecap="round" fill="none" filter="url(#botGlow)" />
+              </g>
+
+              <!-- 2. TYPING TRACKING FACE (Both Big Curious Eyes Sweeping Left → Right!) -->
+              <g class="expr-typing">
+                <g class="bot-eyes-track" id="bot-eyes-track">
+                  <circle cx="67" cy="69" r="9.5" fill="#5ce1ff" filter="url(#botGlow)" />
+                  <circle cx="70" cy="66" r="3" fill="#ffffff" />
+                  <circle cx="113" cy="69" r="9.5" fill="#5ce1ff" filter="url(#botGlow)" />
+                  <circle cx="116" cy="66" r="3" fill="#ffffff" />
+                  <ellipse cx="90" cy="81" rx="4.5" ry="3.5" fill="#5ce1ff" />
+                </g>
+              </g>
+
+              <!-- 3. PASSWORD SHIELD FACE (Privacy Bars Behind Paws) -->
+              <g class="expr-password">
+                <line x1="56" y1="68" x2="78" y2="68" stroke="#2f82ff" stroke-width="4" stroke-linecap="round" />
+                <line x1="102" y1="68" x2="124" y2="68" stroke="#2f82ff" stroke-width="4" stroke-linecap="round" />
+                <path d="M 84 80 H 96" stroke="#5ce1ff" stroke-width="3" stroke-linecap="round" />
+              </g>
+
+              <!-- 4. CHEEKY PEEK FACE (HUGE Left Starry Eye Looking Down at Password!) -->
+              <g class="expr-peek">
+                <circle cx="68" cy="70" r="11.5" fill="#5ce1ff" filter="url(#botGlow)" />
+                <circle cx="71" cy="73" r="4" fill="#ffffff" />
+                <circle cx="64" cy="66" r="2" fill="#ffffff" />
+                <line x1="103" y1="68" x2="123" y2="68" stroke="#2f82ff" stroke-width="3.6" stroke-linecap="round" />
+                <path d="M 84 82 Q 91 86 98 79" stroke="#f4c579" stroke-width="3" stroke-linecap="round" fill="none" />
+              </g>
+
+              <!-- 5. ERROR FLUSTERED FACE (> < Eyes + Wavy Zigzag Mouth!) -->
+              <g class="expr-error">
+                <path d="M 58 60 L 74 68 L 58 76" stroke="#ff6b6b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none" filter="url(#botGlow)" />
+                <path d="M 122 60 L 106 68 L 122 76" stroke="#ff6b6b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none" filter="url(#botGlow)" />
+                <path d="M 78 83 Q 82 78 86 83 T 94 83 T 102 83" stroke="#ff6b6b" stroke-width="3" stroke-linecap="round" fill="none" />
+              </g>
+
+              <!-- 6. SUCCESS JOYFUL FACE (^ ◡ ^ Crescent Eyes + Glowing Cheeks!) -->
+              <g class="expr-success">
+                <ellipse cx="53" cy="78" rx="6" ry="3.5" fill="#34d399" opacity="0.45" />
+                <ellipse cx="127" cy="78" rx="6" ry="3.5" fill="#34d399" opacity="0.45" />
+                <path d="M 56 71 Q 67 56 78 71" stroke="#34d399" stroke-width="4.5" stroke-linecap="round" fill="none" filter="url(#botGlow)" />
+                <path d="M 102 71 Q 113 56 124 71" stroke="#34d399" stroke-width="4.5" stroke-linecap="round" fill="none" filter="url(#botGlow)" />
+                <path d="M 80 78 Q 90 90 100 78" stroke="#34d399" stroke-width="3.8" stroke-linecap="round" fill="none" />
+              </g>
+            </g>
+
+            <!-- Expressive Plump Paws Resting on Card Rim (Swing UP on Password / Wave / Celebrate!) -->
+            <g class="paw-left">
+              <rect x="26" y="96" width="38" height="26" rx="13" fill="url(#pawGrad)" stroke="#9fc3eb" stroke-width="2" />
+              <circle cx="45" cy="109" r="5" fill="#5ce1ff" opacity="0.65" />
+            </g>
+            <g class="paw-right">
+              <rect x="116" y="96" width="38" height="26" rx="13" fill="url(#pawGrad)" stroke="#9fc3eb" stroke-width="2" />
+              <circle cx="135" cy="109" r="5" fill="#5ce1ff" opacity="0.65" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- 3D Glass Login Cabin -->
+        <div class="auth-card" id="auth-card">
+          <div class="card-title-block">
+            <h1 id="form-heading">登录 KKAI 控制台</h1>
+            <p id="form-sub">统一多模型 API · 在线创作 · 自助开票与工单</p>
+          </div>
+
+          <div class="mode-tabs" role="tablist" aria-label="登录或注册">
+            <button type="button" class="mode-tab active" role="tab" aria-selected="true" data-mode="signin">
+              登录
+            </button>
+            <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="signup">
+              注册新账号
+            </button>
+          </div>
+
+          <form id="auth-form" novalidate>
+            <div class="field-group">
+              <div class="field">
+                <label for="username-input">用户名或邮箱</label>
+                <div class="input-wrap">
+                  <input
+                    id="username-input"
+                    class="input-box"
+                    type="text"
+                    placeholder="在这里打字，小机器人会转头盯紧看哦"
+                    autocomplete="username"
+                  />
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field-row">
+                  <label for="password-input">密码</label>
+                  <a href="/forgot-password" class="forgot-link" id="forgot-link">忘记密码？</a>
+                </div>
+                <div class="input-wrap">
+                  <input
+                    id="password-input"
+                    class="input-box with-eye"
+                    type="password"
+                    placeholder="点这里，它会猛地捂住眼睛！"
+                    autocomplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    class="eye-btn"
+                    id="toggle-eye"
+                    aria-label="显示或隐藏密码"
+                    title="点我试试看它偷瞄"
+                  >
+                    👁
+                  </button>
+                </div>
+              </div>
+
+              <div class="field" id="confirm-field" style="display: none">
+                <label for="confirm-input">确认密码</label>
+                <div class="input-wrap">
+                  <input
+                    id="confirm-input"
+                    class="input-box"
+                    type="password"
+                    placeholder="再次输入密码"
+                    autocomplete="new-password"
+                  />
+                </div>
+              </div>
+
+              <button type="submit" class="submit-btn" id="submit-btn">
+                登录控制台 <span aria-hidden="true">→</span>
+              </button>
+            </div>
+
+            <p class="form-feedback" id="form-feedback" role="status" aria-live="polite"></p>
+          </form>
+
+          <div class="or-divider">或使用快捷方式继续</div>
+
+          <div class="alt-grid">
+            <button type="button" class="alt-btn" data-alt="Passkey 通行密钥">🔑 Passkey</button>
+            <button type="button" class="alt-btn" data-alt="微信扫码登录">💬 微信登录</button>
+            <button type="button" class="alt-btn" data-alt="GitHub OAuth">⚡ GitHub</button>
+          </div>
+
+          <label class="legal-row">
+            <input type="checkbox" id="legal-check" checked />
+            <span>
+              我已阅读并同意 <a href="/user-agreement">用户协议</a> 与
+              <a href="/privacy-policy">隐私政策</a>
+            </span>
+          </label>
+        </div>
+
+        <!-- Quick Mood Preview Bar -->
+        <div class="demo-strip" aria-label="快捷预览小机器人表情">
+          <button type="button" class="demo-chip" data-test-mood="idle">待机眨眼</button>
+          <button type="button" class="demo-chip" data-test-mood="typing">打字转头</button>
+          <button type="button" class="demo-chip" data-test-mood="password">双手捂眼</button>
+          <button type="button" class="demo-chip" data-test-mood="peek">放爪偷瞄</button>
+          <button type="button" class="demo-chip" data-test-mood="error">红灯摇头</button>
+          <button type="button" class="demo-chip" data-test-mood="success">起飞庆祝</button>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      // ── 1. Full-Screen 3D Signal Field Backdrop ──
+      ;(function initSignalBackdrop() {
+        const canvas = document.getElementById('auth-signal')
+        if (!canvas) return
+        const ctx = canvas.getContext('2d', { alpha: true })
+        if (!ctx) return
+
+        const cBlue = { r: 47, g: 130, b: 255 }
+        const cRed = { r: 234, g: 67, b: 53 }
+        const cGold = { r: 255, g: 207, b: 3 }
+        const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+        const lerp = (a, b, t) => a + (b - a) * t
+        const smooth = (a, b, x) => {
+          const t = clamp((x - a) / (b - a), 0, 1)
+          return t * t * (3 - 2 * t)
+        }
+        const rng = (seed) => () => {
+          let x = (seed += 1831565813)
+          x = Math.imul(x ^ (x >>> 15), x | 1)
+          x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
+          return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+        }
+        const mixColor = (t, alpha) => {
+          const c =
+            t < 0.78
+              ? {
+                  r: Math.round(lerp(cBlue.r, cRed.r, t / 0.78)),
+                  g: Math.round(lerp(cBlue.g, cRed.g, t / 0.78)),
+                  b: Math.round(lerp(cBlue.b, cRed.b, t / 0.78)),
+                }
+              : {
+                  r: Math.round(lerp(cRed.r, cGold.r, (t - 0.78) / 0.22)),
+                  g: Math.round(lerp(cRed.g, cGold.g, (t - 0.78) / 0.22)),
+                  b: Math.round(lerp(cRed.b, cGold.b, (t - 0.78) / 0.22)),
+                }
+          return `rgba(${c.r},${c.g},${c.b},${alpha})`
+        }
+
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        let w = 0,
+          h = 0,
+          cx = 0,
+          cy = 0,
+          scale = 1,
+          pts = []
+        const ptr = { active: false, x: 0, y: 0 }
+        const cur = { x: 0, y: 0 }
+
+        function build() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 1.25)
+          w = canvas.clientWidth
+          h = canvas.clientHeight
+          cx = w * 0.5
+          cy = h * 0.5
+          scale = Math.min(w, h) * 0.74
+          canvas.width = Math.max(1, Math.floor(w * dpr))
+          canvas.height = Math.max(1, Math.floor(h * dpr))
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+          const rand = rng(1024)
+          const count = reduced ? 260 : w < 700 ? 540 : 1200
+          pts = Array.from({ length: count }, () => {
+            const ang = rand() * Math.PI * 2
+            const rad = 0.08 + Math.pow(rand(), 0.7) * 1.22
+            return {
+              rx: Math.cos(ang) * rad,
+              ry: Math.sin(ang) * rad,
+              seed: rand(),
+              tone: rand(),
+              size: 0.58 + rand() * 0.54,
+            }
+          })
+        }
+
+        function draw(now) {
+          const t = now * 0.001
+          const tx = ptr.active ? (ptr.x - cx) / scale : Math.sin(t * 0.26) * 0.34
+          const ty = ptr.active ? (ptr.y - cy) / scale : Math.cos(t * 0.21) * 0.2
+          cur.x += (clamp(tx, -1.1, 1.1) - cur.x) * (ptr.active ? 0.08 : 0.018)
+          cur.y += (clamp(ty, -1, 1) - cur.y) * (ptr.active ? 0.08 : 0.018)
+
+          ctx.clearRect(0, 0, w, h)
+          ctx.globalCompositeOperation = 'screen'
+
+          const gx = cx + cur.x * scale
+          const gy = cy + cur.y * scale
+          const gr = scale * 0.32
+          const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr)
+          g.addColorStop(0, `rgba(66,133,244,${ptr.active ? 0.085 : 0.04})`)
+          g.addColorStop(0.5, `rgba(234,67,53,${ptr.active ? 0.045 : 0.02})`)
+          g.addColorStop(1, 'rgba(0,0,0,0)')
+          ctx.fillStyle = g
+          ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2)
+
+          ctx.lineCap = 'round'
+          for (const p of pts) {
+            const dx = p.rx - cur.x
+            const dy = p.ry - cur.y
+            const dist = Math.hypot(dx, dy)
+            const ang = Math.atan2(dy, dx)
+            const kt = clamp(dist / 0.55, 0, 1.35)
+            const sphere = Math.sqrt(Math.max(0, 1 - clamp(kt, 0, 1) ** 2))
+            const wave = (Math.sin(dist * 10.8 - t * 1.15 + p.seed * 6) + 1) * 0.5
+            const near = ptr.active ? 1 - smooth(0.86, 1.24, kt) : 0.25
+            const energy = clamp(0.16 + wave * 0.34 + near * sphere * 0.92, 0, 1.25)
+
+            const push = near * sphere * 0.08
+            const px = cx + (p.rx + Math.cos(ang) * push) * scale
+            const py = cy + (p.ry + Math.sin(ang) * push) * scale
+            if (px < -24 || px > w + 24 || py < -24 || py > h + 24) continue
+
+            const len = (2.8 + energy * 9.5) * p.size
+            const rot = ang + (1 - near) * 0.9
+            ctx.strokeStyle = mixColor(p.tone, clamp(0.09 + energy * 0.44, 0.08, 0.66))
+            ctx.lineWidth = 0.8 + energy * 0.55
+            ctx.beginPath()
+            ctx.moveTo(px - Math.cos(rot) * len * 0.5, py - Math.sin(rot) * len * 0.5)
+            ctx.lineTo(px + Math.cos(rot) * len * 0.5, py + Math.sin(rot) * len * 0.5)
+            ctx.stroke()
+          }
+          ctx.globalCompositeOperation = 'source-over'
+          if (!reduced) requestAnimationFrame(draw)
+        }
+
+        window.addEventListener(
+          'pointermove',
+          (e) => {
+            const rect = canvas.getBoundingClientRect()
+            ptr.x = e.clientX - rect.left
+            ptr.y = e.clientY - rect.top
+            ptr.active = true
+          },
+          { passive: true }
+        )
+        window.addEventListener('pointerleave', () => (ptr.active = false))
+        window.addEventListener('resize', build)
+        build()
+        requestAnimationFrame(draw)
+      })()
+
+      // ── 2. Expressive Perched KKAI Bot & 3D Cabin Controller ──
+      ;(function initAuthMascot() {
+        const html = document.documentElement
+        const botStage = document.getElementById('bot-stage')
+        const botHead = document.getElementById('bot-head')
+        const botEyesTrack = document.getElementById('bot-eyes-track')
+        const botCaption = document.getElementById('bot-caption')
+        const authCard = document.getElementById('auth-card')
+        const userInput = document.getElementById('username-input')
+        const passInput = document.getElementById('password-input')
+        const confirmInput = document.getElementById('confirm-input')
+        const confirmField = document.getElementById('confirm-field')
+        const forgotLink = document.getElementById('forgot-link')
+        const toggleEye = document.getElementById('toggle-eye')
+        const form = document.getElementById('auth-form')
+        const feedback = document.getElementById('form-feedback')
+        const heading = document.getElementById('form-heading')
+        const submitBtn = document.getElementById('submit-btn')
+
+        let showingPass = false
+        let mode = 'signin'
+
+        const captions = {
+          idle: '✨ 欢迎回到 KKAI',
+          typing: '👀 正在盯紧你的账号…',
+          password: '🔒 捂紧眼睛，绝不偷看！',
+          peek: '🫣 哎呀，我就偷瞄一眼！',
+          error: '⚠ 咦？账号或密码没填对哦',
+          success: '🚀 认证通过，起飞进控制台！',
+          wave: '👋 欢迎加入 KKAI 新朋友！',
+        }
+
+        function resetHeadTransform() {
+          botHead.style.transform = ''
+          botEyesTrack.style.transform = ''
+        }
+
+        function setMood(mood) {
+          if (mood !== 'typing') resetHeadTransform()
+          botStage.dataset.mood = mood
+          botCaption.textContent = captions[mood] || captions.idle
+        }
+
+        // Dramatic head turn + big eye sweep while typing username
+        function trackUsername(customProgress) {
+          const ratio =
+            typeof customProgress === 'number'
+              ? customProgress
+              : Math.min(userInput.value.length / 20, 1)
+          const deg = -11 + ratio * 22 // -11deg → +11deg dramatic head tilt!
+          const headX = -8 + ratio * 16
+          const eyeX = -10 + ratio * 20
+          botHead.style.transform = `translate(${headX.toFixed(1)}px, 4px) rotate(${deg.toFixed(1)}deg)`
+          botEyesTrack.style.transform = `translate(${eyeX.toFixed(1)}px, 3px)`
+        }
+
+        userInput.addEventListener('focus', () => {
+          setMood('typing')
+          trackUsername()
+        })
+        userInput.addEventListener('input', () => trackUsername())
+        userInput.addEventListener('blur', () => {
+          if (document.activeElement !== passInput && document.activeElement !== confirmInput) {
+            setMood('idle')
+          }
+        })
+
+        function onPasswordFocus() {
+          setMood(showingPass ? 'peek' : 'password')
+        }
+        function onPasswordBlur() {
+          setTimeout(() => {
+            if (
+              document.activeElement !== passInput &&
+              document.activeElement !== confirmInput &&
+              document.activeElement !== toggleEye &&
+              document.activeElement !== userInput
+            ) {
+              setMood('idle')
+            }
+          }, 40)
+        }
+
+        passInput.addEventListener('focus', onPasswordFocus)
+        passInput.addEventListener('blur', onPasswordBlur)
+        confirmInput.addEventListener('focus', () => setMood('password'))
+        confirmInput.addEventListener('blur', onPasswordBlur)
+
+        toggleEye.addEventListener('click', () => {
+          showingPass = !showingPass
+          passInput.type = showingPass ? 'text' : 'password'
+          toggleEye.textContent = showingPass ? '🙈' : '👁'
+          setMood(showingPass ? 'peek' : 'password')
+          passInput.focus()
+        })
+
+        form.addEventListener('submit', (e) => {
+          e.preventDefault()
+          feedback.classList.remove('ok')
+          if (!userInput.value.trim() || !passInput.value.trim()) {
+            setMood('error')
+            feedback.textContent = '请先输入用户名和密码再试一次～'
+            authCard.classList.remove('shake')
+            void authCard.offsetWidth
+            authCard.classList.add('shake')
+            return
+          }
+          setMood('success')
+          feedback.classList.add('ok')
+          feedback.textContent =
+            mode === 'signin'
+              ? '演示模式：验证通过，正式版将直接进入控制台'
+              : '演示模式：注册通过，欢迎来到 KKAI'
+        })
+
+        // Sign In / Sign Up Switch
+        document.querySelectorAll('.mode-tab').forEach((tab) => {
+          tab.addEventListener('click', () => {
+            mode = tab.dataset.mode
+            document.querySelectorAll('.mode-tab').forEach((t) => {
+              const on = t === tab
+              t.classList.toggle('active', on)
+              t.setAttribute('aria-selected', String(on))
+            })
+            const isUp = mode === 'signup'
+            confirmField.style.display = isUp ? 'grid' : 'none'
+            forgotLink.style.display = isUp ? 'none' : 'inline'
+            heading.textContent = isUp ? '创建 KKAI 账号' : '登录 KKAI 控制台'
+            submitBtn.innerHTML = isUp
+              ? '立即注册并进入 <span aria-hidden="true">→</span>'
+              : '登录控制台 <span aria-hidden="true">→</span>'
+            feedback.textContent = ''
+            setMood(isUp ? 'wave' : 'idle')
+          })
+        })
+
+        document.querySelectorAll('[data-alt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            feedback.classList.add('ok')
+            feedback.textContent = `正式版将触发「${btn.dataset.alt}」认证流程`
+          })
+        })
+
+        // Mood Quick-Tester Buttons
+        document.querySelectorAll('[data-test-mood]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const m = btn.dataset.testMood
+            setMood(m)
+            if (m === 'typing') {
+              trackUsername(0.15)
+              setTimeout(() => trackUsername(0.85), 260)
+            } else if (m === 'error') {
+              authCard.classList.remove('shake')
+              void authCard.offsetWidth
+              authCard.classList.add('shake')
+            }
+          })
+        })
+
+        // Theme Toggle
+        const btnTheme = document.getElementById('btn-theme')
+        btnTheme.addEventListener('click', () => {
+          const next = html.dataset.theme === 'dark' ? 'light' : 'dark'
+          html.dataset.theme = next
+          btnTheme.textContent = next === 'dark' ? '☀ 切换浅色卡片' : '🌙 切换深空玻璃'
+        })
+
+        // Subtle 3D magnetic tilt + specular spotlight on the Floating Cabin
+        const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+        if (fine) {
+          authCard.addEventListener('pointermove', (e) => {
+            const r = authCard.getBoundingClientRect()
+            const px = (e.clientX - r.left) / r.width
+            const py = (e.clientY - r.top) / r.height
+            const rx = (0.5 - py) * 5
+            const ry = (px - 0.5) * 5
+            authCard.style.setProperty('--mx', `${px * 100}%`)
+            authCard.style.setProperty('--my', `${py * 100}%`)
+            authCard.style.transform = `perspective(1200px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`
+          })
+          authCard.addEventListener('pointerleave', () => {
+            authCard.style.transform = ''
+          })
+        }
+      })()
+    </script>
+  </body>
+</html>

@@ -47,6 +47,7 @@ import { register, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { registerFormSchema } from '@/features/auth/constants'
+import { useAuthMascot } from '@/features/auth/context/auth-mascot-context'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
@@ -65,7 +66,10 @@ export function SignUpForm({
   ...props
 }: React.HTMLAttributes<HTMLFormElement>) {
   const { t } = useTranslation()
+  const { setMood, setTrackingProgress, triggerErrorShake } = useAuthMascot()
   const [isLoading, setIsLoading] = useState(false)
+  const [passwordVisible, setPasswordVisible] = useState(false)
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
@@ -150,6 +154,14 @@ export function SignUpForm({
     }
   }, [])
 
+  useEffect(() => {
+    setMood('wave')
+    const timer = window.setTimeout(() => {
+      setMood((prev) => (prev === 'wave' ? 'idle' : prev))
+    }, 1800)
+    return () => window.clearTimeout(timer)
+  }, [setMood])
+
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
     if (
       !registrationEnabled ||
@@ -160,6 +172,7 @@ export function SignUpForm({
       return
     }
     if (requiresLegalConsent && !agreedToLegal) {
+      triggerErrorShake()
       toast.error(legalConsentErrorMessage)
       return
     }
@@ -167,17 +180,22 @@ export function SignUpForm({
     // Validate email verification if required
     if (emailVerificationRequired) {
       if (!data.email) {
+        triggerErrorShake()
         toast.error(t('Please enter your email'))
         return
       }
       if (!verificationCode) {
+        triggerErrorShake()
         toast.error(t('Please enter the verification code'))
         return
       }
     }
 
     const turnstileToken = consumeTurnstileToken()
-    if (turnstileToken === null) return
+    if (turnstileToken === null) {
+      triggerErrorShake()
+      return
+    }
 
     setIsLoading(true)
     try {
@@ -191,12 +209,15 @@ export function SignUpForm({
       })
 
       if (res?.success) {
+        setMood('success')
         toast.success(t('Account created! Please sign in'))
         redirectToLogin()
       } else {
+        triggerErrorShake()
         handleServerError(createServerError(res, t('Failed to create account')))
       }
     } catch (error) {
+      triggerErrorShake()
       handleServerError(
         AuthOperationError.from(error, t('Failed to create account'))
       )
@@ -279,7 +300,27 @@ export function SignUpForm({
             <FormItem>
               <FormLabel>{t('Username')}</FormLabel>
               <FormControl>
-                <Input placeholder={t('Enter your username')} {...field} />
+                <Input
+                  placeholder={t('Enter your username')}
+                  {...field}
+                  onFocus={() => {
+                    setMood('typing')
+                    setTrackingProgress(
+                      Math.min((field.value?.length ?? 0) / 20, 1)
+                    )
+                  }}
+                  onChange={(event) => {
+                    field.onChange(event)
+                    setMood('typing')
+                    setTrackingProgress(
+                      Math.min(event.target.value.length / 20, 1)
+                    )
+                  }}
+                  onBlur={() => {
+                    field.onBlur()
+                    setMood('idle')
+                  }}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -298,6 +339,15 @@ export function SignUpForm({
                   placeholder={t('Enter password (8–128 characters)')}
                   autoComplete='new-password'
                   {...field}
+                  onFocus={() => setMood(passwordVisible ? 'peek' : 'password')}
+                  onBlur={() => {
+                    field.onBlur()
+                    setMood('idle')
+                  }}
+                  onVisibilityChange={(visible) => {
+                    setPasswordVisible(visible)
+                    setMood(visible ? 'peek' : 'password')
+                  }}
                 />
               </FormControl>
               <PasswordStrength
@@ -321,6 +371,17 @@ export function SignUpForm({
                   placeholder={t('Confirm password')}
                   autoComplete='new-password'
                   {...field}
+                  onFocus={() =>
+                    setMood(confirmPasswordVisible ? 'peek' : 'password')
+                  }
+                  onBlur={() => {
+                    field.onBlur()
+                    setMood('idle')
+                  }}
+                  onVisibilityChange={(visible) => {
+                    setConfirmPasswordVisible(visible)
+                    setMood(visible ? 'peek' : 'password')
+                  }}
                 />
               </FormControl>
               <PasswordConfirmationStatus
@@ -408,7 +469,7 @@ export function SignUpForm({
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(onSubmit)}
+        onSubmit={form.handleSubmit(onSubmit, () => triggerErrorShake())}
         className={cn('grid gap-4', className)}
         {...props}
       >
@@ -424,7 +485,7 @@ export function SignUpForm({
         {passwordRegisterEnabled && (
           <Button
             type='submit'
-            className='mt-2 w-full justify-center gap-2'
+            className='kkai-auth-submit mt-1 w-full justify-center gap-2'
             disabled={
               isLoading ||
               isSendingCode ||
