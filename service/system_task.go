@@ -250,7 +250,12 @@ func runSystemTaskScheduler() {
 			if latest.Status == model.SystemTaskStatusPending || latest.Status == model.SystemTaskStatusRunning {
 				continue // an active row already exists
 			}
-			if now-latest.UpdatedAt < int64(scheduled.Interval().Seconds()) {
+			since := latest.UpdatedAt
+			if scheduled.Type() == model.SystemTaskTypeGroupCandy {
+				// Measure the five minutes between starts, independent of inference time.
+				since = latest.CreatedAt
+			}
+			if now-since < int64(scheduled.Interval().Seconds()) {
 				continue // not due yet
 			}
 		}

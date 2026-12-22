@@ -126,6 +126,7 @@ func GetKKAIGroupStatuses(request KKAIGroupStatusRequest) (KKAIGroupStatusResult
 		applyKKAIAutoGroupEventsForProfile(eventsByGroup, request.UsableGroups, profile, candidates, kkaiGroupRecentEventLimit)
 	}
 	entries := make([]KKAIGroupStatusEntry, 0, len(groups))
+	candyChecks := groupCandyChecks(now, groups)
 	for _, group := range groups {
 		recentEvents := eventsByGroup[group]
 		if recentEvents == nil {
@@ -143,6 +144,7 @@ func GetKKAIGroupStatuses(request KKAIGroupStatusRequest) (KKAIGroupStatusResult
 		if _, auto := profiles[group]; !auto && !IsAutoGroup(group) {
 			ratio := GetUserGroupRatio(request.UserGroup, group)
 			entry.Ratio = &ratio
+			entry.CandyCheck = candyChecks[group]
 		}
 		entry.CacheStats = buildKKAIGroupCacheStats(cacheMetrics[group], historical.RedisAvailable)
 		entries = append(entries, entry)

@@ -106,6 +106,7 @@ type KKAIGroupStatusEntry struct {
 	DataSource       string                 `json:"data_source"`
 	RecentEvents     []KKAIGroupRecentEvent `json:"recent_events"`
 	CacheStats       *KKAIGroupCacheStats   `json:"cache_stats,omitempty"`
+	CandyCheck       *GroupCandyCheck       `json:"candy_check,omitempty"`
 }
 
 type KKAIGroupCacheStats struct {

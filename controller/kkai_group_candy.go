@@ -1,0 +1,166 @@
+package controller
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/model"
+	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
+	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/gin-gonic/gin"
+)
+
+const candyPrompt = `在一个黑色的袋子里放有三种口味的糖果，每种糖果有两种不同的形状（圆形和五角星形，不同的形状靠手感可以分辨）。现已知不同口味的糖和不同形状的数量统计如下表。参赛者需要在活动前决定摸出的糖果数目，那么，最少取出多少个糖果才能保证手中同时拥有不同形状的苹果味和桃子味的糖？（同时手中有圆形苹果味匹配五角星桃子味糖果，或者有圆形桃子味匹配五角星苹果味糖果都满足要求）
+形状 | 苹果味 | 桃子味 | 西瓜味
+圆形 | 7 | 9 | 8
+五角星形 | 7 | 6 | 4
+不许联网，自己计算。只回答最少取出的糖果总数，使用一个整数，不要解释。`
+
+type groupCandyHandler struct{}
+
+func GetGroupCandyCatalog(c *gin.Context) {
+	catalog, err := model.GroupCandyCatalog(c.Request.Context())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, catalog)
+}
+
+func (groupCandyHandler) Type() string            { return model.SystemTaskTypeGroupCandy }
+func (groupCandyHandler) Enabled() bool           { return len(model.GroupCandyModels()) > 0 }
+func (groupCandyHandler) Interval() time.Duration { return service.CandyInterval }
+func (groupCandyHandler) NewPayload() any         { return nil }
+
+func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	targets := model.GroupCandyModels()
+	userID, err := resolveChannelTestUserID(nil)
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		return
+	}
+
+	results := make(map[string]service.CandySample, len(targets))
+	var mu sync.Mutex
+	var workers sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for group, name := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		slots <- struct{}{}
+		workers.Go(func() {
+			defer func() { <-slots }()
+			if ctx.Err() != nil || model.GroupCandyModels()[group] != name {
+				return
+			}
+			status := checkGroupCandy(ctx, userID, group, name)
+			mu.Lock()
+			results[group] = service.CandySample{Model: name, Status: status, CheckedAt: time.Now().Unix()}
+			mu.Unlock()
+		})
+	}
+	workers.Wait()
+	if ctx.Err() != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, ctx.Err())
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, results, nil)
+}
+
+func checkGroupCandy(ctx context.Context, userID int, group, name string) string {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	channel, err := model.GetRandomSatisfiedChannel(group, name, 0, []dto.ChannelFilter{
+		{Kind: dto.FilterRequestPath, RequestPath: "/v1/responses"},
+		{Kind: dto.FilterTaskPluginIdentity, RequestPath: "/v1/responses"},
+	})
+	if err != nil || channel == nil {
+		return service.CandyFailed
+	}
+	result := runChannelDiagnostic(ctx, channel, userID, name, string(relaytypes.EndpointTypeOpenAIResponse), shouldUseStreamForAutomaticChannelTest(channel), group)
+	if result.candyStatus == "" || ctx.Err() != nil {
+		return service.CandyFailed
+	}
+	return result.candyStatus
+}
+
+// Only grade the assistant's completed output. A partial stream can contain
+// plausible answers in reasoning, deltas or error messages.
+func gradeCandyResponse(body []byte) string {
+	body = bytes.TrimSpace(body)
+	var response relaydto.OpenAIResponsesResponse
+	var deltas strings.Builder
+	if bytes.HasPrefix(body, []byte("{")) {
+		if common.Unmarshal(body, &response) != nil {
+			return service.CandyFailed
+		}
+	} else {
+		for line := range bytes.Lines(body) {
+			payload, ok := bytes.CutPrefix(line, []byte("data:"))
+			payload = bytes.TrimSpace(payload)
+			if !ok || bytes.Equal(payload, []byte("[DONE]")) {
+				continue
+			}
+			var event relaydto.ResponsesStreamResponse
+			if common.Unmarshal(payload, &event) != nil || event.Error != nil {
+				return service.CandyFailed
+			}
+			switch event.Type {
+			case "response.output_text.delta":
+				if response.Status != nil {
+					return service.CandyFailed
+				}
+				deltas.WriteString(event.Delta)
+			case "response.completed", "response.done":
+				if event.Response == nil {
+					return service.CandyFailed
+				}
+				response = *event.Response
+			case "error", "response.failed", "response.incomplete", "response.refusal.delta", "response.refusal.done":
+				return service.CandyFailed
+			}
+		}
+	}
+	if string(response.Status) != `"completed"` || response.Error != nil || response.IncompleteDetails != nil {
+		return service.CandyFailed
+	}
+	var answer strings.Builder
+	for _, item := range response.Output {
+		if item.Type != "message" || item.Role != "assistant" {
+			continue
+		}
+		if item.Status != "" && item.Status != "completed" {
+			return service.CandyFailed
+		}
+		for _, part := range item.Content {
+			if part.Type == "refusal" {
+				return service.CandyFailed
+			}
+			if part.Type == "output_text" {
+				answer.WriteString(part.Text)
+			}
+		}
+	}
+	text := answer.String()
+	// Some streams omit output on completion. Never substitute partial
+	// deltas for an explicit empty or non-assistant final answer.
+	if response.Output == nil {
+		text = deltas.String()
+	}
+	// 12 stars guarantee both flavors, 9 circles guarantee at least one.
+	switch strings.TrimSpace(text) {
+	case "21":
+		return service.CandyPassed
+	case "":
+		return service.CandyFailed
+	default:
+		return service.CandyWrong
+	}
+}

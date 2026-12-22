@@ -4,6 +4,26 @@
 the authenticated user. Supported windows are `now`, `15m`, `1h`, `6h`, and
 `24h`.
 
+## Optional GPT candy check
+
+Under Billing → Group Pricing → GPT reasoning checks, a root administrator
+can select one configured GPT model per ordinary group. Checks start disabled.
+Every five minutes the scheduler samples one channel for each enabled group
+using the Responses API and a fixed, tool-free candy puzzle. Each enabled
+group can incur up to 288 upstream requests per day. Diagnostic requests
+keep a separate “GPT candy check” log entry when consumption logging is on.
+They do not contribute to dashboard usage totals, group health or routing,
+and do not debit the user's quota.
+
+For enabled, visible groups, `candy_check.recent_events` contains results for
+the selected model from the last 60 rounds, oldest first. The second bar under
+the request history shows green for exactly `21` after trimming whitespace,
+red for each wrong answer and gray for missing or incomplete answers. Select
+a bar to see the time, model and result. The history is independent of the
+traffic window. A single puzzle cannot establish general model quality or identity.
+
+## Traffic samples
+
 Each relay sample updates fork-owned minute and five-minute aggregates. Redis stores
 the shared multi-instance aggregates and a bounded recent-event stream; the
 same sample is kept in a bounded local fallback. Redis queries are authoritative

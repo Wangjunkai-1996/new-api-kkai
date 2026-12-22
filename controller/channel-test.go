@@ -44,6 +44,7 @@ type testResult struct {
 	localErr    error
 	quotaErr    error
 	newAPIError *relaytypes.NewAPIError
+	candyStatus string
 }
 
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
@@ -104,6 +105,10 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 }
 
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
+	return runChannelDiagnostic(ctx, channel, testUserID, testModel, endpointType, isStream, "")
+}
+
+func runChannelDiagnostic(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, candyGroup string) testResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -211,7 +216,12 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Set("channel", channel.Type)
 	c.Set("base_url", channel.GetBaseURL())
-	group, _ := model.GetUserGroup(testUserID, false)
+	group := candyGroup
+	if group == "" {
+		group, _ = model.GetUserGroup(testUserID, false)
+	} else {
+		common.SetContextKey(c, constant.ContextKeyTokenGroup, group)
+	}
 	c.Set("group", group)
 
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, testModel)
@@ -274,6 +284,16 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	}
 
 	request := buildTestRequest(testModel, endpointType, channel, isStream)
+	if candyGroup != "" {
+		input, err := common.Marshal([]map[string]string{{"role": "user", "content": candyPrompt}})
+		if err != nil {
+			return testResult{localErr: err}
+		}
+		request = &dto.OpenAIResponsesRequest{
+			Model: testModel, Input: input, Stream: lo.ToPtr(isStream),
+			MaxOutputTokens: lo.ToPtr(uint(4096)), Store: json.RawMessage("false"),
+		}
+	}
 
 	info, err := relaycommon.GenRelayInfo(c, relayFormat, request, nil)
 
@@ -472,6 +492,15 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 	}
 
+	if candyGroup != "" {
+		// A channel override must not turn this offline puzzle into a tool call.
+		var final struct {
+			Tools []json.RawMessage `json:"tools"`
+		}
+		if common.Unmarshal(jsonData, &final) != nil || len(final.Tools) > 0 {
+			return testResult{localErr: errors.New("candy check requires a tool-free request")}
+		}
+	}
 	requestBody := bytes.NewBuffer(jsonData)
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
 	resp, err := adaptor.DoRequest(c, info, requestBody)
@@ -521,7 +550,8 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 	}
 	result := w.Result()
-	respBody, err := readTestResponseBody(result.Body, isStream)
+	// The final Responses event can follow more than 8 KiB of reasoning events.
+	respBody, err := readTestResponseBody(result.Body, isStream && candyGroup == "")
 	if err != nil {
 		return testResult{
 			context:     c,
@@ -547,19 +577,27 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	milliseconds := tok.Sub(tik).Milliseconds()
 	consumedTime := float64(milliseconds) / 1000.0
 	other := buildTestLogOther(c, info, priceData, usage, tieredResult)
+	testName := "Model test"
+	if candyGroup != "" {
+		testName = "GPT candy check"
+	}
 	model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
 		ChannelId:        channel.Id,
 		PromptTokens:     usage.PromptTokens,
 		CompletionTokens: usage.CompletionTokens,
 		ModelName:        info.OriginModelName,
-		TokenName:        "Model test",
+		TokenName:        testName,
+		SkipQuotaData:    candyGroup != "",
 		Quota:            quota,
-		Content:          []*common.Message{common.NewMessage("Model test")},
+		Content:          []*common.Message{common.NewMessage(testName)},
 		UseTimeSeconds:   int(consumedTime),
 		IsStream:         info.IsStream,
 		Group:            info.UsingGroup,
 		Other:            other,
 	})
+	if candyGroup != "" {
+		return testResult{candyStatus: gradeCandyResponse(respBody)}
+	}
 	common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	return testResult{
 		context:     c,

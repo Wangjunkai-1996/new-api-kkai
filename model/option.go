@@ -181,6 +181,7 @@ func InitOptionMap() error {
 	common.OptionMap["GroupGroupRatio"] = ratio_setting.GroupGroupRatio2JSONString()
 	common.OptionMap["UserUsableGroups"] = setting.UserUsableGroups2JSONString()
 	common.OptionMap["GroupDisplayNames"] = setting.GroupDisplayNames2JSONString()
+	common.OptionMap[GroupCandyModelsOption] = "{}"
 	common.OptionMap["CompletionRatio"] = ratio_setting.CompletionRatio2JSONString()
 	common.OptionMap["ImageRatio"] = ratio_setting.ImageRatio2JSONString()
 	common.OptionMap[image_pricing_setting.OptionKey] = image_pricing_setting.JSON()
@@ -916,6 +917,9 @@ func validateOptionValue(key, value string) error {
 	}
 	if key == "GroupDisplayNames" {
 		return setting.ValidateGroupDisplayNamesJSON(value)
+	}
+	if key == GroupCandyModelsOption {
+		return validateGroupCandyModels(value)
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)

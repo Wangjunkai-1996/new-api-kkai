@@ -217,6 +217,10 @@
   font-size: 12px;
   text-align: end;
 }
+.gs-trace + .gs-trace-heading,
+.gs-empty-trace + .gs-trace-heading {
+  margin-top: 12px;
+}
 .gs-trace {
   height: 22px;
   display: grid;
@@ -228,7 +232,8 @@
 .gs-trace button::after {
   border-radius: 1px;
 }
-.gs-trace i {
+.gs-trace i,
+.gs-trace button[data-result='unknown']::after {
   height: 22%;
   background: var(--gs-nosig);
 }
