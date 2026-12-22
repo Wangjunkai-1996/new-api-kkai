@@ -29,6 +29,8 @@ const apiKeySearchSchema = z.object({
     .array(z.enum(API_KEY_STATUS_OPTIONS.map((s) => s.value as `${number}`)))
     .optional()
     .catch([]),
+  routing: z.enum(['single', 'custom']).optional().catch(undefined),
+  attention: z.boolean().optional().catch(undefined),
   filter: z.string().optional().catch(''),
   token: z.string().optional().catch(''),
 })

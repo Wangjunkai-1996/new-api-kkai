@@ -125,7 +125,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
               type='button'
               variant='outline'
               size='sm'
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
               disabled={currentPage <= 1}
               className='gap-1.5'
             >
@@ -136,9 +136,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
               type='button'
               variant='outline'
               size='sm'
-              onClick={() =>
-                setPage((current) => Math.min(totalPages, current + 1))
-              }
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
               disabled={currentPage >= totalPages}
               className='gap-1.5'
             >

@@ -91,7 +91,6 @@ async function renderSummary() {
 
 describe('overview daily usage', () => {
   it('counts Beijing midnight and the current hour while retaining recent usage for runway', async () => {
-    const now = Math.floor(Date.now() / 1000)
     const data: QuotaDataItem[] = [
       {
         created_at: Date.parse('2026-10-23T23:00:00+08:00') / 1000,
@@ -110,18 +109,23 @@ describe('overview daily usage', () => {
 
     await renderSummary()
 
-    expect(screen.getAllByText("Today's usage")).toHaveLength(2)
-    expect(screen.getAllByText('quota:1500000')).toHaveLength(2)
-    expect(screen.queryByText('quota:7500000')).not.toBeInTheDocument()
+    expect(screen.getByText("Today's usage")).toBeVisible()
+    expect(screen.getByText('quota:1500000')).toBeVisible()
+    expect(screen.getByText('Last 24h spend')).toBeVisible()
+    expect(screen.getByText('quota:7500000')).toBeVisible()
     expect(screen.getByText('~2 days')).toBeVisible()
     expect(screen.getByText('quota:20000000')).toBeVisible()
     expect(screen.getByText('Cumulative requests')).toBeVisible()
     expect(screen.getByText('42')).toBeVisible()
-    expect(getUserQuotaDates).toHaveBeenCalledWith({
-      start_timestamp: now - 24 * 3600,
-      end_timestamp: now,
-      default_time: 'hour',
-    })
+    expect(getUserQuotaDates).toHaveBeenCalledWith(
+      {
+        start_timestamp: Date.parse('2026-10-23T11:00:00+08:00') / 1000,
+        end_timestamp: Date.parse('2026-10-24T10:00:00+08:00') / 1000,
+        default_time: 'hour',
+      },
+      false,
+      expect.any(AbortSignal)
+    )
   })
 
   it('switches to a new Beijing day without reusing yesterday’s displayed total', async () => {
@@ -154,12 +158,12 @@ describe('overview daily usage', () => {
       await vi.advanceTimersByTimeAsync(1)
     })
 
-    expect(screen.getAllByText('quota:500000')).toHaveLength(2)
+    expect(screen.getByText('quota:500000')).toBeVisible()
+    expect(screen.getByText('quota:4500000')).toBeVisible()
     expect(screen.queryByText('quota:4000000')).not.toBeInTheDocument()
   })
 
-  it('moves the query window and refreshes today’s usage each visible minute', async () => {
-    const initialTime = Math.floor(Date.now() / 1000)
+  it('refreshes each visible minute without extending the window within an hour', async () => {
     const created_at = Date.parse('2026-10-24T10:00:00+08:00') / 1000
     vi.mocked(getUserQuotaDates).mockResolvedValue({
       success: true,
@@ -179,11 +183,15 @@ describe('overview daily usage', () => {
       await vi.advanceTimersByTimeAsync(1)
     })
 
-    expect(getUserQuotaDates).toHaveBeenLastCalledWith({
-      start_timestamp: initialTime + 60 - 24 * 3600,
-      end_timestamp: initialTime + 60,
-      default_time: 'hour',
-    })
+    expect(getUserQuotaDates).toHaveBeenLastCalledWith(
+      {
+        start_timestamp: created_at - 23 * 3600,
+        end_timestamp: created_at,
+        default_time: 'hour',
+      },
+      false,
+      expect.any(AbortSignal)
+    )
     expect(screen.getAllByText('quota:1000000')).toHaveLength(2)
     expect(screen.queryByText('quota:500000')).not.toBeInTheDocument()
   })
@@ -203,12 +211,12 @@ describe('overview daily usage', () => {
     expect(screen.getAllByText('quota:4000000')).toHaveLength(2)
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-    fireEvent(document, new Event('visibilitychange'))
+    fireEvent(document, new Event('visibilitychange', { bubbles: true }))
     vi.setSystemTime(new Date('2026-10-25T00:20:00+08:00'))
     vi.mocked(getUserQuotaDates).mockResolvedValue({ success: true, data: [] })
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     await act(async () => {
-      fireEvent(document, new Event('visibilitychange'))
+      fireEvent(document, new Event('visibilitychange', { bubbles: true }))
       await vi.advanceTimersByTimeAsync(1)
     })
     await act(async () => {
@@ -222,14 +230,24 @@ describe('overview daily usage', () => {
   it('fetches the next account’s usage instead of showing a fresh cached total', async () => {
     vi.mocked(getUserQuotaDates).mockResolvedValueOnce({
       success: true,
-      data: [{ created_at: Date.now() / 1000 - 1800, quota: 1000000 }],
+      data: [
+        {
+          created_at: Date.parse('2026-10-24T10:00:00+08:00') / 1000,
+          quota: 1000000,
+        },
+      ],
     })
     await renderSummary()
     expect(screen.getAllByText('quota:1000000')).toHaveLength(2)
 
     vi.mocked(getUserQuotaDates).mockResolvedValue({
       success: true,
-      data: [{ created_at: Date.now() / 1000 - 1800, quota: 3000000 }],
+      data: [
+        {
+          created_at: Date.parse('2026-10-24T10:00:00+08:00') / 1000,
+          quota: 3000000,
+        },
+      ],
     })
     await act(async () => {
       useAuthStore.getState().auth.setUser({

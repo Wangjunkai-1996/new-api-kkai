@@ -23,12 +23,43 @@ import { submitPaymentForm } from '@/features/wallet/lib/payment'
 import { toIntlLocale } from '@/i18n/languages'
 
 import type {
+  MembershipAccount,
   MembershipCatalog,
   MembershipCheckout,
   MembershipOrder,
   MembershipTier,
   MembershipTierQuote,
 } from './types'
+
+export function isMembershipActive(
+  account: MembershipAccount | null | undefined,
+  now: number
+): boolean {
+  return account?.status === 'active' && account.expires_at > now
+}
+
+// Reservations reduce the spendable amount, not the plan's eligibility.
+export function hasMembershipBenefits(
+  account: MembershipAccount | null | undefined,
+  now: number
+): boolean {
+  return (
+    !!account &&
+    isMembershipActive(account, now) &&
+    account.amount_used < account.amount_total
+  )
+}
+
+export function availableMembershipQuota(
+  account: MembershipAccount | null
+): number {
+  return account
+    ? Math.max(
+        0,
+        account.amount_total - account.amount_used - account.amount_reserved
+      )
+    : 0
+}
 
 export const membershipEmblems = {
   gold: goldEmblem,

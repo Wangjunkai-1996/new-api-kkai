@@ -209,3 +209,20 @@ it('keeps long addresses readable within the horizontal strip and updates when c
   )
   expect(await navigator.clipboard.readText()).toBe('https://new.example.com')
 })
+
+it('switches protocols without duplicating v1 or losing the gateway prefix', async () => {
+  const user = userEvent.setup()
+  renderAddresses({
+    api_info: [],
+    server_address: 'https://example.com/proxy/v1/',
+  })
+  await user.click(screen.getByRole('button', { name: 'Claude root URL' }))
+  await user.click(
+    screen.getByRole('button', {
+      name: 'Copy API URL: https://example.com/proxy',
+    })
+  )
+  expect(await navigator.clipboard.readText()).toBe('https://example.com/proxy')
+  await user.click(screen.getByRole('button', { name: 'OpenAI (/v1)' }))
+  expect(screen.getByText('https://example.com/proxy/v1')).toBeVisible()
+})

@@ -191,7 +191,16 @@ async function renderDrawer(
   )
   await waitFor(
     () => {
-      const saveButton = findButton('Save changes', false)
+      const label = currentRow ? 'Save changes' : 'Create token'
+      const confirmOrder = contractState.capabilities.includes(
+        'token_partial_update'
+      )
+        ? 'Save order'
+        : 'Done'
+      const saveButton = findButton(
+        target === CUSTOM_GROUP ? confirmOrder : label,
+        false
+      )
       expect(saveButton).toBeEnabled()
     },
     { timeout: 1500 }
@@ -305,13 +314,174 @@ describe('custom group drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     await screen.findByText('Shared model routes')
     expect(payloads).toHaveLength(0)
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create token', true))
     await waitFor(() => expect(payloads).toHaveLength(1))
     expect(payloads[0]).toMatchObject({
       group: CUSTOM_GROUP,
       auto_groups: ['vip', 'default'],
       cross_group_retry: true,
     })
+  })
+
+  test('saves a list routing edit only after confirmation and simulates failure locally', async () => {
+    contractState.capabilities = [
+      'token_custom_group',
+      'token_group_inline',
+      'token_partial_update',
+    ]
+    const limited = { ...key, model_limits: 'shared,vip-only' }
+    installApiFixtures([], limited)
+    const patch = vi
+      .spyOn(api, 'patch')
+      .mockResolvedValue({ data: { success: true } })
+    await renderDrawer(limited, CUSTOM_GROUP)
+    const retry = screen.getByRole('switch', {
+      name: 'Automatically switch to a backup on failure',
+    })
+    expect(retry).not.toBeChecked()
+    fireEvent.click(retry)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Test group #1 failure' })
+    )
+    const route = screen.getByText('shared', {
+      selector: 'strong',
+    }).parentElement
+    expect(route).toHaveTextContent('Switched to #2')
+    expect(
+      screen.getByText('vip-only', { selector: 'strong' }).parentElement
+    ).toHaveTextContent('No backup')
+    expect(route).toHaveTextContent('Standard access')
+    expect(route).not.toHaveTextContent('Priority access')
+    expect(patch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'End test' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move Standard access up' })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }))
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('/api/token/9', {
+        auto_groups: ['default', 'vip'],
+        cross_group_retry: true,
+        group: CUSTOM_GROUP,
+      })
+    )
+    patch.mockRestore()
+  })
+
+  test('switching to a single group does not send an old quota or unrelated fields', async () => {
+    contractState.capabilities = ['token_custom_group', 'token_partial_update']
+    const limited = { ...key, unlimited_quota: false, remain_quota: 5000000 }
+    installApiFixtures([], limited)
+    const patch = vi
+      .spyOn(api, 'patch')
+      .mockResolvedValue({ data: { success: true } })
+    const put = vi.spyOn(api, 'put')
+    await renderDrawer(limited, CUSTOM_GROUP)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Switch to a single group' })
+    )
+    fireEvent.click(screen.getByRole('option', { name: /Standard access/ }))
+    expect(await screen.findByText(/Saving will clear/)).toBeVisible()
+    expect(patch).not.toHaveBeenCalled()
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('/api/token/9', {
+        group: 'default',
+        auto_groups: [],
+        cross_group_retry: false,
+        confirm_custom_group_exit: true,
+      })
+    )
+    expect(put).not.toHaveBeenCalled()
+    patch.mockRestore()
+    put.mockRestore()
+  })
+
+  test('a failed partial edit never retries as a full update', async () => {
+    contractState.capabilities = ['token_custom_group', 'token_partial_update']
+    installApiFixtures([], key)
+    const patch = vi
+      .spyOn(api, 'patch')
+      .mockResolvedValue({ data: { success: false, message: 'Unsupported' } })
+    const put = vi.spyOn(api, 'put')
+    await renderDrawer(key)
+    changeInput(getControlByLabel('Name'), 'renamed')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('/api/token/9', { name: 'renamed' })
+    )
+    await waitFor(() => expect(findButton('Save changes', true)).toBeEnabled())
+    expect(put).not.toHaveBeenCalled()
+    put.mockRestore()
+    patch.mockRestore()
+  })
+
+  test('sends an intentional zero balance without rewriting other settings', async () => {
+    contractState.capabilities = ['token_custom_group', 'token_partial_update']
+    const limited = { ...key, unlimited_quota: false, remain_quota: 5000000 }
+    installApiFixtures([], limited)
+    const patch = vi
+      .spyOn(api, 'patch')
+      .mockResolvedValue({ data: { success: true } })
+    await renderDrawer(limited)
+    changeInput(
+      screen.getByRole<HTMLInputElement>('spinbutton', { name: /Quota/ }),
+      '0'
+    )
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('/api/token/9', { remain_quota: 0 })
+    )
+    patch.mockRestore()
+  })
+
+  test('keeps the legacy list order as a draft until the full edit is confirmed', async () => {
+    contractState.capabilities = ['token_custom_group', 'token_group_inline']
+    const limited = { ...key, unlimited_quota: false, remain_quota: 1234567 }
+    installApiFixtures([], limited)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const patch = vi.spyOn(api, 'patch')
+    await renderDrawer(limited, CUSTOM_GROUP)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Move Standard access up' })
+    )
+    fireEvent.click(findButton('Done', true))
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        '/api/token/',
+        expect.objectContaining({
+          id: 9,
+          auto_groups: ['default', 'vip'],
+          remain_quota: 1234567,
+          model_limits: 'shared',
+          name: limited.name,
+        })
+      )
+    )
+    expect(patch).not.toHaveBeenCalled()
+    put.mockRestore()
+    patch.mockRestore()
+  })
+
+  test('checks the current balance before replacing a legacy token', async () => {
+    contractState.capabilities = ['token_custom_group']
+    const limited = { ...key, unlimited_quota: false, remain_quota: 5000000 }
+    installApiFixtures([], limited)
+    const put = vi.spyOn(api, 'put')
+    await renderDrawer(limited, 'default')
+    const get = vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { ...limited, remain_quota: 123 } },
+    })
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/token/9'))
+    await waitFor(() => expect(findButton('Save changes', true)).toBeEnabled())
+    expect(put).not.toHaveBeenCalled()
+    get.mockRestore()
+    put.mockRestore()
   })
 
   test('cancelling a replacement leaves the previous order and retry setting untouched', async () => {
@@ -356,7 +526,9 @@ describe('custom group drafts', () => {
       .spyOn(api, 'put')
       .mockResolvedValue({ data: { success: true } })
     await renderDrawer(key)
-    const route = screen.getByText('shared').parentElement
+    const route = screen.getByText('shared', {
+      selector: 'strong',
+    }).parentElement
     expect(route).toHaveTextContent('Priority access')
     expect(route).not.toHaveTextContent('Standard access')
     expect(screen.queryByText('vip-only')).toBeNull()
@@ -414,7 +586,7 @@ describe('API key provider group selection', () => {
     fireEvent.click(
       within(family).getByRole('option', { name: /GPT – 企业 Fast/ })
     )
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create token', true))
 
     await waitFor(() => expect(payloads).toHaveLength(1))
     expect(payloads[0]).toMatchObject({
@@ -485,6 +657,9 @@ describe('API keys mutate drawer Auto group integration', () => {
     await renderDrawer()
 
     const groupTrigger = getControlByLabel('Group')
+    fireEvent.click(
+      screen.getByText('Auto group order', { selector: 'summary span' })
+    )
     expect(groupTrigger.textContent?.includes('Automatic routing')).toBe(true)
     expect(
       document.body.textContent?.includes(
@@ -500,7 +675,7 @@ describe('API keys mutate drawer Auto group integration', () => {
 
     changeInput(getControlByLabel('Name'), 'batch')
     changeInput(getControlByLabel('Quantity'), '2')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create token', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(2))
 
     expect(createdPayloads.length).toBe(2)
@@ -517,6 +692,9 @@ describe('API keys mutate drawer Auto group integration', () => {
     installApiFixtures(createdPayloads)
     await renderDrawer()
 
+    fireEvent.click(
+      screen.getByText('Auto group order', { selector: 'summary span' })
+    )
     const autoOrderControl = getControlByLabel('Auto group order')
     const addGroupTrigger = autoOrderControl.querySelector<HTMLButtonElement>(
       'button[role="combobox"]'
@@ -540,6 +718,9 @@ describe('API keys mutate drawer Auto group integration', () => {
       document.querySelector('button[aria-label="Remove Priority access"]')
     ).toBe(null)
     selectComboboxOption(groupTrigger, 'Automatic routing')
+    fireEvent.click(
+      screen.getByText('Auto group order', { selector: 'summary span' })
+    )
 
     expect(
       document.querySelector('button[aria-label="Remove Priority access"]')
@@ -550,7 +731,7 @@ describe('API keys mutate drawer Auto group integration', () => {
     expect(findButton('Restore default Auto order', true)).toBeDisabled()
 
     changeInput(getControlByLabel('Name'), 'custom')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create token', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.auto_groups).toEqual([])
   })
@@ -672,7 +853,7 @@ describe('API key expiry across editing sessions', () => {
         screen.getByRole('button', { name: 'Never expires' })
       ).toBeVisible()
       expect(screen.getByLabelText('Time')).toBeDisabled()
-      fireEvent.click(findButton('Save changes', true))
+      fireEvent.click(findButton('Create token', true))
       await waitFor(() => expect(payloads).toHaveLength(1))
       expect(payloads[0]?.expired_time).toBe(-1)
     }
@@ -694,7 +875,7 @@ describe('API keys mutate drawer user quota query switch', () => {
     expect(quotaQuerySwitch).not.toBeChecked()
 
     changeInput(getControlByLabel('Name'), 'no-user-quota')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create token', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.allow_user_quota_query).toBe(false)
   })
@@ -710,7 +891,7 @@ test('omits the quota permission when creating a key on the rollback backend', a
     screen.queryByRole('switch', { name: 'Allow querying user quota' })
   ).toBeNull()
   changeInput(getControlByLabel('Name'), 'compatible-key')
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create token', true))
   await waitFor(() => expect(payloads).toHaveLength(1))
   expect(payloads[0]).not.toHaveProperty('allow_user_quota_query')
 })

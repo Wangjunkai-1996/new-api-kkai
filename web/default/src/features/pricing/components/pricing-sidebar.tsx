@@ -35,10 +35,9 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import {
-  ENDPOINT_TYPES,
   FILTER_ALL,
   QUOTA_TYPES,
-  getEndpointTypeLabels,
+  getEndpointOptions,
   getQuotaTypeLabels,
 } from '../constants'
 import { getModelQuotaType, parseTags } from '../lib/filters'
@@ -73,20 +72,14 @@ export interface PricingSidebarProps {
   vendors: PricingVendor[]
   groups: string[]
   groupDisplayNames?: GroupDisplayNameMap
-  groupRatios?: Record<string, number>
+  groupRatioLabels?: Record<string, string>
   tags: string[]
   models: PricingModel[]
+  endpointOptions?: ReturnType<typeof getEndpointOptions>
   hasActiveFilters: boolean
   onClearFilters: () => void
   className?: string
-}
-
-function formatGroupRatio(ratio: number | undefined): string | undefined {
-  if (ratio == null) return undefined
-  const formatted = Number.isInteger(ratio)
-    ? ratio.toString()
-    : ratio.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
-  return `x${formatted}`
+  embedded?: boolean
 }
 
 function FilterChip(props: {
@@ -94,6 +87,13 @@ function FilterChip(props: {
   active: boolean
   onClick: () => void
 }) {
+  let badgeClassName = 'bg-muted/80 text-muted-foreground'
+  if (props.option.suffix) {
+    badgeClassName = 'kkai-pricing-ratio-tag font-semibold'
+  } else if (props.active) {
+    badgeClassName = 'bg-background/80 text-foreground'
+  }
+
   return (
     <Button
       type='button'
@@ -101,7 +101,10 @@ function FilterChip(props: {
       size='sm'
       onClick={props.onClick}
       aria-pressed={props.active}
-      className='h-auto max-w-full gap-1.5 px-2 py-1 text-xs'
+      className={cn(
+        'kkai-pricing-chip h-auto max-w-full gap-1 rounded-md px-2 py-1 text-xs shadow-none',
+        props.active ? 'font-semibold' : 'text-muted-foreground'
+      )}
       title={props.option.label}
     >
       {props.option.icon && (
@@ -111,10 +114,8 @@ function FilterChip(props: {
       {(props.option.suffix || props.option.count != null) && (
         <span
           className={cn(
-            'rounded-md px-1.5 py-0.5 text-[12px]',
-            props.active
-              ? 'bg-background text-foreground'
-              : 'bg-muted text-muted-foreground'
+            'rounded-md px-1 py-0.5 font-mono text-[11px] tabular-nums',
+            badgeClassName
           )}
         >
           {props.option.suffix ?? props.option.count}
@@ -131,7 +132,7 @@ function FilterSection(props: FilterSectionProps) {
       className='border-border/70 border-b pb-3 last:border-b-0'
     >
       <CollapsibleTrigger className='group flex w-full items-center justify-between py-2.5 text-left'>
-        <span className='text-foreground text-sm font-semibold'>
+        <span className='text-muted-foreground text-xs font-semibold'>
           {props.title}
         </span>
         <ChevronDown className='text-muted-foreground size-4 transition-transform group-data-[panel-open]:rotate-180' />
@@ -159,7 +160,6 @@ export const PricingSidebar = memo(function PricingSidebar(
   const counts = useMemo(() => {
     const vendors = new Map<string, number>()
     const tags = new Map<string, number>()
-    const endpoints = new Map<string, number>()
     const quotas = { token: 0, request: 0, task: 0 }
     for (const model of props.models) {
       if (model.vendor_name) {
@@ -173,16 +173,16 @@ export const PricingSidebar = memo(function PricingSidebar(
       )) {
         tags.set(tag, (tags.get(tag) ?? 0) + 1)
       }
-      for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
-        endpoints.set(endpoint, (endpoints.get(endpoint) ?? 0) + 1)
-      }
       const quotaType = getModelQuotaType(model)
       if (quotaType) quotas[quotaType]++
     }
-    return { vendors, tags, endpoints, quotas }
+    return { vendors, tags, quotas }
   }, [props.models])
   const quotaTypeLabels = getQuotaTypeLabels(t)
-  const endpointTypeLabels = getEndpointTypeLabels(t)
+  const endpointOptions = useMemo(
+    () => props.endpointOptions ?? getEndpointOptions(props.models, t),
+    [props.endpointOptions, props.models, t]
+  )
 
   const vendorOptions: FilterOption[] = [
     {
@@ -208,7 +208,7 @@ export const PricingSidebar = memo(function PricingSidebar(
     ...props.groups.map((group) => ({
       value: group,
       label: resolveGroupDisplayName(group, props.groupDisplayNames),
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
+      suffix: props.groupRatioLabels?.[group],
     })),
   ]
 
@@ -248,37 +248,29 @@ export const PricingSidebar = memo(function PricingSidebar(
     })),
   ]
 
-  const endpointOptions: FilterOption[] = [
-    {
-      value: ENDPOINT_TYPES.ALL,
-      label: endpointTypeLabels[ENDPOINT_TYPES.ALL],
-      count: props.models.length,
-    },
-    ...Object.entries(endpointTypeLabels)
-      .filter(([value]) => value !== ENDPOINT_TYPES.ALL)
-      .map(([value, label]) => ({
-        value,
-        label,
-        count: counts.endpoints.get(value) ?? 0,
-      })),
-  ]
-
   return (
-    <aside className={cn('bg-card rounded-xl border p-3', props.className)}>
+    <aside
+      className={cn(
+        !props.embedded && 'kkai-pricing-panel rounded-xl border p-4',
+        props.className
+      )}
+    >
       <div className='mb-2.5 flex items-center justify-between gap-2'>
-        <div>
-          <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
-          <p className='text-muted-foreground mt-1 text-xs'>
-            {t('Refine models by provider, group, type, and tags.')}
-          </p>
-        </div>
+        {!props.embedded && (
+          <div>
+            <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
+            <p className='sr-only'>
+              {t('Refine models by provider, group, type, and tags.')}
+            </p>
+          </div>
+        )}
         <Button
           type='button'
           variant='ghost'
           size='sm'
           onClick={props.onClearFilters}
           disabled={!props.hasActiveFilters}
-          className='h-7 gap-1.5 px-2 text-xs'
+          className='ml-auto h-8 gap-1.5 px-2 text-xs text-[var(--kp-cyan)]'
         >
           <RotateCcw className='size-3.5' />
           {t('Reset')}
@@ -293,24 +285,6 @@ export const PricingSidebar = memo(function PricingSidebar(
 
       <div className='space-y-1'>
         <FilterSection
-          title={t('Groups')}
-          value={props.groupFilter}
-          options={groupOptions}
-          onChange={props.onGroupChange}
-        />
-        <FilterSection
-          title={t('All Vendors')}
-          value={props.vendorFilter}
-          options={vendorOptions}
-          onChange={props.onVendorChange}
-        />
-        <FilterSection
-          title={t('Model Tags')}
-          value={props.tagFilter}
-          options={tagOptions}
-          onChange={props.onTagChange}
-        />
-        <FilterSection
           title={t('Pricing Type')}
           value={props.quotaTypeFilter}
           options={quotaOptions}
@@ -321,6 +295,24 @@ export const PricingSidebar = memo(function PricingSidebar(
           value={props.endpointTypeFilter}
           options={endpointOptions}
           onChange={props.onEndpointTypeChange}
+        />
+        <FilterSection
+          title={t('All Vendors')}
+          value={props.vendorFilter}
+          options={vendorOptions}
+          onChange={props.onVendorChange}
+        />
+        <FilterSection
+          title={t('Groups')}
+          value={props.groupFilter}
+          options={groupOptions}
+          onChange={props.onGroupChange}
+        />
+        <FilterSection
+          title={t('Model Tags')}
+          value={props.tagFilter}
+          options={tagOptions}
+          onChange={props.onTagChange}
         />
       </div>
     </aside>

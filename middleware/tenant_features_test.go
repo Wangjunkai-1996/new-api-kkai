@@ -85,6 +85,7 @@ func TestTenantFeatureGateDefaultsToDenyUnsupportedAPIs(t *testing.T) {
 		{http.MethodGet, "/api/oauth/:provider", "/api/oauth/github", false},
 		{http.MethodPost, "/api/user/pay", "/api/user/pay", true},
 		{http.MethodGet, "/api/token/:id", "/api/token/10", true},
+		{http.MethodGet, "/api/token/connection", "/api/token/connection", true},
 		{http.MethodGet, "/api/perf-metrics", "/api/perf-metrics", true},
 		{http.MethodGet, "/api/perf-metrics/summary", "/api/perf-metrics/summary", true},
 		{http.MethodGet, "/api/audit/self", "/api/audit/self", true},

@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Combobox } from '@/components/ui/combobox'
 import { Label } from '@/components/ui/label'
+import { overviewConnectionKey } from '@/features/keys/lib/connection-query'
 import { useSiteConfig } from '@/features/site-config'
 import { useConsoleContract } from '@/hooks/use-console-contract'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -510,6 +511,11 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
         }))
         return
       }
+      void queryClient.invalidateQueries({ queryKey: ['keys'] })
+      void queryClient.invalidateQueries({
+        queryKey: overviewConnectionKey(userId),
+        exact: true,
+      })
       const tokenId = result.data?.id
       if (
         typeof tokenId !== 'number' ||
@@ -532,7 +538,6 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
         stage: 'created-model-error',
         message: undefined,
       }))
-      void queryClient.invalidateQueries({ queryKey: ['keys'] })
       if (!isCurrent(preset, requestId)) return
       const models = await loadModels(preset, tokenId, requestId)
       if (!models || !isCurrent(preset, requestId)) return

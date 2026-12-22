@@ -20,63 +20,42 @@ import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { RichContent } from '@/components/rich-content'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import type { AnnouncementItem } from '@/features/dashboard/types'
 import { formatDateTimeObject } from '@/lib/time'
 
 interface AnnouncementDetailModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  announcement: {
-    title?: string
-    content?: string
-    tag?: string
-    publishDate?: string
-    extra?: string
-  } | null
+  announcement: AnnouncementItem | null
 }
 
-export function AnnouncementDetailModal({
-  open,
-  onOpenChange,
-  announcement,
-}: AnnouncementDetailModalProps) {
+export function AnnouncementDetailModal(props: AnnouncementDetailModalProps) {
   const { t } = useTranslation()
+  const announcement = props.announcement
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
       title={t('Announcement Details')}
       description={
         announcement?.publishDate
           ? `${t('Published:')} ${formatDateTimeObject(new Date(announcement.publishDate))}`
           : undefined
       }
-      contentClassName='sm:max-w-lg'
+      contentClassName='rounded-[12px] bg-white sm:max-w-[540px] dark:bg-[#080f1d] dark:text-[#f1f6ff]'
       contentHeight='auto'
-      bodyClassName='space-y-4'
+      bodyClassName='space-y-4 break-words text-[13.5px] leading-relaxed'
     >
-      <ScrollArea className='max-h-[min(58vh,520px)] pr-4'>
-        <div className='space-y-4'>
-          {announcement?.content && (
-            <div>
-              <h4 className='mb-2 font-medium'>{t('Content')}</h4>
-              <RichContent breaks content={announcement.content} />
-            </div>
-          )}
-          {announcement?.extra && (
-            <div>
-              <h4 className='mb-2 font-medium'>
-                {t('Additional Information')}
-              </h4>
-              <RichContent
-                breaks
-                content={announcement.extra}
-                className='text-muted-foreground'
-              />
-            </div>
-          )}
-        </div>
-      </ScrollArea>
+      {announcement?.content && (
+        <RichContent breaks content={announcement.content} />
+      )}
+      {announcement?.extra && (
+        <RichContent
+          breaks
+          content={announcement.extra}
+          className='text-muted-foreground'
+        />
+      )}
     </Dialog>
   )
 }

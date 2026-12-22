@@ -16,14 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import React, { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import useDialogState from '@/hooks/use-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { fetchTokenKey, fetchTokenKeysBatch } from '../api'
 import { ERROR_MESSAGES } from '../constants'
+import { overviewConnectionKey } from '../lib/connection-query'
 import type { ApiKey, ApiKeysDialogType, GroupEditIntent } from '../types'
 
 type ApiKeysContextType = {
@@ -35,6 +38,10 @@ type ApiKeysContextType = {
   setCurrentRow: React.Dispatch<React.SetStateAction<ApiKey | null>>
   refreshTrigger: number
   triggerRefresh: () => void
+  created: { id: number; name: string }[]
+  setCreated: React.Dispatch<
+    React.SetStateAction<{ id: number; name: string }[]>
+  >
   resolvedKey: string
   setResolvedKey: React.Dispatch<React.SetStateAction<string>>
   resolveRealKey: (id: number) => Promise<string | null>
@@ -52,9 +59,12 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useDialogState<ApiKeysDialogType>(null)
   const [groupEdit, setGroupEdit] = useState<GroupEditIntent>()
   const [currentRow, setCurrentRow] = useState<ApiKey | null>(null)
+  const client = useQueryClient()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [resolvedKey, setResolvedKey] = useState('')
 
+  const [created, setCreated] = useState<{ id: number; name: string }[]>([])
   const [resolvedKeys, setResolvedKeys] = useState<Record<number, string>>({})
   const [loadingKeys, setLoadingKeys] = useState<Record<number, boolean>>({})
   const pendingRequests = useRef<Record<number, Promise<string | null>>>({})
@@ -74,7 +84,13 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
 
   const triggerRefresh = useCallback(() => {
     setRefreshTrigger((prev) => prev + 1)
-  }, [])
+    if (userId) {
+      void client.invalidateQueries({
+        queryKey: overviewConnectionKey(userId),
+        exact: true,
+      })
+    }
+  }, [client, userId])
 
   const resolveRealKey = useCallback(
     async (id: number): Promise<string | null> => {
@@ -168,6 +184,8 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         setCurrentRow,
         refreshTrigger,
         triggerRefresh,
+        created,
+        setCreated,
         resolvedKey,
         setResolvedKey,
         resolveRealKey,

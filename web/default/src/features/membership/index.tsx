@@ -39,12 +39,13 @@ import { MembershipPurchaseDialog } from './components/purchase-dialog'
 import { MembershipSuccessDialog } from './components/success-dialog'
 import { MembershipTierCard } from './components/tier-card'
 import { useMembership } from './hooks'
-import { isMembershipOrderPending } from './lib'
+import { hasMembershipBenefits, isMembershipOrderPending } from './lib'
 import type { MembershipOrder, MembershipTier } from './types'
 
 import '@/styles/membership-page.css'
 
 export function MembershipCenter(props: {
+  initialView?: 'overview' | 'orders'
   initialTradeNo?: string
   onPaymentReturnHandled?: () => void
 }) {
@@ -59,7 +60,9 @@ export function MembershipCenter(props: {
   )
   const [returnRefreshFailed, setReturnRefreshFailed] = useState(false)
   const [returnRefreshing, setReturnRefreshing] = useState(false)
-  const [view, setView] = useState<'overview' | 'orders'>('overview')
+  const [view, setView] = useState<'overview' | 'orders'>(
+    props.initialView ?? 'overview'
+  )
   const wallet = useWalletBalance()
   const handledReturn = useRef(false)
   const returnedOrder = useQuery({
@@ -126,10 +129,7 @@ export function MembershipCenter(props: {
     .sort((a, b) => a.rank - b.rank)
   const runtimeEnabled =
     catalog?.runtime_enabled !== false && self?.runtime_enabled !== false
-  const active =
-    self?.account?.status === 'active' &&
-    self.account.expires_at > membership.now &&
-    self.account.amount_used < self.account.amount_total
+  const active = hasMembershipBenefits(self?.account, membership.now)
   const walletUsage = useWalletUsageOverview(
     runtimeEnabled && !!self?.account && view === 'overview'
   )

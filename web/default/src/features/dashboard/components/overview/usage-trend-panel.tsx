@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ChartNoAxesCombined, RefreshCw } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getUserQuotaDates } from '@/features/dashboard/api'
 import {
   OVERVIEW_CHART_PREFERENCES,
   TIME_GRANULARITY_OPTIONS,
@@ -13,17 +13,13 @@ import {
 } from '@/features/dashboard/constants'
 import {
   buildDefaultDashboardFilters,
-  buildQueryParams,
   resolveDashboardTimeRange,
 } from '@/features/dashboard/lib/filters'
-import { calculateDashboardStats } from '@/features/dashboard/lib/stats'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatQuota } from '@/lib/format'
-import { privateUserQueryKey } from '@/lib/private-query-cache'
-import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { ModelsFilter } from '../models/models-filter-dialog'
-import { PanelWrapper } from '../ui/panel-wrapper'
+import { overviewUsageOptions } from './overview-usage'
 
 const UsageTrendCharts = lazy(() => import('./usage-trend-charts'))
 
@@ -32,11 +28,16 @@ export function UsageTrendPanel(props: {
   role: number
   host: string
   isAdmin: boolean
+  hidden?: boolean
+  showGuide?: boolean
+  showStudio?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const [filters, setFilters] = useState(() =>
     buildDefaultDashboardFilters(OVERVIEW_CHART_PREFERENCES)
   )
+  const [metric, setMetric] = useState<'count' | 'quota'>('quota')
+  const [chart, setChart] = useState<'bar' | 'area'>('bar')
   const presetDays = filters.presetDays
   const granularity =
     filters.time_granularity ??
@@ -46,42 +47,16 @@ export function UsageTrendPanel(props: {
     () => presetDays ?? resolveDashboardTimeRange(filters),
     [filters, presetDays]
   )
-  const query = useQuery({
-    queryKey: privateUserQueryKey(
-      props.userId,
-      props.host,
-      'dashboard',
-      'overview',
-      'usage-trend',
-      props.role,
-      props.isAdmin,
-      username || null,
-      rangeSelection
-    ),
-    queryFn: async ({ signal }) => {
-      const range =
-        typeof rangeSelection === 'number'
-          ? resolveDashboardTimeRange({ presetDays: rangeSelection })
-          : rangeSelection
-      const response = requireServerSuccess(
-        await getUserQuotaDates(
-          buildQueryParams(range, { username }),
-          props.isAdmin,
-          signal
-        )
-      )
-      const rows = (response.data ?? []).filter(
-        ({ created_at }) =>
-          Number.isSafeInteger(created_at) &&
-          created_at > 0 &&
-          created_at >= range.start_timestamp &&
-          created_at <= range.end_timestamp
-      )
-      return { rows, range, stats: calculateDashboardStats(rows) }
-    },
-    staleTime: 60_000,
-    retry: false,
-  })
+  const query = useQuery(
+    overviewUsageOptions({
+      userId: props.userId,
+      role: props.role,
+      host: props.host,
+      isAdmin: props.isAdmin,
+      username,
+      rangeSelection,
+    })
+  )
   const snapshot = query.data
   const currentFilters = useMemo(() => {
     if (presetDays === undefined || !snapshot) return filters
@@ -103,106 +78,189 @@ export function UsageTrendPanel(props: {
   )
 
   return (
-    <section aria-label={t('Model Call Analytics')} className='min-w-0'>
-      <PanelWrapper
-        title={<h2>{t('Model Call Analytics')}</h2>}
-        description={
-          <span className='break-words'>
+    <section className='surface chart-panel'>
+      <header className='panel-bar'>
+        <div>
+          <h3 className='panel-h2'>{t('Spend and request trends')}</h3>
+          <p className='soft'>
             {rangeLabel ? t(rangeLabel) : t('Custom Time Range')} ·{' '}
             {t(granularityLabel)}
             {username && ` · ${username}`}
-          </span>
-        }
-        headerActions={
-          <div className='flex flex-wrap justify-end gap-1.5'>
-            <ModelsFilter
-              preferences={OVERVIEW_CHART_PREFERENCES}
-              currentFilters={currentFilters}
-              allowUsernameFilter={props.isAdmin}
-              onFilterChange={setFilters}
-              onReset={() =>
-                setFilters(
-                  buildDefaultDashboardFilters(OVERVIEW_CHART_PREFERENCES)
-                )
-              }
-              titleKey='Model Analytics Filters'
-              descriptionKey='Filter the model analytics view by time range and user.'
-            />
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              <RefreshCw aria-hidden='true' data-icon='inline-start' />
-              {query.isRefetching ? t('Refreshing...') : t('Refresh')}
-            </Button>
-          </div>
-        }
-        contentClassName='grid min-w-0 gap-4'
-      >
-        {query.isPending && loading}
-        {query.isError && (
-          <div
-            role='alert'
-            className='flex flex-wrap items-center gap-2 text-sm'
-          >
-            {snapshot
-              ? t('Refresh failed. Showing the latest available data.')
-              : t('Failed to load usage statistics')}
-            <Button
-              type='button'
-              size='sm'
-              variant='outline'
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              {t('Retry')}
-            </Button>
-          </div>
-        )}
-        {snapshot && (
-          <>
-            <dl className='grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3'>
-              {[
-                [
-                  t('Request Count'),
-                  formatNumber(snapshot.stats.totalCount, locale),
-                ],
-                [t('Tokens'), formatNumber(snapshot.stats.totalTokens, locale)],
-                [t('Quota'), formatQuota(snapshot.stats.totalQuota)],
-              ].map(([label, value]) => (
-                <div
-                  key={label}
-                  className='bg-muted/40 min-w-0 rounded-lg px-3 py-2'
+          </p>
+        </div>
+        <div className='flex flex-wrap items-center gap-2'>
+          <div className='seg' role='group' aria-label={t('Time Range')}>
+            {TIME_RANGE_PRESETS.filter((preset) => preset.days !== 14).map(
+              (preset) => (
+                <button
+                  type='button'
+                  key={preset.days}
+                  className='seg-btn'
+                  aria-pressed={presetDays === preset.days}
+                  onClick={() =>
+                    setFilters({
+                      ...buildDefaultDashboardFilters({
+                        ...OVERVIEW_CHART_PREFERENCES,
+                        defaultTimeRangeDays: preset.days,
+                        defaultTimeGranularity:
+                          preset.days === 1 ? 'hour' : 'day',
+                      }),
+                      username,
+                    })
+                  }
                 >
-                  <dt className='text-muted-foreground text-xs'>{label}</dt>
-                  <dd className='text-lg font-semibold wrap-anywhere tabular-nums'>
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            {snapshot.rows.length ? (
-              <Suspense fallback={loading}>
-                <UsageTrendCharts
-                  rows={snapshot.rows}
-                  range={snapshot.range}
-                  granularity={granularity}
-                />
-              </Suspense>
-            ) : (
-              <p
-                role='status'
-                className='text-muted-foreground py-6 text-center text-sm'
-              >
-                {t('No data available')}
-              </p>
+                  {preset.days === 1
+                    ? t('24 hours')
+                    : t('{{days}} days', { days: preset.days })}
+                </button>
+              )
             )}
-          </>
-        )}
-      </PanelWrapper>
+          </div>
+          <div className='seg' role='group' aria-label={t('Metric')}>
+            <button
+              type='button'
+              className='seg-btn'
+              aria-pressed={metric === 'quota'}
+              onClick={() => setMetric('quota')}
+            >
+              {t('Spend')}
+            </button>
+            <button
+              type='button'
+              className='seg-btn'
+              aria-pressed={metric === 'count'}
+              onClick={() => setMetric('count')}
+            >
+              {t('Requests')}
+            </button>
+          </div>
+          <div className='seg' role='group' aria-label={t('Chart type')}>
+            <button
+              type='button'
+              className='seg-btn'
+              aria-pressed={chart === 'bar'}
+              onClick={() => setChart('bar')}
+            >
+              {t('Stacked bars')}
+            </button>
+            <button
+              type='button'
+              className='seg-btn'
+              aria-pressed={chart === 'area'}
+              onClick={() => setChart('area')}
+            >
+              {t('Smooth curve')}
+            </button>
+          </div>
+          <ModelsFilter
+            preferences={OVERVIEW_CHART_PREFERENCES}
+            currentFilters={currentFilters}
+            allowUsernameFilter={props.isAdmin}
+            onFilterChange={setFilters}
+            onReset={() =>
+              setFilters(
+                buildDefaultDashboardFilters(OVERVIEW_CHART_PREFERENCES)
+              )
+            }
+            titleKey='Model Analytics Filters'
+            descriptionKey='Filter the model analytics view by time range and user.'
+          />
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            <RefreshCw aria-hidden='true' data-icon='inline-start' />
+            {query.isRefetching ? t('Refreshing...') : t('Refresh')}
+          </Button>
+        </div>
+      </header>
+      {query.isPending && loading}
+      {query.isError && (
+        <div
+          role='alert'
+          className='flex flex-wrap items-center gap-2 p-4 text-sm'
+        >
+          {snapshot
+            ? t('Refresh failed. Showing the latest available data.')
+            : t('Failed to load usage statistics')}
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
+      {snapshot && (
+        <>
+          <dl className='chart-kpi-row'>
+            {[
+              [
+                t('Quota'),
+                props.hidden ? '••••' : formatQuota(snapshot.stats.totalQuota),
+              ],
+              [
+                t('Request Count'),
+                formatNumber(snapshot.stats.totalCount, locale),
+              ],
+              [t('Tokens'), formatNumber(snapshot.stats.totalTokens, locale)],
+              [
+                t('Cache read tokens'),
+                formatNumber(snapshot.stats.totalCacheReadTokens, locale),
+              ],
+            ].map(([label, value]) => (
+              <div key={label} className='chart-kpi'>
+                <dt className='soft'>{label}</dt>
+                <dd>
+                  <strong>{value}</strong>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {snapshot.rows.length ? (
+            <Suspense fallback={loading}>
+              <UsageTrendCharts
+                rows={snapshot.rows}
+                range={snapshot.range}
+                granularity={granularity}
+                metric={metric}
+                chart={chart}
+                hidden={props.hidden}
+              />
+            </Suspense>
+          ) : (
+            <div className='empty-zone'>
+              <ChartNoAxesCombined
+                size={32}
+                aria-hidden
+                className='text-[var(--cyan)]'
+              />
+              <strong role='status'>{t('No data available')}</strong>
+              <p className='text-[var(--subtle)]'>
+                {t('Model usage will appear here after your first request.')}
+              </p>
+              <div className='head-actions'>
+                {props.showGuide && (
+                  <Link className='btn-solid' to='/usage-guide'>
+                    {t('Usage guide')}
+                  </Link>
+                )}
+                {props.showStudio && (
+                  <Link className='btn-line' to='/image-studio/create'>
+                    {t('imageStudio.title')}
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </section>
   )
 }

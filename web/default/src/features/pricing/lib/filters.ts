@@ -35,7 +35,12 @@ import {
   hasTaskUsageSchema,
   isUnconfiguredTaskUsageModel,
 } from './dynamic-price'
-import { isTokenBasedModel } from './model-helpers'
+import {
+  getDisplayGroupRatio,
+  getMemberPricing,
+  isPricingExplicitlyUnconfigured,
+  isTokenBasedModel,
+} from './model-helpers'
 import { withBasePricing } from './plugin-pricing'
 import { calculateTokenPrice } from './price'
 
@@ -48,17 +53,24 @@ import { calculateTokenPrice } from './price'
  */
 export function filterBySearch(
   models: PricingModel[],
-  query: string
+  query: string,
+  endpointLabels: Record<string, string> = {}
 ): PricingModel[] {
-  if (!query) return models
+  const lowerQuery = query.trim().toLowerCase()
+  if (!lowerQuery) return models
 
-  const lowerQuery = query.toLowerCase()
   return models.filter(
     (m) =>
       m.model_name?.toLowerCase().includes(lowerQuery) ||
       m.description?.toLowerCase().includes(lowerQuery) ||
       m.tags?.toLowerCase().includes(lowerQuery) ||
-      m.vendor_name?.toLowerCase().includes(lowerQuery)
+      m.vendor_name?.toLowerCase().includes(lowerQuery) ||
+      m.supported_endpoint_types?.some(
+        (endpoint) =>
+          endpoint.toLowerCase().includes(lowerQuery) ||
+          (Object.hasOwn(endpointLabels, endpoint) &&
+            endpointLabels[endpoint].toLowerCase().includes(lowerQuery))
+      )
   )
 }
 
@@ -165,6 +177,19 @@ function getSortPrice(
   kind: SortPriceKind
 ): number | undefined {
   const model = withBasePricing(listedModel)
+  if (
+    isPricingExplicitlyUnconfigured(model) ||
+    isUnconfiguredTaskUsageModel(model)
+  ) {
+    return undefined
+  }
+  if (model.image_pricing_policy) {
+    if (kind !== 'request') return undefined
+    const prices = Object.values(model.image_pricing_policy.tiers).map(
+      (tier) => tier.unit_price
+    )
+    return prices.length ? Math.min(...prices) : undefined
+  }
   if (kind === 'request') {
     const example = getCardExamplePrice(model, { tokenUnit: 'M' })
     if (example) return example.total
@@ -184,7 +209,7 @@ function getSortPrice(
       (entry) => entry.field === field && entry.unit === 'token'
     )?.value
   }
-  if (!isTokenBasedModel(model) || isUnconfiguredTaskUsageModel(model)) {
+  if (!isTokenBasedModel(model)) {
     return undefined
   }
   return calculateTokenPrice(model, kind, 1)
@@ -215,7 +240,8 @@ export function compareModelUsage(
 export function sortModels(
   models: PricingModel[],
   sortBy: string,
-  modelOrder?: ModelOrder
+  modelOrder?: ModelOrder,
+  selectedGroup?: string
 ): PricingModel[] {
   const sorted = [...models]
 
@@ -223,7 +249,12 @@ export function sortModels(
   if (priceSort) {
     // Extracting the price parses the billing expression, so compute once
     const price = new Map(
-      sorted.map((m) => [m, getSortPrice(m, priceSort.kind)])
+      sorted.map((model) => {
+        const base = getSortPrice(model, priceSort.kind)
+        const quote = getMemberPricing(model, selectedGroup) ?? model
+        const ratio = getDisplayGroupRatio(quote, selectedGroup)
+        return [model, base === undefined ? undefined : base * ratio] as const
+      })
     )
     // Models without this kind of price stay last in both directions
     sorted.sort((a, b) => {
@@ -269,18 +300,19 @@ export function filterAndSortModels(
     group: string
     quotaType: string
     endpointType: string
+    endpointLabels?: Record<string, string>
     tag: string
     sortBy: string
     modelOrder?: ModelOrder
   }
 ): PricingModel[] {
-  let result = filterBySearch(models, filters.search)
+  let result = filterBySearch(models, filters.search, filters.endpointLabels)
   result = filterByVendor(result, filters.vendor)
   result = filterByGroup(result, filters.group)
   result = filterByQuotaType(result, filters.quotaType)
   result = filterByEndpointType(result, filters.endpointType)
   result = filterByTag(result, filters.tag)
-  result = sortModels(result, filters.sortBy, filters.modelOrder)
+  result = sortModels(result, filters.sortBy, filters.modelOrder, filters.group)
 
   return result
 }

@@ -82,6 +82,19 @@ export function usePricingData(enabled = true) {
 
     const vendorMap = new Map(data.vendors.map((v) => [v.id, v]))
 
+    const membershipGroupRatio = data.membership_group_quotes?.some(
+      (quote) => quote.enabled && quote.membership_ratio < quote.wallet_ratio
+    )
+      ? {
+          ...data.group_ratio,
+          ...Object.fromEntries(
+            data.membership_group_quotes
+              .filter((quote) => quote.enabled)
+              .map((quote) => [quote.group_key, quote.membership_ratio])
+          ),
+        }
+      : undefined
+
     return data.data.map((model) => {
       const vendor = model.vendor_id
         ? vendorMap.get(model.vendor_id)
@@ -93,22 +106,15 @@ export function usePricingData(enabled = true) {
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,
         group_ratio: model.group_ratio ?? data.group_ratio,
-        membership_group_ratio: data.membership_group_quotes?.some(
-          (quote) =>
-            quote.enabled && quote.membership_ratio < quote.wallet_ratio
-        )
-          ? {
-              ...data.group_ratio,
-              ...Object.fromEntries(
-                data.membership_group_quotes
-                  .filter((quote) => quote.enabled)
-                  .map((quote) => [quote.group_key, quote.membership_ratio])
-              ),
-            }
-          : undefined,
+        membership_group_ratio: membershipGroupRatio,
       }
     })
   }, [data])
+
+  const autoGroupChains = useMemo(
+    () => normalizeAutoGroupChains(data?.auto_group_chains, data?.auto_groups),
+    [data?.auto_group_chains, data?.auto_groups]
+  )
 
   const groupDisplayNames = useMemo(() => {
     const usableGroups = data?.usable_group ?? {}
@@ -143,10 +149,7 @@ export function usePricingData(enabled = true) {
     groupDisplayNames,
     endpointMap: data?.supported_endpoint ?? {},
     autoGroups: data?.auto_groups ?? [],
-    autoGroupChains: normalizeAutoGroupChains(
-      data?.auto_group_chains,
-      data?.auto_groups
-    ),
+    autoGroupChains,
     modelOrder: data?.model_order,
     isLoading,
     error,

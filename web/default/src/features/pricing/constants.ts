@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
 
-import type { TokenUnit } from './types'
+import type { PricingModel, TokenUnit } from './types'
 
 // ----------------------------------------------------------------------------
 // Pricing Constants
@@ -118,6 +118,27 @@ export function getEndpointTypeLabels(
     [ENDPOINT_TYPES.EMBEDDINGS]: t('Embeddings'),
     [ENDPOINT_TYPES.OPENAI_VIDEO]: t('Video'),
   }
+}
+
+export function getEndpointOptions(models: PricingModel[], t: TFunction) {
+  const counts = new Map<string, number>()
+  for (const model of models) {
+    for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
+      if (endpoint && endpoint !== ENDPOINT_TYPES.ALL) {
+        counts.set(endpoint, (counts.get(endpoint) ?? 0) + 1)
+      }
+    }
+  }
+  const labels = new Map(Object.entries(getEndpointTypeLabels(t)))
+  for (const endpoint of counts.keys()) {
+    if (!labels.has(endpoint)) labels.set(endpoint, endpoint)
+  }
+  return Array.from(labels, ([value, label]) => ({
+    value,
+    label,
+    count:
+      value === ENDPOINT_TYPES.ALL ? models.length : (counts.get(value) ?? 0),
+  }))
 }
 
 /** Filter section keys */

@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"net/http"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -216,9 +217,9 @@ func TokenOperationAudit() gin.HandlerFunc {
 		switch c.Request.Method + " " + c.FullPath() {
 		case "POST /api/token/":
 			action, content = "token.create", "API token creation"
-		case "PUT /api/token/":
+		case "PUT /api/token/", "PATCH /api/token/:id":
 			action, content = "token.update", "API token configuration update"
-			if c.Query("status_only") != "" {
+			if c.Request.Method == http.MethodPut && c.Query("status_only") != "" {
 				action, content = "token.status_update", "API token status update"
 			}
 		case "DELETE /api/token/:id":

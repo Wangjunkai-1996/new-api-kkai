@@ -19,14 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import type { Row } from '@tanstack/react-table'
 import {
   Trash2,
-  Edit,
-  Power,
-  PowerOff,
+  Layers,
   ExternalLink,
   ArrowRightLeft,
   Copy,
   Link,
-  Loader2,
 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -50,6 +47,8 @@ import {
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import { resolveChatUrl, type ChatPreset } from '@/features/chat/lib/chat-links'
 import { sendToFluent } from '@/features/chat/lib/send-to-fluent'
+import { useSiteConfig } from '@/features/site-config'
+import { useConsoleContract } from '@/hooks/use-console-contract'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels } from '@/lib/api'
@@ -67,6 +66,7 @@ import {
 } from '../constants'
 import { buildAstrLinkImportUrl, getAstrLinkModelGroups } from '../lib'
 import { apiKeySchema } from '../types'
+import { KeyConnectButton } from './api-key-group-cell'
 import { useApiKeys } from './api-keys-provider'
 
 type DataTableRowActionsProps<TData> = {
@@ -80,12 +80,18 @@ export function DataTableRowActions<TData>({
   const apiKey = apiKeySchema.parse(row.original)
   const {
     setOpen,
+    setGroupEdit,
     setCurrentRow,
     triggerRefresh,
     setResolvedKey,
     resolveRealKey,
     loadingKeys,
   } = useApiKeys()
+  const { contract } = useConsoleContract()
+  const site = useSiteConfig()
+  const canConfigure =
+    site.data?.tenant_id === 0 &&
+    contract?.capabilities.includes('token_custom_group')
   const isEnabled = apiKey.status === API_KEY_STATUS.ENABLED
   const { status } = useStatus()
   const { chatPresets, serverAddress } = useChatPresets()
@@ -93,7 +99,7 @@ export function DataTableRowActions<TData>({
   const [isTogglingStatus, setIsTogglingStatus] = useState(false)
   const [isOpeningAstrLink, setIsOpeningAstrLink] = useState(false)
   const isRealKeyLoading = Boolean(loadingKeys[apiKey.id])
-  const isMobile = useMediaQuery('(max-width: 640px)')
+  const isMobile = useMediaQuery('(max-width: 1180px)')
   const showCCSwitchFallback =
     !isMobile &&
     !row.getVisibleCells().some((cell) => cell.column.id === 'group')
@@ -264,61 +270,53 @@ export function DataTableRowActions<TData>({
     }
   }
 
-  let statusIcon = <Power className='size-4' />
-  if (isTogglingStatus) {
-    statusIcon = <Loader2 className='size-4 animate-spin' />
-  } else if (isEnabled) {
-    statusIcon = <PowerOff className='size-4' />
-  }
-
   return (
-    <div className='-ml-1.5 flex items-center gap-1'>
+    <div className='keys-actions'>
+      {!showCCSwitchFallback && <KeyConnectButton apiKey={apiKey} />}
+      <Button
+        variant='outline'
+        size='sm'
+        onClick={() => {
+          setCurrentRow(apiKey)
+          setOpen('update')
+        }}
+      >
+        {t('Edit')}
+      </Button>
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
-              variant='ghost'
-              size='icon-sm'
+            <button
+              type='button'
+              className='keys-toggle'
               onClick={handleToggleStatus}
               disabled={isTogglingStatus}
               aria-label={toggleLabel}
-              className={
-                isEnabled
-                  ? 'text-destructive hover:text-destructive'
-                  : 'text-emerald-600 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-400'
-              }
+              aria-pressed={isEnabled}
             />
           }
-        >
-          {statusIcon}
-        </TooltipTrigger>
+        />
         <TooltipContent>{toggleLabel}</TooltipContent>
       </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              onClick={() => {
-                setCurrentRow(apiKey)
-                setOpen('update')
-              }}
-              aria-label={t('Edit')}
-            />
-          }
-        >
-          <Edit />
-        </TooltipTrigger>
-        <TooltipContent>{t('Edit')}</TooltipContent>
-      </Tooltip>
-
       <DataTableRowActionMenu
         ariaLabel={t('Open menu')}
         contentClassName='w-[200px]'
         modal={false}
       >
+        {canConfigure && (
+          <DropdownMenuItem
+            onClick={() => {
+              setCurrentRow(apiKey)
+              setGroupEdit({ id: apiKey.id, target: CUSTOM_GROUP })
+              setOpen('update')
+            }}
+          >
+            {t('Group failover order')}
+            <DropdownMenuShortcut>
+              <Layers size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           disabled={isRealKeyLoading}
           onClick={async () => {

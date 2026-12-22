@@ -29,9 +29,14 @@ export function ApiKeysPrimaryButtons() {
 
   return (
     <div className='flex flex-wrap gap-2'>
-      <Button size='sm' onClick={() => setOpen('create')}>
+      <Button
+        className='keys-create'
+        size='sm'
+        aria-label={t('Create API Key')}
+        onClick={() => setOpen('create')}
+      >
         <Plus className='h-4 w-4' />
-        {t('Create API Key')}
+        {t('New token')}
       </Button>
     </div>
   )

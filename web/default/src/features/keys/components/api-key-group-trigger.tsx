@@ -146,6 +146,7 @@ export function ApiKeyGroupTrigger({
           )}
           <span className='kgrp-headline'>
             <strong>{groupLabel}</strong>
+            {option?.walletRatio != null && <del>{option.walletRatio}×</del>}
             <ApiKeyGroupRatio ratio={option?.ratio} />
             {option?.disabled && (
               <span className='kgrp-unavailable'>{t('Unavailable')}</span>

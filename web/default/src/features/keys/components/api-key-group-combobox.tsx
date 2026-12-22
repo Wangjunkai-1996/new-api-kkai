@@ -59,6 +59,7 @@ export type ApiKeyGroupOption = {
   label: string
   desc?: string
   ratio?: number | string
+  walletRatio?: number
   models?: string[]
   isAuto?: boolean
   disabled?: boolean

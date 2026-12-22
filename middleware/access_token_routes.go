@@ -285,13 +285,16 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 
 	// router/api-router.go: /api/token
 	"GET /api/token/":            accessTokenScopeRule("api_key:read"),
+	"POST /api/token/search":     accessTokenScopeRule("api_key:read"),
 	"GET /api/token/search":      accessTokenScopeRule("api_key:read"),
 	"GET /api/token/auto-groups": accessTokenScopeRule("api_key:read"),
+	"GET /api/token/connection":  accessTokenSessionRule,
 	"GET /api/token/:id":         accessTokenScopeRule("api_key:read"),
 	"POST /api/token/:id/key":    accessTokenScopeRule("api_key:reveal"),
 	"POST /api/token/:id/quota":  accessTokenScopeRule("api_key:write"),
 	"POST /api/token/":           accessTokenScopeRule("api_key:write"),
 	"PUT /api/token/":            accessTokenScopeRule("api_key:write"),
+	"PATCH /api/token/:id":       accessTokenScopeRule("api_key:write"),
 	"DELETE /api/token/:id":      accessTokenScopeRule("api_key:write"),
 	"POST /api/token/batch":      accessTokenScopeRule("api_key:write"),
 	"POST /api/token/batch/keys": accessTokenScopeRule("api_key:reveal"),

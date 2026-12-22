@@ -23,6 +23,7 @@ import { MembershipCenter } from '@/features/membership'
 
 export const Route = createFileRoute('/_authenticated/membership/')({
   validateSearch: z.object({
+    view: z.literal('orders').optional().catch(undefined),
     order: z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,128}$/)
@@ -33,11 +34,12 @@ export const Route = createFileRoute('/_authenticated/membership/')({
 })
 
 function MembershipRoute() {
-  const { order } = Route.useSearch()
+  const { order, view } = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
     <MembershipCenter
-      key={order}
+      key={order ?? view}
+      initialView={order ? 'overview' : view}
       initialTradeNo={order}
       onPaymentReturnHandled={() =>
         void navigate({ search: {}, replace: true })

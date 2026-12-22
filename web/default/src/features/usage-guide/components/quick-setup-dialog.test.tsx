@@ -22,6 +22,7 @@ import userEvent from '@testing-library/user-event'
 import type React from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { overviewConnectionKey } from '@/features/keys/lib/connection-query'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { QuickSetupDialog } from './quick-setup-dialog'
@@ -150,7 +151,9 @@ describe('QuickSetupDialog', () => {
     const user = userEvent.setup()
     mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    renderDialog()
+    const { queryClient } = renderDialog()
+    queryClient.setQueryData(overviewConnectionKey(7), { total: 0 })
+    queryClient.setQueryData(overviewConnectionKey(8), { total: 1 })
 
     await user.click(screen.getByRole('checkbox'))
     await user.click(
@@ -161,6 +164,12 @@ describe('QuickSetupDialog', () => {
     expect(mocks.createApiKey).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'GPT-稳定', group: 'default' })
     )
+    expect(
+      queryClient.getQueryState(overviewConnectionKey(7))?.isInvalidated
+    ).toBe(true)
+    expect(
+      queryClient.getQueryState(overviewConnectionKey(8))?.isInvalidated
+    ).toBe(false)
     expect(mocks.getTokenModels).toHaveBeenCalledWith(123)
     expect(mocks.getApiKey).toHaveBeenCalledWith(123)
     expect(mocks.fetchTokenKey).toHaveBeenCalledWith(123)

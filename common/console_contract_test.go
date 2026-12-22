@@ -15,6 +15,7 @@ func TestConsoleContract(t *testing.T) {
 	require.Equal(t, []int{3, 4}, contract.APIContracts)
 	assert.Contains(t, contract.Capabilities, "token_group_inline")
 	assert.Contains(t, contract.Capabilities, "token_custom_group")
+	assert.Subset(t, contract.Capabilities, []string{"token_search_filters", "token_partial_update", "token_connection"})
 	assert.Contains(t, contract.Capabilities, "video_sample_categories")
 	assert.Contains(t, contract.Capabilities, "video_studio_multimodal")
 	assert.Contains(t, contract.Capabilities, "membership_ratio_quotes")

@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { formatQuota } from '@/lib/format'
 
 import { useMembership } from '../hooks'
+import { availableMembershipQuota, isMembershipActive } from '../lib'
 
 export function MembershipWalletSummary() {
   const { t } = useTranslation()
@@ -37,7 +38,7 @@ export function MembershipWalletSummary() {
     return null
   }
   const account = self.data?.account
-  const active = account?.status === 'active' && account.expires_at > now
+  const active = isMembershipActive(account, now)
   return (
     <section className='wallet-membership wallet-enter bg-card flex items-center gap-3 rounded-[12px] border px-4 py-3'>
       <span className='bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--wallet-gold)]'>
@@ -51,7 +52,7 @@ export function MembershipWalletSummary() {
         </h2>
         <p className='text-muted-foreground text-xs [overflow-wrap:anywhere]'>
           {active && account
-            ? `${t('Available now')} ${formatQuota(Math.max(0, account.amount_total - account.amount_used - account.amount_reserved))}`
+            ? `${t('Available now')} ${formatQuota(availableMembershipQuota(account))}`
             : t('View membership plans and your current benefits.')}
         </p>
       </div>

@@ -33,6 +33,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useBalanceVisibility } from '@/features/wallet/hooks/use-balance-visibility'
 import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -45,7 +46,7 @@ export function HeaderWallet() {
   const { t } = useTranslation()
   const visible = useIsSidebarModuleVisible('/wallet')
   const balance = useWalletBalance({ enabled: visible })
-  const [balanceHidden, setBalanceHidden] = useState(false)
+  const [balanceHidden, setBalanceHidden] = useBalanceVisibility()
   const [open, setOpen] = useState(false)
   const openTimeout = useRef<number | undefined>(undefined)
   const closeTimeout = useRef<number | undefined>(undefined)

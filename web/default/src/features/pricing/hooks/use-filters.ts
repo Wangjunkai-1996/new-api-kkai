@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import {
   resolveRechargePriceDisplay,
@@ -30,6 +31,7 @@ import {
   SORT_OPTIONS,
   QUOTA_TYPES,
   ENDPOINT_TYPES,
+  getEndpointTypeLabels,
   DEFAULT_TOKEN_UNIT,
   VIEW_MODES,
   type ViewMode,
@@ -58,6 +60,7 @@ function normalizeViewMode(value: unknown): ViewMode {
 }
 
 export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
+  const { t } = useTranslation()
   const search = useSearch({ from: '/pricing/' })
   const [filterState, setFilterState] = useState<FilterState>(() => ({
     search: search.search,
@@ -162,6 +165,7 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
       group: groupFilter,
       quotaType: quotaTypeFilter,
       endpointType: endpointTypeFilter,
+      endpointLabels: getEndpointTypeLabels(t),
       tag: tagFilter,
       sortBy,
       modelOrder,
@@ -170,6 +174,7 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     models,
     modelOrder,
     debouncedSearchInput,
+    t,
     vendorFilter,
     groupFilter,
     quotaTypeFilter,
@@ -177,16 +182,6 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     tagFilter,
     sortBy,
   ])
-
-  const hasActiveFilters = useMemo(
-    () =>
-      vendorFilter !== FILTER_ALL ||
-      groupFilter !== FILTER_ALL ||
-      quotaTypeFilter !== QUOTA_TYPES.ALL ||
-      endpointTypeFilter !== ENDPOINT_TYPES.ALL ||
-      tagFilter !== FILTER_ALL,
-    [vendorFilter, groupFilter, quotaTypeFilter, endpointTypeFilter, tagFilter]
-  )
 
   const activeFilterCount = useMemo(
     () =>
@@ -234,7 +229,7 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
     setViewMode,
     setShowRechargePrice,
     filteredModels,
-    hasActiveFilters,
+    hasActiveFilters: activeFilterCount > 0,
     activeFilterCount,
     availableTags,
     clearFilters,

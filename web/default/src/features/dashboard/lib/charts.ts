@@ -37,7 +37,7 @@ import {
 
 type TFunction = (key: string) => string
 type ChartRange = { start_timestamp: number; end_timestamp: number }
-type Usage = { count: number; quota: number }
+export type Usage = { count: number; quota: number; tokens: number }
 type ChartSummary = {
   totalCount: number
   totalQuota: number
@@ -104,7 +104,7 @@ function renderQuotaCompat(
   return symbol + formatted
 }
 
-function aggregateChartUsage(
+export function aggregateChartUsage(
   rows: QuotaDataItem[],
   group: 'model_name' | 'username',
   granularity: TimeGranularity,
@@ -145,9 +145,10 @@ function aggregateChartUsage(
       buckets.set(start, bucket)
     }
     for (const groups of [totals, bucket]) {
-      const usage = groups.get(name) ?? { count: 0, quota: 0 }
+      const usage = groups.get(name) ?? { count: 0, quota: 0, tokens: 0 }
       usage.count = addUsageValue(usage.count, count)
       usage.quota = addUsageValue(usage.quota, quota)
+      usage.tokens = addUsageValue(usage.tokens, tokenUsed)
       groups.set(name, usage)
     }
     summary.totalCount = addUsageValue(summary.totalCount, count)

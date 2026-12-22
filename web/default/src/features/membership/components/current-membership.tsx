@@ -22,7 +22,11 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { membershipEmblems } from '../lib'
+import {
+  availableMembershipQuota,
+  isMembershipActive,
+  membershipEmblems,
+} from '../lib'
 import type { MembershipSelf } from '../types'
 
 import '@/styles/membership-credential.css'
@@ -56,13 +60,8 @@ export function CurrentMembership(props: {
   const account = props.membership.account
   const appearance =
     appearances[props.membership.tier?.style ?? 'gold'] ?? appearances.gold
-  const active = account?.status === 'active' && account.expires_at > props.now
-  const available = account
-    ? Math.max(
-        0,
-        account.amount_total - account.amount_used - account.amount_reserved
-      )
-    : 0
+  const active = isMembershipActive(account, props.now)
+  const available = availableMembershipQuota(account)
   const daysRemaining = account
     ? Math.ceil((account.expires_at - props.now) / 86_400)
     : 0

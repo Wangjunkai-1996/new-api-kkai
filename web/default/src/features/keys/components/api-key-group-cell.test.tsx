@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { CUSTOM_GROUP } from '../constants'
 import type { ApiKey } from '../types'
-import { ApiKeyGroupCell } from './api-key-group-cell'
+import { ApiKeyGroupCell, ApiKeyGroupsProvider } from './api-key-group-cell'
 
 vi.mock('@/features/site-config', () => ({
   useSiteConfig: () => ({ data: { tenant_id: contractState.tenantId } }),
@@ -129,7 +129,9 @@ function renderCell(row: ApiKey = apiKey) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ApiKeyGroupCell apiKey={row} />
+      <ApiKeyGroupsProvider enabled>
+        <ApiKeyGroupCell apiKey={row} />
+      </ApiKeyGroupsProvider>
     </QueryClientProvider>
   )
 }

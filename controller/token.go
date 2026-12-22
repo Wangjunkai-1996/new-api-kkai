@@ -190,12 +190,26 @@ func GetAllTokens(c *gin.Context) {
 
 func SearchTokens(c *gin.Context) {
 	userId := c.GetInt("id")
-	keyword := c.Query("keyword")
-	token := c.Query("token")
+	filter := model.TokenSearch{Keyword: c.Query("keyword"), Token: c.Query("token")}
+	// The combined search can contain a key. Keep it out of URLs and access logs.
+	if c.Request.Method == http.MethodPost {
+		if err := c.ShouldBindJSON(&filter); err != nil {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		filter.Query = strings.TrimSpace(filter.Query)
+		if filter.Query != "" {
+			for group, name := range setting.GetGroupDisplayNamesCopy() {
+				if strings.Contains(strings.ToLower(name), strings.ToLower(filter.Query)) {
+					filter.GroupNames = append(filter.GroupNames, group)
+				}
+			}
+		}
+	}
 
 	pageInfo := common.GetPageQuery(c)
 
-	tokens, total, err := model.SearchUserTokens(userId, keyword, token, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	tokens, total, err := model.SearchUserTokens(userId, filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -234,20 +248,28 @@ func GetTokenModels(c *gin.Context) {
 		return
 	}
 
+	user, err := model.GetUserCache(userId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if names, ok := tokenModelNames(c, token, user.Group, make(map[string][]string)); ok {
+		common.ApiSuccess(c, names)
+	}
+}
+
+// Resolve the same model permissions for the key detail and dashboard preview.
+// Only raw group catalogs are shared across different allowlists within a request.
+func tokenModelNames(c *gin.Context, token *model.Token, userGroup string, enabledModels map[string][]string) ([]string, bool) {
 	if tenantID := common.GetContextKeyInt64(c, constant.ContextKeyTenantID); tenantID > 0 {
 		if token.TenantID != tenantID {
 			c.AbortWithStatus(http.StatusForbidden)
-			return
+			return nil, false
 		}
-		user, err := model.GetUserCache(userId)
+		group, err := service.NewTenantPricingService(model.DB).ResolveTokenGroup(c.Request.Context(), tenantID, userGroup, token.Group)
 		if err != nil {
 			common.ApiError(c, err)
-			return
-		}
-		group, err := service.NewTenantPricingService(model.DB).ResolveTokenGroup(c.Request.Context(), tenantID, user.Group, token.Group)
-		if err != nil {
-			common.ApiError(c, err)
-			return
+			return nil, false
 		}
 		common.SetContextKey(c, constant.ContextKeyUsingGroup, group)
 		common.SetContextKey(c, constant.ContextKeyTokenModelLimitEnabled, token.ModelLimitsEnabled)
@@ -255,53 +277,46 @@ func GetTokenModels(c *gin.Context) {
 		names, err := tenantModelNames(c, true)
 		if err != nil {
 			common.ApiError(c, err)
-			return
+			return nil, false
 		}
-		common.ApiSuccess(c, names)
-		return
-	}
-	user, err := model.GetUserCache(userId)
-	if err != nil {
-		common.ApiError(c, err)
-		return
+		return names, true
 	}
 
 	if token.Group == service.CustomTokenGroup {
 		order, err := token.GetAutoGroups()
 		if err != nil || token.TenantID != model.PlatformTenantID {
 			common.ApiErrorI18n(c, i18n.MsgTokenGroupInvalid)
-			return
+			return nil, false
 		}
-		groups := service.FilterUserTokenAutoGroups(user.Group, token.Group, order)
+		groups := service.FilterUserTokenAutoGroups(userGroup, token.Group, order)
 		policy := requestModelListPolicy(c)
 		policy.limited = token.ModelLimitsEnabled
 		policy.models = token.GetModelLimitsMap()
 		catalog, err := loadCustomGroupCatalog(c, groups, policy)
 		if err != nil {
 			common.ApiError(c, err)
-			return
+			return nil, false
 		}
-		common.ApiSuccess(c, catalog.modelNames())
-		return
+		return catalog.modelNames(), true
 	}
-	usableGroups := service.GetUserUsableGroups(user.Group)
+	usableGroups := service.GetUserUsableGroups(userGroup)
 	effectiveGroup := token.Group
 	if effectiveGroup == "" {
-		effectiveGroup = user.Group
+		effectiveGroup = userGroup
 	}
 
 	groups := make([]string, 0)
 	explicitGroupValid := token.Group == "" || service.IsAutoGroup(token.Group) || ratio_setting.ContainsGroupRatio(token.Group)
 	if _, ok := usableGroups[effectiveGroup]; ok && explicitGroupValid {
 		if service.IsAutoGroup(effectiveGroup) {
-			groups = service.GetUserAutoGroupCandidates(user.Group, effectiveGroup)
+			groups = service.GetUserAutoGroupCandidates(userGroup, effectiveGroup)
 			if token.AutoGroups != "" {
 				customGroups, parseErr := token.GetAutoGroups()
 				if parseErr != nil {
 					common.ApiError(c, parseErr)
-					return
+					return nil, false
 				}
-				groups = service.FilterUserTokenAutoGroups(user.Group, effectiveGroup, customGroups)
+				groups = service.FilterUserTokenAutoGroups(userGroup, effectiveGroup, customGroups)
 			}
 		} else {
 			groups = append(groups, effectiveGroup)
@@ -309,9 +324,16 @@ func GetTokenModels(c *gin.Context) {
 	}
 
 	models := make([]string, 0)
+	seen := make(map[string]bool)
 	for _, group := range groups {
-		for _, modelName := range model.GetGroupEnabledModels(group) {
-			if !common.StringsContains(models, modelName) {
+		names, found := enabledModels[group]
+		if !found {
+			names = model.GetGroupEnabledModels(group)
+			enabledModels[group] = names
+		}
+		for _, modelName := range names {
+			if !seen[modelName] {
+				seen[modelName] = true
 				models = append(models, modelName)
 			}
 		}
@@ -329,7 +351,7 @@ func GetTokenModels(c *gin.Context) {
 		models = filteredModels
 	}
 
-	common.ApiSuccess(c, models)
+	return models, true
 }
 
 func GetTokenKey(c *gin.Context) {
@@ -571,24 +593,84 @@ func DeleteToken(c *gin.Context) {
 	})
 }
 
+// applyTokenRouting validates transitions before changing any saved routing fields.
+func applyTokenRouting(c *gin.Context, cleanToken *model.Token, request tokenRequest) bool {
+	token := request.Token
+	if token.Group == service.CustomTokenGroup {
+		return applyCustomTokenGroup(c, cleanToken, request)
+	}
+	leavingCustom := cleanToken.Group == service.CustomTokenGroup
+	auto := service.IsAutoGroup(token.Group)
+	if leavingCustom && (!request.ConfirmCustomGroupExit || !request.AutoGroups.Set || (!auto && len(request.AutoGroups.Groups) > 0)) {
+		common.ApiErrorI18n(c, i18n.MsgTokenGroupInvalid)
+		return false
+	}
+	changed := token.Group != cleanToken.Group
+	if leavingCustom || (c.Request.Method == http.MethodPatch && changed) {
+		if !validateTokenGroupForCreate(c, token.Group) {
+			return false
+		}
+	} else if !validateTenantTokenGroup(c, token.Group) {
+		return false
+	}
+	cleanToken.Group = token.Group
+	cleanToken.CrossGroupRetry = auto && request.CrossGroupRetry.Value
+	if auto && request.AutoGroups.Set {
+		return setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups)
+	}
+	if !auto || changed {
+		_ = cleanToken.SetAutoGroups(nil)
+	}
+	return true
+}
+
 func UpdateToken(c *gin.Context) {
 	userId := c.GetInt("id")
-	statusOnly := c.Query("status_only")
+	patch := c.Request.Method == http.MethodPatch
+	statusOnly := !patch && c.Query("status_only") != ""
 	request := tokenRequest{}
+	var cleanToken *model.Token
+	if patch {
+		id, err := strconv.Atoi(c.Param("id"))
+		if err != nil || id <= 0 {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		cleanToken, err = model.GetTokenByIds(id, userId)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		// Merge omitted settings from this request's snapshot. Never bind into
+		// the stored token itself, including its pointer-backed IP allowlist.
+		request.Token = *cleanToken
+		if cleanToken.AllowIps != nil {
+			request.AllowIps = common.GetPointer(*cleanToken.AllowIps)
+		}
+	}
 	err := c.ShouldBindJSON(&request)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	token := request.Token
-	token.CrossGroupRetry = request.CrossGroupRetry.Value
+	if patch {
+		if token.Id != cleanToken.Id {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		token.Status = cleanToken.Status
+	}
+	if patch && !request.CrossGroupRetry.Set && token.Group == cleanToken.Group {
+		request.CrossGroupRetry.Value = cleanToken.CrossGroupRetry
+	}
 	params := tokenAuditParams(c)
 	params["id"] = token.Id
-	if len(token.Name) > 50 {
+	if (!patch || token.Name != cleanToken.Name) && len(token.Name) > 50 {
 		common.ApiErrorT(c, "Token name is too long")
 		return
 	}
-	if !token.UnlimitedQuota {
+	if !token.UnlimitedQuota && (!patch || token.UnlimitedQuota != cleanToken.UnlimitedQuota || token.RemainQuota != cleanToken.RemainQuota) {
 		if token.RemainQuota < 0 {
 			common.ApiErrorT(c, "Quota value cannot be negative")
 			return
@@ -599,13 +681,15 @@ func UpdateToken(c *gin.Context) {
 			return
 		}
 	}
-	cleanToken, err := model.GetTokenByIds(token.Id, userId)
-	if err != nil {
-		common.ApiError(c, err)
-		return
+	if !patch {
+		cleanToken, err = model.GetTokenByIds(token.Id, userId)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	}
 	previous := *cleanToken
-	if token.Status == common.TokenStatusEnabled {
+	if !patch && token.Status == common.TokenStatusEnabled {
 		if cleanToken.Status == common.TokenStatusExpired && cleanToken.ExpiredTime <= common.GetTimestamp() && cleanToken.ExpiredTime != -1 {
 			common.ApiErrorT(c, "Token has expired and cannot be enabled. Please modify the expiration time or set it to never expire")
 			return
@@ -615,7 +699,7 @@ func UpdateToken(c *gin.Context) {
 			return
 		}
 	}
-	if statusOnly != "" {
+	if statusOnly {
 		if token.Status == common.TokenStatusEnabled {
 			if cleanToken.Group == service.CustomTokenGroup {
 				if !applyCustomTokenGroup(c, cleanToken, tokenRequest{}) {
@@ -627,19 +711,8 @@ func UpdateToken(c *gin.Context) {
 		}
 		cleanToken.Status = token.Status
 	} else {
-		if token.Group == service.CustomTokenGroup {
-			if !applyCustomTokenGroup(c, cleanToken, request) {
-				return
-			}
-		} else if previous.Group == service.CustomTokenGroup {
-			if !request.ConfirmCustomGroupExit || !request.AutoGroups.Set || (!service.IsAutoGroup(token.Group) && len(request.AutoGroups.Groups) > 0) {
-				common.ApiErrorI18n(c, i18n.MsgTokenGroupInvalid)
-				return
-			}
-			if !validateTokenGroupForCreate(c, token.Group) {
-				return
-			}
-		} else if !validateTenantTokenGroup(c, token.Group) {
+		routeChanged := token.Group != previous.Group || request.AutoGroups.Set || request.CrossGroupRetry.Set
+		if (!patch || routeChanged) && !applyTokenRouting(c, cleanToken, request) {
 			return
 		}
 		// If you add more fields, please also update token.Update()
@@ -653,52 +726,22 @@ func UpdateToken(c *gin.Context) {
 		if request.AllowUserQuotaQuery != nil {
 			cleanToken.AllowUserQuotaQuery = *request.AllowUserQuotaQuery
 		}
-		if token.Group != service.CustomTokenGroup {
-			cleanToken.Group = token.Group
-			cleanToken.CrossGroupRetry = token.CrossGroupRetry
-			if !service.IsAutoGroup(token.Group) {
-				cleanToken.CrossGroupRetry = false
-				_ = cleanToken.SetAutoGroups(nil)
-			} else if request.AutoGroups.Set {
-				if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
-					return
-				}
-			} else if previous.Group != token.Group {
-				_ = cleanToken.SetAutoGroups(nil)
-			}
-		}
 	}
-	err = cleanToken.UpdateFrom(previous, statusOnly != "")
+	var changedFields []string
+	if patch {
+		changedFields, err = cleanToken.UpdateSettingsFrom(previous)
+	} else {
+		changedFields = cleanToken.ChangedSettings(previous)
+		err = cleanToken.UpdateFrom(previous, statusOnly)
+	}
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	params["name"] = cleanToken.Name
-	if statusOnly != "" {
+	if statusOnly {
 		params["from"], params["to"] = previous.Status, cleanToken.Status
 	} else {
-		changedFields := []string{}
-		for _, field := range []struct {
-			name    string
-			changed bool
-		}{
-			{"name", previous.Name != cleanToken.Name},
-			{"expired_time", previous.ExpiredTime != cleanToken.ExpiredTime},
-			{"remain_quota", previous.RemainQuota != cleanToken.RemainQuota},
-			{"unlimited_quota", previous.UnlimitedQuota != cleanToken.UnlimitedQuota},
-			{"model_limits_enabled", previous.ModelLimitsEnabled != cleanToken.ModelLimitsEnabled},
-			{"model_limits", previous.ModelLimits != cleanToken.ModelLimits},
-			{"allow_ips", (previous.AllowIps == nil) != (cleanToken.AllowIps == nil) ||
-				(previous.AllowIps != nil && cleanToken.AllowIps != nil && *previous.AllowIps != *cleanToken.AllowIps)},
-			{"allow_user_quota_query", previous.AllowUserQuotaQuery != cleanToken.AllowUserQuotaQuery},
-			{"group", previous.Group != cleanToken.Group},
-			{"cross_group_retry", previous.CrossGroupRetry != cleanToken.CrossGroupRetry},
-			{"auto_groups", previous.AutoGroups != cleanToken.AutoGroups},
-		} {
-			if field.changed {
-				changedFields = append(changedFields, field.name)
-			}
-		}
 		params["changed_fields"] = changedFields
 	}
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)

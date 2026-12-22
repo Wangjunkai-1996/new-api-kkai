@@ -16,107 +16,166 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Megaphone } from 'lucide-react'
-import { memo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Megaphone } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IconBadge } from '@/components/ui/icon-badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
-import { getPreviewText } from '@/features/dashboard/lib'
-import type { AnnouncementItem } from '@/features/dashboard/types'
-import { getAnnouncementColorClass } from '@/lib/colors'
-import { formatDateTimeObject } from '@/lib/time'
-import { cn } from '@/lib/utils'
-
-import { PanelWrapper } from '../ui/panel-wrapper'
+import type { useOverviewAnnouncements } from '../../hooks/use-status-data'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
 
-const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
-  type?: string
-}) {
-  return (
-    <span
-      className={cn(
-        'mt-1.5 inline-block size-2 shrink-0 rounded-full',
-        getAnnouncementColorClass(props.type)
-      )}
-    />
-  )
-})
+type Announcements = ReturnType<typeof useOverviewAnnouncements>
 
-export function AnnouncementsPanel() {
+export function PinnedAnnouncementBar(props: { data: Announcements }) {
   const { t } = useTranslation()
-  const { items: list, loading } = useAnnouncements()
-  const [selectedAnnouncement, setSelectedAnnouncement] =
-    useState<AnnouncementItem | null>(null)
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
-
-  const handleAnnouncementClick = (item: AnnouncementItem) => {
-    setSelectedAnnouncement(item)
-    setIsDialogOpen(true)
-  }
-
+  const [position, setPosition] = useState(0)
+  const data = props.data
+  const size = data.notices.length
+  if (!size) return null
+  const index = position % size
+  const notice = data.notices[index]
   return (
-    <PanelWrapper
-      title={
-        <span className='flex items-center gap-2'>
-          <IconBadge tone='warning' size='sm'>
-            <Megaphone />
-          </IconBadge>
-          {t('Announcements')}
+    <section className='bulletin-bar' aria-label={t('Announcements')}>
+      <button
+        type='button'
+        className='bulletin-main'
+        onClick={() => data.open(notice)}
+      >
+        <span
+          className={
+            notice.category === 'important'
+              ? 'bulletin-badge important'
+              : 'bulletin-badge'
+          }
+        >
+          {notice.label}
         </span>
-      }
-      description={t('Latest platform updates and notices')}
-      loading={loading}
-      empty={!list.length}
-      emptyMessage={t('No announcements at this time')}
-      height='h-72'
-      contentClassName='p-0'
-    >
-      <ScrollArea className='h-72'>
-        <div>
-          {list.map((item: AnnouncementItem, idx: number) => {
-            const key = item.id ?? `announcement-${idx}`
-            return (
-              <button
-                key={key}
-                type='button'
-                onClick={() => handleAnnouncementClick(item)}
-                className={cn(
-                  'group hover:bg-muted/40 w-full px-3 py-3 text-left transition-colors sm:px-5 sm:py-3.5',
-                  idx < list.length - 1 && 'border-border/60 border-b'
-                )}
-              >
-                <div className='flex items-start gap-2.5'>
-                  <AnnouncementStatusDot type={item.type} />
-                  <div className='flex min-w-0 flex-1 flex-col gap-1'>
-                    <p className='line-clamp-1 text-sm font-medium'>
-                      {getPreviewText(item.content)}
-                    </p>
-                    <div className='flex items-center justify-between'>
-                      {item.publishDate && (
-                        <time className='text-muted-foreground/60 text-xs'>
-                          {formatDateTimeObject(new Date(item.publishDate))}
-                        </time>
-                      )}
-                      <span className='text-muted-foreground/40 text-xs opacity-0 transition-opacity group-hover:opacity-100'>
-                        {t('Click for details')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </button>
+        <span className='bulletin-text' aria-live='polite'>
+          {notice.title}
+        </span>
+        <time className='bulletin-date mono'>{notice.date}</time>
+      </button>
+      <div className='bulletin-controls'>
+        {size > 1 && (
+          <>
+            <span className='soft mono'>
+              {index + 1}/{size}
+            </span>
+            <button
+              type='button'
+              className='tiny-btn'
+              aria-label={t('Previous announcement')}
+              onClick={() => setPosition((index + size - 1) % size)}
+            >
+              <ChevronLeft size={13} />
+            </button>
+            <button
+              type='button'
+              className='tiny-btn'
+              aria-label={t('Next announcement')}
+              onClick={() => setPosition((index + 1) % size)}
+            >
+              <ChevronRight size={13} />
+            </button>
+          </>
+        )}
+        <button
+          type='button'
+          className='tiny-btn'
+          onClick={() => {
+            data.setFilter('all')
+            const feed = document.querySelector<HTMLElement>(
+              `[id="${data.feedId}"]`
             )
-          })}
-        </div>
-      </ScrollArea>
+            feed?.focus({ preventScroll: true })
+            feed?.scrollIntoView({
+              block: 'start',
+              behavior: window.matchMedia('(prefers-reduced-motion: reduce)')
+                .matches
+                ? 'instant'
+                : 'smooth',
+            })
+          }}
+        >
+          {t('All announcements')}
+        </button>
+      </div>
+    </section>
+  )
+}
 
+export function AnnouncementsPanel(props: { data: Announcements }) {
+  const { t } = useTranslation()
+  const data = props.data
+  const filtered = data.notices.filter(
+    (notice) => data.filter === 'all' || notice.category === data.filter
+  )
+  return (
+    <section id={data.feedId} tabIndex={-1} className='surface notice-feed'>
+      <header className='panel-bar'>
+        <h3 className='panel-h2'>
+          <Megaphone size={15} className='text-[var(--cyan)]' />
+          {t('Platform announcements')}
+        </h3>
+        <div className='seg' role='group' aria-label={t('Filter')}>
+          {Object.entries(data.filters).map(([value, label]) => (
+            <button
+              type='button'
+              className='seg-btn'
+              aria-pressed={data.filter === value}
+              key={value}
+              onClick={() => data.setFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+      {filtered.length === 0 && (
+        <p className='empty-zone soft'>
+          {data.loading ? t('Loading') : t('No announcements at this time')}
+        </p>
+      )}
+      {filtered.map((notice) => (
+        <button
+          key={notice.key}
+          type='button'
+          className='notice-row'
+          onClick={() => data.open(notice)}
+        >
+          <span className='min-w-0 flex-1'>
+            <span className='notice-title-line'>
+              {notice.unread && (
+                <span className='unread-dot'>
+                  <span className='sr-only'>{t('Unread')}</span>
+                </span>
+              )}
+              <span
+                className={
+                  notice.category === 'important'
+                    ? 'bulletin-badge important'
+                    : 'bulletin-badge'
+                }
+              >
+                {notice.label}
+              </span>
+              <strong className='text-[13.5px] font-semibold'>
+                {notice.title}
+              </strong>
+            </span>
+            {notice.excerpt && (
+              <span className='notice-excerpt'>{notice.excerpt}</span>
+            )}
+          </span>
+          <time className='soft mono'>{notice.date}</time>
+        </button>
+      ))}
       <AnnouncementDetailModal
-        open={isDialogOpen}
-        onOpenChange={setIsDialogOpen}
-        announcement={selectedAnnouncement}
+        open={!!data.selected}
+        announcement={data.selected}
+        onOpenChange={(open) => {
+          if (!open) data.setSelected(null)
+        }}
       />
-    </PanelWrapper>
+    </section>
   )
 }

@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuota } from '@/lib/format'
 
-import { membershipEmblems } from '../lib'
+import { availableMembershipQuota, membershipEmblems } from '../lib'
 import type { MembershipOrder, MembershipSelf } from '../types'
 
 import './success-dialog.css'
@@ -45,12 +45,7 @@ export function MembershipSuccessDialog(props: {
 }) {
   const { t, i18n } = useTranslation()
   const account = props.membership.account
-  const availableQuota = account
-    ? Math.max(
-        0,
-        account.amount_total - account.amount_used - account.amount_reserved
-      )
-    : 0
+  const availableQuota = availableMembershipQuota(account)
   const [displayQuota, setDisplayQuota] = useState(0)
   const reducedMotion =
     typeof window !== 'undefined' &&

@@ -28,6 +28,7 @@ import {
   Search,
   X,
 } from 'lucide-react'
+import { Reorder } from 'motion/react'
 import {
   useId,
   useLayoutEffect,
@@ -40,6 +41,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 
 import {
   resolveApiKeyGroupFamily,
@@ -47,8 +49,9 @@ import {
   type ApiKeyGroupFamily,
 } from '../lib/api-key-group-family'
 import type { ApiKeyGroupOption } from './api-key-group-combobox'
-import { ApiKeyGroupSignal } from './api-key-group-signal'
+import { ApiKeyGroupSignal, useGroupRates } from './api-key-group-signal'
 import { ApiKeyGroupBrand, ApiKeyGroupRatio } from './api-key-group-trigger'
+import { CustomGroupOrderItem, CustomGroupRoutes } from './custom-group-routes'
 
 type Entry = {
   option: ApiKeyGroupOption
@@ -57,6 +60,15 @@ type Entry = {
   search: string
 }
 
+export type GroupOrderDraft = {
+  retry: boolean
+  modelLimits: string[]
+  modelMatchNames?: Record<string, string[]>
+  onSingle: () => void
+  saving?: boolean
+  refreshing?: boolean
+  immediate?: boolean
+}
 type MenuProps = {
   options: ApiKeyGroupOption[]
   keyName?: string
@@ -68,7 +80,8 @@ type MenuProps = {
   members?: {
     selected: string[]
     maxCount: number
-    onConfirm: (ids: string[]) => void
+    draft?: GroupOrderDraft
+    onConfirm: (ids: string[], retry: boolean) => void
   }
 }
 
@@ -94,7 +107,9 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
   const [expanded, setExpanded] = useState(false)
   const [details, setDetails] = useState(false)
   const [pending, setPending] = useState(() => members?.selected ?? [])
-  const chips = useRef<HTMLDivElement>(null)
+  const [retry, setRetry] = useState(members?.draft?.retry ?? true)
+  const [sort, setSort] = useState<'rate' | 'ratio'>()
+  const rates = useGroupRates()
   const [cursor, setCursor] = useState<string>()
   // Undefined follows a saved group until the user explicitly browses.
   const [filter, setFilter] = useState<Filter>()
@@ -143,7 +158,8 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
     [entries]
   )
   const saved = props.selected && byId.get(props.selected)
-  const savedFamily = saved && !saved.option.disabled ? saved.family.name : null
+  const savedFamily =
+    !props.onEdit && saved && !saved.option.disabled ? saved.family.name : null
   const current = filter ?? { ...initial, family: savedFamily }
   const { query, only, family } = current
   const terms = normalizeApiKeyGroupSearch(query).split(' ').filter(Boolean)
@@ -160,6 +176,20 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
   const visible = matches.filter(
     (entry) => !family || entry.family.name === family
   )
+  if (!only && sort) {
+    visible.sort((a, b) => {
+      if (sort === 'rate') {
+        return (
+          (rates.get(b.option.value) ?? -1) - (rates.get(a.option.value) ?? -1)
+        )
+      }
+      const left =
+        typeof a.option.ratio === 'number' ? a.option.ratio : Infinity
+      const right =
+        typeof b.option.ratio === 'number' ? b.option.ratio : Infinity
+      return left - right
+    })
+  }
   const families = new Map(entries.map((entry) => [entry.family.name, entry]))
   const enabled = visible.filter(
     ({ option }) =>
@@ -205,12 +235,8 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
       ?.querySelector('[aria-pressed=true]')
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [family, expanded])
-  useLayoutEffect(() => {
-    if (!chips.current) return
-    chips.current.scrollTop = chips.current.scrollHeight
-    chips.current.scrollLeft = chips.current.scrollWidth
-  }, [pending.length])
   function choose(id: string) {
+    if (members?.draft?.saving) return
     if (!members) {
       props.onSelect?.(id)
       return
@@ -299,7 +325,8 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
 
   const sections = new Map<string, ReactNode[]>()
   visible.forEach((entry, i) => {
-    const key = only ? t('Selected groups') : entry.label
+    const category = sort ? t('Groups') : entry.label
+    const key = only ? t('Selected groups') : category
     const section = sections.get(key) ?? []
     const checked = members
       ? pending.includes(entry.option.value)
@@ -313,8 +340,13 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
         highlight={!!cursor || !!query}
         terms={terms}
         checked={checked}
+        position={pending.indexOf(entry.option.value) + 1}
         multiple={!!members}
-        disabled={!!entry.option.disabled || (full && !checked)}
+        disabled={
+          !!members?.draft?.saving ||
+          !!entry.option.disabled ||
+          (full && !checked)
+        }
         onSelect={choose}
       />
     )
@@ -328,18 +360,23 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
           <ArrowLeft size={20} />
         </Dialog.Close>
         <Dialog.Title>
-          {members ? t('Custom group routing') : t('Select a group')}
+          {members ? t('Group failover order') : t('Select a group')}
         </Dialog.Title>
-        {props.keyName && <span>{props.keyName}</span>}
-        {props.onEdit && (
-          <button type='button' onClick={props.onEdit}>
-            <Layers size={16} />
-            {props.customCount === undefined
-              ? t('Custom group routing')
-              : t('Edit routing · {{groups}} groups', {
-                  groups: props.customCount,
-                })}
-            <ChevronRight size={16} />
+        {props.keyName && (
+          <code title={props.keyName} className='keys-token-name'>
+            {props.keyName}
+          </code>
+        )}
+        {members?.draft && (
+          <button
+            type='button'
+            disabled={members.draft.saving}
+            onClick={() => {
+              browse(initial)
+              members.draft?.onSingle()
+            }}
+          >
+            {t('Switch to a single group')}
           </button>
         )}
         {members && (
@@ -429,14 +466,28 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
         <div className='kgrp-results'>
           <div className='kgrp-columns'>
             <span>{only ? t('Selected groups') : t('Group')}</span>
-            <span>{t('Ratio')}</span>
+            <button
+              type='button'
+              className='keys-sort'
+              aria-pressed={sort === 'ratio'}
+              onClick={() => setSort(sort === 'ratio' ? undefined : 'ratio')}
+            >
+              {t('Ratio')} ↑
+            </button>
+            <button
+              type='button'
+              aria-pressed={sort === 'rate'}
+              onClick={() => setSort(sort === 'rate' ? undefined : 'rate')}
+            >
+              {t('5-minute success rate')} ↓
+            </button>
             <button
               type='button'
               aria-expanded={details}
               aria-label={t('Group status guide')}
               onClick={() => setDetails(!details)}
             >
-              {t('5-minute success rate')} <Info size={13} />
+              <Info size={13} />
             </button>
           </div>
           {details && (
@@ -477,28 +528,50 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
       </div>
       {members ? (
         <div className='kgrp-selection'>
-          <div ref={chips} className='kgrp-chips'>
+          <div className='keys-priority' inert={members.draft?.saving}>
+            <strong>
+              {t('Priority order')} · {pending.length} / {members.maxCount}
+            </strong>
             {!pending.length && (
-              <span>{t('Select groups in order of priority.')}</span>
+              <p>{t('Select groups in order of priority.')}</p>
             )}
-            {pending.map((id, i) => {
-              const option = byId.get(id)?.option
-              const label = option?.label || id
-              return (
-                <button
-                  key={id}
-                  type='button'
-                  aria-label={t('Remove {{name}}', { name: label })}
-                  onClick={() => choose(id)}
-                >
-                  {i + 1} {label}
-                  {!props.statusContent &&
-                    (!option || option.disabled) &&
-                    ` · ${t('Unavailable')}`}{' '}
-                  <X size={13} />
-                </button>
-              )
-            })}
+            <Reorder.Group axis='y' values={pending} onReorder={setPending}>
+              {pending.map((group, index) => (
+                <CustomGroupOrderItem
+                  key={group}
+                  group={group}
+                  option={byId.get(group)?.option}
+                  studio
+                  retry={retry}
+                  index={index}
+                  count={pending.length}
+                  onMove={(i, dir) => {
+                    const next = [...pending]
+                    const target = dir === 'up' ? i - 1 : i + 1
+                    if (target < 0 || target >= next.length) return
+                    next.splice(target, 0, ...next.splice(i, 1))
+                    setPending(next)
+                  }}
+                  onRemove={choose}
+                />
+              ))}
+            </Reorder.Group>
+            {members.draft && (
+              <>
+                <label className='keys-retry'>
+                  {t('Automatically switch to a backup on failure')}
+                  <Switch checked={retry} onCheckedChange={setRetry} />
+                </label>
+                <CustomGroupRoutes
+                  studio
+                  groups={pending}
+                  options={props.options}
+                  modelMatchNames={members.draft.modelMatchNames}
+                  modelLimits={members.draft.modelLimits}
+                  retry={retry}
+                />
+              </>
+            )}
           </div>
           <div className='kgrp-actions'>
             <strong role='status'>
@@ -510,7 +583,7 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
             <span data-warning={full || invalid || undefined}>
               {full
                 ? t('Remove a group to add another.')
-                : t('You can reorder groups after confirming.')}
+                : t('Drag to reorder')}
             </span>
             <Dialog.Close
               render={<Button type='button' size='sm' variant='outline' />}
@@ -521,19 +594,40 @@ export function ApiKeyGroupFamilyMenu(props: MenuProps) {
               type='button'
               size='sm'
               disabled={
+                members.draft?.saving ||
+                members.draft?.refreshing ||
                 !!props.statusContent ||
                 !pending.length ||
                 pending.length > members.maxCount ||
                 invalid
               }
-              onClick={() => members.onConfirm(pending)}
+              onClick={() => members.onConfirm(pending, retry)}
             >
-              {t('Done')}
+              {members.draft?.immediate ? t('Save order') : t('Done')}
             </Button>
           </div>
         </div>
       ) : (
         <div className='kgrp-foot'>
+          {props.onEdit && (
+            <button
+              type='button'
+              aria-label={
+                props.customCount === undefined
+                  ? t('Custom group routing')
+                  : undefined
+              }
+              onClick={props.onEdit}
+            >
+              <Layers size={16} />
+              {props.customCount === undefined
+                ? t('Set up automatic failover')
+                : t('Edit routing · {{groups}} groups', {
+                    groups: props.customCount,
+                  })}
+              <ChevronRight size={16} />
+            </button>
+          )}
           <span className='kgrp-hints' aria-hidden>
             <kbd>↑ ↓</kbd>
             {t('Browse')}
@@ -556,6 +650,7 @@ function GroupRow(props: {
   terms: string[]
   checked: boolean
   multiple: boolean
+  position: number
   disabled: boolean
   onSelect: (id: string) => void
 }) {
@@ -566,7 +661,9 @@ function GroupRow(props: {
     props.terms.some((term) => normalizeApiKeyGroupSearch(model).includes(term))
   )
   let desc = option.desc || (option.value !== option.label ? option.value : '')
-  if ((props.multiple || !desc) && models.length) desc = models.join(' · ')
+  if ((props.multiple || !desc || desc === option.value) && models.length) {
+    desc = models.join(' · ')
+  }
   if (matches.length) desc = matches.join(' · ')
   return (
     <button
@@ -595,13 +692,14 @@ function GroupRow(props: {
         </span>
       </span>
       <span className='kgrp-price'>
+        {option.walletRatio != null && <del>{option.walletRatio}×</del>}
         <ApiKeyGroupRatio ratio={option.ratio} />
       </span>
       {!option.disabled && <ApiKeyGroupSignal group={option.value} />}
       <span className='kgrp-tick' data-box={props.multiple || undefined}>
         {props.checked && (
           <>
-            <Check size={14} />
+            {props.multiple ? <b>#{props.position}</b> : <Check size={14} />}
             <span className='sr-only'>{t('selected')}</span>
           </>
         )}

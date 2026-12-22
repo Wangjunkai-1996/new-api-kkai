@@ -41,7 +41,7 @@ export function ApiKeysMultiDeleteDialog<TData>({
   table,
 }: ApiKeysMultiDeleteDialogProps<TData>) {
   const { t } = useTranslation()
-  const { triggerRefresh } = useApiKeys()
+  const { triggerRefresh, setCreated } = useApiKeys()
   const [isDeleting, setIsDeleting] = useState(false)
   const selectedRows = table.getFilteredSelectedRowModel().rows
 
@@ -55,6 +55,7 @@ export function ApiKeysMultiDeleteDialog<TData>({
         const count = result.data || ids.length
         toast.success(t('Successfully deleted {{count}} API key(s)', { count }))
         table.resetRowSelection()
+        setCreated((prev) => prev.filter((item) => !ids.includes(item.id)))
         triggerRefresh()
         onOpenChange(false)
       } else {

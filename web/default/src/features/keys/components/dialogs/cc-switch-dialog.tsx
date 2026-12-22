@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { privateUserQueryKey } from '@/lib/private-query-cache'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -37,7 +38,9 @@ import {
   inferCCSwitchApp,
   type CCSwitchApp,
 } from '../../lib/cc-switch-defaults'
-import { buildCCSwitchURL } from '../../lib/cc-switch-url'
+import { buildCCSwitchURL, getCCSwitchEndpoint } from '../../lib/cc-switch-url'
+import { connectionExample } from '../../lib/connection-example'
+import { ApiKeyGroupBrand } from '../api-key-group-trigger'
 
 // Kept for existing importers and focused deep-link contract tests.
 // oxlint-disable-next-line react/only-export-components
@@ -68,6 +71,7 @@ interface Props {
   onOpenChange: (open: boolean) => void
   tokenKey: string
   tokenId: number
+  tokenName?: string
 }
 
 export function CCSwitchDialog(props: Props) {
@@ -84,6 +88,7 @@ export function CCSwitchDialog(props: Props) {
 
 function CCSwitchForm(props: Props & { userId: number }) {
   const { t } = useTranslation()
+  const [tab, setTab] = useState<'CC Switch' | 'CLI' | 'cURL'>('CC Switch')
   const { systemName } = useSystemConfig()
   const [selectedApp, setSelectedApp] = useState<CCSwitchApp | null>(null)
   const [customName, setCustomName] = useState<string | null>(null)
@@ -162,8 +167,34 @@ function CCSwitchForm(props: Props & { userId: number }) {
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title={t('Import to CC Switch')}
-      contentClassName='sm:max-w-md'
+      title={
+        <>
+          {t('Import to CC Switch')}
+          {props.tokenName && (
+            <code className='keys-token-name' title={props.tokenName}>
+              {props.tokenName}
+            </code>
+          )}
+        </>
+      }
+      titleClassName='flex min-w-0 items-center gap-2'
+      headerClassName='keys-cc-header'
+      description={
+        <span className='keys-seg'>
+          {(['CC Switch', 'CLI', 'cURL'] as const).map((item) => (
+            <button
+              key={item}
+              type='button'
+              aria-pressed={tab === item}
+              onClick={() => setTab(item)}
+            >
+              {item}
+            </button>
+          ))}
+        </span>
+      }
+      contentClassName='keys-cc sm:max-w-[512px]'
+      footerClassName='keys-cc-footer'
       contentHeight='auto'
       bodyClassName='space-y-4'
       footer={
@@ -171,19 +202,39 @@ function CCSwitchForm(props: Props & { userId: number }) {
           <Button variant='outline' onClick={() => props.onOpenChange(false)}>
             {t('Cancel')}
           </Button>
-          <Button disabled={!canSubmit} onClick={handleSubmit}>
-            {t('Open CC Switch')}
+          <Button
+            className='keys-connect'
+            disabled={!canSubmit}
+            onClick={async () => {
+              if (tab === 'CC Switch') {
+                handleSubmit()
+                return
+              }
+              const copied = await copyToClipboard(
+                connectionExample(tab, app, models.model, props.tokenKey)
+              )
+              if (copied) toast.success(t('Copied'))
+              else toast.error(t('Failed to copy keys'))
+            }}
+          >
+            {tab === 'CC Switch'
+              ? t('Open CC Switch')
+              : t('Copy command with API key')}
           </Button>
         </>
       }
     >
-      <div className='space-y-4'>
+      <div className='space-y-3'>
         <div className='space-y-2'>
-          <Label>{t('Application')}</Label>
+          <div className='keys-cc-label'>
+            <Label>{t('Application')}</Label>
+            <small>{t('Switching apps resets the model selection.')}</small>
+          </div>
           <RadioGroup
             value={app}
             onValueChange={handleAppChange}
-            className='flex gap-4'
+            className='keys-apps'
+            aria-label={t('Application')}
           >
             {(
               Object.entries(APP_CONFIGS) as [
@@ -200,8 +251,24 @@ function CCSwitchForm(props: Props & { userId: number }) {
                   if (key === app) setSelectedApp(key)
                 }}
               >
-                <RadioGroupItem value={key} id={`app-${key}`} />
-                <Label htmlFor={`app-${key}`} className='cursor-pointer'>
+                <RadioGroupItem
+                  className='sr-only'
+                  value={key}
+                  id={`app-${key}`}
+                />
+                <Label
+                  htmlFor={`app-${key}`}
+                  className='flex w-full cursor-pointer items-center justify-center gap-1.5'
+                >
+                  <ApiKeyGroupBrand
+                    family={{
+                      kind: 'provider',
+                      name: key === 'codex' ? 'OpenAI' : cfg.label,
+                      icon: cfg.label,
+                      aliases: [],
+                    }}
+                    size={15}
+                  />
                   {cfg.label}
                 </Label>
               </div>
@@ -209,15 +276,20 @@ function CCSwitchForm(props: Props & { userId: number }) {
           </RadioGroup>
         </div>
 
-        <div className='space-y-2'>
-          <Label htmlFor='cc-switch-name'>{t('Name')}</Label>
-          <Input
-            id='cc-switch-name'
-            value={name}
-            onChange={(event) => setCustomName(event.target.value)}
-            placeholder={systemName}
-          />
-        </div>
+        {tab === 'CC Switch' && (
+          <div className='space-y-2'>
+            <div className='keys-cc-label'>
+              <Label htmlFor='cc-switch-name'>{t('Name')}</Label>
+              <small>{t('Defaults to the site name')}</small>
+            </div>
+            <Input
+              id='cc-switch-name'
+              value={name}
+              onChange={(event) => setCustomName(event.target.value)}
+              placeholder={systemName}
+            />
+          </div>
+        )}
 
         {modelsQuery.isFetching && (
           <p className='text-muted-foreground text-sm' aria-live='polite'>
@@ -240,7 +312,7 @@ function CCSwitchForm(props: Props & { userId: number }) {
           )}
 
         {hasAvailableModels && !models.model && (
-          <p className='text-muted-foreground text-sm' aria-live='polite'>
+          <p className='keys-cc-notice' aria-live='polite'>
             {recommendedModel && !recommendationAvailable
               ? t(
                   'The recommended model {{model}} is unavailable for this API key. Please select another model.',
@@ -255,28 +327,60 @@ function CCSwitchForm(props: Props & { userId: number }) {
           </p>
         )}
 
-        {currentConfig.modelFields.map((field) => (
-          <div key={field.key} className='space-y-2'>
-            <Label htmlFor={`cc-switch-${field.key}`} required={field.required}>
-              {t(field.labelKey)}
-            </Label>
-            <Combobox
-              id={`cc-switch-${field.key}`}
-              aria-label={t(field.labelKey)}
-              options={modelOptions}
-              value={models[field.key] ?? ''}
-              onValueChange={(value) => {
-                setSelectedApp(app)
-                setModelOverrides({
-                  ...models,
-                  [field.key]: value ?? '',
-                })
-              }}
-              placeholder={t('Select or enter model name')}
-              emptyText={t('No models found')}
-            />
+        <div className='keys-models'>
+          {currentConfig.modelFields
+            .filter((field) => field.required || tab === 'CC Switch')
+            .map((field) => (
+              <div key={field.key} className='space-y-2'>
+                <div className='keys-cc-label'>
+                  <Label
+                    htmlFor={`cc-switch-${field.key}`}
+                    required={field.required}
+                  >
+                    {t(field.labelKey)}
+                  </Label>
+                  <small>
+                    {field.required
+                      ? t('{{count}} models', {
+                          count: modelOptions.length,
+                        })
+                      : t('Optional')}
+                  </small>
+                </div>
+                <Combobox
+                  id={`cc-switch-${field.key}`}
+                  aria-label={t(field.labelKey)}
+                  options={modelOptions}
+                  value={models[field.key] ?? ''}
+                  onValueChange={(value) => {
+                    setSelectedApp(app)
+                    setModelOverrides({
+                      ...models,
+                      [field.key]: value ?? '',
+                    })
+                  }}
+                  placeholder={t('Select or enter model name')}
+                  emptyText={t('No models found')}
+                />
+              </div>
+            ))}
+        </div>
+        {tab === 'CC Switch' ? (
+          <div className='keys-cc-help'>
+            <div>
+              {t('API endpoint')} <code>{getCCSwitchEndpoint(app)}</code>
+            </div>
+            <div>
+              <span>{t('Balance sync every 30 minutes')}</span>
+            </div>
           </div>
-        ))}
+        ) : (
+          canSubmit && (
+            <pre className='keys-code'>
+              {connectionExample(tab, app, models.model, 'sk-••••')}
+            </pre>
+          )
+        )}
       </div>
     </Dialog>
   )

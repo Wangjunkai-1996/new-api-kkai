@@ -156,7 +156,7 @@ afterEach(() => {
     .setConfig({ currency: { ...DEFAULT_CURRENCY_CONFIG } })
 })
 
-it('shows desktop remaining and used amounts side by side without labels, with the currency only in the header', () => {
+it('shows remaining, percentage and used / total with the currency in the header', () => {
   renderQuota()
   expect(
     screen.getByRole('columnheader', { name: 'Quota ($)' })
@@ -164,13 +164,9 @@ it('shows desktop remaining and used amounts side by side without labels, with t
   const trigger = screen.getByRole('button', {
     name: /Remaining 80; Remaining percentage 40%; Used amount 120/,
   })
-  expect(trigger).toHaveTextContent('80120')
-  expect(trigger).not.toHaveTextContent(/Remaining|Used amount/)
-  expect(
-    trigger.querySelector('[data-slot="api-key-quota-values"]')
-  ).toHaveClass('grid-cols-2')
+  expect(within(trigger).getByText('40%')).toBeVisible()
+  expect(within(trigger).getByText('Used 120 / 200')).toBeVisible()
   expect(within(trigger).getByText('80')).toHaveClass('text-left')
-  expect(within(trigger).getByText('120')).toHaveClass('text-right')
   expect(trigger.parentElement).toHaveClass('max-w-45')
   expect(trigger).not.toHaveTextContent('$')
   expect(trigger.querySelector('svg')).toBeNull()
@@ -205,9 +201,8 @@ it('shows unlimited with cumulative usage and explains it on demand', async () =
   renderQuota({ ...key, unlimited_quota: true })
   const button = screen.getByRole('button', { name: /Unlimited/ })
   expect(button).toHaveTextContent('Unlimited')
-  expect(button).toHaveTextContent('Unlimited120')
-  expect(button).not.toHaveTextContent(/Remaining|Used amount/)
-  expect(within(button).getByText('Unlimited')).toHaveClass('text-left')
+  expect(within(button).getByText('Used 120')).toBeVisible()
+  expect(within(button).getByText('Unlimited Quota')).toHaveClass('text-left')
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   await userEvent.click(button)
   const detail = await screen.findByRole('dialog')
@@ -359,6 +354,109 @@ async function renderKeysPage(
   return { post, put, client }
 }
 
+it('searches all masked pages locally when the rollback server lacks POST search', async () => {
+  const { post } = await renderKeysPage()
+  const user = userEvent.setup()
+  vi.mocked(api.get).mockImplementation(async (url) => ({
+    data: {
+      success: true,
+      data: {
+        page_size: 1,
+        total: 2,
+        items: [
+          url.includes('p=2&')
+            ? { ...key, id: 8, name: 'legacy-second', key: 'test****1234' }
+            : { ...key, key: 'demo****5678' },
+        ],
+      },
+    },
+  }))
+  await user.type(
+    screen.getByRole('searchbox', { name: 'Search tokens, groups or models' }),
+    'sk-test'
+  )
+  expect(await screen.findByText('legacy-second')).toBeVisible()
+  expect(screen.queryByText(key.name)).toBeNull()
+  expect(api.get).toHaveBeenCalledWith('/api/token/?p=2&size=100')
+  expect(
+    vi.mocked(api.get).mock.calls.some(([url]) => url.includes('sk-test'))
+  ).toBe(false)
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('focuses search with slash and sends combined filters without putting the key in the URL', async () => {
+  const { post } = await renderKeysPage(
+    1,
+    {},
+    {
+      console_contract: {
+        format_version: 1,
+        api_contracts: [4],
+        capabilities: ['token_search_filters'],
+      },
+    }
+  )
+  const user = userEvent.setup()
+  post.mockResolvedValue({
+    data: { success: true, data: { items: [key], total: 1 } },
+  })
+  await user.keyboard('/')
+  const search = screen.getByRole('searchbox', {
+    name: 'Search tokens, groups or models',
+  })
+  expect(search).toHaveFocus()
+  await user.type(search, 'sk-test')
+  await user.click(screen.getByRole('button', { name: 'Multiple groups' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/token/search?p=1&size=20',
+      expect.objectContaining({ q: 'sk-test', route: 'custom' })
+    )
+  )
+})
+
+it('updates selected tokens without resolving secrets', async () => {
+  const { post, put } = await renderKeysPage()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('checkbox', { name: 'Select row' }))
+  await user.click(screen.getByRole('button', { name: 'Batch disable' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/api/token/?status_only=true', {
+      id: key.id,
+      status: 2,
+    })
+  )
+  expect(post).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['actions', /^Open menu$/, 'menu'],
+  ['quota', /^Remaining 80;/, 'dialog'],
+  ['models', /^Models:/, 'dialog'],
+  ['IP restrictions', /^IP Restriction:/, 'dialog'],
+] as const)('keeps %s open while the key expires', async (_, name, role) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  try {
+    await renderKeysPage(1, {
+      model_limits_enabled: true,
+      model_limits: 'shared',
+      allow_ips: '192.0.2.1',
+      expired_time: Math.floor(Date.now() / 1000) + 10,
+    })
+    const progress = screen.getByRole('progressbar')
+    expect(progress).toHaveClass('text-emerald-500')
+    const trigger = screen.getByRole('button', { name })
+    await userEvent.click(trigger)
+    const panel = await screen.findByRole(role)
+    act(() => vi.advanceTimersByTime(30_000))
+    expect(trigger).toBeInTheDocument()
+    expect(panel).toBeVisible()
+    expect(progress).toHaveClass('text-muted-foreground/60')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('keeps the open group picker and its search when table timestamps refresh', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   try {
@@ -389,17 +487,32 @@ it('keeps the open group picker and its search when table timestamps refresh', a
   }
 })
 
-it('combines creation and last use while keeping expiry, models and IP restrictions separate', async () => {
-  await renderKeysPage()
-  for (const name of ['Name', 'API Key', 'Group', 'Models', 'IP Restriction']) {
+it('groups identity, restrictions and dates into five data columns', async () => {
+  await renderKeysPage(1, {
+    model_limits_enabled: true,
+    model_limits: 'shared',
+    allow_ips: '192.0.2.1',
+  })
+  expect(screen.getAllByRole('columnheader')).toHaveLength(6)
+  for (const name of [
+    'Token and key',
+    'Group',
+    'Activity / expiry',
+    'CC Switch and actions',
+  ]) {
     expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
   }
-  expect(screen.getByRole('columnheader', { name: 'Time' })).toBeInTheDocument()
+  const identity = screen.getByRole('cell', { name: /production/ })
+  expect(within(identity).getByText(/sk-demo/)).toBeVisible()
   expect(
-    screen.getByRole('columnheader', { name: 'Expires' })
-  ).toBeInTheDocument()
+    within(identity).getByRole('button', { name: /Models:/ })
+  ).toBeVisible()
+  expect(
+    within(identity).getByRole('button', { name: /IP Restriction:/ })
+  ).toBeVisible()
   const timeCell = screen.getByRole('cell', { name: /Created.*Last Used/ })
   expect(within(timeCell).getByText('Last Used')).toBeInTheDocument()
+  expect(within(timeCell).getByText('Never expires')).toBeInTheDocument()
   const quotaHeader = screen.getByRole('columnheader', { name: 'Quota ($)' })
   const quotaTrigger = screen.getByRole('button', {
     name: /Remaining 80; Remaining percentage 40%; Used amount 120/,
@@ -418,13 +531,17 @@ it('restores dates hidden by the old default and preserves unrelated column pref
       model_limits: false,
     })
   )
-  await renderKeysPage()
-  expect(screen.getByRole('columnheader', { name: 'Time' })).toBeInTheDocument()
+  await renderKeysPage(1, {
+    model_limits_enabled: true,
+    model_limits: 'hidden',
+  })
   expect(
-    screen.getByRole('columnheader', { name: 'Expires' })
+    screen.getByRole('columnheader', { name: 'Activity / expiry' })
   ).toBeInTheDocument()
+  expect(screen.getByText('Created')).toBeInTheDocument()
+  expect(screen.getByText('Never expires')).toBeInTheDocument()
   expect(
-    screen.queryByRole('columnheader', { name: 'Models' })
+    screen.queryByRole('button', { name: /Models:/ })
   ).not.toBeInTheDocument()
 })
 
@@ -461,7 +578,10 @@ it.each([false, true])(
       await user.click(screen.getByRole('menuitem', { name: 'CC Switch' }))
     }
 
-    await screen.findByRole('dialog', { name: 'Import to CC Switch' })
+    const dialog = await screen.findByRole('dialog', {
+      name: /Import to CC Switch/,
+    })
+    expect(within(dialog).getByText('production')).toBeVisible()
     expect(post).toHaveBeenCalledExactlyOnceWith('/api/token/7/key')
   }
 )
@@ -483,7 +603,7 @@ it.each([
         status: nextStatus,
       })
     )
-    await screen.findByText(nextLabel)
+    await within(screen.getByRole('table')).findByText(nextLabel)
     expect(post).not.toHaveBeenCalled()
   }
 )
@@ -493,8 +613,12 @@ it('keeps expired status when the server refuses reactivation', async () => {
   put.mockResolvedValue({ data: { success: false, message: 'Token expired' } })
   await userEvent.click(screen.getByRole('button', { name: 'Enable' }))
   await screen.findByText('Token expired')
-  expect(screen.getByText('Expired')).toBeInTheDocument()
-  expect(screen.queryByText('Enabled')).not.toBeInTheDocument()
+  expect(
+    within(screen.getByRole('table')).getByText('Expired')
+  ).toBeInTheDocument()
+  expect(
+    within(screen.getByRole('table')).queryByText('Enabled')
+  ).not.toBeInTheDocument()
   expect(post).not.toHaveBeenCalled()
 })
 
@@ -771,10 +895,8 @@ it('keeps full mobile information without group or quota section headings', asyn
     ).not.toBeInTheDocument()
     expect(screen.getByText('default')).toBeInTheDocument()
     expect(await screen.findByText('1x')).toBeInTheDocument()
-    expect(screen.getByText(zh.translation['Models'])).toBeInTheDocument()
-    expect(
-      screen.getByText(zh.translation['IP Restriction'])
-    ).toBeInTheDocument()
+    expect(screen.queryByText(zh.translation['Models'])).toBeNull()
+    expect(screen.queryByText(zh.translation['IP Restriction'])).toBeNull()
   } finally {
     await i18n.changeLanguage('en')
   }

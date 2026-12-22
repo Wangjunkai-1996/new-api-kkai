@@ -54,6 +54,7 @@ export function ApiKeysDialogs() {
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
         tokenKey={resolvedKey}
         tokenId={currentRow?.id || 0}
+        tokenName={currentRow?.name}
       />
     </>
   )

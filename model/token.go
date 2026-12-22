@@ -233,7 +233,17 @@ func validateLikePattern(input string) error {
 
 const searchHardLimit = 100
 
-func SearchUserTokens(userId int, keyword string, token string, offset int, limit int) (tokens []*Token, total int64, err error) {
+type TokenSearch struct {
+	Keyword    string   `json:"keyword"`
+	Token      string   `json:"token"`
+	Query      string   `json:"q" binding:"max=256"`
+	Status     []int    `json:"status" binding:"max=4,dive,oneof=1 2 3 4"`
+	Route      string   `json:"route" binding:"omitempty,oneof=single custom"`
+	Attention  bool     `json:"attention"`
+	GroupNames []string `json:"-"`
+}
+
+func SearchUserTokens(userId int, filter TokenSearch, offset int, limit int) (tokens []*Token, total int64, err error) {
 	// model 层强制截断
 	if limit <= 0 || limit > searchHardLimit {
 		limit = searchHardLimit
@@ -242,13 +252,14 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 		offset = 0
 	}
 
+	keyword, token := filter.Keyword, filter.Token
 	if token != "" {
 		token = strings.TrimPrefix(token, "sk-")
 	}
 
 	// 超量用户（令牌数超过上限）只允许精确搜索，禁止模糊搜索
 	maxTokens := operation_setting.GetMaxUserTokens()
-	hasFuzzy := strings.Contains(keyword, "%") || strings.Contains(token, "%")
+	hasFuzzy := filter.Query != "" || strings.Contains(keyword, "%") || strings.Contains(token, "%")
 	if hasFuzzy {
 		count, err := CountUserTokens(userId)
 		if err != nil {
@@ -261,6 +272,42 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 	}
 
 	baseQuery := DB.Model(&Token{}).Where("user_id = ?", userId)
+
+	if len(filter.Status) > 0 {
+		baseQuery = baseQuery.Where("status IN ?", filter.Status)
+	}
+	if filter.Attention {
+		baseQuery = baseQuery.Where("(status IN ? OR (expired_time <> -1 AND expired_time <= ?) OR (unlimited_quota = ? AND remain_quota <= 0))", []int{common.TokenStatusExpired, common.TokenStatusExhausted}, common.GetTimestamp()+7*86400, false)
+	}
+	switch filter.Route {
+	case "custom":
+		baseQuery = baseQuery.Where(map[string]any{"group": common.CustomTokenGroup})
+	case "single":
+		baseQuery = nonAggregateToken(baseQuery)
+	}
+	if filter.Query != "" {
+		// Literal matching across the entire account, before count and pagination.
+		escape := strings.NewReplacer("!", "!!", "_", "!_", "%", "!%")
+		pattern := "%" + escape.Replace(strings.ToLower(filter.Query)) + "%"
+		match := DB.Where("LOWER(name) LIKE ? ESCAPE '!'", pattern).
+			Or("LOWER("+commonGroupCol+") LIKE ? ESCAPE '!'", pattern).
+			Or("LOWER(auto_groups) LIKE ? ESCAPE '!'", pattern).
+			Or("(model_limits_enabled = ? AND LOWER(model_limits) LIKE ? ESCAPE '!')", true, pattern)
+		if key := strings.TrimPrefix(filter.Query, "sk-"); len(key) >= 2 {
+			match = match.Or(commonKeyCol+" LIKE ? ESCAPE '!'", escape.Replace(key)+"%")
+		}
+		if len(filter.GroupNames) > 0 {
+			match = match.Or(commonGroupCol+" IN ?", filter.GroupNames)
+			for _, group := range filter.GroupNames {
+				encoded, err := common.Marshal(group)
+				if err != nil {
+					return nil, 0, err
+				}
+				match = match.Or("auto_groups LIKE ? ESCAPE '!'", "%"+escape.Replace(string(encoded))+"%")
+			}
+		}
+		baseQuery = baseQuery.Where(match)
+	}
 
 	// 非空才加 LIKE 条件，空则跳过（不过滤该字段）
 	if keyword != "" {
@@ -453,7 +500,7 @@ func (token *Token) Insert() error {
 
 // Update Make sure your token's fields is completed, because this will update non-zero values
 func (token *Token) Update() (err error) {
-	return token.updateFields(DB.Model(token), false, token.Group == common.CustomTokenGroup)
+	return token.updateFields(DB.Model(token), token.Group == common.CustomTokenGroup)
 }
 
 func nonAggregateToken(db *gorm.DB) *gorm.DB {
@@ -463,17 +510,60 @@ func nonAggregateToken(db *gorm.DB) *gorm.DB {
 // UpdateFrom protects the edit from concurrent switches into or out of an
 // aggregate. A status-only request must never write back a stale route.
 func (token *Token) UpdateFrom(previous Token, statusOnly bool) error {
-	db := DB.Model(token).Where("user_id = ?", previous.UserId)
+	if statusOnly {
+		return token.updateFields(token.editScope(previous), previous.Group == common.CustomTokenGroup, "status")
+	}
+	return token.updateFields(token.editScope(previous), previous.Group == common.CustomTokenGroup || token.Group == common.CustomTokenGroup)
+}
+
+// ChangedSettings is the shared allowlist for partial edits and their audit trail.
+func (token *Token) ChangedSettings(previous Token) []string {
+	changedFields := []string{}
+	for _, field := range []struct {
+		name    string
+		changed bool
+	}{
+		{"name", previous.Name != token.Name},
+		{"expired_time", previous.ExpiredTime != token.ExpiredTime},
+		{"remain_quota", previous.RemainQuota != token.RemainQuota},
+		{"unlimited_quota", previous.UnlimitedQuota != token.UnlimitedQuota},
+		{"model_limits_enabled", previous.ModelLimitsEnabled != token.ModelLimitsEnabled},
+		{"model_limits", previous.ModelLimits != token.ModelLimits},
+		{"allow_ips", (previous.AllowIps == nil) != (token.AllowIps == nil) ||
+			(previous.AllowIps != nil && token.AllowIps != nil && *previous.AllowIps != *token.AllowIps)},
+		{"allow_user_quota_query", previous.AllowUserQuotaQuery != token.AllowUserQuotaQuery},
+		{"group", previous.Group != token.Group},
+		{"cross_group_retry", previous.CrossGroupRetry != token.CrossGroupRetry},
+		{"auto_groups", previous.AutoGroups != token.AutoGroups},
+	} {
+		if field.changed {
+			changedFields = append(changedFields, field.name)
+		}
+	}
+	return changedFields
+}
+
+// UpdateSettingsFrom never writes status, consumption or untouched settings.
+func (token *Token) UpdateSettingsFrom(previous Token) ([]string, error) {
+	fields := token.ChangedSettings(previous)
+	if len(fields) == 0 {
+		return fields, nil
+	}
 	custom := previous.Group == common.CustomTokenGroup || token.Group == common.CustomTokenGroup
+	return fields, token.updateFields(token.editScope(previous), custom, fields...)
+}
+
+func (token *Token) editScope(previous Token) *gorm.DB {
+	db := DB.Model(token).Where("user_id = ?", previous.UserId)
 	if previous.Group == common.CustomTokenGroup {
 		db = db.Where(map[string]any{"group": previous.Group, "cross_group_retry": previous.CrossGroupRetry}).Where("COALESCE(auto_groups,'') = ?", previous.AutoGroups)
 	} else {
 		db = db.Scopes(nonAggregateToken)
 	}
-	return token.updateFields(db, statusOnly, custom)
+	return db
 }
 
-func (token *Token) updateFields(db *gorm.DB, statusOnly, custom bool) error {
+func (token *Token) updateFields(db *gorm.DB, custom bool, fields ...string) error {
 	// 写库前失效缓存并设置 fence，防止并发读者把过期快照重新写回缓存。
 	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
 		if custom {
@@ -481,8 +571,8 @@ func (token *Token) updateFields(db *gorm.DB, statusOnly, custom bool) error {
 		}
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
-	if statusOnly {
-		db = db.Select("status")
+	if len(fields) > 0 {
+		db = db.Select(fields)
 	} else {
 		db = db.Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
 			"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups", "allow_user_quota_query")

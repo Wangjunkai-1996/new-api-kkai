@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -26,6 +27,8 @@ import { getBgColorClass } from '@/lib/colors'
 import { getConfiguredApiAddress, publicApiAddress } from '@/lib/host-scope'
 
 export function ApiKeysAddresses() {
+  const [protocol, setProtocol] = useState<'openai' | 'claude'>()
+  const [line, setLine] = useState('')
   const { t } = useTranslation()
   const { status, loading } = useStatus()
   const { items } = useApiInfo()
@@ -41,74 +44,88 @@ export function ApiKeysAddresses() {
         },
       ]
 
+  const active = addresses.find((item) => item.url === line) ?? addresses[0]
+  const mode = protocol ?? (/\/v1\/?$/.test(active.url) ? 'openai' : 'claude')
   return (
-    <section
-      className='bg-muted/10 min-w-0 shrink-0 overflow-hidden rounded-[9px] border'
-      aria-labelledby='api-keys-addresses-title'
-    >
-      <div className='flex min-h-11 items-center gap-2 border-b px-4 py-2.5'>
-        <h3
-          id='api-keys-addresses-title'
-          className='text-[13px] leading-none font-semibold'
-        >
-          {t('API Addresses')}
-        </h3>
-        {!loading && (
-          <span className='text-muted-foreground text-[11px]'>
-            {t('Routes: {{count}}', { count: addresses.length })}
-          </span>
-        )}
-      </div>
-
+    <section className='keys-endpoint' aria-label={t('API Addresses')}>
+      <strong>{t('API endpoint')}</strong>
       {loading ? (
-        <div className='px-4 py-4'>
-          <LoadingState inline size='sm' message={t('Loading...')} />
-        </div>
+        <LoadingState inline size='sm' message={t('Loading...')} />
       ) : (
-        <div
-          className='flex flex-nowrap gap-2.5 overflow-x-auto px-3.5 pt-3 pb-3.5'
-          role='list'
-          aria-label={t('API Addresses')}
-        >
-          {addresses.map((address) => (
-            <div
-              key={address.url}
-              className='bg-muted/30 flex min-w-[250px] flex-1 flex-col gap-2.5 rounded-[8px] border p-[13px] max-sm:min-w-[235px] max-sm:flex-none max-sm:basis-[235px]'
-              role='listitem'
-            >
-              <div className='flex min-w-0 items-center gap-2'>
-                <span
-                  className={`size-2 shrink-0 rounded-full ${getBgColorClass(address.color)}`}
-                  aria-hidden='true'
-                />
-                <div className='flex min-w-0 items-baseline gap-2'>
-                  <span className='truncate text-[13px] font-semibold'>
-                    {address.route}
-                  </span>
+        <>
+          <div
+            className='keys-lines flex flex-nowrap overflow-x-auto'
+            role='list'
+            aria-label={t('API Addresses')}
+          >
+            {addresses.map((address) => {
+              let url = address.url
+              const root = url.replace(/\/v1\/?$/, '').replace(/\/+$/, '')
+              if (protocol === 'openai') url = `${root}/v1`
+              if (protocol === 'claude') url = root
+              const chosen = active === address
+              const route = (
+                <>
+                  <span
+                    className={`size-1.5 rounded-full ${getBgColorClass(address.color)}`}
+                  />
+                  {address.route}
                   {address.description && (
-                    <span className='text-muted-foreground truncate text-[11px]'>
-                      {address.description}
-                    </span>
+                    <span className='sr-only'>{address.description}</span>
                   )}
+                </>
+              )
+              return (
+                <div key={address.url} role='listitem' data-active={chosen}>
+                  {addresses.length === 1 ? (
+                    <span className='keys-line' title={address.description}>
+                      {route}
+                    </span>
+                  ) : (
+                    <button
+                      type='button'
+                      className='keys-line'
+                      aria-pressed={chosen}
+                      title={address.description}
+                      onClick={() => setLine(address.url)}
+                    >
+                      {route}
+                    </button>
+                  )}
+                  <div className='keys-url'>
+                    <code className='break-all'>{url}</code>
+                    <CopyButton
+                      value={url}
+                      variant='outline'
+                      size='sm'
+                      tooltip={t('Copy API URL')}
+                      successChildren={t('Copied')}
+                      aria-label={`${t('Copy API URL')}: ${url}`}
+                    >
+                      {t('Copy')}
+                    </CopyButton>
+                  </div>
                 </div>
-              </div>
-              <code className='text-foreground/80 max-h-16 min-h-4 overflow-y-auto text-xs leading-4 break-all select-text max-sm:min-h-8 max-sm:text-[11px]'>
-                {address.url}
-              </code>
-              <CopyButton
-                value={address.url}
-                variant='outline'
-                size='sm'
-                className='h-[30px] min-w-[65px] self-start rounded-[6px] text-xs'
-                tooltip={t('Copy API URL')}
-                successChildren={t('Copied')}
-                aria-label={`${t('Copy API URL')}: ${address.url}`}
-              >
-                {t('Copy')}
-              </CopyButton>
-            </div>
-          ))}
-        </div>
+              )
+            })}
+          </div>
+          <div className='keys-seg'>
+            <button
+              type='button'
+              aria-pressed={mode === 'openai'}
+              onClick={() => setProtocol('openai')}
+            >
+              OpenAI (/v1)
+            </button>
+            <button
+              type='button'
+              aria-pressed={mode === 'claude'}
+              onClick={() => setProtocol('claude')}
+            >
+              {t('Claude root URL')}
+            </button>
+          </div>
+        </>
       )}
     </section>
   )

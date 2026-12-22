@@ -224,7 +224,7 @@ func TestTenantPricingAndModelsInheritPublicGroupsAndRespectTokenLimits(t *testi
 	require.NoError(t, db.AutoMigrate(&model.Token{}))
 	user := model.User{TenantID: 42, Username: "tenant-token-user", Status: common.UserStatusEnabled, AffCode: "tenant-token-user"}
 	require.NoError(t, db.Create(&user).Error)
-	token := model.Token{UserId: user.Id, TenantID: 42, Key: "tenant-test-key", Group: "default", ModelLimitsEnabled: true, ModelLimits: "tenant-text-a,private-only"}
+	token := model.Token{UserId: user.Id, TenantID: 42, Key: "tenant-test-key", Group: "default", UnlimitedQuota: true, ModelLimitsEnabled: true, ModelLimits: "tenant-text-a,private-only"}
 	require.NoError(t, db.Create(&token).Error)
 	response := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(response)
@@ -234,6 +234,10 @@ func TestTenantPricingAndModelsInheritPublicGroupsAndRespectTokenLimits(t *testi
 	common.SetContextKey(c, constant.ContextKeyTenantID, int64(42))
 	GetTokenModels(c)
 	assert.Equal(t, []string{"tenant-text-a"}, decodeUserModelsResponse(t, response))
+	preview := readConnection(t, &user)
+	require.NotNil(t, preview.Preferred)
+	assert.Equal(t, token.GetMaskedKey(), preview.Preferred.Key)
+	assert.Equal(t, "tenant-text-a", preview.Model)
 
 	response = httptest.NewRecorder()
 	c, _ = gin.CreateTestContext(response)

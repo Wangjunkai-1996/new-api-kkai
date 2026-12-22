@@ -1,0 +1,52 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+[data-slot='sidebar-wrapper']:has(.keys-workbench, .dashboard-cockpit) {
+  --sidebar: #fff;
+  --sidebar-accent: #f1f5f9;
+  --sidebar-border: #e2e8f0;
+  --sidebar-foreground: #475569;
+  --sidebar-accent-foreground: #0b1220;
+  .dark & {
+    --sidebar: #050a14;
+    --sidebar-accent: #0b1426;
+    --sidebar-border: #1b2a40;
+    --sidebar-foreground: #98abc7;
+    --sidebar-accent-foreground: #f1f6ff;
+  }
+  > header {
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--sidebar-border);
+  }
+  [data-slot='sidebar-inset'] {
+    background: var(--sidebar);
+    margin-inline-end: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin-block: 0;
+    height: calc(100svh - var(--app-header-height, 3rem));
+  }
+  [data-sidebar='menu-button'] {
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 7px;
+  }
+  [data-sidebar='menu-button'][data-active='true'] {
+    box-shadow: inset 2px 0 0 #38bdf8;
+  }
+}

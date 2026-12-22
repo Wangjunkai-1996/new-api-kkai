@@ -52,7 +52,7 @@ function toolbarProps(): PricingToolbarProps {
     onTagChange: vi.fn(),
     vendors: [],
     groups: ['default', 'premium'],
-    groupRatios: { default: 1, premium: 3 },
+    groupRatioLabels: { default: 'x1', premium: 'x3' },
     tags: [],
     models: [],
     hasActiveFilters: false,

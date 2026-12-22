@@ -16,12 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Check, Copy, Loader2 } from 'lucide-react'
+import type { CellContext } from '@tanstack/react-table'
+import { Check, Copy, Loader2, Eye, EyeOff } from 'lucide-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BadgeCell } from '@/components/data-table'
-import { MaskedValueTrigger } from '@/components/masked-value-display'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,6 +38,7 @@ import {
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 
 import type { ApiKey } from '../types'
+import { ApiKeyQuotaCell } from './api-key-quota-cell'
 import { useApiKeys } from './api-keys-provider'
 
 export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
@@ -86,35 +87,26 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
 
   return (
     <div className='flex max-w-full min-w-0 items-center'>
-      <Popover open={popoverOpen} onOpenChange={handlePopoverOpen}>
-        <PopoverTrigger render={<MaskedValueTrigger />}>
-          <span className='truncate'>{maskedKey}</span>
-        </PopoverTrigger>
-        <PopoverContent
-          className='w-auto max-w-[min(90vw,28rem)]'
-          align='start'
-        >
-          <div className='space-y-2'>
-            <p className='text-muted-foreground text-xs'>{t('Full API Key')}</p>
-            {isLoading ? (
-              <div className='flex items-center gap-2 py-2'>
-                <Loader2 className='size-3.5 animate-spin' />
-                <span className='text-muted-foreground text-xs'>
-                  {t('Loading...')}
-                </span>
-              </div>
-            ) : (
-              <input
-                readOnly
-                value={resolvedFullKey || maskedKey}
-                autoFocus
-                onFocus={(e) => e.target.select()}
-                className='bg-muted/50 w-full min-w-[280px] rounded-md border px-3 py-2 font-mono text-xs outline-none'
-              />
-            )}
-          </div>
-        </PopoverContent>
-      </Popover>
+      <code
+        className={
+          popoverOpen && resolvedFullKey ? 'break-all select-all' : 'truncate'
+        }
+      >
+        {popoverOpen && resolvedFullKey
+          ? resolvedFullKey
+          : maskedKey.replace(/\*{4,}/, '•••')}
+      </code>
+      <Button
+        variant='ghost'
+        size='icon'
+        className='size-7 shrink-0'
+        aria-label={t('Full API Key')}
+        aria-pressed={popoverOpen}
+        disabled={isLoading}
+        onClick={() => handlePopoverOpen(!popoverOpen)}
+      >
+        {popoverOpen ? <EyeOff /> : <Eye />}
+      </Button>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -123,6 +115,7 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
               size='icon'
               className='size-7 shrink-0'
               onClick={handleCopy}
+              aria-label={copyTooltip}
               disabled={isLoading}
             />
           }
@@ -244,4 +237,24 @@ function ApiKeyRestrictionCell(props: {
       </TooltipContent>
     </Tooltip>
   )
+}
+
+// flexRender treats the renderer as the component type. Keep open popovers
+// mounted when the table advances its clock.
+export function QuotaColumn({ row, column }: CellContext<ApiKey, unknown>) {
+  const now = column.columnDef.meta?.now
+  if (now === undefined) throw new Error('Missing API key table clock')
+  return <ApiKeyQuotaCell apiKey={row.original} now={now} />
+}
+
+export function ModelsColumn({ row }: CellContext<ApiKey, unknown>) {
+  return <ModelLimitsCell apiKey={row.original} detailsTrigger='click' />
+}
+
+export function IpsColumn({ row }: CellContext<ApiKey, unknown>) {
+  return <IpRestrictionsCell apiKey={row.original} detailsTrigger='click' />
+}
+
+export function ApiKeyValue({ row }: { row: { original: ApiKey } }) {
+  return <ApiKeyCell apiKey={row.original} />
 }

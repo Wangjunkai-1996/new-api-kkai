@@ -19,8 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
+import { isAutoGroupName } from '@/lib/auto-groups'
+import { cn } from '@/lib/utils'
+
+import '@/styles/pricing-cosmic.css'
 
 import {
   LoadingSkeleton,
@@ -29,12 +34,21 @@ import {
   PricingTable,
   PricingSidebar,
   PricingToolbar,
+  PricingGroupBar,
+  PricingHeroAmbient,
+  PricingSpotlight,
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
-import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
+import {
+  ENDPOINT_TYPES,
+  EXCLUDED_GROUPS,
+  VIEW_MODES,
+  getEndpointOptions,
+} from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
+import { getGroupRatioLabels } from './lib/model-helpers'
 
 export function Pricing() {
   const { t } = useTranslation()
@@ -53,6 +67,8 @@ export function Pricing() {
     autoGroupChains,
     modelOrder,
     isLoading,
+    error,
+    refetch,
     priceRate,
     usdExchangeRate,
   } = usePricingData()
@@ -104,10 +120,45 @@ export function Pricing() {
     () =>
       Object.keys(usableGroup || {}).filter(
         (g) =>
-          !EXCLUDED_GROUPS.includes(g) && !Object.hasOwn(autoGroupChains, g)
+          !EXCLUDED_GROUPS.includes(g) && !isAutoGroupName(g, autoGroupChains)
       ),
     [usableGroup, autoGroupChains]
   )
+
+  const groupRatioLabels = useMemo(
+    () => getGroupRatioLabels(models, groupRatio),
+    [models, groupRatio]
+  )
+  const endpointOptions = useMemo(
+    () => getEndpointOptions(models, t),
+    [models, t]
+  )
+  const endpointQuickOptions = endpointOptions.filter(
+    (option) => option.value === ENDPOINT_TYPES.ALL || option.count > 0
+  )
+  const sidebarProps = {
+    quotaTypeFilter,
+    endpointTypeFilter,
+    vendorFilter,
+    groupFilter,
+    tagFilter,
+    onQuotaTypeChange: setQuotaTypeFilter,
+    onEndpointTypeChange: setEndpointTypeFilter,
+    onVendorChange: setVendorFilter,
+    onGroupChange: setGroupFilter,
+    onTagChange: setTagFilter,
+    vendors,
+    groups: availableGroups,
+    groupDisplayNames,
+    groupRatioLabels,
+    tags: availableTags,
+    models,
+    endpointOptions,
+    hasActiveFilters,
+    onClearFilters: clearFilters,
+  }
+
+  const showSpotlight = !hasActiveFilters && searchInput.trim() === ''
 
   const handleClearAll = useCallback(() => {
     clearFilters()
@@ -154,11 +205,26 @@ export function Pricing() {
     )
   }
 
+  if (error) {
+    return (
+      <PublicLayout showMainContainer={false}>
+        <div role='alert' className='kkai-pricing-page px-4 pt-20'>
+          <ErrorState
+            title={t('Failed to load model pricing')}
+            onRetry={() => void refetch()}
+          />
+        </div>
+      </PublicLayout>
+    )
+  }
+
   if (isLoading) {
     return (
       <PublicLayout showMainContainer={false}>
-        <div className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
-          <LoadingSkeleton viewMode={viewMode} />
+        <div className='kkai-pricing-page'>
+          <div className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
+            <LoadingSkeleton viewMode={viewMode} />
+          </div>
         </div>
       </PublicLayout>
     )
@@ -166,35 +232,24 @@ export function Pricing() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <div className='relative'>
-        <div
-          aria-hidden
-          className='pointer-events-none absolute inset-x-0 top-0 h-[600px] opacity-20 dark:opacity-[0.10]'
-          style={{
-            background: [
-              'radial-gradient(ellipse 60% 50% at 20% 20%, oklch(0.72 0.18 250 / 80%) 0%, transparent 70%)',
-              'radial-gradient(ellipse 50% 40% at 80% 15%, oklch(0.65 0.15 200 / 60%) 0%, transparent 70%)',
-              'radial-gradient(ellipse 40% 35% at 50% 70%, oklch(0.70 0.12 280 / 40%) 0%, transparent 70%)',
-            ].join(', '),
-            maskImage:
-              'linear-gradient(to bottom, black 40%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(to bottom, black 40%, transparent 100%)',
-          }}
-        />
-        <PageTransition className='relative mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
-          <header className='mx-auto mb-5 max-w-3xl pt-5 text-center sm:mb-10 sm:pt-10'>
-            <h1 className='text-[clamp(2rem,5.5vw,3.5rem)] leading-[1.15] font-bold tracking-tight'>
-              {t('Model Square')}
+      <div className='kkai-pricing-page'>
+        <PricingHeroAmbient />
+        <PageTransition className='relative z-10 mx-auto w-full max-w-[1800px] px-3 pt-16 pb-12 sm:px-6 sm:pt-20 sm:pb-16 xl:px-8'>
+          <header className='mx-auto mb-6 max-w-4xl pt-4 text-center sm:mb-8 sm:pt-8'>
+            <div className='kkai-pricing-eyebrow mb-4 text-xs font-medium'>
+              <span aria-hidden className='kkai-pricing-live-dot' />
+              <span className='text-muted-foreground'>
+                {t('This site currently has {{count}} models enabled', {
+                  count: models?.length || 0,
+                })}
+              </span>
+            </div>
+            <h1 className='kkai-pricing-title mx-auto w-fit text-[clamp(1.875rem,4.6vw,3.25rem)] leading-[1.12] font-bold tracking-tight text-balance'>
+              {t('Model Square and Transparent Pricing')}
             </h1>
-            <p className='text-muted-foreground/80 mt-3 text-sm sm:mt-4 sm:text-base'>
-              {t('This site currently has {{count}} models enabled', {
-                count: models?.length || 0,
-              })}
-            </p>
-            <p className='text-muted-foreground/60 mx-auto mt-2 max-w-2xl text-xs leading-relaxed sm:text-sm'>
+            <p className='text-muted-foreground mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-balance sm:text-[15px]'>
               {t(
-                'Discover curated AI models, compare pricing and capabilities, and choose the right model for every scenario.'
+                'Compare prices across groups, switch between standard and recharge prices, and estimate costs before you call a model.'
               )}
             </p>
             <SearchBar
@@ -204,30 +259,69 @@ export function Pricing() {
               placeholder={t(
                 'Search model name, provider, endpoint, or tag...'
               )}
-              className='mx-auto mt-4 max-w-2xl sm:mt-6'
+              className='mx-auto mt-5 max-w-[720px] sm:mt-6'
             />
+            {endpointQuickOptions.length > 2 && (
+              <div
+                role='group'
+                aria-label={t('Endpoint Type')}
+                className='mx-auto mt-3.5 flex max-w-[720px] flex-wrap items-center justify-center gap-2'
+              >
+                {endpointQuickOptions.map((option) => {
+                  const active = endpointTypeFilter === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type='button'
+                      aria-pressed={active}
+                      onClick={() => setEndpointTypeFilter(option.value)}
+                      className={cn(
+                        'kkai-pricing-chip inline-flex min-h-[34px] max-w-full cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-xs font-medium',
+                        active
+                          ? 'font-semibold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <span className='[overflow-wrap:anywhere]'>
+                        {option.label}
+                      </span>
+                      <span className='font-mono text-[11px] tabular-nums opacity-70'>
+                        {option.count}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </header>
 
-          <div className='grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)]'>
-            <PricingSidebar
-              quotaTypeFilter={quotaTypeFilter}
-              endpointTypeFilter={endpointTypeFilter}
-              vendorFilter={vendorFilter}
-              groupFilter={groupFilter}
-              tagFilter={tagFilter}
-              onQuotaTypeChange={setQuotaTypeFilter}
-              onEndpointTypeChange={setEndpointTypeFilter}
-              onVendorChange={setVendorFilter}
-              onGroupChange={setGroupFilter}
-              onTagChange={setTagFilter}
-              vendors={vendors || []}
-              groups={availableGroups}
-              groupDisplayNames={groupDisplayNames}
-              groupRatios={groupRatio}
-              tags={availableTags}
+          <PricingGroupBar
+            groups={availableGroups}
+            groupFilter={groupFilter}
+            onGroupChange={setGroupFilter}
+            groupDisplayNames={groupDisplayNames}
+            groupRatioLabels={groupRatioLabels}
+            priceRate={priceRate}
+            usdExchangeRate={usdExchangeRate}
+            showRechargePrice={showRechargePrice}
+          />
+
+          {showSpotlight && (
+            <PricingSpotlight
               models={models || []}
-              hasActiveFilters={hasActiveFilters}
-              onClearFilters={clearFilters}
+              modelOrder={modelOrder}
+              onModelClick={handleModelClick}
+              priceRate={priceRate}
+              usdExchangeRate={usdExchangeRate}
+              tokenUnit={tokenUnit}
+              showRechargePrice={showRechargePrice}
+              selectedGroup={groupFilter}
+            />
+          )}
+
+          <div className='grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]'>
+            <PricingSidebar
+              {...sidebarProps}
               className='hover-scrollbar sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto xl:block'
             />
 
@@ -243,25 +337,8 @@ export function Pricing() {
                 onRechargePriceChange={setShowRechargePrice}
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
-                quotaTypeFilter={quotaTypeFilter}
-                endpointTypeFilter={endpointTypeFilter}
-                vendorFilter={vendorFilter}
-                groupFilter={groupFilter}
-                tagFilter={tagFilter}
-                onQuotaTypeChange={setQuotaTypeFilter}
-                onEndpointTypeChange={setEndpointTypeFilter}
-                onVendorChange={setVendorFilter}
-                onGroupChange={setGroupFilter}
-                onTagChange={setTagFilter}
-                vendors={vendors || []}
-                groups={availableGroups}
-                groupDisplayNames={groupDisplayNames}
-                groupRatios={groupRatio}
-                tags={availableTags}
-                models={models || []}
-                hasActiveFilters={hasActiveFilters}
+                {...sidebarProps}
                 activeFilterCount={activeFilterCount}
-                onClearFilters={clearFilters}
               />
 
               {renderPricingContent()}
@@ -275,6 +352,7 @@ export function Pricing() {
                 if (!open) setSelectedModelName(null)
               }}
               model={selectedModel}
+              selectedGroup={groupFilter}
               groupRatio={groupRatio || {}}
               groupDisplayNames={groupDisplayNames}
               usableGroup={usableGroup || {}}

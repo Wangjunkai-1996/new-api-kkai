@@ -247,3 +247,74 @@ export function transformApiKeyToFormDefaults(
     tokenCount: 1,
   }
 }
+
+// Compare against the snapshot used to initialize the form, never a refetch.
+// An untouched quota must not be round-tripped through currency conversion.
+export function getApiKeyChanges(
+  saved: ApiKey,
+  data: ApiKeyFormValues,
+  payload: ApiKeyFormData
+) {
+  const initial = transformApiKeyToFormDefaults(saved)
+  const changes: Partial<ApiKeyFormData> = {}
+  if (data.name !== initial.name) changes.name = payload.name
+  if (data.expired_time?.getTime() !== initial.expired_time?.getTime()) {
+    changes.expired_time = payload.expired_time
+  }
+  if (data.unlimited_quota !== initial.unlimited_quota) {
+    changes.unlimited_quota = payload.unlimited_quota
+    changes.remain_quota = payload.remain_quota
+  } else if (
+    !data.unlimited_quota &&
+    data.remain_quota_dollars !== initial.remain_quota_dollars
+  ) {
+    changes.remain_quota = payload.remain_quota
+  }
+  if (data.allow_ips !== initial.allow_ips) {
+    changes.allow_ips = payload.allow_ips
+  }
+  if (
+    payload.allow_user_quota_query !== undefined &&
+    data.allow_user_quota_query !== initial.allow_user_quota_query
+  ) {
+    changes.allow_user_quota_query = payload.allow_user_quota_query
+  }
+  if (payload.model_limits !== initial.model_limits.join(',')) {
+    changes.model_limits = payload.model_limits
+    changes.model_limits_enabled = payload.model_limits_enabled
+  }
+  if (
+    data.group !== initial.group ||
+    (payload.auto_groups &&
+      (data.auto_groups_mode !== initial.auto_groups_mode ||
+        JSON.stringify(data.auto_groups) !==
+          JSON.stringify(initial.auto_groups) ||
+        data.cross_group_retry !== initial.cross_group_retry))
+  ) {
+    changes.group = payload.group
+    changes.auto_groups = payload.auto_groups
+    changes.cross_group_retry = payload.cross_group_retry
+  }
+  return changes
+}
+
+export function hasSameTokenSettings(saved: ApiKey, latest: ApiKey) {
+  const fields = [
+    'id',
+    'name',
+    'expired_time',
+    'unlimited_quota',
+    'remain_quota',
+    'allow_ips',
+    'allow_user_quota_query',
+    'model_limits_enabled',
+    'model_limits',
+    'group',
+    'cross_group_retry',
+  ] as const
+  return (
+    fields.every((field) => saved[field] === latest[field]) &&
+    JSON.stringify(saved.auto_groups ?? []) ===
+      JSON.stringify(latest.auto_groups ?? [])
+  )
+}
