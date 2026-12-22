@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -38,6 +39,24 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		}
 	}
 	return filtered
+}
+
+type pricingRateLimit struct {
+	Minutes    int `json:"minutes"`
+	Total      int `json:"total"`
+	Successful int `json:"successful"`
+}
+
+func pricingRateLimits(c *gin.Context, groups map[string]string) map[string]pricingRateLimit {
+	if !setting.ModelRequestRateLimitEnabled || setting.ModelRequestRateLimitDurationMinutes <= 0 {
+		return nil
+	}
+	limits := make(map[string]pricingRateLimit, len(groups))
+	for group := range groups {
+		total, successful := middleware.ModelRateLimitForGroup(c, group)
+		limits[group] = pricingRateLimit{Minutes: setting.ModelRequestRateLimitDurationMinutes, Total: total, Successful: successful}
+	}
+	return limits
 }
 
 func GetPricing(c *gin.Context) {
@@ -93,6 +112,7 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":             groupRatio,
 		"membership_group_quotes": membershipQuotes,
 		"usable_group":            usableGroup,
+		"request_rate_limits":     pricingRateLimits(c, usableGroup),
 		"group_display_names":     groupDisplayNames,
 		"supported_endpoint":      model.GetSupportedEndpointMap(),
 		"auto_groups":             service.GetUserAutoGroup(group),

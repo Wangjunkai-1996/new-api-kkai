@@ -16,7 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-[data-slot='sidebar-wrapper']:has(.keys-workbench, .dashboard-cockpit) {
+[data-slot='sidebar-wrapper']:has(
+  .keys-workbench,
+  .dashboard-cockpit,
+  .membership-page,
+  .wallet-page
+) {
   --sidebar: #fff;
   --sidebar-accent: #f1f5f9;
   --sidebar-border: #e2e8f0;

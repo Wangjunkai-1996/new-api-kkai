@@ -50,6 +50,16 @@ export function hasMembershipBenefits(
   )
 }
 
+export function membershipCarry(
+  tier: MembershipTier,
+  account?: MembershipAccount | null
+): number {
+  const action = tier.eligibility?.action
+  return account && (action === 'renew' || action === 'upgrade')
+    ? Math.max(0, account.amount_total - account.amount_used)
+    : 0
+}
+
 export function availableMembershipQuota(
   account: MembershipAccount | null
 ): number {

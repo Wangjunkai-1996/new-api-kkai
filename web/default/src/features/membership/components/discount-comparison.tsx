@@ -22,11 +22,13 @@ import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import { isMembershipTierQuote, membershipEmblems } from '../lib'
 import type {
   MembershipCatalog,
+  MembershipPlanGroup,
   MembershipGroupQuote,
   MembershipTier,
 } from '../types'
@@ -56,11 +58,14 @@ const appearances = {
 
 export function MembershipDiscounts(props: {
   catalog: MembershipCatalog
+  groups?: MembershipPlanGroup[]
   currentDiscounts: MembershipGroupQuote[]
   currentTierId?: string
   currentTier?: MembershipTier | null
 }) {
   const { t } = useTranslation()
+  const [vendor, setVendor] = useState('')
+  const [spend, setSpend] = useState(500)
   const [search, setSearch] = useState('')
   const tiers = [...props.catalog.tiers].filter((tier) => tier.enabled)
   if (
@@ -71,12 +76,15 @@ export function MembershipDiscounts(props: {
     tiers.push(props.currentTier)
   }
   tiers.sort((a, b) => a.rank - b.rank)
-  const groups = props.catalog.group_quotes
+  const groups: MembershipPlanGroup[] | undefined =
+    props.groups ?? props.catalog.group_quotes
   const discounts = new Map(
     props.currentDiscounts.map((quote) => [quote.group_key, quote])
   )
   const quotesAvailable =
+    Array.isArray(props.catalog.group_quotes) &&
     Array.isArray(groups) &&
+    groups.length === props.catalog.group_quotes.length &&
     groups.every(
       (group) =>
         group &&
@@ -93,19 +101,43 @@ export function MembershipDiscounts(props: {
           return isMembershipTierQuote(group.tier_quotes?.[tier.id])
         })
     )
-  const visibleGroups = quotesAvailable
-    ? (groups ?? []).filter((group) =>
+  const valid = quotesAvailable ? groups : []
+  const vendors = [
+    ...new Set(
+      valid.flatMap(
+        (group) =>
+          group.models?.flatMap((model) =>
+            model.vendor_name ? [model.vendor_name] : []
+          ) ?? []
+      )
+    ),
+  ]
+  const filter = vendors.includes(vendor) ? vendor : ''
+  const term = search.trim().toLocaleLowerCase()
+  const visibleGroups = valid.filter(
+    (group) =>
+      (!filter ||
+        group.models?.some((model) => model.vendor_name === filter)) &&
+      (!term ||
         `${group.display_name} ${group.description} ${group.group_key}`
           .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase())
-      )
-    : []
+          .includes(term) ||
+        group.models?.some((model) =>
+          `${model.model_name} ${model.vendor_name ?? ''}`
+            .toLocaleLowerCase()
+            .includes(term)
+        ))
+  )
+  const quoteFor = (group: MembershipPlanGroup, tier: MembershipTier) =>
+    tier.id === props.currentTierId
+      ? discounts.get(group.group_key)
+      : group.tier_quotes[tier.id]
   // A larger dynamic catalog uses the same stacked group cards as mobile.
   const wide = tiers.length > 3
 
   return (
     <section
-      className='bg-card overflow-hidden rounded-2xl border'
+      className='membership-panel membership-matrix overflow-hidden'
       aria-labelledby='membership-discounts-heading'
     >
       <div className='flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:px-6'>
@@ -122,7 +154,7 @@ export function MembershipDiscounts(props: {
             )}
           </p>
         </div>
-        <div className='relative w-full sm:w-60'>
+        <div className='relative w-full sm:w-60 sm:shrink-0'>
           <Search
             className='text-muted-foreground pointer-events-none absolute top-3 left-3 size-4'
             aria-hidden='true'
@@ -132,11 +164,66 @@ export function MembershipDiscounts(props: {
             className='h-10 pl-9'
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder={t('Search groups')}
-            aria-label={t('Search groups')}
+            placeholder={t('Search by provider, group or model')}
+            aria-label={t('Search by provider, group or model')}
           />
         </div>
       </div>
+      {valid.length > 0 && (
+        <>
+          <div className='matrix-estimate'>
+            <span>{t('Monthly spend')}</span>
+            {[200, 500, 1000, 2000].map((value) => (
+              <button
+                type='button'
+                key={value}
+                aria-pressed={value === spend}
+                onClick={() => setSpend(value)}
+              >
+                ${value.toLocaleString('en-US')}
+              </button>
+            ))}
+            <div
+              className='flex flex-wrap items-center gap-3 sm:ms-auto'
+              aria-live='polite'
+            >
+              <span>
+                {t('Estimated savings at equal usage across visible groups')}
+              </span>
+              {visibleGroups.length > 0 &&
+                tiers.map((tier) => {
+                  const sum = visibleGroups.reduce(
+                    (total, group) =>
+                      total + (quoteFor(group, tier)?.savings ?? 0),
+                    0
+                  )
+                  return (
+                    <span key={tier.id}>
+                      {tier.name}{' '}
+                      <strong>
+                        ${((spend * sum) / visibleGroups.length).toFixed(2)}
+                      </strong>
+                    </span>
+                  )
+                })}
+            </div>
+          </div>
+          {vendors.length > 0 && (
+            <div className='matrix-filters'>
+              {['', ...vendors].map((name) => (
+                <button
+                  type='button'
+                  aria-pressed={filter === name}
+                  onClick={() => setVendor(name)}
+                  key={name}
+                >
+                  {name || t('All vendors')}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       {!quotesAvailable && (
         <Alert variant='destructive' className='mx-5 mb-5 w-auto sm:mx-6'>
           <AlertDescription>
@@ -152,7 +239,7 @@ export function MembershipDiscounts(props: {
         </p>
       )}
       {quotesAvailable && visibleGroups.length > 0 && (
-        <div className='px-4 pb-1 sm:px-6'>
+        <div className='px-3 sm:px-5'>
           <table
             role='table'
             className={cn(
@@ -172,9 +259,16 @@ export function MembershipDiscounts(props: {
                 <th
                   role='columnheader'
                   scope='col'
-                  className='text-muted-foreground w-[34%] border-b py-5 pr-6 text-left text-xs font-normal'
+                  className='text-muted-foreground w-[30%] border-b py-5 pr-6 text-left text-xs font-normal'
                 >
                   {t('Billing group')}
+                </th>
+                <th
+                  role='columnheader'
+                  scope='col'
+                  className='text-muted-foreground w-[16%] border-b text-xs font-medium'
+                >
+                  {t('My wallet ratio')}
                 </th>
                 {tiers.map((tier) => {
                   const current = tier.id === props.currentTierId
@@ -254,23 +348,60 @@ export function MembershipDiscounts(props: {
                       wide && '@4xl/content:block @4xl/content:px-4'
                     )}
                   >
-                    <span className='block font-medium break-words'>
+                    <span className='flex items-center gap-2 font-semibold break-words'>
+                      {group.models?.[0] &&
+                        getLobeIcon(
+                          group.models[0].vendor_icon || group.models[0].icon,
+                          16
+                        )}
                       {group.display_name || group.group_key}
                     </span>
                     <span className='text-muted-foreground mt-1 block text-xs leading-relaxed break-words'>
-                      {group.description || t('Billing group')}
+                      {group.description}
                     </span>
-                    <span className='text-muted-foreground mt-2 block text-xs'>
-                      {t('My wallet ratio')}{' '}
-                      <RatioValue value={group.wallet_ratio} />
-                    </span>
+                    {!!group.models?.length && (
+                      <div className='text-muted-foreground mt-1 text-xs [overflow-wrap:anywhere]'>
+                        {group.models.length <= 2 ? (
+                          group.models.map((m) => m.model_name).join(' · ')
+                        ) : (
+                          <details>
+                            <summary className='cursor-pointer'>
+                              {group.models
+                                .slice(0, 2)
+                                .map((m) => m.model_name)
+                                .join(' · ')}{' '}
+                              +{group.models.length - 2}
+                            </summary>
+                            {group.models
+                              .slice(2)
+                              .map((model) => model.model_name)
+                              .join(' · ')}
+                          </details>
+                        )}
+                      </div>
+                    )}
                   </th>
+                  <td
+                    role='cell'
+                    className={cn(
+                      'col-span-full border-b p-3 text-center font-mono text-sm @4xl/content:table-cell',
+                      wide && '@4xl/content:block'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'me-2 text-xs @4xl/content:hidden',
+                        wide && '@4xl/content:inline'
+                      )}
+                    >
+                      {t('My wallet ratio')}
+                    </span>
+                    <RatioValue value={group.wallet_ratio} />
+                  </td>
                   {tiers.map((tier) => {
                     const current = tier.id === props.currentTierId
                     const style = appearances[tier.style] ?? appearances.gold
-                    const quote = current
-                      ? discounts.get(group.group_key)
-                      : group.tier_quotes[tier.id]
+                    const quote = quoteFor(group, tier)
                     return (
                       <td
                         role='cell'
@@ -292,6 +423,7 @@ export function MembershipDiscounts(props: {
                           {tier.name}
                         </span>
                         <MembershipRatioPrice
+                          showWalletRetention
                           quote={
                             isMembershipTierQuote(quote) ? quote : undefined
                           }

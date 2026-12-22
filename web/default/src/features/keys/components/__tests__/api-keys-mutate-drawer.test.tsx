@@ -142,7 +142,8 @@ function installApiFixtures(
 
 async function renderDrawer(
   currentRow?: ApiKey,
-  target?: string
+  target?: string,
+  initialModel?: string
 ): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -180,6 +181,8 @@ async function renderDrawer(
           <ApiKeysMutateDrawer
             open
             currentRow={currentRow}
+            initialModel={initialModel}
+            initialGroup={target}
             groupEdit={
               target && currentRow ? { id: currentRow.id, target } : undefined
             }
@@ -570,6 +573,22 @@ describe('custom group drafts', () => {
 })
 
 describe('API key provider group selection', () => {
+  test('preselects the pricing model and group without creating until confirmed', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderDrawer(undefined, 'vip', 'shared')
+    expect(screen.getByText('shared')).toBeVisible()
+    expect(payloads).toHaveLength(0)
+    changeInput(getControlByLabel('Name'), 'model key')
+    fireEvent.click(findButton('Create token', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      group: 'vip',
+      model_limits: 'shared',
+      model_limits_enabled: true,
+      cross_group_retry: false,
+    })
+  })
   test('creates a key with the selected group identifier when searching by provider', async () => {
     const payloads: Array<Record<string, unknown>> = []
     installApiFixtures(payloads)

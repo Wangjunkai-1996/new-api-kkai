@@ -209,13 +209,17 @@ func modelRequestSucceeded(c *gin.Context) bool {
 }
 
 func resolveModelRequestRateLimit(c *gin.Context) (totalMaxCount, successMaxCount int) {
-	totalMaxCount = setting.ModelRequestRateLimitCount
-	successMaxCount = setting.ModelRequestRateLimitSuccessCount
-
 	group := common.GetContextKeyString(c, constant.ContextKeyTokenGroup)
 	if group == "" {
 		group = common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	}
+	return ModelRateLimitForGroup(c, group)
+}
+
+// ModelRateLimitForGroup resolves the same account and group policy for relay and pricing.
+func ModelRateLimitForGroup(c *gin.Context, group string) (totalMaxCount, successMaxCount int) {
+	totalMaxCount = setting.ModelRequestRateLimitCount
+	successMaxCount = setting.ModelRequestRateLimitSuccessCount
 	if groupTotalCount, groupSuccessCount, found := setting.GetGroupRateLimit(group); found {
 		totalMaxCount = groupTotalCount
 		successMaxCount = groupSuccessCount

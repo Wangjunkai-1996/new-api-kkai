@@ -1,33 +1,138 @@
-.membership-page-enter > * {
-  animation: membership-page-rise 0.46s cubic-bezier(0.22, 0.75, 0.2, 1) both;
+.membership-page {
+  --panel: #fff;
+  --well: #f5f8fc;
+  --accent: #035f87;
+  --rule: #dfe6ee;
+}
+.dark .membership-page,
+.dark .membership-purchase,
+.dark .membership-success-dialog {
+  --panel: #080f1d;
+  --well: #030812;
+  --accent: #79daff;
+  --rule: #1a293e;
+  --border: var(--rule);
+  --muted-foreground: #9baec8;
+  --card: var(--panel);
+  --muted: #152136;
+  --background: var(--well);
+}
+.membership-page nav [aria-current] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.membership-panel,
+.membership-purchase {
+  border: 1px solid var(--rule, var(--border));
+  border-radius: 14px;
+  background: var(--panel, var(--background));
+}
+.membership-plan {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--metal) 8%, var(--panel)),
+    var(--panel) 47%
+  );
+  overflow-wrap: anywhere;
+}
+.membership-plan:has(.plan-primary) {
+  border-color: color-mix(in srgb, var(--metal) 52%, var(--rule));
+}
+.plan-quota {
+  min-height: 70px;
+  background: var(--well);
+  border: 1px solid var(--rule);
+}
+.plan-saving,
+.membership-plan strong {
+  color: color-mix(in srgb, var(--metal) 38%, #041022);
+}
+.dark .plan-saving,
+.dark .membership-plan strong {
+  color: var(--metal);
+}
+.plan-saving {
+  display: inline-block;
+  font-size: 11px;
+  margin: 4px 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--metal) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--metal) 36%, transparent);
+}
+.plan-primary {
+  color: white;
+  background: #0b1426;
+}
+.dark .plan-primary {
+  background: #f3f7ff;
+  color: #03060d;
+}
+.membership-matrix th,
+.membership-matrix td {
+  overflow-wrap: anywhere;
+}
+.membership-matrix th[aria-current],
+.membership-matrix td.border-x {
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--rule));
+}
+.matrix-estimate,
+.matrix-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 13px 20px;
+  font-size: 12px;
+  border-block-start: 1px solid var(--rule);
+}
+.matrix-estimate {
+  background: var(--well);
+}
+.matrix-estimate strong {
+  font-family: ui-monospace, monospace;
+  color: #975000;
+}
+.dark .matrix-estimate strong {
+  color: #f1d191;
+}
+:is(.matrix-estimate, .matrix-filters) button {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 6px 9px;
+}
+:is(.matrix-estimate, .matrix-filters)
+  button:is(:hover, [aria-pressed='true']) {
+  color: var(--accent);
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 8%, var(--panel));
+}
+.membership-matrix td > span.text-xs:last-of-type {
+  display: inline-block;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+.membership-matrix td {
+  padding-inline: 6px;
 }
 
-.membership-page-enter > :nth-child(2) {
-  animation-delay: 0.06s;
+.membership-page [data-membership-status='success'] {
+  color: light-dark(#076747, #71efd1);
+  background: light-dark(#e3faf0, #0c3636);
 }
-
-.membership-page-enter > :nth-child(3) {
-  animation-delay: 0.12s;
+.membership-page [data-membership-status='pending'] {
+  color: light-dark(#825004, #ffda93);
+  background: light-dark(#fff5de, #382c1a);
 }
-
-.membership-page-enter > :nth-child(n + 4) {
-  animation-delay: 0.18s;
-}
-
-@keyframes membership-page-rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .membership-page-enter > * {
-    animation: none;
-  }
+.membership-page
+  :is(
+    [data-membership-status='checking'],
+    [data-membership-status='verifying'],
+    [data-membership-status='processing']
+  ) {
+  color: light-dark(#005b84, #79daff);
+  background: light-dark(#ecf8ff, #102b41);
 }

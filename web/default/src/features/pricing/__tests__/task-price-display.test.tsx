@@ -31,6 +31,7 @@ import {
 import { DynamicPricingBreakdown } from '../components/dynamic-pricing-breakdown'
 import { ModelCard } from '../components/model-card'
 import { ModelDetailsContent } from '../components/model-details'
+import { ModelDetailsApi } from '../components/model-details-api'
 import { ModelPriceCell } from '../components/model-price-cell'
 import { getTaskPricingDisplayTiers } from '../lib/task-matrix-display'
 import {
@@ -934,4 +935,27 @@ it('marks the wallet row used for a token estimate and follows manual group chan
   expect(table.getByTitle('regular')).not.toHaveAttribute('aria-current')
   expect(table.getByTitle('discount')).toHaveAttribute('aria-current', 'true')
   expect(estimator.getByText('$0.15')).toBeVisible()
+})
+
+it('shows configured request windows only, without inferred token limits or parameters', () => {
+  const view = (data: PricingModel) => (
+    <QueryClientProvider client={client}>
+      <ModelDetailsApi model={data} endpointMap={{}} />
+    </QueryClientProvider>
+  )
+  const client = new QueryClient()
+  const { rerender } = render(
+    view({
+      ...model,
+      requestLimits: [
+        { group: 'test', name: 'Team', minutes: 5, total: 0, successful: 92 },
+      ],
+    })
+  )
+  const row = screen.getByRole('row', { name: /Team/ })
+  expect(row).toHaveTextContent('Team5Unlimited92')
+  expect(screen.queryByText('TPM')).toBeNull()
+  expect(screen.queryByText('Supported parameters')).toBeNull()
+  rerender(view(model))
+  expect(screen.queryByText('Rate limits')).toBeNull()
 })

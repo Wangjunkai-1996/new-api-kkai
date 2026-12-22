@@ -16,22 +16,35 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import { History } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Main } from '@/components/layout'
+import { Button } from '@/components/ui/button'
 
 import '@/styles/wallet.css'
 
-import { Button } from '@/components/ui/button'
+import { MembershipWalletSummary } from '@/features/membership/components/wallet-summary'
 
 import { WalletRequestError } from './components/wallet-request-error'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { useTopupInfo } from './hooks/use-topup-info'
 import { useWalletBalance } from './hooks/use-wallet-balance'
 import { useWalletPaymentIdentity } from './hooks/use-wallet-payment-flow'
-import { useWalletUsageOverview } from './hooks/use-wallet-usage-overview'
+import {
+  useWalletUsageOverview,
+  walletBalanceSnapshot,
+} from './hooks/use-wallet-usage-overview'
+import type { WalletState } from './payment-flow-types'
 import type { WalletPageProps } from './types'
 
 let legacyModule:
@@ -72,6 +85,29 @@ function WalletPage(props: WalletProps) {
   const balance = useWalletBalance({ enabled: topup.identityReady })
   const usageOverview = useWalletUsageOverview(topup.identityReady)
   const [mode, setMode] = useState<WalletMode | null>(null)
+  const identity = useWalletPaymentIdentity()
+  const client = useQueryClient()
+  // A second query observer can replace the payment flow's fetch options on invalidation.
+  const unfinished = useSyncExternalStore(
+    client.getQueryCache().subscribe,
+    () => {
+      if (mode !== 'lifecycle') return 0
+      const current = client.getQueryData<WalletState>([
+        'wallet-payment',
+        ...identity,
+        'current',
+      ])
+      if (!current) return 0
+      const order = current.flow.order
+      return (
+        current.other_unfinished_count +
+        Number(
+          !!order &&
+            ['pending', 'processing', 'review'].includes(order.status_group)
+        )
+      )
+    }
+  )
   const [legacyPaymentStarted, setLegacyPaymentStarted] = useState(false)
   const [history, setHistory] = useState({
     open: !!props.initialShowHistory,
@@ -124,7 +160,13 @@ function WalletPage(props: WalletProps) {
     topup.capability === 'invalid' ||
     (mode === 'lifecycle' && topup.capability !== 'lifecycle') ||
     (mode === 'legacy' && topup.capability === 'lifecycle')
+  const available =
+    walletBalanceSnapshot(
+      usageOverview,
+      balance.data && !balance.error ? balance.dataUpdatedAt : undefined
+    )?.available_quota ?? balance.data?.quota
   const pageProps: WalletPageProps = {
+    availableQuota: available,
     ...props,
     topupInfo: topup.topupInfo,
     presetAmounts: topup.presetAmounts,
@@ -158,9 +200,20 @@ function WalletPage(props: WalletProps) {
             >
               <History aria-hidden='true' />
               {t('Order History')}
+              {unfinished > 0 && (
+                <span className='rounded-md bg-amber-400/15 px-1.5 text-xs text-amber-800 dark:text-amber-200'>
+                  {unfinished}
+                </span>
+              )}
             </Button>
           </header>
           <WalletStatsCard
+            membership={
+              mode && identity[1] === 0 ? (
+                <MembershipWalletSummary />
+              ) : undefined
+            }
+            onRefresh={refreshUser}
             user={balance.data ?? null}
             loading={balance.isPending}
             balanceRefreshing={balance.isFetching}

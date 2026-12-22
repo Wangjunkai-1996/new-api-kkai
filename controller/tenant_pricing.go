@@ -119,7 +119,7 @@ func getTenantPricing(c *gin.Context) {
 	for group, description := range groups {
 		displayNames[group] = setting.GetGroupDisplayNameWithFallback(group, description)
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": prices, "vendors": vendors, "group_ratio": ratios, "usable_group": groups, "group_display_names": displayNames, "supported_endpoint": endpoints, "auto_groups": []string{}, "auto_group_chains": map[string][]string{}, "membership_group_quotes": []service.MembershipGroupQuote{}})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": prices, "vendors": vendors, "group_ratio": ratios, "usable_group": groups, "request_rate_limits": pricingRateLimits(c, groups), "group_display_names": displayNames, "supported_endpoint": endpoints, "auto_groups": []string{}, "auto_group_chains": map[string][]string{}, "membership_group_quotes": []service.MembershipGroupQuote{}})
 }
 
 func tenantModelNames(c *gin.Context, tokenScoped bool) ([]string, error) {

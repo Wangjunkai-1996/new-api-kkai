@@ -347,6 +347,7 @@ export function Pricing() {
 
           {selectedModel && (
             <ModelDetailsDrawer
+              key={JSON.stringify([selectedModel.model_name, groupFilter])}
               open={Boolean(selectedModel)}
               onOpenChange={(open) => {
                 if (!open) setSelectedModelName(null)

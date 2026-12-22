@@ -1699,10 +1699,23 @@ export interface ModelDetailsContentProps {
 }
 
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
+  const [selectedGroup, setSelectedGroup] = useState(props.selectedGroup)
+  return (
+    <ModelDetailsTabs
+      {...props}
+      selectedGroup={selectedGroup}
+      onGroupChange={setSelectedGroup}
+    />
+  )
+}
+
+function ModelDetailsTabs(
+  props: ModelDetailsContentProps & { onGroupChange: (group: string) => void }
+) {
   const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
   const groupRatio = props.model.group_ratio ?? props.groupRatio
-  const [selectedGroup, setSelectedGroup] = useState(props.selectedGroup)
+  const { selectedGroup } = props
   // The group pricing tabs list a model-level base price beside the plugin
   // prices.
   const baseModel = useMemo(() => withBasePricing(props.model), [props.model])
@@ -1775,7 +1788,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
           </div>
           <ModelCostEstimator
             selectedGroup={selectedGroup}
-            onGroupChange={setSelectedGroup}
+            onGroupChange={props.onGroupChange}
             autoGroupChains={props.autoGroupChains}
             model={baseModel}
             groupRatio={groupRatio}
@@ -1846,6 +1859,7 @@ export interface ModelDetailsDrawerProps extends ModelDetailsContentProps {
 export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
   const { t } = useTranslation()
   const { open, onOpenChange, ...contentProps } = props
+  const [selectedGroup, setSelectedGroup] = useState(props.selectedGroup)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const { status } = useStatus()
   const showKeys = useIsSidebarModuleVisible('/keys')
@@ -1872,9 +1886,10 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
           <SheetDescription>{t('Model details')}</SheetDescription>
         </SheetHeader>
         <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 sm:px-[22px]'>
-          <ModelDetailsContent
-            key={`${props.model.model_name}:${props.selectedGroup ?? ''}`}
+          <ModelDetailsTabs
             {...contentProps}
+            selectedGroup={selectedGroup}
+            onGroupChange={setSelectedGroup}
           />
         </div>
         <footer className='flex shrink-0 items-center justify-between gap-2 border-t border-[var(--kp-line)] bg-[var(--kp-surface-solid)] px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-[22px]'>
@@ -1895,7 +1910,27 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
           {showKeys && !tenantOwner && (
             <Button
               nativeButton={false}
-              render={<Link to='/keys' />}
+              render={
+                <Link
+                  to='/keys'
+                  search={{
+                    createModel: props.model.model_name,
+                    createGroup: getDisplayGroup(
+                      {
+                        ...props.model,
+                        group_ratio:
+                          props.model.group_ratio ?? props.groupRatio,
+                      },
+                      selectedGroup,
+                      getAvailableGroups(
+                        props.model,
+                        props.usableGroup,
+                        props.autoGroupChains
+                      )
+                    ),
+                  }}
+                />
+              }
               className='ml-auto h-9 gap-2 rounded-full bg-slate-950 px-4 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-50 dark:text-slate-950 dark:hover:bg-slate-200'
             >
               {t('Create API key')}{' '}

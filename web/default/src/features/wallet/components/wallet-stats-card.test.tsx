@@ -386,7 +386,7 @@ it('shows the snapshot balance, temporary reservations and settled charges witho
   )
 
   const walletBalance = screen.getByRole('region', {
-    name: 'Wallet available balance',
+    name: 'Wallet amount statistics',
   })
   expect(within(walletBalance).getByText('$83.8')).toBeVisible()
   expect(within(walletBalance).getByText('$57.87 · 59 pending')).toBeVisible()

@@ -68,7 +68,10 @@ export type ImageResolutionPricing = {
   tiers: Record<string, { unit_price: number; sizes: string[] }>
 }
 
+type RequestRateLimit = { minutes: number; total: number; successful: number }
+
 export type PricingModel = {
+  requestLimits?: Array<RequestRateLimit & { group: string; name: string }>
   image_pricing_policy?: ImageResolutionPricing
   billing_plugin_variants?: BillingPluginVariant[]
   // Requests outside the plugin variants still pay the model-level price.
@@ -160,6 +163,7 @@ export type PricingData = {
     coefficient: number
     enabled: boolean
   }>
+  request_rate_limits?: Record<string, RequestRateLimit> | null
   usable_group: PricingUsableGroup
   group_display_names?: Record<string, string>
   supported_endpoint: Record<string, string>

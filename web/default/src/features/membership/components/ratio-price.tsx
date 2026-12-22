@@ -39,6 +39,7 @@ export function RatioValue(props: { value?: number }) {
 export function MembershipRatioPrice(props: {
   quote?: MembershipTierQuote
   accentClassName?: string
+  showWalletRetention?: boolean
 }) {
   const { t, i18n } = useTranslation()
   if (!props.quote) {
@@ -47,7 +48,9 @@ export function MembershipRatioPrice(props: {
     )
   }
   let note = t('No extra membership discount')
-  if (props.quote.membership_ratio === 0) note = t('Free group')
+  if (props.showWalletRetention && props.quote.savings === 0) {
+    note = t('Lower wallet price retained')
+  } else if (props.quote.membership_ratio === 0) note = t('Free group')
   else if (props.quote.savings > 0) {
     note = t('Save {{percent}} vs wallet', {
       percent: new Intl.NumberFormat(toIntlLocale(i18n.language), {

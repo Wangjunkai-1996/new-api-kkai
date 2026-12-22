@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import { motion, useReducedMotion } from 'motion/react'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
-import { MembershipWalletSummary } from '@/features/membership/components/wallet-summary'
 import { useSiteConfig } from '@/features/site-config'
 import { MOTION_TRANSITION } from '@/lib/motion'
 
@@ -365,9 +364,7 @@ export function LegacyWalletPage(props: WalletPageProps) {
         <div id='wallet-add-funds' className='scroll-mt-4'>
           <RechargeFormCard
             topupInfo={topupInfo}
-            membership={
-              showPlatformBenefits ? <MembershipWalletSummary /> : undefined
-            }
+            availableQuota={props.availableQuota}
             presetAmounts={presetAmounts}
             selectedPreset={selectedPreset}
             onSelectPreset={handleSelectPreset}

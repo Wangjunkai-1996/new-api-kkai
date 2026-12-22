@@ -23,6 +23,14 @@ import { ApiKeys } from '@/features/keys'
 import { API_KEY_STATUS_OPTIONS } from '@/features/keys/constants'
 
 const apiKeySearchSchema = z.object({
+  createModel: z
+    .string()
+    .trim()
+    .min(1)
+    .regex(/^[^,\p{Cc}]+$/u)
+    .optional()
+    .catch(undefined),
+  createGroup: z.string().optional().catch(undefined),
   page: z.number().optional().catch(1),
   pageSize: z.number().optional().catch(undefined),
   status: z

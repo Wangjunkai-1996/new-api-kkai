@@ -28,7 +28,7 @@ import { WalletRequestError } from './wallet-request-error'
 
 export function WalletUsageDetails(props: {
   usage: ReturnType<typeof useWalletUsageOverview>
-  showSettled?: boolean
+  showActions?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const usage = props.usage
@@ -38,7 +38,7 @@ export function WalletUsageDetails(props: {
 
   return (
     <div
-      className='mt-3 space-y-2 text-sm'
+      className='wallet-usage flex w-full flex-wrap items-center gap-x-5 gap-y-1 text-xs'
       aria-busy={usage.refreshing && !!snapshot}
     >
       {usage.loading && (
@@ -48,9 +48,9 @@ export function WalletUsageDetails(props: {
       )}
       {snapshot && (
         <>
-          <dl className='space-y-2'>
+          <dl className='flex flex-wrap items-center gap-x-5 gap-y-1'>
             {snapshot.member_wallet_reserved_count > 0 && (
-              <div>
+              <div className='wallet-holds'>
                 <dt className='text-muted-foreground'>
                   {t('Wallet holds from membership requests')}
                 </dt>
@@ -60,34 +60,32 @@ export function WalletUsageDetails(props: {
                     count: snapshot.member_wallet_reserved_count,
                   })}
                 </dd>
-                <dd className='text-muted-foreground mt-1 text-xs'>
+                <dd className='text-muted-foreground text-xs'>
                   {t(
                     'Requests are being processed or reviewed. Unused credits return to your wallet after settlement.'
                   )}
                 </dd>
               </div>
             )}
-            {props.showSettled && (
-              <div>
-                <dt className='text-muted-foreground'>
-                  {t('Wallet charges from membership requests')}
-                </dt>
-                <dd className='font-medium break-all tabular-nums'>
-                  {formatQuota(snapshot.member_wallet_settled_today_quota)}
-                </dd>
-                <dd className='text-muted-foreground text-xs'>
-                  {t('{{date}} in Beijing time', {
-                    date: new Date(
-                      `${snapshot.settlement_day}T00:00:00Z`
-                    ).toLocaleDateString(toIntlLocale(i18n.language), {
-                      timeZone: 'UTC',
-                    }),
-                  })}
-                </dd>
-              </div>
-            )}
+            <div className='flex flex-wrap items-baseline gap-2'>
+              <dt className='text-muted-foreground'>
+                {t('Wallet charges from membership requests')}
+              </dt>
+              <dd className='font-medium break-all tabular-nums'>
+                {formatQuota(snapshot.member_wallet_settled_today_quota)}
+              </dd>
+              <dd className='text-muted-foreground text-xs'>
+                {t('{{date}} in Beijing time', {
+                  date: new Date(
+                    `${snapshot.settlement_day}T00:00:00Z`
+                  ).toLocaleDateString(toIntlLocale(i18n.language), {
+                    timeZone: 'UTC',
+                  }),
+                })}
+              </dd>
+            </div>
           </dl>
-          {props.showSettled && (
+          {props.showActions && (
             <Link
               to='/usage-logs/$section'
               params={{ section: 'common' }}
@@ -111,7 +109,7 @@ export function WalletUsageDetails(props: {
           </time>
         </p>
       )}
-      {props.showSettled && snapshot && !usage.error && (
+      {props.showActions && snapshot && !usage.error && (
         <Button
           variant='link'
           size='sm'

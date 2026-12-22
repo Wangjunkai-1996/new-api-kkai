@@ -19,47 +19,50 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { toIntlLocale } from '@/i18n/languages'
 import { formatQuota } from '@/lib/format'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import {
   canPurchaseMembership,
   formatMembershipPrice,
+  membershipCarry,
+  isMembershipTierQuote,
   membershipEmblems,
 } from '../lib'
-import type { MembershipTier } from '../types'
-
-const appearances = {
-  gold: {
-    accent: 'text-amber-700 dark:text-[#e2c17d]',
-    border: 'border-amber-300/60 dark:border-[#4a4236]',
-    current: 'bg-amber-50/50 dark:bg-[#29261f]',
-    action:
-      'border-amber-400/40 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-600/35 dark:bg-amber-900/15 dark:text-amber-200 dark:hover:bg-amber-900/25',
-  },
-  diamond: {
-    accent: 'text-sky-700 dark:text-[#a2d5f5]',
-    border: 'border-sky-300/60 dark:border-[#465e70]',
-    current: 'bg-sky-50/60 dark:bg-[#202d37]',
-    action:
-      'border-sky-400/40 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-900/20 dark:text-sky-200 dark:hover:bg-sky-900/30',
-  },
-  king: {
-    accent: 'text-violet-700 dark:text-[#d6b9f5]',
-    border: 'border-violet-300/60 dark:border-[#58476a]',
-    current: 'bg-violet-50/60 dark:bg-[#2b2634]',
-    action:
-      'border-violet-400/40 bg-violet-50 text-violet-800 hover:bg-violet-100 dark:border-violet-500/35 dark:bg-violet-900/20 dark:text-violet-200 dark:hover:bg-violet-900/30',
-  },
-}
+import type {
+  MembershipAccount,
+  MembershipPlanGroup,
+  MembershipTier,
+} from '../types'
+import { RatioValue } from './ratio-price'
 
 export function MembershipTierCard(props: {
   tier: MembershipTier
+  groups?: MembershipPlanGroup[]
+  account?: MembershipAccount | null
   salesEnabled: boolean
   onPurchase: (tier: MembershipTier) => void
 }) {
   const { t, i18n } = useTranslation()
-  const style = appearances[props.tier.style] ?? appearances.gold
+  const carry = membershipCarry(props.tier, props.account)
+  const quotes = (props.groups ?? []).flatMap((group) => {
+    const quote = group.tier_quotes?.[props.tier.id]
+    return isMembershipTierQuote(quote) &&
+      Number.isFinite(group.wallet_ratio) &&
+      group.wallet_ratio >= 0
+      ? [{ group, quote }]
+      : []
+  })
+  const best = quotes.reduce(
+    (best, item) => Math.max(best, item.quote.savings),
+    0
+  )
+  const featured =
+    props.tier.eligibility?.action === 'upgrade' ||
+    (props.tier.style === 'diamond' &&
+      props.tier.eligibility?.action === 'purchase')
   const renewal = props.tier.eligibility?.action === 'renew'
   const current = renewal || props.tier.eligibility?.action === 'current'
   let actionLabel = t('Choose membership')
@@ -81,11 +84,8 @@ export function MembershipTierCard(props: {
   const reason = reasons[props.tier.eligibility?.reason ?? '']
   return (
     <article
-      className={cn(
-        'group bg-card flex h-full min-w-0 flex-col rounded-lg border p-5 motion-safe:transition-[transform,border-color,box-shadow] motion-safe:duration-200 motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-lg',
-        style.border,
-        current && style.current
-      )}
+      data-style={props.tier.style}
+      className='membership-plan membership-panel group flex min-w-0 flex-col p-5'
     >
       <div className='grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-2 sm:block'>
         <div className='contents sm:flex sm:min-h-15 sm:items-start sm:justify-between sm:gap-3'>
@@ -93,7 +93,17 @@ export function MembershipTierCard(props: {
             <h2 className='text-sm font-semibold sm:text-base'>
               {props.tier.name}
             </h2>
-            <p className='text-muted-foreground mt-0.5 text-xs'>
+            {best > 0 && (
+              <span className='plan-saving'>
+                {t('Save up to {{percent}}', {
+                  percent: new Intl.NumberFormat(toIntlLocale(i18n.language), {
+                    style: 'percent',
+                    maximumFractionDigits: 2,
+                  }).format(best),
+                })}
+              </span>
+            )}
+            <p className='text-muted-foreground mt-1 text-xs'>
               {current
                 ? t('Current membership')
                 : t('Prepaid calls, member pricing')}
@@ -121,31 +131,55 @@ export function MembershipTierCard(props: {
           </p>
         </div>
       </div>
-      <dl className='mt-4 space-y-2.5 border-t pt-3 text-xs sm:pt-4'>
+      <dl className='plan-quota mt-4 space-y-2 rounded-lg p-3 text-xs'>
         <div className='flex items-start justify-between gap-3'>
           <dt className='text-muted-foreground'>{t('Included site quota')}</dt>
           <dd className='text-sm font-semibold tabular-nums'>
             {formatQuota(props.tier.quota)}
           </dd>
         </div>
-        <div className='flex items-start justify-between gap-3'>
-          <dt className='text-muted-foreground'>{t('Group discounts')}</dt>
-          <dd className={cn('text-right font-medium', style.accent)}>
-            {t('See comparison below')}
-          </dd>
-        </div>
+        {carry > 0 && (
+          <div className='flex justify-between gap-2 text-emerald-700 dark:text-emerald-300'>
+            <dt>{t('Estimated total with carryover')}</dt>
+            <dd>{formatQuota(props.tier.quota + carry)}</dd>
+          </div>
+        )}
       </dl>
+      {quotes.length > 0 && (
+        <div className='my-4 space-y-2 text-xs'>
+          <h3 className='text-muted-foreground'>{t('Group discounts')}</h3>
+          {quotes.slice(0, 3).map(({ group, quote }) => {
+            const icon =
+              group.models?.[0]?.vendor_icon || group.models?.[0]?.icon
+            return (
+              <div className='flex items-center gap-1.5' key={group.group_key}>
+                {icon && getLobeIcon(icon, 14)}
+                <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
+                  {group.display_name || group.group_key}
+                </span>
+                <span className='text-muted-foreground'>
+                  <RatioValue value={group.wallet_ratio} />
+                </span>
+                <span aria-hidden='true'>→</span>
+                <strong>
+                  <RatioValue value={quote.membership_ratio} />
+                </strong>
+              </div>
+            )
+          })}
+        </div>
+      )}
       <div className='mt-auto grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 pt-2.5 sm:block'>
         <p className='text-muted-foreground min-w-0 text-xs'>
-          {t('Existing lower price retained')}
+          {reason || t('Existing lower price retained')}
         </p>
         <div className='sm:pt-5'>
           <Button
             className={cn(
               'h-auto min-h-9 max-w-36 min-w-0 px-3 py-2 text-xs whitespace-normal sm:w-full sm:max-w-none sm:text-sm',
-              current ? '' : style.action
+              featured && 'plan-primary'
             )}
-            variant={current ? 'secondary' : 'outline'}
+            variant={featured ? 'default' : 'outline'}
             disabled={!canPurchaseMembership(props.tier, props.salesEnabled)}
             onClick={() => props.onPurchase(props.tier)}
           >
@@ -153,7 +187,6 @@ export function MembershipTierCard(props: {
           </Button>
         </div>
       </div>
-      {reason && <p className='text-muted-foreground mt-2 text-xs'>{reason}</p>}
     </article>
   )
 }

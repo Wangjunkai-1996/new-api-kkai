@@ -80,8 +80,9 @@ export function CurrentTopupOrder(props: {
   }
   return (
     <section
-      className='bg-card mx-auto w-full max-w-2xl rounded-xl border p-5 shadow-sm sm:p-8'
+      className='wallet-current-order bg-card mx-auto w-full max-w-2xl rounded-xl border p-5 shadow-sm sm:p-8'
       aria-busy={props.busy}
+      data-order-status={order.status_group}
       aria-labelledby='current-payment-title'
     >
       <p className='text-muted-foreground mb-2 text-sm'>
@@ -302,12 +303,13 @@ export function PaymentOrderDetails(props: {
           )
         )
       )
+    tick()
     const timer = window.setInterval(tick, 1000)
     return () => window.clearInterval(timer)
   }, [order.deadline_at, props.serverTime, canResume])
   let remainingLabel = ''
   if (remaining !== null) {
-    remainingLabel = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
+    remainingLabel = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
   }
   return (
     <div className='space-y-5'>

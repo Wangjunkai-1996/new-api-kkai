@@ -17,12 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 .wallet-credit-summary {
-  --wallet-bonus-ink: #885514;
-  --wallet-bonus-pulse: #f4d7a4;
-}
-.dark .wallet-credit-summary {
-  --wallet-bonus-ink: #ffdfa8;
-  --wallet-bonus-pulse: #644b2c;
+  --wallet-bonus-ink: #f4d496;
+  --wallet-bonus-pulse: #6a5535;
+  border: 1px solid #645336;
+  padding: 16px;
+  background: #050a14;
+  border-radius: 10px;
 }
 .wallet-credit-base,
 .wallet-credit-bonus-row {
@@ -33,11 +33,14 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 2px 8px;
   font-size: 12px;
 }
-.wallet-credit-summary .wallet-estimated {
+.wallet-page .wallet-credit-summary .wallet-estimated {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 6px;
+  position: relative;
+  color: #f4d496;
+  margin: 6px 0;
 }
 .wallet-credit-summary .wallet-estimated small,
 .wallet-payment-pricing .wallet-amount-due small {
@@ -94,7 +97,7 @@ For commercial licensing, please contact support@quantumnous.com
       #c8873b25 55%,
       transparent 100%
     ),
-    #14100e78;
+    rgba(3, 6, 13, 0.32);
   animation: wallet-bonus-light 872ms both;
 }
 .wallet-bonus-ticket {
@@ -107,22 +110,15 @@ For commercial licensing, please contact support@quantumnous.com
   filter: drop-shadow(0 7px 20px #140c06a8) drop-shadow(0 0 14px #ffc97761);
 }
 .wallet-bonus-face {
-  --stub: 74%;
+  --stub: 72%;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, var(--stub)) 1fr;
   min-height: 130px;
   overflow: hidden;
   border-radius: 12px;
-  color: #291908;
-  background: linear-gradient(
-    150deg,
-    #9b6227 0%,
-    #e3b575 12%,
-    #ffe9bc 38%,
-    #edc890 61%,
-    #c18a49 100%
-  );
+  color: #f4d496;
+  background: linear-gradient(150deg, #10192b, #17233b, #0a101e);
   mask:
     radial-gradient(circle at var(--stub) 0, transparent 7px, #000 7.7px) top /
       100% 51% no-repeat,
@@ -133,11 +129,11 @@ For commercial licensing, please contact support@quantumnous.com
   content: '';
   position: absolute;
   inset: 0;
-  border: 1px solid #fff5dbe0;
+  border: 1px solid #f7d794;
   border-radius: inherit;
   background: repeating-linear-gradient(
     134deg,
-    #fff3d92b 0 1px,
+    #fff3d90a 0 1px,
     transparent 1px 4px
   );
 }
@@ -149,7 +145,7 @@ For commercial licensing, please contact support@quantumnous.com
   padding: 13px 7px 14px 20px;
 }
 .wallet-bonus-copy > span {
-  color: #633b17;
+  color: #f4d496;
   font-size: 12px;
   font-weight: 720;
   letter-spacing: 0.12em;
@@ -161,6 +157,9 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 0 5px;
 }
 .wallet-bonus-copy strong {
+  background: linear-gradient(155deg, #fff2be, #edbb65, #fff6d6);
+  background-clip: text;
+  color: transparent;
   font-family: 'Wallet Barlow', system-ui, sans-serif;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -170,7 +169,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .wallet-bonus-copy small,
 .wallet-bonus-stub {
-  color: #633b17;
+  color: #f4d496;
   font-size: 11px;
   font-weight: 750;
 }
@@ -181,7 +180,22 @@ For commercial licensing, please contact support@quantumnous.com
   justify-items: center;
   gap: 4px;
   font-size: 13px;
-  background: #7a4a2110;
+  color: #100f0d;
+  font-size: 18px;
+  background: linear-gradient(135deg, #faecc4, #ba8a3d);
+  text-transform: uppercase;
+}
+.wallet-bonus-stub::after {
+  content: '';
+  width: 65%;
+  height: 14px;
+  background: repeating-linear-gradient(
+    90deg,
+    #221708 0 1px,
+    transparent 1px 3px,
+    #221708 3px 6px,
+    transparent 6px 7px
+  );
 }
 .wallet-bonus-stub::before {
   content: '';
@@ -269,5 +283,122 @@ For commercial licensing, please contact support@quantumnous.com
 @media (prefers-reduced-motion: reduce) {
   .wallet-bonus-scene {
     display: none;
+  }
+}
+
+.wallet-absorb {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wallet-absorb::after {
+  content: attr(data-bonus);
+  position: absolute;
+  right: 0;
+  top: 0;
+  font:
+    600 14px/1.2 ui-monospace,
+    monospace;
+  opacity: 0;
+}
+.wallet-absorb::before,
+.calibration-rail .calibration-pulse::after {
+  content: '';
+  position: absolute;
+  left: 38%;
+  top: 50%;
+  width: 90px;
+  aspect-ratio: 1;
+  border: 1px solid #ffe2a6;
+  border-radius: 50%;
+  opacity: 0;
+  translate: -50% -50%;
+}
+.wallet-checkout-summary::after,
+.wallet-page .account-vault::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+      112deg,
+      transparent 40%,
+      #fff2c035 50%,
+      transparent 60%
+    )
+    120% 0/300% 100%;
+}
+.wallet-page .account-vault::after {
+  background-image: linear-gradient(
+    112deg,
+    transparent 40%,
+    #47fcb73d 50%,
+    transparent 60%
+  );
+}
+.wallet-page .wallet-credit-summary .wallet-amount-track {
+  background: #70e3fc;
+  transform-origin: left;
+}
+.calibration-rail .calibration-pulse::after {
+  width: 26px;
+  left: 50%;
+  top: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wallet-fusing {
+    box-shadow: inset 0 0 0 1px #e8c786;
+  }
+  .wallet-fusing::after {
+    animation: vault-sheen 0.41s ease-out;
+  }
+  .wallet-fusing .wallet-absorb::before,
+  .calibration-rail .calibration-pulse::after {
+    animation: impact-shockwave 0.41s ease-out;
+  }
+  .wallet-fusing .wallet-absorb::after {
+    animation: absorb-rise 0.41s ease-out;
+  }
+  .wallet-fusing .wallet-amount-track {
+    animation: vault-sheen 0.41s ease-out;
+    background-image: linear-gradient(
+      110deg,
+      transparent 40%,
+      white 50%,
+      transparent 60%
+    );
+    background-size: 300% 100%;
+  }
+}
+@keyframes vault-sheen {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+@keyframes impact-shockwave {
+  from {
+    opacity: 1;
+    scale: 0.2;
+  }
+  to {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+@keyframes absorb-rise {
+  0% {
+    transform: translateY(3px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-26px);
+    opacity: 0;
   }
 }

@@ -95,6 +95,17 @@ export function usePricingData(enabled = true) {
         }
       : undefined
 
+    const limits = Object.entries(data.request_rate_limits ?? {}).map(
+      ([group, limit]) => ({
+        ...limit,
+        group,
+        name: resolveGroupDisplayName(
+          group,
+          data.group_display_names,
+          data.usable_group?.[group]
+        ),
+      })
+    )
     return data.data.map((model) => {
       const vendor = model.vendor_id
         ? vendorMap.get(model.vendor_id)
@@ -102,6 +113,11 @@ export function usePricingData(enabled = true) {
       return {
         ...model,
         key: model.model_name,
+        requestLimits: limits.filter(
+          (limit) =>
+            model.enable_groups?.includes('all') ||
+            model.enable_groups?.includes(limit.group)
+        ),
         vendor_name: vendor?.name,
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,

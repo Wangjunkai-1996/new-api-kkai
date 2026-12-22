@@ -24,11 +24,34 @@ import {
   paymentOrder,
   paymentWallet,
 } from '../payment-flow-fixtures'
-import { CurrentTopupOrder } from './current-topup-order'
+import { CurrentTopupOrder, PaymentOrderDetails } from './current-topup-order'
 import { PaymentAmounts } from './payment-amounts'
 import { PaymentEvidence } from './payment-evidence'
 
 describe('current top-up result and payment facts', () => {
+  it('shows the server-based payment countdown immediately and hides it once the order is closed', () => {
+    const order = paymentOrder({
+      deadline_at: 1730000065,
+      allowed_actions: ['resume'],
+    })
+    const { rerender } = render(
+      <PaymentOrderDetails order={order} serverTime={1730000000} />
+    )
+    expect(screen.getByText('01:05')).toBeVisible()
+    rerender(
+      <PaymentOrderDetails
+        order={{
+          ...order,
+          display_status: 'expired',
+          status_group: 'closed',
+          allowed_actions: [],
+        }}
+        serverTime={1730000066}
+      />
+    )
+    expect(screen.queryByText('01:05')).not.toBeInTheDocument()
+  })
+
   it('shows a prominent return action for a reliable timeout and never acknowledges automatically', () => {
     const acknowledge = vi.fn()
     const order = paymentOrder({

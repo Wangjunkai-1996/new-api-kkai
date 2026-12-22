@@ -110,6 +110,10 @@ export function MembershipSuccessDialog(props: {
           {props.order.tier_name}
         </p>
         <dl className='membership-success-bill bg-muted/40 mt-5 space-y-3 rounded-lg border p-4 text-left text-sm'>
+          <div className='flex justify-between gap-3 text-xs'>
+            <dt>{t('Order number')}</dt>
+            <dd className='font-mono break-all'>{props.order.trade_no}</dd>
+          </div>
           <div className='flex justify-between gap-3'>
             <dt className='text-muted-foreground'>{t('Included quota')}</dt>
             <dd className='font-medium tabular-nums'>

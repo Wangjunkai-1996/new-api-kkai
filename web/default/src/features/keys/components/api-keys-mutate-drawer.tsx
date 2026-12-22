@@ -106,6 +106,8 @@ type ApiKeyMutateDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentRow?: ApiKey
+  initialModel?: string
+  initialGroup?: string
   groupEdit?: GroupEditIntent
 }
 
@@ -114,6 +116,8 @@ export function ApiKeysMutateDrawer({
   onOpenChange,
   currentRow,
   groupEdit,
+  initialModel,
+  initialGroup,
 }: ApiKeyMutateDrawerProps) {
   const { t } = useTranslation()
   const isUpdate = !!currentRow
@@ -347,10 +351,25 @@ export function ApiKeysMutateDrawer({
         setSnapshot({ target, saved: apiKeyData.data, partial: supportsPatch })
       }
     } else {
-      form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
+      const defaults = getApiKeyFormDefaultValues(
+        defaultUseAutoGroup && backendHasAuto
       )
-      setSelectedCandidateProfile('auto')
+      if (initialModel) {
+        defaults.model_limits = [initialModel]
+        setAdvancedOpen(true)
+        const selected = groups.find(
+          (group) =>
+            group.value === initialGroup &&
+            !group.disabled &&
+            group.value !== CUSTOM_GROUP
+        )
+        if (selected) {
+          defaults.group = selected.value
+          defaults.cross_group_retry = !!selected.isAuto
+        }
+      }
+      form.reset(defaults)
+      setSelectedCandidateProfile(defaults.group || 'auto')
       setSnapshot({ target, partial: supportsPatch })
     }
   }, [
@@ -370,6 +389,8 @@ export function ApiKeysMutateDrawer({
     apiKeyFetching,
     maxAutoGroups,
     initializedTarget,
+    initialModel,
+    initialGroup,
     groupEdit,
     catalog.sitePending,
     contractLoading,
