@@ -72,6 +72,14 @@ export type GroupStatusEntry = {
   data_source: string
   recent_events: GroupRecentEvent[] | null
   cache_stats?: GroupCacheStats
+  candy_check?: {
+    model: string
+    unavailable?: boolean
+    recent_events: {
+      ts: number
+      status: 'passed' | 'wrong' | 'failed'
+    }[]
+  }
 }
 
 export type GroupStatusResult = {
