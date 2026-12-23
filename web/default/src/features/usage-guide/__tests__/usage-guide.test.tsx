@@ -25,10 +25,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { USAGE_TOOLS } from '../catalog'
 import { UsageGuidePage } from '../index'
 
-vi.mock('@/features/site-config', () => ({
-  useSiteConfig: () => ({ data: { tenant_id: 0 } }),
-}))
-
 vi.mock('../components/quick-setup-dialog', () => ({
   QuickSetupDialog: (props: { preset: string | null }) =>
     props.preset ? <div role='dialog'>{props.preset}</div> : null,
@@ -45,10 +41,6 @@ describe('usage guide', () => {
     const user = userEvent.setup()
     render(<UsageGuidePage />)
 
-    expect(screen.getByRole('link', { name: 'AI Academy' })).toHaveAttribute(
-      'href',
-      '/academy'
-    )
     expect(screen.getByText('GPT / Codex')).toBeInTheDocument()
     expect(screen.getAllByText('Claude Code').length).toBeGreaterThan(0)
     expect(screen.getByText('ChatGPT')).toBeInTheDocument()

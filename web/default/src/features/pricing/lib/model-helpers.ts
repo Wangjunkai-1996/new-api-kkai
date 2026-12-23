@@ -63,92 +63,48 @@ export function getConfiguredGroupRatio(
   return typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 1
 }
 
-/** Keep both quotes on the selected group, or the group with the lowest available price. */
-export function getDisplayGroup(
-  model: PricingModel,
-  selectedGroup?: string,
-  groups = model.enable_groups ?? []
-): string | undefined {
-  if (
-    selectedGroup &&
-    selectedGroup !== FILTER_ALL &&
-    groups.includes(selectedGroup)
-  ) {
-    return selectedGroup
-  }
-  const ratios = model.group_ratio ?? {}
-  let lowest = Infinity
-  let lowestWallet = Infinity
-  let best: string | undefined
-  for (const group of groups) {
-    const wallet = getConfiguredGroupRatio(ratios, group)
-    const member = model.membership_group_ratio?.[group]
-    const rate = member !== undefined && member < wallet ? member : wallet
-    // The catalog and estimator can receive the same groups in different orders.
-    // Break ties by wallet cost, then by stable group ID.
-    if (
-      rate < lowest ||
-      (rate === lowest &&
-        (wallet < lowestWallet ||
-          (wallet === lowestWallet && best !== undefined && group < best)))
-    ) {
-      lowest = rate
-      lowestWallet = wallet
-      best = group
-    }
-  }
-  return best
-}
-
+/**
+ * Resolve the group ratio used by model square summary prices.
+ *
+ * When no specific group is selected, the model square shows the best price
+ * available to the viewer. When a group filter is active, it mirrors classic
+ * and shows that group's price.
+ */
 export function getDisplayGroupRatio(
   model: PricingModel,
   selectedGroup?: string
 ): number {
-  const group = getDisplayGroup(model, selectedGroup)
-  return group ? getConfiguredGroupRatio(model.group_ratio ?? {}, group) : 1
-}
+  const modelEnableGroups = Array.isArray(model.enable_groups)
+    ? model.enable_groups
+    : []
+  const groupRatio = model.group_ratio || {}
 
-/** Only show a second quote if membership actually beats the wallet. */
-export function getMemberPricing(
-  model: PricingModel,
-  selectedGroup?: string
-): PricingModel | undefined {
-  const rates = model.membership_group_ratio
-  if (!rates || isPricingExplicitlyUnconfigured(model)) return
-  const group = getDisplayGroup(model, selectedGroup)
   if (
-    group &&
-    rates[group] < getConfiguredGroupRatio(model.group_ratio ?? {}, group)
+    selectedGroup &&
+    selectedGroup !== FILTER_ALL &&
+    modelEnableGroups.includes(selectedGroup)
   ) {
-    return { ...model, enable_groups: [group], group_ratio: rates }
+    return getConfiguredGroupRatio(groupRatio, selectedGroup)
   }
-}
 
-/** A tenant can sell different models in the same group at different rates. */
-export function getGroupRatioLabels(
-  models: PricingModel[],
-  ratios: Record<string, number>
-): Record<string, string> {
-  const ranges = new Map<string, [number, number]>()
-  for (const model of models) {
-    for (const group of model.enable_groups ?? []) {
-      const ratio = model.group_ratio?.[group] ?? ratios[group]
-      if (!Number.isFinite(ratio)) continue
-      const [min, max] = ranges.get(group) ?? [ratio, ratio]
-      ranges.set(group, [Math.min(min, ratio), Math.max(max, ratio)])
+  if (modelEnableGroups.length === 0) {
+    return 1
+  }
+
+  let minRatio = Number.POSITIVE_INFINITY
+
+  for (const group of modelEnableGroups) {
+    const ratio = groupRatio[group]
+    if (
+      typeof ratio === 'number' &&
+      Number.isFinite(ratio) &&
+      ratio < minRatio
+    ) {
+      minRatio = ratio
     }
   }
-  for (const [group, ratio] of Object.entries(ratios)) {
-    if (!ranges.has(group) && Number.isFinite(ratio)) {
-      ranges.set(group, [ratio, ratio])
-    }
-  }
-  return Object.fromEntries(
-    Array.from(ranges, ([group, [min, max]]) => [
-      group,
-      min === max ? `x${min}` : `x${min}–${max}`,
-    ])
-  )
+
+  return minRatio === Number.POSITIVE_INFINITY ? 1 : minRatio
 }
 
 /**
@@ -172,19 +128,4 @@ export function isTokenBasedModel(model: PricingModel): boolean {
  */
 export function isPricingExplicitlyUnconfigured(model: PricingModel): boolean {
   return model.pricing_configured === false
-}
-
-const TOKEN_FORMAT = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
-})
-
-export function formatCatalogTokenCount(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return ''
-  if (tokens >= 1_000_000) {
-    return `${TOKEN_FORMAT.format(tokens / 1_000_000)}M`
-  }
-  if (tokens >= 1_000) {
-    return `${TOKEN_FORMAT.format(tokens / 1_000)}K`
-  }
-  return TOKEN_FORMAT.format(tokens)
 }

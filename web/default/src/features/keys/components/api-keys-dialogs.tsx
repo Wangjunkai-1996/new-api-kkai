@@ -16,8 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { getRouteApi } from '@tanstack/react-router'
-
 import { useAuthStore } from '@/stores/auth-store'
 
 import { ApiKeysDeleteDialog } from './api-keys-delete-dialog'
@@ -26,11 +24,7 @@ import { useApiKeys } from './api-keys-provider'
 import { CCSwitchDialog } from './dialogs/cc-switch-dialog'
 import { VideoWebhookDialog } from './dialogs/video-webhook-dialog'
 
-const route = getRouteApi('/_authenticated/keys/')
-
 export function ApiKeysDialogs() {
-  const { createModel, createGroup } = route.useSearch()
-  const navigate = route.useNavigate()
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { open, setOpen, currentRow, resolvedKey, groupEdit, setGroupEdit } =
     useApiKeys()
@@ -38,22 +32,10 @@ export function ApiKeysDialogs() {
   return (
     <>
       <ApiKeysMutateDrawer
-        open={!!createModel || open === 'create' || open === 'update'}
-        initialModel={createModel}
-        initialGroup={createGroup}
+        open={open === 'create' || open === 'update'}
         groupEdit={open === 'update' ? groupEdit : undefined}
         onOpenChange={(isOpen) => {
           if (isOpen) return
-          if (createModel) {
-            void navigate({
-              replace: true,
-              search: (prev) => ({
-                ...prev,
-                createModel: undefined,
-                createGroup: undefined,
-              }),
-            })
-          }
           setGroupEdit()
           setOpen(null)
         }}
@@ -72,7 +54,6 @@ export function ApiKeysDialogs() {
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
         tokenKey={resolvedKey}
         tokenId={currentRow?.id || 0}
-        tokenName={currentRow?.name}
       />
     </>
   )

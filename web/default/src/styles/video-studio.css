@@ -190,7 +190,9 @@
 /* The create route follows the multimodal reference design without changing
    the shared library and task pages. */
 .video-studio-create-page .video-studio-container {
-  padding: 20px 16px;
+  max-width: 1690px;
+  margin-inline: auto;
+  padding: 20px 28px;
 }
 .video-studio-create-page .video-studio-workspace {
   grid-template-columns: minmax(410px, 450px) minmax(0, 1fr);
@@ -288,6 +290,9 @@
   font-size: 16px;
 }
 @media (max-width: 1200px) {
+  .video-studio-create-page .video-studio-container {
+    padding: 20px 22px;
+  }
   .video-studio-create-page .video-studio-workspace {
     grid-template-columns: minmax(370px, 1fr) minmax(0, 1fr);
     gap: 20px;

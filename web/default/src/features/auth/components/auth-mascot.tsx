@@ -27,7 +27,6 @@ import {
 interface AuthMascotProps {
   brandName?: string
   isTenant?: boolean
-  registering?: boolean
 }
 
 function getCaption(
@@ -61,12 +60,7 @@ export function AuthMascot(props: AuthMascotProps) {
   const { mood, trackingProgress } = useAuthMascot()
   const isTenant = Boolean(props.isTenant)
   const brand = props.brandName?.trim() || 'KKAI'
-  const caption = getCaption(
-    t,
-    props.registering && mood === 'idle' ? 'wave' : mood,
-    isTenant,
-    brand
-  )
+  const caption = getCaption(t, mood, isTenant, brand)
 
   const clamped = Math.min(1, Math.max(0, trackingProgress))
   const headTransform =

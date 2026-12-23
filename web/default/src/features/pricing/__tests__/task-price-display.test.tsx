@@ -861,83 +861,7 @@ it('summarises the model-level token price in list and card views when ordinary 
   expect(screen.queryByText(/price not configured/)).not.toBeInTheDocument()
 })
 
-it('keeps a free group at zero and defaults only an absent group rate to one', () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  clients.push(client)
-  render(
-    <QueryClientProvider client={client}>
-      <ModelDetailsContent
-        model={{
-          ...model,
-          tenant_pricing: true,
-          enable_groups: ['free', 'default'],
-          group_ratio: { free: 0 },
-        }}
-        groupRatio={{}}
-        usableGroup={{ free: '', default: '' }}
-        endpointMap={{}}
-        autoGroups={[]}
-        priceRate={1}
-        usdExchangeRate={1}
-        tokenUnit='M'
-      />
-    </QueryClientProvider>
-  )
-  expect(screen.getByText('0x')).toBeVisible()
-  expect(screen.getByText('1x')).toBeVisible()
-  expect(screen.getByText('$0')).toBeVisible()
-  expect(screen.getByText('$0.22')).toBeVisible()
-})
-
-it('marks the wallet row used for a token estimate and follows manual group changes', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  clients.push(client)
-  const user = userEvent.setup()
-  render(
-    <QueryClientProvider client={client}>
-      <ModelDetailsContent
-        model={{
-          id: 1,
-          model_name: 'example',
-          quota_type: 0,
-          model_ratio: 1.5,
-          completion_ratio: 5,
-          enable_groups: ['regular', 'discount'],
-          context_length: 200000,
-          max_output_tokens: 64000,
-        }}
-        selectedGroup='regular'
-        groupRatio={{ regular: 1, discount: 0.5 }}
-        usableGroup={{ discount: '', regular: '' }}
-        endpointMap={{}}
-        autoGroups={[]}
-        priceRate={1}
-        usdExchangeRate={1}
-        tokenUnit='M'
-      />
-    </QueryClientProvider>
-  )
-  const estimator = within(
-    screen.getByRole('region', { name: 'Cost Estimator' })
-  )
-  const table = within(screen.getByRole('table'))
-  expect(screen.getByText('200K')).toBeVisible()
-  expect(screen.getByText('64K')).toBeVisible()
-  expect(table.getByTitle('regular')).toHaveAttribute('aria-current', 'true')
-  expect(estimator.getByText('$0.3')).toBeVisible()
-  await user.click(estimator.getByRole('button', { name: 'discount' }))
-  expect(table.getByTitle('regular')).not.toHaveAttribute('aria-current')
-  expect(table.getByTitle('discount')).toHaveAttribute('aria-current', 'true')
-  expect(estimator.getByText('$0.15')).toBeVisible()
-})
-
-it('shows configured request windows only, without inferred token limits or parameters', () => {
+it('shows configured request windows only, without inferred token limits', () => {
   const view = (data: PricingModel) => (
     <QueryClientProvider client={client}>
       <ModelDetailsApi model={data} endpointMap={{}} />
@@ -955,7 +879,6 @@ it('shows configured request windows only, without inferred token limits or para
   const row = screen.getByRole('row', { name: /Team/ })
   expect(row).toHaveTextContent('Team5Unlimited92')
   expect(screen.queryByText('TPM')).toBeNull()
-  expect(screen.queryByText('Supported parameters')).toBeNull()
   rerender(view(model))
   expect(screen.queryByText('Rate limits')).toBeNull()
 })

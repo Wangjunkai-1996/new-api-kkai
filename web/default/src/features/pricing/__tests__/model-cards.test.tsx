@@ -21,7 +21,6 @@ import {
   act,
   fireEvent,
   render,
-  renderHook,
   screen,
   waitFor,
   within,
@@ -40,7 +39,6 @@ import { CachedPriceCell } from '../components/cached-price-cell'
 import { ModelCard } from '../components/model-card'
 import { ModelCardGrid } from '../components/model-card-grid'
 import { ModelPriceCell } from '../components/model-price-cell'
-import { usePricingData } from '../hooks/use-pricing-data'
 import type { PricingModel } from '../types'
 
 function pricingModel(overrides: Partial<PricingModel> = {}): PricingModel {
@@ -711,113 +709,6 @@ describe('model cards', () => {
       paramsSerializer: { indexes: null },
     })
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'Previous page' }))
-    expect(screen.getByRole('heading', { name: 'model-1' })).toBeVisible()
-  })
-
-  it('expands wildcard pricing to usable non-routing groups without vendor metadata', async () => {
-    const request = { total: 40, successful: 30, minutes: 1 }
-    const wildcard = pricingModel({ enable_groups: ['all'] })
-    vi.spyOn(api, 'get').mockResolvedValue({
-      data: {
-        success: true,
-        data: [
-          wildcard,
-          pricingModel({
-            id: 2,
-            model_name: 'exclusive',
-            enable_groups: ['premium'],
-          }),
-        ],
-        usable_group: { default: '', premium: '', auto: '', fallback: '' },
-        auto_group_chains: { fallback: ['default', 'premium'] },
-        request_rate_limits: { default: request, fallback: request },
-      },
-    })
-    const { result } = renderHook(() => usePricingData(), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      ),
-    })
-    await waitFor(() => expect(result.current.models).toHaveLength(2))
-    const [shared, exclusive] = result.current.models
-    expect(shared.enable_groups).toEqual(['default', 'premium'])
-    expect(shared.requestLimits?.map((limit) => limit.group)).toEqual([
-      'default',
-    ])
-    expect(exclusive.enable_groups).toEqual(['premium'])
-    expect(wildcard.enable_groups).toEqual(['all'])
-  })
-
-  it('preserves free member rates, disabled quotes and model-specific wallet rates', async () => {
-    const wallet = { default: 1, premium: 3 }
-    vi.spyOn(api, 'get').mockResolvedValue({
-      data: {
-        success: true,
-        data: [
-          pricingModel({ group_ratio: undefined }),
-          pricingModel({
-            id: 2,
-            model_name: 'special',
-            group_ratio: { default: 2, premium: 4 },
-          }),
-        ],
-        vendors: [],
-        group_ratio: wallet,
-        membership_group_quotes: [
-          {
-            group_key: 'default',
-            enabled: true,
-            wallet_ratio: 1,
-            membership_ratio: 0,
-          },
-          {
-            group_key: 'premium',
-            enabled: false,
-            wallet_ratio: 3,
-            membership_ratio: 1,
-          },
-        ],
-      },
-    })
-    const { result } = renderHook(() => usePricingData(), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      ),
-    })
-    await waitFor(() => expect(result.current.models).toHaveLength(2))
-    const [standard, special] = result.current.models
-    expect(standard.group_ratio).toEqual(wallet)
-    expect(special.group_ratio).toEqual({ default: 2, premium: 4 })
-    for (const model of result.current.models) {
-      expect(model.membership_group_ratio).toEqual({ default: 0, premium: 3 })
-    }
-  })
-
-  it('goes back from the visible page after filtering the catalog', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({
-      data: { success: true, data: { models: [] } },
-    })
-    const models = Array.from({ length: 61 }, (_, i) =>
-      pricingModel({ id: i + 1, model_name: `model-${i + 1}` })
-    )
-    const grid = (items: PricingModel[]) => (
-      <QueryClientProvider client={queryClient}>
-        <ModelCardGrid models={items} onModelClick={vi.fn()} />
-      </QueryClientProvider>
-    )
-    const { rerender } = render(grid(models))
-    const user = userEvent.setup()
-    for (let i = 0; i < 3; i++) {
-      await user.click(screen.getByRole('button', { name: 'Next page' }))
-    }
-    expect(screen.getByText('Page 4 of 4')).toBeVisible()
-    rerender(grid(models.slice(0, 21)))
-    expect(screen.getByText('Page 2 of 2')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Previous page' }))
     expect(screen.getByRole('heading', { name: 'model-1' })).toBeVisible()
   })

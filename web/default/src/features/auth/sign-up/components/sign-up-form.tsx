@@ -334,11 +334,7 @@ export function SignUpForm({
           render={({ field }) => (
             <FormItem>
               <FormLabel>{t('Password')}</FormLabel>
-              <FormControl
-                describedBy={
-                  passwordValue ? 'sign-up-password-strength' : undefined
-                }
-              >
+              <FormControl describedBy='sign-up-password-strength'>
                 <PasswordInput
                   placeholder={t('Enter password (8–128 characters)')}
                   autoComplete='new-password'
@@ -357,7 +353,6 @@ export function SignUpForm({
               <PasswordStrength
                 id='sign-up-password-strength'
                 value={passwordValue}
-                quietWhenEmpty
               />
               <FormMessage />
             </FormItem>
@@ -435,7 +430,6 @@ export function SignUpForm({
               </div>
               <Button
                 variant='outline'
-                className='h-[46px] rounded-xl'
                 type='button'
                 disabled={
                   isLoading ||

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { motion, useReducedMotion } from 'motion/react'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 
+import { MembershipWalletSummary } from '@/features/membership/components/wallet-summary'
 import { useSiteConfig } from '@/features/site-config'
 import { MOTION_TRANSITION } from '@/lib/motion'
 
@@ -359,12 +360,14 @@ export function LegacyWalletPage(props: WalletPageProps) {
         initial={reduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={MOTION_TRANSITION.default}
-        className='flex w-full flex-col gap-4 sm:gap-7'
+        className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-7'
       >
         <div id='wallet-add-funds' className='scroll-mt-4'>
           <RechargeFormCard
             topupInfo={topupInfo}
-            availableQuota={props.availableQuota}
+            membership={
+              showPlatformBenefits ? <MembershipWalletSummary /> : undefined
+            }
             presetAmounts={presetAmounts}
             selectedPreset={selectedPreset}
             onSelectPreset={handleSelectPreset}

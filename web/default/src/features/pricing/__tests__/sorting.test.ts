@@ -77,50 +77,7 @@ const models = [
   }),
 ]
 
-test('matches backend endpoints, including new identifiers and localized names', () => {
-  const model = pricingModel('alpha', {
-    supported_endpoint_types: [
-      'openai',
-      'openai-video',
-      'openai-response-compact',
-    ],
-  })
-  for (const search of [' OPENAI-VIDEO ', 'Chat', 'openai-response-compact']) {
-    vi.mocked(useSearch).mockReturnValue({ search })
-    const { result } = renderHook(() => useFilters([model]))
-    expect(result.current.filteredModels).toEqual([model])
-  }
-})
-
 describe('price sorting', () => {
-  test('orders by the displayed group quote and keeps unavailable quotes last', () => {
-    const models = [
-      pricingModel('wallet', { model_ratio: 1 }),
-      pricingModel('member', {
-        model_ratio: 1.5,
-        group_ratio: { default: 1 },
-        membership_group_ratio: { default: 0.5 },
-      }),
-      pricingModel('tier', {
-        billing_mode: 'tiered_expr',
-        billing_expr: 'tier("base", p * 4)',
-        enable_groups: ['default', 'free'],
-        group_ratio: { default: 2, free: 0 },
-      }),
-      pricingModel('unset', { pricing_configured: false, model_ratio: 0 }),
-    ]
-    expect(
-      sortModels(models, SORT_OPTIONS.INPUT_PRICE_LOW).map((m) => m.model_name)
-    ).toEqual(['tier', 'member', 'wallet', 'unset'])
-    expect(
-      sortModels(
-        models,
-        SORT_OPTIONS.INPUT_PRICE_HIGH,
-        undefined,
-        'default'
-      ).map((m) => m.model_name)
-    ).toEqual(['tier', 'wallet', 'member', 'unset'])
-  })
   test.each([
     [
       SORT_OPTIONS.INPUT_PRICE_LOW,

@@ -71,10 +71,6 @@ export function useUpdateOption() {
         // Always refresh system-options
         queryClient.invalidateQueries({ queryKey: ['system-options'] })
 
-        if (variables.key === 'GroupCandyModels') {
-          queryClient.invalidateQueries({ queryKey: ['kkai', 'group-status'] })
-        }
-
         if (variables.key === 'About') {
           queryClient.invalidateQueries({
             queryKey: aboutContentQueryOptions.queryKey,

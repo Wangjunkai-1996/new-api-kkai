@@ -23,22 +23,12 @@ import { ApiKeys } from '@/features/keys'
 import { API_KEY_STATUS_OPTIONS } from '@/features/keys/constants'
 
 const apiKeySearchSchema = z.object({
-  createModel: z
-    .string()
-    .trim()
-    .min(1)
-    .regex(/^[^,\p{Cc}]+$/u)
-    .optional()
-    .catch(undefined),
-  createGroup: z.string().optional().catch(undefined),
   page: z.number().optional().catch(1),
   pageSize: z.number().optional().catch(undefined),
   status: z
     .array(z.enum(API_KEY_STATUS_OPTIONS.map((s) => s.value as `${number}`)))
     .optional()
     .catch([]),
-  routing: z.enum(['single', 'custom']).optional().catch(undefined),
-  attention: z.boolean().optional().catch(undefined),
   filter: z.string().optional().catch(''),
   token: z.string().optional().catch(''),
 })

@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { CUSTOM_GROUP } from '../constants'
 import type { ApiKey } from '../types'
-import { ApiKeyGroupCell, ApiKeyGroupsProvider } from './api-key-group-cell'
+import { ApiKeyGroupCell } from './api-key-group-cell'
 
 vi.mock('@/features/site-config', () => ({
   useSiteConfig: () => ({ data: { tenant_id: contractState.tenantId } }),
@@ -129,9 +129,7 @@ function renderCell(row: ApiKey = apiKey) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ApiKeyGroupsProvider enabled>
-        <ApiKeyGroupCell apiKey={row} />
-      </ApiKeyGroupsProvider>
+      <ApiKeyGroupCell apiKey={row} />
     </QueryClientProvider>
   )
 }
@@ -197,21 +195,6 @@ describe('ApiKeyGroupCell', () => {
       expect(contextMocks.resolveRealKey).not.toHaveBeenCalled()
     }
   )
-
-  test('shows the saved route read-only when custom groups are unavailable', () => {
-    renderCell({
-      ...apiKey,
-      group: CUSTOM_GROUP,
-      auto_groups: ['premium', 'default'],
-    })
-    expect(screen.getByText('premium → default')).toBeVisible()
-    expect(screen.getByText(/Custom group routing/)).toHaveTextContent(
-      'Unavailable'
-    )
-    expect(screen.queryByText(CUSTOM_GROUP)).toBeNull()
-    expect(screen.queryByRole('combobox')).toBeNull()
-    expect(apiMocks.getTokenAutoGroups).not.toHaveBeenCalled()
-  })
 
   test('skips the custom catalog on tenant sites', async () => {
     contractState.capabilities = ['token_custom_group']

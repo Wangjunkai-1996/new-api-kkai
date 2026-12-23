@@ -16,12 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { PricingModel } from '@/features/pricing/types'
-
-export type MembershipPlanGroup = MembershipCatalogGroupQuote & {
-  models?: PricingModel[]
-}
-
 export type MembershipStyle = 'gold' | 'diamond' | 'king'
 
 export interface MembershipPaymentMethod {

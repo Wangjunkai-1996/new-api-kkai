@@ -20,10 +20,10 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Undo2 } from 'lucide-react'
 
 import { DataTableColumnHeader } from '@/components/data-table/core/column-header'
-import { createSelectionColumn } from '@/components/data-table/core/selection-column'
 import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import type { ModelPricingEntry } from '@/features/model-pricing/api'
 import { cn } from '@/lib/utils'
 
@@ -76,7 +76,29 @@ export function buildModelRatioColumns({
   t,
 }: BuildModelRatioColumnsOptions): ColumnDef<ModelRow>[] {
   return [
-    createSelectionColumn<ModelRow>(t),
+    {
+      id: 'select',
+      header: ({ table }) => (
+        <Checkbox
+          checked={table.getIsAllPageRowsSelected()}
+          indeterminate={table.getIsSomePageRowsSelected()}
+          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+          aria-label={t('Select all')}
+          className='translate-y-[2px]'
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={row.getIsSelected()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label={t('Select row')}
+          className='translate-y-[2px]'
+        />
+      ),
+      enableSorting: false,
+      enableHiding: false,
+      size: 40,
+    },
     {
       accessorKey: 'name',
       header: ({ column }) => (

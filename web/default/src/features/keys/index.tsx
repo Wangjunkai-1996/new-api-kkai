@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
-import '@/styles/keys-workbench.css'
 import { SectionPageLayout } from '@/components/layout'
 
 import { ApiKeyGroupSignalProvider } from './components/api-key-group-signal'
@@ -34,14 +33,16 @@ export function ApiKeys() {
     <ApiKeysProvider>
       <ApiKeyGroupSignalProvider>
         <SectionPageLayout fixedContent>
-          <SectionPageLayout.Title>{t('API tokens')}</SectionPageLayout.Title>
+          <SectionPageLayout.Title>{t('API Keys')}</SectionPageLayout.Title>
           <SectionPageLayout.Actions>
             <ApiKeysPrimaryButtons />
           </SectionPageLayout.Actions>
           <SectionPageLayout.Content>
-            <div className='keys-workbench'>
+            <div className='flex h-full min-h-0 flex-col gap-3 overflow-y-auto'>
               <ApiKeysAddresses />
-              <ApiKeysTable />
+              <div className='min-h-48 flex-1'>
+                <ApiKeysTable />
+              </div>
             </div>
           </SectionPageLayout.Content>
         </SectionPageLayout>

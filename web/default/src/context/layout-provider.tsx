@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createContext, useContext, useState } from 'react'
 
-import { BalanceVisibility } from '@/features/wallet/hooks/use-balance-visibility'
 import { getCookie, setCookie } from '@/lib/cookies'
 
 export type Collapsible = 'offcanvas' | 'icon' | 'none'
@@ -91,12 +90,7 @@ export function LayoutProvider({ children }: LayoutProviderProps) {
     setVariant,
   }
 
-  const balanceHidden = useState(false)
-  return (
-    <LayoutContext value={contextValue}>
-      <BalanceVisibility value={balanceHidden}>{children}</BalanceVisibility>
-    </LayoutContext>
-  )
+  return <LayoutContext value={contextValue}>{children}</LayoutContext>
 }
 
 // Define the hook for the provider

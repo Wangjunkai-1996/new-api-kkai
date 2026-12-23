@@ -1305,11 +1305,6 @@
         gap: 6px;
         padding: 14px 18px 0;
         border-bottom: 1px solid rgba(139, 239, 255, 0.14);
-      }
-
-      .console-tabs [role='tablist'] {
-        display: flex;
-        gap: 6px;
         overflow-x: auto;
       }
 
@@ -1358,14 +1353,6 @@
         padding: 12px 22px;
         border-bottom: 1px solid rgba(139, 239, 255, 0.1);
         font-size: 12.5px;
-      }
-
-      #proto-endpoint {
-        overflow-wrap: anywhere;
-      }
-
-      .endpoint-row > :last-child {
-        white-space: nowrap;
       }
 
       .method-tag {
@@ -2419,45 +2406,43 @@
 
           <div class="api-grid tilt-stage">
             <div class="card-3d console-3d reveal-3d" data-tilt>
-              <div class="console-tabs">
-                <div role="tablist" aria-label="协议切换">
-                  <button
-                    class="ctab active"
-                    role="tab"
-                    aria-selected="true"
-                    data-proto="chat"
-                    type="button"
-                  >
-                    OpenAI Chat
-                  </button>
-                  <button
-                    class="ctab"
-                    role="tab"
-                    aria-selected="false"
-                    data-proto="responses"
-                    type="button"
-                  >
-                    Responses
-                  </button>
-                  <button
-                    class="ctab"
-                    role="tab"
-                    aria-selected="false"
-                    data-proto="claude"
-                    type="button"
-                  >
-                    Claude Native
-                  </button>
-                  <button
-                    class="ctab"
-                    role="tab"
-                    aria-selected="false"
-                    data-proto="gemini"
-                    type="button"
-                  >
-                    Gemini Native
-                  </button>
-                </div>
+              <div class="console-tabs" role="tablist" aria-label="协议切换">
+                <button
+                  class="ctab active"
+                  role="tab"
+                  aria-selected="true"
+                  data-proto="chat"
+                  type="button"
+                >
+                  OpenAI Chat
+                </button>
+                <button
+                  class="ctab"
+                  role="tab"
+                  aria-selected="false"
+                  data-proto="responses"
+                  type="button"
+                >
+                  Responses
+                </button>
+                <button
+                  class="ctab"
+                  role="tab"
+                  aria-selected="false"
+                  data-proto="claude"
+                  type="button"
+                >
+                  Claude Native
+                </button>
+                <button
+                  class="ctab"
+                  role="tab"
+                  aria-selected="false"
+                  data-proto="gemini"
+                  type="button"
+                >
+                  Gemini Native
+                </button>
                 <button class="copy-pill mono" id="copy-curl" type="button">
                   复制示例
                 </button>
@@ -2468,10 +2453,10 @@
                   <span class="method-tag">POST</span>
                   <span id="proto-endpoint">/v1/chat/completions</span>
                 </div>
-                <span style="color: var(--mint)">200 OK · JSON</span>
+                <span style="color: var(--mint)">200 OK · SSE</span>
               </div>
 
-              <pre class="code-pre mono" id="proto-code" role="tabpanel" tabindex="0"></pre>
+              <pre class="code-pre mono" id="proto-code"></pre>
 
               <div class="failover-stage">
                 <div class="failover-head">
@@ -2526,7 +2511,7 @@
                   </div>
                 </div>
 
-                <p class="route-msg" id="route-msg" role="status">
+                <p class="route-msg" id="route-msg">
                   当前路由：正常命中 <b>#1 default（1.0×）</b> — 业务代码无需更换 Key 或模型名。
                 </p>
               </div>
@@ -2853,7 +2838,6 @@
       type="button"
       class="scroll-teaser"
       id="scroll-teaser"
-      inert
       aria-label="往下滑查看下方 3 屏内容"
     >
       <svg
@@ -3450,7 +3434,7 @@
         dots.forEach((dot) => {
           dot.addEventListener('click', () => {
             const el = document.querySelector(dot.dataset.target)
-            if (el) el.scrollIntoView({ block: 'start' })
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
           })
         })
 
@@ -3470,12 +3454,7 @@
           targets.forEach((sec, idx) => {
             if (sec && sec.offsetTop <= probe) activeIdx = idx
           })
-          if (progress === 1) activeIdx = dots.length - 1
-          dots.forEach((d, idx) => {
-            d.classList.toggle('active', idx === activeIdx)
-            if (idx === activeIdx) d.setAttribute('aria-current', 'location')
-            else d.removeAttribute('aria-current')
-          })
+          dots.forEach((d, idx) => d.classList.toggle('active', idx === activeIdx))
         }
 
         window.addEventListener('scroll', syncRail, { passive: true })
@@ -3488,8 +3467,7 @@
           let teaserReady = false
           const syncTeaser = () => {
             if (!teaserReady) return
-            teaser.inert = window.scrollY >= 72
-            teaser.classList.toggle('show', !teaser.inert)
+            teaser.classList.toggle('show', window.scrollY < 72)
           }
           setTimeout(() => {
             teaserReady = true
@@ -3499,7 +3477,7 @@
           teaser.addEventListener('click', () => {
             const firstSection = document.getElementById('api')
             if (firstSection) {
-              firstSection.scrollIntoView({ block: 'start' })
+              firstSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }
           })
         }
@@ -3510,9 +3488,9 @@
         const data = {
           chat: {
             ep: '/v1/chat/completions',
+            raw: `curl -X POST "https://api.kkai.win/v1/chat/completions" \\\n  -H "Authorization: Bearer sk-kkai-••••" \\\n  -d '{"model":"gpt-5.4","messages":[{"role":"user","content":"Hello KKAI"}]}'`,
             html: `<span class="tk-c">curl</span> <span class="tk-f">-X POST</span> <span class="tk-s">"https://api.kkai.win/v1/chat/completions"</span> \\
   <span class="tk-f">-H</span> <span class="tk-s">"Authorization: Bearer sk-kkai-••••"</span> \\
-  <span class="tk-f">-H</span> <span class="tk-s">"Content-Type: application/json"</span> \\
   <span class="tk-f">-d</span> '{
     <span class="tk-k">"model"</span>: <span class="tk-s">"gpt-5.4"</span>,
     <span class="tk-k">"messages"</span>: [{ <span class="tk-k">"role"</span>: <span class="tk-s">"user"</span>, <span class="tk-k">"content"</span>: <span class="tk-s">"Hello KKAI"</span> }]
@@ -3520,9 +3498,9 @@
           },
           responses: {
             ep: '/v1/responses',
+            raw: `curl -X POST "https://api.kkai.win/v1/responses" \\\n  -H "Authorization: Bearer sk-kkai-••••" \\\n  -d '{"model":"gpt-5.4","reasoning":{"effort":"medium"},"input":"排查日志"}'`,
             html: `<span class="tk-c">curl</span> <span class="tk-f">-X POST</span> <span class="tk-s">"https://api.kkai.win/v1/responses"</span> \\
   <span class="tk-f">-H</span> <span class="tk-s">"Authorization: Bearer sk-kkai-••••"</span> \\
-  <span class="tk-f">-H</span> <span class="tk-s">"Content-Type: application/json"</span> \\
   <span class="tk-f">-d</span> '{
     <span class="tk-k">"model"</span>: <span class="tk-s">"gpt-5.4"</span>,
     <span class="tk-k">"reasoning"</span>: { <span class="tk-k">"effort"</span>: <span class="tk-s">"medium"</span> },
@@ -3531,10 +3509,10 @@
           },
           claude: {
             ep: '/v1/messages',
+            raw: `curl -X POST "https://api.kkai.win/v1/messages" \\\n  -H "x-api-key: sk-kkai-••••" \\\n  -H "anthropic-version: 2023-06-01" \\\n  -d '{"model":"claude-sonnet-4-6","max_tokens":1024,"messages":[{"role":"user","content":"重构这段 Go 代码"}]}'`,
             html: `<span class="tk-c">curl</span> <span class="tk-f">-X POST</span> <span class="tk-s">"https://api.kkai.win/v1/messages"</span> \\
   <span class="tk-f">-H</span> <span class="tk-s">"x-api-key: sk-kkai-••••"</span> \\
   <span class="tk-f">-H</span> <span class="tk-s">"anthropic-version: 2023-06-01"</span> \\
-  <span class="tk-f">-H</span> <span class="tk-s">"Content-Type: application/json"</span> \\
   <span class="tk-f">-d</span> '{
     <span class="tk-k">"model"</span>: <span class="tk-s">"claude-sonnet-4-6"</span>,
     <span class="tk-k">"max_tokens"</span>: 1024,
@@ -3543,56 +3521,34 @@
           },
           gemini: {
             ep: '/v1beta/models/gemini-2.5-pro:generateContent',
+            raw: `curl -X POST "https://api.kkai.win/v1beta/models/gemini-2.5-pro:generateContent" \\\n  -H "x-goog-api-key: sk-kkai-••••" \\\n  -d '{"contents":[{"role":"user","parts":[{"text":"生成视频脚本"}]}]}'`,
             html: `<span class="tk-c">curl</span> <span class="tk-f">-X POST</span> <span class="tk-s">"https://api.kkai.win/v1beta/models/gemini-2.5-pro:generateContent"</span> \\
   <span class="tk-f">-H</span> <span class="tk-s">"x-goog-api-key: sk-kkai-••••"</span> \\
-  <span class="tk-f">-H</span> <span class="tk-s">"Content-Type: application/json"</span> \\
   <span class="tk-f">-d</span> '{
     <span class="tk-k">"contents"</span>: [{ <span class="tk-k">"role"</span>: <span class="tk-s">"user"</span>, <span class="tk-k">"parts"</span>: [{ <span class="tk-k">"text"</span>: <span class="tk-s">"生成视频脚本"</span> }] }]
   }'`,
           },
         }
+        let cur = 'chat'
         const epEl = document.getElementById('proto-endpoint')
         const codeEl = document.getElementById('proto-code')
         const copyBtn = document.getElementById('copy-curl')
-        let resetCopy
         const tabs = document.querySelectorAll('.ctab')
         function pick(k) {
-          clearTimeout(resetCopy)
-          copyBtn.textContent = '复制示例'
+          cur = k
           epEl.textContent = data[k].ep
           codeEl.innerHTML = data[k].html
           tabs.forEach((b) => {
             const on = b.dataset.proto === k
             b.classList.toggle('active', on)
             b.setAttribute('aria-selected', String(on))
-            b.tabIndex = on ? 0 : -1
-            if (on) codeEl.setAttribute('aria-labelledby', b.id)
           })
         }
-        tabs.forEach((tab, index) => {
-          tab.id = 'proto-' + tab.dataset.proto
-          tab.setAttribute('aria-controls', codeEl.id)
-          tab.addEventListener('click', () => pick(tab.dataset.proto))
-          tab.addEventListener('keydown', (event) => {
-            const next = {
-              ArrowLeft: (index + tabs.length - 1) % tabs.length,
-              ArrowRight: (index + 1) % tabs.length,
-              Home: 0,
-              End: tabs.length - 1,
-            }[event.key]
-            if (next === undefined) return
-            event.preventDefault()
-            tabs[next].focus()
-            pick(tabs[next].dataset.proto)
-          })
-        })
+        tabs.forEach((b) => b.addEventListener('click', () => pick(b.dataset.proto)))
         copyBtn.addEventListener('click', async () => {
-          const example = codeEl.textContent
-          const copied = await copyStr(example)
-          if (codeEl.textContent !== example) return
-          clearTimeout(resetCopy)
+          const copied = await copyStr(data[cur].raw)
           copyBtn.textContent = copied ? '已复制 ✓' : '复制失败，请手动复制'
-          resetCopy = setTimeout(() => (copyBtn.textContent = '复制示例'), 1600)
+          setTimeout(() => (copyBtn.textContent = '复制示例'), 1600)
         })
         pick('chat')
       })()
@@ -3633,17 +3589,14 @@
           square: '2K · 1:1 · 电商精修主图',
           tall: '2K · 9:16 · 竖屏封面海报',
         }
-        const ratios = document.querySelectorAll('.rpill')
-        ratios.forEach((btn) => {
-          btn.setAttribute('aria-pressed', String(btn.classList.contains('active')))
+        document.querySelectorAll('.rpill').forEach((btn) => {
           btn.addEventListener('click', () => {
             const r = btn.dataset.r
             art.className = `float-art ${r}`
             tag.textContent = labels[r]
-            ratios.forEach((b) => {
-              b.classList.toggle('active', b === btn)
-              b.setAttribute('aria-pressed', String(b === btn))
-            })
+            document
+              .querySelectorAll('.rpill')
+              .forEach((b) => b.classList.toggle('active', b === btn))
           })
         })
       })()

@@ -44,6 +44,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { GroupDisplayNameMap } from '@/lib/group-display'
 import { cn } from '@/lib/utils'
 
 import {
@@ -52,13 +53,10 @@ import {
   type SortOption,
   type ViewMode,
 } from '../constants'
-import type { TokenUnit } from '../types'
-import { PricingSidebar, type PricingSidebarProps } from './pricing-sidebar'
+import type { PricingModel, PricingVendor, TokenUnit } from '../types'
+import { PricingSidebar } from './pricing-sidebar'
 
-export interface PricingToolbarProps extends Omit<
-  PricingSidebarProps,
-  'className' | 'embedded'
-> {
+export interface PricingToolbarProps {
   filteredCount: number
   totalCount?: number
   sortBy: string
@@ -69,7 +67,25 @@ export interface PricingToolbarProps extends Omit<
   onRechargePriceChange: (value: boolean) => void
   viewMode: ViewMode
   onViewModeChange: (value: ViewMode) => void
+  quotaTypeFilter: string
+  endpointTypeFilter: string
+  vendorFilter: string
+  groupFilter: string
+  tagFilter: string
+  onQuotaTypeChange: (value: string) => void
+  onEndpointTypeChange: (value: string) => void
+  onVendorChange: (value: string) => void
+  onGroupChange: (value: string) => void
+  onTagChange: (value: string) => void
+  vendors: PricingVendor[]
+  groups: string[]
+  groupDisplayNames?: GroupDisplayNameMap
+  groupRatios?: Record<string, number>
+  tags: string[]
+  models: PricingModel[]
+  hasActiveFilters: boolean
   activeFilterCount: number
+  onClearFilters: () => void
 }
 
 export function PricingToolbar(props: PricingToolbarProps) {
@@ -89,7 +105,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
   ]
 
   return (
-    <div className='kkai-pricing-panel rounded-xl border p-3.5'>
+    <div className='bg-card rounded-xl border p-3'>
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex items-center gap-2'>
           <Button
@@ -202,9 +218,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
       <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
         <SheetContent
           side='left'
-          className={sideDrawerContentClassName(
-            'kkai-pricing-drawer sm:max-w-md'
-          )}
+          className={sideDrawerContentClassName('sm:max-w-md')}
         >
           <SheetHeader className={sideDrawerHeaderClassName()}>
             <SheetTitle>{t('Filter')}</SheetTitle>
@@ -213,7 +227,27 @@ export function PricingToolbar(props: PricingToolbarProps) {
             </SheetDescription>
           </SheetHeader>
           <div className={sideDrawerFormClassName('gap-0')}>
-            <PricingSidebar {...props} embedded />
+            <PricingSidebar
+              quotaTypeFilter={props.quotaTypeFilter}
+              endpointTypeFilter={props.endpointTypeFilter}
+              vendorFilter={props.vendorFilter}
+              groupFilter={props.groupFilter}
+              tagFilter={props.tagFilter}
+              onQuotaTypeChange={props.onQuotaTypeChange}
+              onEndpointTypeChange={props.onEndpointTypeChange}
+              onVendorChange={props.onVendorChange}
+              onGroupChange={props.onGroupChange}
+              onTagChange={props.onTagChange}
+              vendors={props.vendors}
+              groups={props.groups}
+              groupDisplayNames={props.groupDisplayNames}
+              groupRatios={props.groupRatios}
+              tags={props.tags}
+              models={props.models}
+              hasActiveFilters={props.hasActiveFilters}
+              onClearFilters={props.onClearFilters}
+              className='border-0 bg-transparent p-0 shadow-none'
+            />
           </div>
         </SheetContent>
       </Sheet>

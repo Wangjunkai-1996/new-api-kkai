@@ -25,105 +25,77 @@ import {
 import type { CellContext } from '@tanstack/react-table'
 import { isAxiosError } from 'axios'
 import { ArrowRightLeft, Edit3, Loader2, RotateCw } from 'lucide-react'
-import {
-  createContext,
-  useContext,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { useConsoleContract } from '@/hooks/use-console-contract'
 import { getUserGroups } from '@/lib/api'
+import { toUserGroupOption } from '@/lib/group-display'
 
 import { updateApiKeyGroup } from '../api'
 import { CUSTOM_GROUP } from '../constants'
-import { resolveApiKeyGroupFamily } from '../lib/api-key-group-family'
-import { groupRoutes } from '../lib/group-routes'
-import {
-  useCustomGroupCatalog,
-  useUserGroupOptions,
-} from '../lib/use-custom-group-catalog'
+import { useCustomGroupCatalog } from '../lib/use-custom-group-catalog'
 import type { ApiKey } from '../types'
 import {
   ApiKeyGroupCombobox,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
-import { ApiKeyGroupSignal } from './api-key-group-signal'
-import { ApiKeyGroupBrand, ApiKeyGroupRatio } from './api-key-group-trigger'
 import { useApiKeys } from './api-keys-provider'
-
-function useTableGroups(enabled: boolean) {
-  const groupsQuery = useQuery({
-    queryKey: ['user-groups'],
-    queryFn: getUserGroups,
-    enabled,
-    staleTime: 60_000,
-    retry: false,
-  })
-  const availableGroups = useUserGroupOptions(
-    groupsQuery.data?.success ? groupsQuery.data.data : undefined
-  )
-  return { groupsQuery, availableGroups }
-}
-
-const GroupOptionsContext = createContext<ReturnType<
-  typeof useTableGroups
-> | null>(null)
-
-export function ApiKeyGroupsProvider(props: {
-  enabled: boolean
-  children: ReactNode
-}) {
-  const groups = useTableGroups(props.enabled)
-  return (
-    <GroupOptionsContext value={groups}>{props.children}</GroupOptionsContext>
-  )
-}
 
 type ApiKeyGroupCellProps = {
   apiKey: ApiKey
-  separateActions?: boolean
 }
 
 // TanStack mounts the cell function as a component. Its identity must survive
 // the column rebuild for the table's relative timestamps.
 export function ApiKeyGroupColumn({ row }: CellContext<ApiKey, unknown>) {
-  return <ApiKeyGroupCell apiKey={row.original} separateActions />
+  return <ApiKeyGroupCell apiKey={row.original} />
 }
 
 export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { setCurrentRow, setGroupEdit, setOpen, triggerRefresh } = useApiKeys()
+  const {
+    loadingKeys,
+    resolveRealKey,
+    setCurrentRow,
+    setGroupEdit,
+    setOpen,
+    setResolvedKey,
+    triggerRefresh,
+  } = useApiKeys()
   const { contract } = useConsoleContract()
   const supportsInlineGroup =
     contract?.capabilities.includes('token_group_inline') ?? false
   const group = props.apiKey.group ?? ''
   const pending =
     useIsMutating({ mutationKey: ['token-group', props.apiKey.id] }) > 0
-
-  const sharedGroups = useContext(GroupOptionsContext)
-  if (!sharedGroups) throw new Error('Missing ApiKeyGroupsProvider')
-  const { groupsQuery, availableGroups } = sharedGroups
+  const isCCSwitchLoading = Boolean(loadingKeys[props.apiKey.id])
+  const groupsQuery = useQuery({
+    queryKey: ['user-groups'],
+    queryFn: getUserGroups,
+    staleTime: 60_000,
+    retry: false,
+  })
   const groupsData = groupsQuery.data
   const groupsFailed = groupsQuery.isError || groupsData?.success === false
+
+  const availableGroups = useMemo(() => {
+    if (!groupsData?.success || !groupsData.data) return []
+    return Object.entries(groupsData.data).map(([key, info]) =>
+      toUserGroupOption(key, info)
+    )
+  }, [groupsData])
 
   const [loadModels, setLoadModels] = useState(false)
   const catalog = useCustomGroupCatalog(
     availableGroups,
     !!contract?.capabilities.includes('token_custom_group'),
-    loadModels || group === CUSTOM_GROUP
+    loadModels
   )
   const isCustom = catalog.supported && group === CUSTOM_GROUP
   const options = useMemo<ApiKeyGroupOption[]>(() => {
@@ -213,6 +185,15 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     mutation.mutate(nextGroup)
   }
 
+  const handleOpenCCSwitch = async () => {
+    const realKey = await resolveRealKey(props.apiKey.id)
+    if (!realKey) return
+
+    setResolvedKey(realKey)
+    setCurrentRow(props.apiKey)
+    setOpen('cc-switch')
+  }
+
   let groupStatusContent: ReactNode
   if (groupsQuery.isPending) {
     groupStatusContent = (
@@ -248,104 +229,9 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     )
   }
 
-  const showChain = props.separateActions && supportsInlineGroup && isCustom
-  const { candidates } = catalog
-  const modelMatchNames = catalog.query.data?.model_match_names
-  const chain = useMemo(() => {
-    if (!showChain) return null
-    const order = props.apiKey.auto_groups ?? []
-    const routes = groupRoutes(
-      order,
-      candidates,
-      props.apiKey.model_limits_enabled
-        ? (props.apiKey.model_limits ?? '').split(',').filter(Boolean)
-        : [],
-      modelMatchNames
-    )
-    return {
-      order,
-      byId: new Map(options.map((option) => [option.value, option])),
-      total: routes.length,
-      backups: routes.filter(([, list]) => list.length > 1).length,
-    }
-  }, [showChain, props.apiKey, candidates, modelMatchNames, options])
-
-  if (
-    group === CUSTOM_GROUP &&
-    !catalog.supported &&
-    !availableGroups.some((option) => option.value === group)
-  ) {
-    return (
-      <div className='text-muted-foreground text-xs wrap-anywhere'>
-        {t('Custom group routing')} · {t('Unavailable')}
-        <div>{props.apiKey.auto_groups?.join(' → ')}</div>
-      </div>
-    )
-  }
-
-  if (chain) {
-    const { order, byId } = chain
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type='button'
-              aria-label={`${t('Group')}: ${props.apiKey.name}`}
-              disabled={pending}
-              className='keys-chain kgrp-trigger'
-              onClick={() => editGroup(CUSTOM_GROUP)}
-            />
-          }
-        >
-          <span className='keys-chips'>
-            {order.slice(0, 2).map((id, i) => {
-              const item = byId.get(id)
-              return (
-                <span key={id} className='keys-step'>
-                  <b>#{i + 1}</b>
-                  <ApiKeyGroupBrand
-                    size={13}
-                    family={item && resolveApiKeyGroupFamily(item)}
-                  />
-                  <strong>{item?.label ?? id}</strong>
-                  <ApiKeyGroupRatio ratio={item?.ratio} />
-                  <ApiKeyGroupSignal group={id} />
-                </span>
-              )
-            })}
-            {order.length > 2 && <span>+{order.length - 2}</span>}
-          </span>
-          <span className='keys-summary'>
-            <span data-retry={props.apiKey.cross_group_retry}>
-              {props.apiKey.cross_group_retry
-                ? t('Auto failover')
-                : t('In order')}
-            </span>
-            {catalog.query.data &&
-              t('{{total}} models · {{backups}} with backups', {
-                total: chain.total,
-                backups: chain.backups,
-              })}
-            <span>{t('Edit')}</span>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent className='keys-chain-detail'>
-          {order.map((id, i) => (
-            <div key={id}>
-              #{i + 1} {byId.get(id)?.label ?? id}
-              <ApiKeyGroupRatio ratio={byId.get(id)?.ratio} />
-              <ApiKeyGroupSignal group={id} />
-            </div>
-          ))}
-        </TooltipContent>
-      </Tooltip>
-    )
-  }
-
   return (
     <div className='flex max-w-full min-w-0 items-center gap-2'>
-      <div className='min-w-0 flex-1'>
+      <div className='min-w-0'>
         {supportsInlineGroup ? (
           <ApiKeyGroupCombobox
             options={options}
@@ -419,48 +305,22 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
           </Button>
         )}
       </div>
-      {!props.separateActions && <KeyConnectButton apiKey={props.apiKey} />}
+      <Button
+        type='button'
+        size='sm'
+        disabled={pending || isCCSwitchLoading}
+        aria-busy={isCCSwitchLoading}
+        aria-label={t('CC Switch')}
+        onClick={handleOpenCCSwitch}
+        className='h-8 shrink-0 gap-1.5 px-2.5 text-xs'
+      >
+        {isCCSwitchLoading ? (
+          <Loader2 aria-hidden='true' className='size-3.5 animate-spin' />
+        ) : (
+          <ArrowRightLeft aria-hidden='true' className='size-3.5' />
+        )}
+        {t('CC Switch')}
+      </Button>
     </div>
-  )
-}
-
-export function KeyConnectButton(props: ApiKeyGroupCellProps) {
-  const { t } = useTranslation()
-  const {
-    resolveRealKey,
-    setResolvedKey,
-    setOpen,
-    setCurrentRow,
-    loadingKeys,
-  } = useApiKeys()
-  const pending =
-    useIsMutating({ mutationKey: ['token-group', props.apiKey.id] }) > 0
-  const isCCSwitchLoading = Boolean(loadingKeys[props.apiKey.id])
-  const handleOpenCCSwitch = async () => {
-    const realKey = await resolveRealKey(props.apiKey.id)
-    if (!realKey) return
-
-    setResolvedKey(realKey)
-    setCurrentRow(props.apiKey)
-    setOpen('cc-switch')
-  }
-
-  return (
-    <Button
-      type='button'
-      size='sm'
-      disabled={pending || isCCSwitchLoading}
-      aria-busy={isCCSwitchLoading}
-      aria-label={t('CC Switch')}
-      onClick={handleOpenCCSwitch}
-      className='keys-connect'
-    >
-      {isCCSwitchLoading ? (
-        <Loader2 aria-hidden='true' className='size-3.5 animate-spin' />
-      ) : (
-        <ArrowRightLeft aria-hidden='true' className='size-3.5' />
-      )}
-      {t('CC Switch')}
-    </Button>
   )
 }

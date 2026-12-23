@@ -37,28 +37,13 @@ export function SearchBar(props: SearchBarProps) {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.isComposing) return
-      const input = inputRef.current
-      if (!input) return
-      if (e.key === 'Escape' && document.activeElement === input) {
-        input.blur()
-        return
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault()
+        inputRef.current?.focus()
       }
-      const shortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'
-      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey
-      if (!shortcut && !slash) return
-      if (
-        slash &&
-        document.activeElement?.closest(
-          'input, textarea, select, [contenteditable]'
-        )
-      ) {
-        return
+      if (e.key === 'Escape' && document.activeElement === inputRef.current) {
+        inputRef.current?.blur()
       }
-      if (document.querySelector('dialog[open], [role="dialog"]')) return
-      e.preventDefault()
-      input.focus()
-      input.select()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
@@ -66,34 +51,37 @@ export function SearchBar(props: SearchBarProps) {
 
   return (
     <div className={cn('relative', props.className)}>
-      <div className='kkai-pricing-search relative flex items-center rounded-2xl border'>
-        <Search className='text-muted-foreground/70 pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2' />
-        <input
-          ref={inputRef}
-          type='text'
-          placeholder={props.placeholder || t('Search models...')}
-          value={props.value}
-          onChange={(e) => props.onChange(e.target.value)}
-          className='placeholder:text-muted-foreground h-[50px] w-full rounded-2xl bg-transparent pr-20 pl-11 text-sm outline-none'
-          aria-label={t('Search models')}
-        />
-        <div className='absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-1.5'>
-          {props.value ? (
-            <Button
-              variant='ghost'
-              size='icon'
-              onClick={props.onClear}
-              className='text-muted-foreground/70 hover:text-foreground size-7 rounded-lg'
-              aria-label={t('Clear search')}
-            >
-              <X className='size-4' />
-            </Button>
-          ) : (
-            <kbd className='bg-muted/80 text-muted-foreground border-border/70 pointer-events-none hidden rounded-md border px-1.5 py-0.5 font-mono text-[10px] sm:inline-block'>
-              /
-            </kbd>
-          )}
-        </div>
+      <Search className='text-muted-foreground/60 pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2' />
+      <input
+        ref={inputRef}
+        type='text'
+        placeholder={props.placeholder || t('Search models...')}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        className={cn(
+          'border-border/60 bg-background placeholder:text-muted-foreground/50',
+          'hover:border-border',
+          'focus:border-primary/50 focus:ring-primary/20 focus:ring-2',
+          'h-10 w-full rounded-lg border pr-16 pl-10 text-sm transition-all outline-none'
+        )}
+        aria-label={t('Search models')}
+      />
+      <div className='absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1'>
+        {props.value ? (
+          <Button
+            variant='ghost'
+            size='icon'
+            onClick={props.onClear}
+            className='text-muted-foreground/60 hover:text-foreground size-7'
+            aria-label={t('Clear search')}
+          >
+            <X className='size-4' />
+          </Button>
+        ) : (
+          <kbd className='bg-muted text-muted-foreground pointer-events-none hidden rounded border px-1.5 py-0.5 font-mono text-[10px] sm:inline-block'>
+            ⌘K
+          </kbd>
+        )}
       </div>
     </div>
   )

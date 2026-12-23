@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { Row, PaginationState } from '@tanstack/react-table'
-import { memo, useState, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -44,10 +44,7 @@ export interface PricingTableProps {
   onModelClick?: (modelName: string) => void
 }
 
-// Keep the focused model button mounted while the parent toggles the drawer.
-export const PricingTable = memo(function PricingTable(
-  props: PricingTableProps
-) {
+export function PricingTable(props: PricingTableProps) {
   const { t } = useTranslation()
   const {
     models,
@@ -73,7 +70,6 @@ export const PricingTable = memo(function PricingTable(
     showRechargePrice,
     selectedGroup,
     groupDisplayNames,
-    onModelClick,
   })
 
   const { table } = useDataTable({
@@ -97,37 +93,27 @@ export const PricingTable = memo(function PricingTable(
 
   return (
     <div className='space-y-4'>
-      <div className='kkai-pricing-panel overflow-hidden rounded-2xl border'>
-        <DataTableView
-          table={table}
-          isLoading={isLoading}
-          emptyTitle={t('No Models Found')}
-          emptyDescription={t('No models match your current filters.')}
-          skeletonKeyPrefix='pricing-skeleton'
-          applyHeaderSize
-          getColumnClassName={(_columnId, kind) =>
-            kind === 'header' ? 'text-muted-foreground font-medium' : undefined
-          }
-          renderRow={(row: Row<PricingModel>) => (
-            <DataTableRow
-              key={row.id}
-              row={row}
-              className='hover:bg-muted/35 cursor-pointer transition-colors'
-              onClick={(event) => {
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest('button, a')
-                ) {
-                  return
-                }
-                handleRowClick(row.original)
-              }}
-            />
-          )}
-        />
-      </div>
+      <DataTableView
+        table={table}
+        isLoading={isLoading}
+        emptyTitle={t('No Models Found')}
+        emptyDescription={t('No models match your current filters.')}
+        skeletonKeyPrefix='pricing-skeleton'
+        applyHeaderSize
+        getColumnClassName={(_columnId, kind) =>
+          kind === 'header' ? 'text-muted-foreground font-medium' : undefined
+        }
+        renderRow={(row: Row<PricingModel>) => (
+          <DataTableRow
+            key={row.id}
+            row={row}
+            className='hover:bg-muted/30 cursor-pointer transition-colors'
+            onClick={() => handleRowClick(row.original)}
+          />
+        )}
+      />
 
       {!isLoading && models.length > 0 && <DataTablePagination table={table} />}
     </div>
   )
-})
+}

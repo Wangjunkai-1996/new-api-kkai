@@ -58,51 +58,6 @@ function CardFixture(props: { group: GroupStatusEntry }) {
 }
 
 describe('group status card', () => {
-  test('shows a second history bar and flags the first wrong answer immediately', () => {
-    const { rerender } = render(
-      <CardFixture
-        group={{
-          ...BASE_GROUP,
-          recent_events: [{ ts: 10, status: 'success' }],
-          candy_check: {
-            model: 'gpt-5',
-            recent_events: [
-              { ts: 300, status: 'passed' },
-              { ts: 600, status: 'failed' },
-              { ts: 900, status: 'wrong' },
-            ],
-          },
-        }}
-      />
-    )
-    const trace = screen.getByRole('img', { name: 'Candy test · gpt-5' })
-    expect(trace.children).toHaveLength(60)
-    const [passed, unknown, wrong] = [...trace.querySelectorAll('button')]
-    expect(passed).toHaveAttribute('data-result', 'success')
-    expect(unknown).toHaveAttribute('data-result', 'unknown')
-    expect(wrong).toHaveAttribute('data-result', 'failure')
-    expect(wrong).toBe(trace.lastElementChild)
-    expect(wrong.title).toContain('gpt-5 · Wrong answer')
-    expect(screen.getByText('Last 60 requests')).toBeVisible()
-    expect(screen.getByText('Last 60 reasoning checks')).toBeVisible()
-    expect(screen.getByText('Stable')).toBeVisible()
-    expect(screen.getAllByText('%')).toHaveLength(1)
-    fireEvent.click(unknown)
-    const slider = screen.getByRole('slider', {
-      name: 'Inspect individual reasoning checks',
-    })
-    expect(slider).toHaveAttribute('aria-valuetext', unknown.title)
-    fireEvent.change(slider, { target: { value: '2' } })
-    expect(slider).toHaveAttribute('aria-valuetext', wrong.title)
-    expect(
-      screen.getByRole('slider', { name: 'Inspect individual requests' })
-    ).toHaveAttribute('aria-valuetext', expect.stringContaining('Success'))
-    rerender(<CardFixture group={BASE_GROUP} />)
-    expect(
-      screen.queryByText('Last 60 reasoning checks')
-    ).not.toBeInTheDocument()
-  })
-
   test('shows the configured name, full description and canonical key in details', () => {
     render(
       <CardFixture

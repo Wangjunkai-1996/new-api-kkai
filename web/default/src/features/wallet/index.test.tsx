@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   focusManager,
   QueryClient,
-  QueryObserver,
   QueryClientProvider,
 } from '@tanstack/react-query'
 import {
@@ -43,9 +42,6 @@ const identity = vi.hoisted(() => ({
   tenant: 0 as number | undefined,
   user: 1,
   sid: 'session',
-}))
-vi.mock('@/features/membership/components/wallet-summary', () => ({
-  MembershipWalletSummary: () => <span>Membership benefits</span>,
 }))
 vi.mock('./api', () => ({ getTopupInfo: vi.fn(), getWalletBalance: vi.fn() }))
 vi.mock('./hooks/use-wallet-payment-flow', () => ({
@@ -87,12 +83,10 @@ vi.mock('./components/wallet-stats-card', () => ({
   WalletStatsCard: (props: {
     user: UserWalletData | null
     loading: boolean
-    membership?: React.ReactNode
     fundingSummaryEnabled?: boolean
   }) => (
     <div data-testid='wallet-overview'>
       {props.loading ? 'Balance loading' : props.user?.quota}
-      {props.membership}
       {props.fundingSummaryEnabled && <p>Wallet funding statistics enabled</p>}
     </div>
   ),
@@ -163,81 +157,6 @@ afterEach(() => {
   clients.splice(0).forEach((client) => client.clear())
   vi.useRealTimers()
 })
-it.each([0, 12])(
-  'docks membership in the platform vault only and counts unfinished orders for tenant %s',
-  async (tenant) => {
-    identity.tenant = tenant
-    vi.mocked(getTopupInfo).mockResolvedValue({
-      success: true,
-      data: info(true),
-    })
-    const client = new QueryClient()
-    client.setQueryData(
-      [
-        'wallet-payment',
-        identity.host,
-        tenant,
-        identity.user,
-        identity.sid,
-        'current',
-      ],
-      {
-        other_unfinished_count: 2,
-        flow: { order: { status_group: 'pending' } },
-      }
-    )
-    renderWallet({}, client)
-    expect(await screen.findByTestId('lifecycle-wallet')).toBeVisible()
-    expect(!!screen.queryByText('Membership benefits')).toBe(tenant === 0)
-    expect(
-      screen.getByRole('button', { name: /Order History/ })
-    ).toHaveTextContent('3')
-  }
-)
-it('keeps the current order refresh working when the history badge is mounted', async () => {
-  vi.mocked(getTopupInfo).mockResolvedValue({ success: true, data: info(true) })
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  const queryKey = [
-    'wallet-payment',
-    identity.host,
-    identity.tenant,
-    identity.user,
-    identity.sid,
-    'current',
-  ]
-  const initial = {
-    other_unfinished_count: 0,
-    flow: { order: { status_group: 'pending' } },
-  }
-  client.setQueryData(queryKey, initial)
-  const refresh = vi
-    .fn()
-    .mockResolvedValue({ ...initial, flow: { order: null } })
-  const payment = new QueryObserver(client, {
-    queryKey,
-    queryFn: refresh,
-    staleTime: Infinity,
-  })
-  const unsubscribe = payment.subscribe(() => {})
-  try {
-    const { rerenderWallet } = renderWallet({}, client)
-    await screen.findByTestId('lifecycle-wallet')
-    const history = screen.getByRole('button', { name: /Order History/ })
-    expect(history).toHaveTextContent('1')
-    fireEvent.click(history)
-    rerenderWallet()
-    await act(async () => {
-      await client.invalidateQueries({ queryKey })
-    })
-    expect(refresh).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(history).not.toHaveTextContent('1'))
-  } finally {
-    unsubscribe()
-  }
-})
-
 it('renders the wallet shell and balance while configuration is still pending', async () => {
   const pending = deferred<Awaited<ReturnType<typeof getTopupInfo>>>()
   vi.mocked(getTopupInfo).mockReturnValue(pending.promise)

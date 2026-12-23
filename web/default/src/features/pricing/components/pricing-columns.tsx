@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 
-import { CopyButton } from '@/components/copy-button'
 import {
   BadgeCell,
   BadgeListCell,
@@ -44,7 +43,6 @@ import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 // ----------------------------------------------------------------------------
 
 export type PricingColumnsOptions = ModelPriceCellOptions & {
-  onModelClick?: (modelName: string) => void
   groupDisplayNames?: GroupDisplayNameMap
 }
 
@@ -70,28 +68,9 @@ export function usePricingColumns(
         return (
           <div className='flex max-w-full min-w-0 items-center gap-2'>
             {modelIcon}
-            {options.onModelClick ? (
-              <button
-                type='button'
-                onClick={(event) => {
-                  event.stopPropagation()
-                  options.onModelClick?.(model.model_name)
-                }}
-                className='hover:text-primary focus-visible:ring-ring min-h-7 min-w-0 cursor-pointer truncate rounded-sm text-left font-mono text-sm font-medium focus-visible:ring-2 focus-visible:ring-inset'
-              >
-                {model.model_name}
-              </button>
-            ) : (
-              <span className='truncate font-mono text-sm font-medium'>
-                {model.model_name}
-              </span>
-            )}
-            <CopyButton
-              value={model.model_name}
-              tooltip={t('Copy model name')}
-              className='ms-auto size-7 rounded-lg'
-              iconClassName='size-3.5'
-            />
+            <span className='truncate font-mono text-sm font-medium'>
+              {model.model_name}
+            </span>
           </div>
         )
       },

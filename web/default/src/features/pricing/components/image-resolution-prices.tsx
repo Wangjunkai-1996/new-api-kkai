@@ -39,7 +39,7 @@ export function ImageResolutionPrices(props: {
         ([tier, pricing]) => (
           <div key={tier} className='min-w-0'>
             <dt className='text-muted-foreground text-xs uppercase'>{tier}</dt>
-            <dd className='kkai-pricing-accent-price mt-0.5 font-mono text-sm [overflow-wrap:anywhere] tabular-nums'>
+            <dd className='mt-1 font-mono text-sm tabular-nums'>
               {formatRequestPrice(
                 {
                   ...props.model,

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { MembershipWalletSummary } from '@/features/membership/components/wallet-summary'
 import { useSiteConfig } from '@/features/site-config'
 import { useDebounce } from '@/hooks/use-debounce'
 
@@ -732,8 +733,9 @@ export function LifecycleWalletPage(props: WalletPageProps) {
               }}
               enableWaffoPancakeTopup={topupInfo?.enable_waffo_pancake_topup}
               alipayTopupBonus={alipayBonus}
-              availableQuota={props.availableQuota}
-              onReplayBonus={() => setBonusAnimation({ played: false })}
+              membership={
+                site?.tenant_id === 0 ? <MembershipWalletSummary /> : undefined
+              }
               bonusAnimation={
                 canBuy && !props.historyOpen && currentQuote
                   ? bonusAnimation

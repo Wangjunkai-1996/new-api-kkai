@@ -50,7 +50,7 @@ export function MembershipAdmin() {
         </Button>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='w-full space-y-8 pb-8'>
+        <div className='mx-auto w-full max-w-7xl space-y-8 pb-8'>
           {config.isPending && <Skeleton className='h-80 w-full' />}
           {config.isError && (
             <Alert variant='destructive'>

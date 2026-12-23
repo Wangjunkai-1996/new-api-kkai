@@ -34,8 +34,8 @@ export function ResellerWorkspace() {
   const { section } = useParams({ from: '/reseller/$section' })
   const selectedTab = section === 'pricing' ? 'catalog' : section
   return (
-    <PublicLayout fluid>
-      <section className='space-y-6 py-8'>
+    <PublicLayout>
+      <section className='mx-auto max-w-6xl space-y-6 py-8'>
         <header className='space-y-2'>
           <h1 className='text-2xl font-semibold'>{t('Reseller Workspace')}</h1>
           <p className='text-muted-foreground'>

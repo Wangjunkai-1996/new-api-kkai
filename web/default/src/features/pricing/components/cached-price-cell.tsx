@@ -29,7 +29,6 @@ import {
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
 import {
-  getMemberPricing,
   isPricingExplicitlyUnconfigured,
   isTokenBasedModel,
 } from '../lib/model-helpers'
@@ -118,7 +117,7 @@ function CachedPriceValue(props: {
                   : t('Cache Read')}
               </span>
             )}
-            <span data-price='cache' className='font-mono text-sm tabular-nums'>
+            <span className='font-mono text-sm tabular-nums'>
               {stripTrailingZeros(entry.formatted)}
             </span>
           </div>
@@ -154,9 +153,7 @@ function CachedPriceValue(props: {
 
   return (
     <div className='max-w-full min-w-0'>
-      <span data-price='cache' className='font-mono text-sm tabular-nums'>
-        {cachedPrice}
-      </span>
+      <span className='font-mono text-sm tabular-nums'>{cachedPrice}</span>
       <div className='text-muted-foreground/50 text-[10px]'>
         / {tokenUnitLabel}
       </div>
@@ -169,11 +166,15 @@ export function CachedPriceCell(props: {
   options: ModelPriceCellOptions
 }) {
   const { t } = useTranslation()
-  const memberModel = getMemberPricing(
-    props.model,
-    props.options?.selectedGroup
-  )
-  if (!memberModel) return <CachedPriceValue {...props} />
+  const ratios = props.model.membership_group_ratio
+  const memberModel = ratios
+    ? { ...props.model, group_ratio: ratios }
+    : props.model
+  const discounted =
+    ratios &&
+    getDynamicDisplayGroupRatio(memberModel, props.options?.selectedGroup) <
+      getDynamicDisplayGroupRatio(props.model, props.options?.selectedGroup)
+  if (!discounted) return <CachedPriceValue {...props} />
   return (
     <div className='space-y-2'>
       <div>

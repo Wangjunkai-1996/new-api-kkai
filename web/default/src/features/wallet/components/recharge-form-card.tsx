@@ -22,13 +22,13 @@ import {
   BadgePercent,
   Check,
   ChevronDown,
+  Gift,
   Loader2,
   Plus,
   Receipt,
-  RotateCcw,
   Ticket,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -37,7 +37,6 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toIntlLocale } from '@/i18n/languages'
 import { getCurrencyDisplay } from '@/lib/currency'
-import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { PAYMENT_TYPES, resolveTopupLink } from '../constants'
@@ -47,7 +46,6 @@ import {
   getMinTopupAmount,
   getPaymentIcon,
 } from '../lib'
-import { formatPaymentMoney } from '../lib/payment-flow'
 import { getBonusBps } from '../lib/topup-bonus'
 import type { PaymentQuote } from '../payment-flow-types'
 import type {
@@ -63,8 +61,7 @@ import { PaymentAmounts } from './payment-amounts'
 interface RechargeFormCardProps {
   quote?: PaymentQuote
   bonusAnimation?: { played: boolean }
-  onReplayBonus?: () => void
-  availableQuota?: number
+  membership?: ReactNode
   alipayTopupBonus?: TopupInfo['alipay_topup_bonus']
   purchaseDisabled?: boolean
   topupInfo: TopupInfo | null
@@ -100,7 +97,6 @@ interface RechargeFormCardProps {
 export function RechargeFormCard(props: RechargeFormCardProps) {
   const { t, i18n } = useTranslation()
   const [customOpen, setCustomOpen] = useState(false)
-  const customInput = useRef<HTMLInputElement>(null)
   const [localAmount, setLocalAmount] = useState('')
   const customActive = customOpen || props.selectedPreset === null
 
@@ -189,10 +185,6 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     props.paymentQuoteValid &&
     !props.calculating &&
     props.paymentAmount > 0
-  const payable =
-    quoteReady && !props.purchaseDisabled
-      ? props.quote?.payable_payment
-      : undefined
   const alipaySelected =
     props.selectedPaymentMethod?.type === PAYMENT_TYPES.ALIPAY
   const alipayUnavailable = props.alipayTopupBonus?.status === 'unavailable'
@@ -237,9 +229,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     (method) => !method.unavailable && props.topupAmount >= method.minimum
   )
   const singleMethod =
-    availableMethods.length === 1 && availableMethods[0].selected
-      ? availableMethods[0]
-      : undefined
+    availableMethods.length === 1 ? availableMethods[0] : undefined
   const bonusCatalog =
     alipaySelected && props.alipayTopupBonus?.status === 'active'
       ? props.alipayTopupBonus
@@ -261,47 +251,15 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
   const standardPresets = props.presetAmounts.filter(
     (preset) => !bonusPresets.includes(preset)
   )
-  const alipay = configuredMethods.find(
-    (method) => method.id === PAYMENT_TYPES.ALIPAY
-  )
-  const tiers = Object.entries(bonusCatalog?.tiers_bps ?? {})
+  const highestTier = Object.entries(bonusCatalog?.tiers_bps ?? {})
     .map(([amount, bps]) => ({ value: Number(amount), bps }))
-    .filter((tier) => tier.bps > 0 && tier.value >= methodMin)
-    .sort((a, b) => a.value - b.value)
-  const minimumBonus = getBonusBps(methodMin, bonusCatalog)
-  if (minimumBonus > 0 && tiers[0]?.value !== methodMin) {
-    tiers.unshift({ value: methodMin, bps: minimumBonus })
-  }
-  const highestTier = tiers.reduce(
-    (best, tier) => (tier.bps > best.bps ? tier : best),
-    tiers[0]
-  )
-  const amount = validAmount ? props.topupAmount : 0
-  const bonusBps = getBonusBps(amount, bonusCatalog)
-  const next = tiers.find((tier) => tier.value > amount && tier.bps > bonusBps)
-  const activeIndex = tiers.reduce(
-    (index, tier, i) =>
-      tier.value <= amount && tier.bps === bonusBps ? i : index,
-    -1
-  )
-  const lower = tiers[activeIndex]?.value ?? 0
-  const upper = tiers[activeIndex + 1]?.value
-  const fraction =
-    upper && bonusCatalog?.tier_selection === 'threshold'
-      ? Math.min(1, (amount - lower) / (upper - lower))
-      : 0
-  const fill = tiers.length
-    ? 100 * Math.max(0, (activeIndex + 0.5 + fraction) / tiers.length)
-    : 0
-  const credit = Number(props.quote?.credited_quota)
-  const estimated =
-    props.availableQuota !== undefined &&
-    props.quote?.credited_quota &&
-    quoteReady &&
-    credit >= 0 &&
-    Number.isSafeInteger(props.availableQuota + credit)
-      ? props.availableQuota + credit
-      : undefined
+    .filter(
+      (tier) =>
+        tier.value >= methodMin ||
+        getBonusBps(methodMin, bonusCatalog) === tier.bps
+    )
+    .sort((a, b) => b.bps - a.bps || a.value - b.value)[0]
+  const offerAmount = Math.max(methodMin, highestTier?.value ?? 0)
   const discountRate = props.topupInfo?.discount?.[props.topupAmount] ?? 1
   const hasDiscount =
     !props.quote && discountRate > 0 && discountRate < 1 && showPriceDiscount
@@ -332,12 +290,10 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     formatTopupCreditAmount(amount, t('Tokens'))
 
   const handleCustomToggle = () => {
-    if (!customActive) {
-      setCustomOpen(true)
-      setLocalAmount('')
-      props.onTopupAmountChange(0)
-    }
-    requestAnimationFrame(() => customInput.current?.focus())
+    if (customActive) return
+    setCustomOpen(true)
+    setLocalAmount('')
+    props.onTopupAmountChange(0)
   }
 
   const handleAmountChange = (value: string) => {
@@ -350,12 +306,6 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
   const selectPreset = (preset: PresetAmount) => {
     setCustomOpen(false)
     props.onSelectPreset(preset)
-  }
-  const chooseTier = (value: number) => {
-    const target = Math.max(methodMin, value)
-    const preset = props.presetAmounts.find((item) => item.value === target)
-    if (preset) selectPreset(preset)
-    else handleAmountChange(String(target))
   }
   const renderPreset = (preset: PresetAmount, withBonus: boolean) => {
     const selected = props.selectedPreset === preset.value && !customActive
@@ -423,96 +373,72 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     )
   }
 
-  const rechargeHeading = (
-    <div className='wallet-section-heading'>
-      <h2 id='wallet-recharge-heading' tabIndex={-1}>
-        {t('Online Top-up')}
-      </h2>
-      <span className='text-muted-foreground text-xs'>
-        {t('For API usage')}
-      </span>
-    </div>
-  )
   return (
     <section
       className='wallet-recharge min-w-0'
       aria-labelledby='wallet-recharge-heading'
     >
-      {!hasConfigurableTopup && rechargeHeading}
+      <div className='wallet-section-heading'>
+        <h2 id='wallet-recharge-heading' tabIndex={-1}>
+          {t('Online Top-up')}
+        </h2>
+        <span className='text-muted-foreground text-xs'>
+          {t('For API usage')}
+        </span>
+      </div>
+
       {hasConfigurableTopup && (
         <div className='wallet-checkout'>
           <div className='wallet-amounts'>
-            {rechargeHeading}
             {highestTier && (
-              <div className='calibration-panel'>
-                <div className='flex flex-wrap items-center justify-between gap-2'>
+              <div className='wallet-offer'>
+                <div className='wallet-offer-copy'>
                   <h3>
                     {t('Top-up bonus up to')}{' '}
-                    <strong>{formatBonusPercent(highestTier.bps)}%</strong>
+                    <strong className='wallet-number'>
+                      {formatBonusPercent(highestTier.bps)}
+                      <small>%</small>
+                    </strong>
                   </h3>
-                  {bonusBps > 0 && (
-                    <span>
-                      +{formatBonusPercent(bonusBps)}%{' '}
-                      {!tokenDisplay && (
-                        <>· +{creditAmount((amount * bonusBps) / 10000)}</>
-                      )}
-                    </span>
-                  )}
-                  {next && validAmount && next.value - amount <= 300 && (
-                    <button
-                      type='button'
-                      className='calibration-next'
-                      onClick={() => chooseTier(next.value)}
-                    >
-                      {t('Add {{amount}} for +{{percent}}%', {
-                        amount: creditAmount(next.value - amount),
-                        percent: formatBonusPercent(next.bps),
-                      })}
-                    </button>
-                  )}
-                </div>
-                <div className='calibration-rail'>
-                  <span style={{ width: `${fill}%` }} />
-                  {tiers.map((tier, i) => (
-                    <button
-                      key={tier.value}
-                      type='button'
-                      data-earned={
-                        (bonusCatalog?.tier_selection === 'threshold' &&
-                          i < activeIndex) ||
-                        undefined
+                  <p>
+                    {bonusCatalog?.tier_selection === 'threshold'
+                      ? t(
+                          'Top up {{amount}} for a {{percent}}% bonus on the full amount',
+                          {
+                            amount: `${localizedNumber.format(offerAmount)} ${tokenDisplay ? t('Tokens') : 'USD'}`,
+                            percent: formatBonusPercent(highestTier.bps),
+                          }
+                        )
+                      : t('Bonus applies to the listed amounts')}
+                  </p>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      const preset = props.presetAmounts.find(
+                        (item) => item.value === offerAmount
+                      )
+                      if (preset) selectPreset(preset)
+                      else {
+                        setCustomOpen(true)
+                        setLocalAmount(String(offerAmount))
+                        props.onTopupAmountChange(offerAmount)
                       }
-                      aria-current={activeIndex === i ? 'step' : undefined}
-                      onClick={() => chooseTier(tier.value)}
-                    >
-                      <strong>{localizedNumber.format(tier.value)}</strong>
-                      <span>+{formatBonusPercent(tier.bps)}%</span>
-                    </button>
-                  ))}
+                    }}
+                  >
+                    {t('View this tier')}
+                    <ArrowUpRight aria-hidden='true' />
+                  </button>
+                </div>
+                <div className='wallet-offer-art' aria-hidden='true'>
+                  <span className='wallet-offer-coupon'>
+                    <Gift />
+                    <strong className='wallet-number'>
+                      +<small>{tokenDisplay ? t('Tokens') : 'USD'}</small>
+                    </strong>
+                  </span>
                 </div>
               </div>
             )}
-            {!alipaySelected &&
-              alipay &&
-              props.alipayTopupBonus?.status === 'active' && (
-                <button
-                  className='calibration-switch'
-                  type='button'
-                  disabled={props.topupAmount < alipay.minimum}
-                  onClick={alipay.select}
-                >
-                  {t('Switch to Alipay for bonus credits')}
-                  {props.topupAmount < alipay.minimum && (
-                    <>
-                      {' '}
-                      ·{' '}
-                      {t('Minimum topup amount: {{amount}}', {
-                        amount: creditAmount(alipay.minimum),
-                      })}
-                    </>
-                  )}
-                </button>
-              )}
             {!highestTier && maximumDiscount > 0 && (
               <p className='mb-3 flex items-center gap-1.5 text-xs text-[var(--wallet-success)]'>
                 <BadgePercent className='size-4' aria-hidden='true' />
@@ -540,7 +466,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                 <h3>{t('Standard amounts')}</h3>
                 <span>
                   {t('Minimum topup amount: {{amount}}', {
-                    amount: creditAmount(methodMin),
+                    amount: creditAmount(minTopup),
                   })}
                 </span>
               </div>
@@ -569,11 +495,11 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                   {t('Custom Amount')}
                 </label>
                 <Input
-                  ref={customInput}
                   id='topup-amount'
-                  type='text'
+                  type='number'
                   inputMode='numeric'
-                  autoComplete='off'
+                  min={methodMin}
+                  step='1'
                   value={
                     customOpen ? localAmount : String(props.topupAmount || '')
                   }
@@ -597,68 +523,6 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                 )}
               </div>
             )}
-            <div
-              className='wallet-payment-method'
-              role='group'
-              aria-label={t('Payment Method')}
-            >
-              <h3>{t('Payment Method')}</h3>
-              {singleMethod && (
-                <div className='wallet-method-single'>
-                  {singleMethod.icon}
-                  <span>{singleMethod.name}</span>
-                </div>
-              )}
-              {!singleMethod && configuredMethods.length > 0 && (
-                <div className='wallet-payment-choices'>
-                  {configuredMethods.map((method) => {
-                    const disabled =
-                      method.unavailable || props.topupAmount < method.minimum
-                    return (
-                      <button
-                        key={method.id}
-                        type='button'
-                        disabled={disabled}
-                        aria-pressed={method.selected && !disabled}
-                        onClick={method.select}
-                        className='wallet-payment-choice'
-                      >
-                        {method.icon}
-                        <span className='min-w-0 flex-1 break-words'>
-                          <span>{method.name}</span>
-                          {method.id === PAYMENT_TYPES.ALIPAY &&
-                            props.alipayTopupBonus?.status === 'active' && (
-                              <small className='ms-1 text-[var(--wallet-gold)]'>
-                                {t('Bonus')}
-                              </small>
-                            )}
-                          {disabled && !method.unavailable && (
-                            <small className='block'>
-                              {t('Minimum topup amount: {{amount}}', {
-                                amount: creditAmount(method.minimum),
-                              })}
-                            </small>
-                          )}
-                        </span>
-                        <span
-                          className='wallet-payment-indicator'
-                          aria-hidden='true'
-                        />
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              {availableMethods.length === 0 && (
-                <p className='text-muted-foreground mt-2 text-xs' role='status'>
-                  {configuredMethods.length === 0
-                    ? t(
-                        'No payment methods available. Please contact administrator.'
-                      )
-                    : t('Online top-up is currently unavailable.')}
-                </p>
-              )}
-            </div>
           </div>
 
           <aside
@@ -671,19 +535,6 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                 aria-hidden='true'
               />
               <h3>{t('Payment Summary')}</h3>
-              {props.onReplayBonus &&
-                quoteReady &&
-                !props.purchaseDisabled &&
-                Number(props.quote?.promotion?.bonus_quota) > 0 && (
-                  <button
-                    type='button'
-                    className='ms-auto inline-flex min-h-7 items-center gap-1 rounded-md border px-2 text-xs text-[var(--wallet-gold)] motion-reduce:hidden'
-                    onClick={props.onReplayBonus}
-                  >
-                    <RotateCcw aria-hidden='true' className='size-3 shrink-0' />
-                    {t('Replay bonus animation')}
-                  </button>
-                )}
             </div>
             {props.quote ? (
               <PaymentAmounts
@@ -738,15 +589,64 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                 )}
               </div>
             )}
-            {estimated !== undefined && (
-              <div className='wallet-projected flex flex-wrap justify-between gap-2 border-t py-3 text-xs'>
-                <span>{t('Estimated balance after top-up')}</span>
-                <strong>{formatQuota(estimated)}</strong>
-              </div>
-            )}
+            <div
+              className='wallet-payment-method'
+              role='group'
+              aria-label={t('Payment Method')}
+            >
+              <h3>{t('Payment Method')}</h3>
+              {singleMethod && (
+                <div className='wallet-method-single'>
+                  {singleMethod.icon}
+                  <span>{singleMethod.name}</span>
+                </div>
+              )}
+              {!singleMethod && configuredMethods.length > 0 && (
+                <div className='wallet-payment-choices'>
+                  {configuredMethods.map((method) => {
+                    const disabled =
+                      method.unavailable || props.topupAmount < method.minimum
+                    return (
+                      <button
+                        key={method.id}
+                        type='button'
+                        disabled={disabled}
+                        aria-pressed={method.selected && !disabled}
+                        onClick={method.select}
+                        className='wallet-payment-choice'
+                      >
+                        {method.icon}
+                        <span className='min-w-0 flex-1 break-words'>
+                          <span>{method.name}</span>
+                          {disabled && !method.unavailable && (
+                            <small className='block'>
+                              {t('Minimum topup amount: {{amount}}', {
+                                amount: creditAmount(method.minimum),
+                              })}
+                            </small>
+                          )}
+                        </span>
+                        <span
+                          className='wallet-payment-indicator'
+                          aria-hidden='true'
+                        />
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              {availableMethods.length === 0 && (
+                <p className='text-muted-foreground mt-2 text-xs' role='status'>
+                  {configuredMethods.length === 0
+                    ? t(
+                        'No payment methods available. Please contact administrator.'
+                      )
+                    : t('Online top-up is currently unavailable.')}
+                </p>
+              )}
+            </div>
             <Button
               className='wallet-submit'
-              aria-label={t('Review and Pay')}
               disabled={
                 props.purchaseDisabled ||
                 (alipaySelected && alipayUnavailable) ||
@@ -759,12 +659,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
               {props.calculating || props.paymentLoading ? (
                 <Loader2 className='size-4 animate-spin' aria-hidden='true' />
               ) : null}
-              <span>
-                {t('Review and Pay')}
-                {payable &&
-                  props.selectedPaymentMethod &&
-                  ` · ${props.selectedPaymentMethod.name} ${formatPaymentMoney(payable, i18n.language)}`}
-              </span>
+              {t('Review and Pay')}{' '}
               <ArrowRight className='size-4' aria-hidden='true' />
             </Button>
             {props.quote && (
@@ -886,6 +781,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
             </p>
           )}
         </div>
+        {props.membership}
       </div>
     </section>
   )

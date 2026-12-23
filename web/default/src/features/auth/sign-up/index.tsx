@@ -16,22 +16,37 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useSiteConfig } from '@/features/site-config'
+import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
+
 import { useStatus } from '@/hooks/use-status'
 
 import { AuthLayout } from '../auth-layout'
-import { AuthModeHeader } from '../components/auth-mode-header'
 import { TermsFooter } from '../components/terms-footer'
 import { SignUpForm } from './components/sign-up-form'
 
 export function SignUp() {
+  const { t } = useTranslation()
   const { status } = useStatus()
-  const site = useSiteConfig()
 
   return (
-    <AuthLayout registering>
+    <AuthLayout>
       <div className='w-full space-y-6'>
-        <AuthModeHeader mode='sign-up' site={site.data} status={status} />
+        <div className='space-y-1.5 text-center'>
+          <h2 className='text-2xl font-bold tracking-tight'>
+            {t('Create an account')}
+          </h2>
+          <p className='text-muted-foreground text-sm'>
+            {t('Already have an account?')}{' '}
+            <Link
+              to='/sign-in'
+              className='text-foreground hover:text-primary font-medium underline underline-offset-4'
+            >
+              {t('Sign in')}
+            </Link>
+            .
+          </p>
+        </div>
 
         <SignUpForm />
 

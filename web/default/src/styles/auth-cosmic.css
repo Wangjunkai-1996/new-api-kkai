@@ -88,12 +88,6 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .kkai-auth-brand-pill {
-  min-width: 0;
-  > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -145,7 +139,7 @@ For commercial licensing, please contact support@quantumnous.com
 .kkai-cabin-wrap {
   position: relative;
   width: 100%;
-  max-width: 452px;
+  max-width: 460px;
   perspective: 1200px;
 }
 
@@ -474,15 +468,12 @@ For commercial licensing, please contact support@quantumnous.com
 
 /* ── 3D Glass Floating Auth Cabin ── */
 .kkai-auth-card {
-  --auth-field: #f8fafc;
-  --auth-line: rgba(15, 23, 42, 0.14);
-  --auth-selected: #fff;
   --mx: 50%;
   --my: 50%;
   position: relative;
   z-index: 6;
   width: 100%;
-  padding: 36px clamp(20px, 7vw, 32px) 26px;
+  padding: 36px 28px 26px;
   border-radius: 26px;
   border: 1px solid rgba(15, 23, 42, 0.1);
   background:
@@ -504,9 +495,6 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .dark .kkai-auth-card {
-  --auth-field: rgba(3, 8, 19, 0.84);
-  --auth-line: rgba(148, 198, 255, 0.2);
-  --auth-selected: #172941;
   border-color: rgba(148, 198, 255, 0.16);
   background:
     radial-gradient(
@@ -523,52 +511,6 @@ For commercial licensing, please contact support@quantumnous.com
 
 .dark .kkai-auth-card:hover {
   border-color: rgba(122, 206, 255, 0.34);
-}
-
-.kkai-auth-modes {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  margin-top: 18px;
-  padding: 4px;
-  border: 1px solid var(--auth-line);
-  border-radius: 12px;
-  background: var(--auth-field);
-  font-size: 0.875rem;
-  font-weight: 600;
-
-  > * {
-    padding: 8px;
-    border-radius: 9px;
-  }
-  a {
-    color: var(--muted-foreground);
-  }
-  a:hover,
-  a:focus-visible {
-    color: var(--foreground);
-    background: var(--auth-selected);
-  }
-  [aria-current] {
-    background: var(--auth-selected);
-    box-shadow: 0 2px 6px #0f172a1a;
-  }
-}
-
-.kkai-auth-card input:is([data-slot='input'], [data-slot='form-control']) {
-  height: 46px;
-  border-radius: 12px;
-  background: var(--auth-field);
-  &:not([aria-invalid='true']):not(:focus) {
-    border-color: var(--auth-line);
-  }
-  &:has(+ button) {
-    padding-inline-end: 2.75rem;
-  }
-  + button {
-    width: 36px;
-    height: 36px;
-  }
 }
 
 .kkai-auth-card.kkai-card-shake {
@@ -592,7 +534,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 /* Porcelain-White Luxury Primary CTA in Dark Mode, Deep Ink in Light Mode */
 .kkai-auth-submit {
-  height: 48px;
+  height: 44px;
   border-radius: 12px;
   font-weight: 700;
   border: 1px solid rgba(15, 23, 42, 0.15);

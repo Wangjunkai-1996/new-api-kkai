@@ -21,7 +21,7 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { groupStatusQueryOptions } from '@/features/group-status/api'
-import { getGroupWindowSuccessRate } from '@/features/group-status/format'
+import { formatGroupSuccessRate } from '@/features/group-status/format'
 import { getGroupSignalEvents } from '@/features/group-status/signal'
 import { getGroupStatusLabel } from '@/features/group-status/status'
 import type {
@@ -30,7 +30,7 @@ import type {
 } from '@/features/group-status/types'
 import { useSiteConfig } from '@/features/site-config'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber, formatPercent } from '@/lib/format'
+import { formatNumber } from '@/lib/format'
 
 const SIGNAL_POSITIONS = Array.from({ length: 16 }, (_, position) => position)
 type GroupSignals =
@@ -39,11 +39,6 @@ type GroupSignals =
   | 'error'
   | null
 const GroupSignalContext = createContext<GroupSignals>(null)
-
-function liveSuccessRate(group: GroupStatusEntry) {
-  if (group.stale || group.confidence_status === 'unknown') return null
-  return getGroupWindowSuccessRate(group)
-}
 
 function indexLiveGroups(result: GroupStatusResult) {
   if (result.window !== 'now' || result.window_minutes !== 5) {
@@ -76,21 +71,6 @@ export function ApiKeyGroupSignalProvider({
   return <GroupSignalContext value={value}>{children}</GroupSignalContext>
 }
 
-// oxlint-disable-next-line react/only-export-components
-export function useGroupRates() {
-  const groups = useContext(GroupSignalContext)
-  return useMemo(() => {
-    const rates = new Map<string, number>()
-    if (groups && typeof groups !== 'string') {
-      for (const [key, group] of groups) {
-        const rate = liveSuccessRate(group)
-        if (rate !== null) rates.set(key, rate)
-      }
-    }
-    return rates
-  }, [groups])
-}
-
 export function ApiKeyGroupSignal(props: {
   group: string
   variant?: 'trigger' | 'row'
@@ -108,7 +88,6 @@ export function ApiKeyGroupSignal(props: {
   )
   if (!groups) return null
 
-  const successRate = group && liveSuccessRate(group)
   let label = t('Unknown')
   let tone = 'neutral'
   let rate = '—'
@@ -121,12 +100,19 @@ export function ApiKeyGroupSignal(props: {
     label = t('Stale')
   } else if (group?.request_count === 0) {
     label = t('Awaiting samples')
-  } else if (group && successRate != null) {
+  } else if (
+    group &&
+    group.request_count > 0 &&
+    Number.isFinite(group.success_rate) &&
+    group.success_rate >= 0 &&
+    group.success_rate <= 100 &&
+    group.confidence_status !== 'unknown'
+  ) {
     label = t(getGroupStatusLabel(group))
     tone = 'healthy'
     if (group.confidence_status === 'unstable') tone = 'warning'
     if (group.confidence_status === 'unavailable') tone = 'danger'
-    rate = formatPercent(successRate)
+    rate = formatGroupSuccessRate(group)
     sample = t('Last 5 min · Requests: {{requests}}', {
       requests: formatNumber(group.request_count, toIntlLocale(i18n.language)),
     })

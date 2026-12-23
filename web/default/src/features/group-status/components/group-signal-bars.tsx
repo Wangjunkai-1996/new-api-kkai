@@ -20,95 +20,44 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { GROUP_SIGNAL_COUNT } from '../signal'
+import type { GroupRecentEvent } from '../types'
 
 const slots = Array.from({ length: GROUP_SIGNAL_COUNT }, (_, slot) => slot)
 
-export type GroupSignalHistory = {
-  kind: 'requests' | 'candy'
-  heading: string
-  summary: string
-  inspectLabel: string
-  emptyLabel?: string
-  entries: {
-    key: string
-    label: string
-    status: 'success' | 'failure' | 'unknown'
-  }[]
-  selectedKey?: string
-  onSelect: (key: string) => void
-}
-
 export function GroupSignalBars(props: {
-  history: GroupSignalHistory
-  onInspect: () => void
+  requests: { key: string; label: string; status: GroupRecentEvent['status'] }[]
+  summary: string
+  onSelect: (key: string) => void
 }) {
-  const { history } = props
   const { t } = useTranslation()
   return (
     <>
       <div className='gs-trace-heading'>
-        <span>{history.heading}</span>
+        <span>{t('Last 60 requests')}</span>
         <span>{t('Older → newer')}</span>
       </div>
-      {history.entries.length ? (
-        <div className='gs-trace' role='img' aria-label={history.summary}>
+      {props.requests.length ? (
+        <div className='gs-trace' role='img' aria-label={props.summary}>
           {slots.map((slot) => {
-            const entry =
-              history.entries[
-                slot - GROUP_SIGNAL_COUNT + history.entries.length
-              ]
-            if (!entry) return <i key={slot} aria-hidden='true' />
+            const request =
+              props.requests[slot - GROUP_SIGNAL_COUNT + props.requests.length]
+            if (!request) return <i key={slot} aria-hidden='true' />
             // The detail slider is the single keyboard entry for the same events.
             return (
               <button
                 type='button'
                 key={slot}
                 tabIndex={-1}
-                title={entry.label}
-                data-result={entry.status}
-                onClick={() => {
-                  history.onSelect(entry.key)
-                  props.onInspect()
-                }}
+                title={request.label}
+                data-result={request.status}
+                onClick={() => props.onSelect(request.key)}
               />
             )
           })}
         </div>
       ) : (
-        <p className='gs-empty-trace'>
-          {history.emptyLabel ?? t('No history data available')}
-        </p>
+        <p className='gs-empty-trace'>{t('No history data available')}</p>
       )}
     </>
-  )
-}
-
-export function GroupSignalInspector({
-  history,
-}: {
-  history: GroupSignalHistory
-}) {
-  const { entries, selectedKey } = history
-  if (!entries.length) return null
-  const index = entries.findIndex((entry) => entry.key === selectedKey)
-  const selectedIndex = index < 0 ? entries.length - 1 : index
-  const selected = entries[selectedIndex]
-  return (
-    <div className='gs-inspector'>
-      <span>{history.summary}</span>
-      <input
-        type='range'
-        aria-label={history.inspectLabel}
-        aria-valuetext={selected.label}
-        min={0}
-        max={entries.length - 1}
-        step={1}
-        value={selectedIndex}
-        onChange={(event) =>
-          history.onSelect(entries[event.currentTarget.valueAsNumber].key)
-        }
-      />
-      <output>{selected.label}</output>
-    </div>
   )
 }

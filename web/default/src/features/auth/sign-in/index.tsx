@@ -16,17 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 import { useSiteConfig } from '@/features/site-config'
 import { useStatus } from '@/hooks/use-status'
 
 import { AuthLayout } from '../auth-layout'
-import { AuthModeHeader } from '../components/auth-mode-header'
 import { TermsFooter } from '../components/terms-footer'
 import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
+  const { t } = useTranslation()
   const { redirect, owner_login } = useSearch({ from: '/(auth)/sign-in' })
   const { status } = useStatus()
   const site = useSiteConfig()
@@ -36,11 +37,47 @@ export function SignIn() {
   return (
     <AuthLayout>
       <div className='w-full space-y-6'>
-        <AuthModeHeader
-          mode={ownerLogin ? 'owner' : 'sign-in'}
-          site={site.data}
-          status={status}
-        />
+        <div className='space-y-1.5 text-center'>
+          <h2 className='text-2xl font-bold tracking-tight'>
+            {ownerLogin ? t('Reseller management sign in') : t('Sign in')}
+          </h2>
+          {ownerLogin && (
+            <p className='text-muted-foreground text-sm'>
+              {t(
+                'Use your KKAI main-site account to manage this reseller site.'
+              )}
+            </p>
+          )}
+          {!ownerLogin &&
+            !status?.self_use_mode_enabled &&
+            status?.register_enabled !== false && (
+              <p className='text-muted-foreground text-sm'>
+                {t("Don't have an account?")}{' '}
+                <Link
+                  to='/sign-up'
+                  className='text-foreground hover:text-primary font-medium underline underline-offset-4'
+                >
+                  {t('Sign up')}
+                </Link>
+                .
+              </p>
+            )}
+          {isTenant && ownerLogin && (
+            <Link
+              to='/sign-in'
+              search={
+                ownerLogin
+                  ? { owner_login: false, redirect: undefined }
+                  : { owner_login: true, redirect: '/reseller' }
+              }
+              className='text-primary inline-block text-sm font-medium underline underline-offset-4'
+            >
+              {ownerLogin
+                ? t('Customer sign in')
+                : t('Reseller management sign in')}
+            </Link>
+          )}
+        </div>
 
         <UserAuthForm
           key={ownerLogin ? 'owner' : 'customer'}

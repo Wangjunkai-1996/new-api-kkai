@@ -33,10 +33,7 @@ import type {
   ApiKeyGroupComboboxProps,
   ApiKeyGroupOption,
 } from './api-key-group-combobox'
-import {
-  ApiKeyGroupFamilyMenu,
-  type GroupOrderDraft,
-} from './api-key-group-family-menu'
+import { ApiKeyGroupFamilyMenu } from './api-key-group-family-menu'
 import { ApiKeyGroupSignal } from './api-key-group-signal'
 import { ApiKeyGroupTrigger } from './api-key-group-trigger'
 
@@ -48,44 +45,15 @@ type MembersProps = {
   keyName?: string
   statusContent?: ReactNode
   maxCount: number
-  onConfirm: (groups: string[], retry?: boolean) => void
-  draft?: Omit<GroupOrderDraft, 'onSingle'>
-  singleOptions?: ApiKeyGroupOption[]
-  onSingle?: (id: string) => void
+  onConfirm: (groups: string[]) => void
   returnFocus?: RefObject<HTMLElement | null>
 }
 
 export function ApiKeyGroupMembersPicker(props: MembersProps) {
-  const [single, setSingle] = useState(false)
-  if (single && props.singleOptions && props.open) {
-    return (
-      <GroupDialog
-        open
-        onOpenChange={(next) => {
-          setSingle(false)
-          props.onOpenChange(next)
-        }}
-        returnFocus={props.returnFocus}
-      >
-        <ApiKeyGroupFamilyMenu
-          keyName={props.keyName}
-          options={props.singleOptions}
-          onSelect={(id) => {
-            setSingle(false)
-            props.onSingle?.(id)
-          }}
-          onEdit={() => setSingle(false)}
-        />
-      </GroupDialog>
-    )
-  }
   return (
     <GroupDialog
       open={props.open}
-      multiple
-      onOpenChange={(next) => {
-        if (!props.draft?.saving) props.onOpenChange(next)
-      }}
+      onOpenChange={props.onOpenChange}
       returnFocus={props.returnFocus}
     >
       <ApiKeyGroupFamilyMenu
@@ -100,14 +68,9 @@ export function ApiKeyGroupMembersPicker(props: MembersProps) {
         members={{
           selected: props.selected,
           maxCount: props.maxCount,
-          draft: props.draft && {
-            ...props.draft,
-            onSingle: () => setSingle(true),
-          },
-          onConfirm: (ids, retry) => {
-            if (props.draft) props.onConfirm(ids, retry)
-            else props.onConfirm(ids)
-            if (!props.draft?.immediate) props.onOpenChange(false)
+          onConfirm: (ids) => {
+            props.onConfirm(ids)
+            props.onOpenChange(false)
           },
         }}
       />
@@ -154,6 +117,7 @@ export function ApiKeyGroupFamilyPicker({
     <GroupDialog
       open={open}
       onOpenChange={changeOpen}
+      anchor={props.compact ? trigger : undefined}
       trigger={
         <Dialog.Trigger
           id={props.id}
@@ -224,14 +188,14 @@ export function ApiKeyGroupFamilyPicker({
 
 function GroupDialog(
   props: Pick<MembersProps, 'open' | 'onOpenChange' | 'returnFocus'> & {
-    multiple?: boolean
     trigger?: ReactNode
+    anchor?: RefObject<HTMLButtonElement | null>
     children: ReactNode
   }
 ) {
   const composing = useRef(false)
   const panelRef = useRef<HTMLDivElement | null>(null)
-  const { multiple } = props
+  const { anchor } = props
   const observe = useCallback(
     (panel: HTMLDivElement | null) => {
       panelRef.current = panel
@@ -239,14 +203,23 @@ function GroupDialog(
       const viewport = window.visualViewport
       const resize = () => {
         const height = viewport?.height ?? window.innerHeight
-        const floating = window.innerWidth >= 660 && height > 500
+        const floating = !!anchor && window.innerWidth >= 660 && height > 500
         const size = floating
-          ? Math.min(multiple ? 720 : 560, Math.round(height * 0.9))
+          ? Math.min(840, Math.round(height * 0.88))
           : height
         panel.toggleAttribute('data-floating', floating)
         panel.toggleAttribute('data-short', height < 430)
         panel.style.height = `${size}px`
         panel.style.top = `${(viewport?.offsetTop ?? 0) + (height - size) / 2}px`
+        panel.style.left = floating
+          ? `${Math.max(
+              12,
+              Math.min(
+                anchor.current?.getBoundingClientRect().left ?? 12,
+                window.innerWidth - panel.offsetWidth - 12
+              )
+            )}px`
+          : 'auto'
       }
       resize()
       window.addEventListener('resize', resize)
@@ -258,7 +231,7 @@ function GroupDialog(
         viewport?.removeEventListener('scroll', resize)
       }
     },
-    [multiple]
+    [anchor]
   )
 
   return (
@@ -280,7 +253,7 @@ function GroupDialog(
     >
       {props.trigger}
       <Dialog.Portal>
-        <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/50 backdrop-blur-sm' />
+        <Dialog.Backdrop className='fixed inset-0 z-50 bg-black/15' />
         <Dialog.Popup
           ref={observe}
           className='kgrp-popover kgrp-panel'
@@ -311,7 +284,7 @@ function GroupDialog(
             }
             if (
               event.key === '/' &&
-              !(event.target instanceof HTMLInputElement)
+              event.target !== panelRef.current?.querySelector('input')
             ) {
               event.preventDefault()
               panelRef.current?.querySelector('input')?.focus()

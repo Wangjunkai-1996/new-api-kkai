@@ -439,7 +439,8 @@ For commercial licensing, please contact support@quantumnous.com
   font-size: 13px;
 }
 /* Reseller accounts have no health endpoint, and retired groups have no signal. */
-.kgrp-popover:not(:has(.kgrp-signal)) :is(.kgrp-heading small, .kgrp-details) {
+.kgrp-popover:not(:has(.kgrp-signal))
+  :is(.kgrp-heading small, .kgrp-foot button, .kgrp-details) {
   display: none;
 }
 .kgrp-row:not(:has(.kgrp-signal)) {
@@ -570,7 +571,8 @@ For commercial licensing, please contact support@quantumnous.com
   gap: 5px;
 }
 .kgrp-foot button {
-  min-height: 32px;
+  min-height: 26px;
+  margin-inline-start: auto;
 }
 .kgrp-details {
   flex: none;
@@ -766,7 +768,7 @@ For commercial licensing, please contact support@quantumnous.com
     width: 14px;
     height: 14px;
   }
-  .kgrp-popover:not(:has(.kgrp-signal)) .kgrp-foot:not(:has(button)) {
+  .kgrp-popover:not(:has(.kgrp-signal)) .kgrp-foot {
     display: none;
   }
   .kgrp-list {
@@ -898,14 +900,23 @@ For commercial licensing, please contact support@quantumnous.com
   flex: none;
 }
 .kgrp-toolbar h2 {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.25;
   text-wrap: balance;
 }
-.kgrp-toolbar .keys-token-name {
+.kgrp-toolbar > span {
   min-width: 0;
-  max-width: min(42vw, 200px);
+  color: var(--kgrp-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.kgrp-toolbar > span::before {
+  content: '/';
+  margin-right: 10px;
+  opacity: 0.6;
 }
 .kgrp-toolbar button {
   display: flex;
@@ -1053,7 +1064,7 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--kgrp-accent);
 }
 .kgrp-panel .kgrp-row {
-  min-height: 50px;
+  min-height: 46px;
   padding-block: 4px;
   border-block: 1px solid var(--kgrp-paper);
   position: relative;
@@ -1099,18 +1110,19 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .kgrp-panel .kgrp-row > .kgrp-tick {
   justify-self: end;
-  width: 22px;
-  height: 20px;
-  font-size: 11px;
-  border: 1px solid var(--key-stroke);
+}
+.kgrp-panel .kgrp-tick[data-box] {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--kgrp-subtle);
   border-radius: 5px;
   display: grid;
   place-items: center;
 }
-.kgrp-panel .kgrp-row[data-current] > .kgrp-tick {
-  background: color-mix(in srgb, var(--key-accent) 12%, transparent);
-  color: var(--key-accent);
-  border-color: currentColor;
+.kgrp-panel [data-current] .kgrp-tick[data-box] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
 }
 .kgrp-panel .kgrp-signal {
   max-width: 100%;
@@ -1183,8 +1195,9 @@ For commercial licensing, please contact support@quantumnous.com
   margin-top: 3px;
 }
 @container kgrp-menu (max-width:520px) {
-  .kgrp-toolbar .keys-token-name,
+  .kgrp-toolbar > span,
   .kgrp-actions span:not([data-warning]),
+  .kgrp-panel .kgrp-foot,
   .kgrp-panel .kgrp-side-label {
     display: none;
   }
@@ -1236,12 +1249,15 @@ For commercial licensing, please contact support@quantumnous.com
     display: block;
   }
   .kgrp-results {
-    --cols: minmax(0, 1fr) 45px 95px 24px;
+    --cols: minmax(0, 1fr) 45px 95px 19px;
   }
   .kgrp-panel .kgrp-row,
   .kgrp-columns {
     gap: 4px;
     padding-inline: 6px;
+  }
+  .kgrp-panel .kgrp-row {
+    min-height: 50px;
   }
   .kgrp-name {
     gap: 7px;
@@ -1309,256 +1325,4 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .kgrp-panel[data-short] .kgrp-findbar {
   margin-bottom: 4px;
-}
-
-/* Token workspace. Keep the original listbox and visual-viewport handling. */
-.kgrp-popover.kgrp-panel {
-  --kgrp-paper: var(--key-paper);
-  --kgrp-sidebar: var(--key-bg);
-  --kgrp-line: var(--key-line);
-  --kgrp-selected: var(--key-hover);
-  --kgrp-accent: var(--key-accent);
-  --kgrp-ink: var(--key-ink);
-  --kgrp-subtle: var(--key-soft);
-  background: var(--kgrp-paper);
-  width: 100dvw;
-  inset-inline: 0;
-  margin-inline: auto;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  grid-template-columns: minmax(0, 1fr);
-  font-size: 13px;
-}
-.kgrp-panel[data-floating] {
-  width: min(680px, 94vw);
-  border-radius: 12px;
-}
-.kgrp-panel[data-floating]:has(.keys-priority) {
-  width: min(1040px, 94vw);
-}
-.kgrp-panel:has(.keys-priority) {
-  grid-template-columns: minmax(0, 53fr) minmax(0, 47fr);
-}
-.kgrp-panel .kgrp-toolbar,
-.kgrp-panel .kgrp-actions,
-.kgrp-panel .kgrp-foot {
-  grid-column: 1/-1;
-  background: var(--key-raised);
-  flex-wrap: wrap;
-  height: auto;
-  gap: 7px;
-}
-.kgrp-panel .kgrp-toolbar {
-  padding: 12px 16px;
-}
-.kgrp-panel .kgrp-toolbar button {
-  font-size: 12px;
-}
-.kgrp-panel .kgrp-body {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.kgrp-panel .kgrp-side {
-  width: 100%;
-  height: auto;
-  border: 0;
-  flex: none;
-  padding: 6px 12px;
-}
-.kgrp-panel .kgrp-side-label {
-  display: none;
-}
-.kgrp-panel .kgrp-rail {
-  display: flex;
-  flex-direction: row;
-  overflow-x: auto;
-  gap: 5px;
-  flex-wrap: wrap;
-  scrollbar-width: thin;
-  max-height: 90px;
-}
-.kgrp-panel .kgrp-rail button {
-  flex: none;
-  padding-block: 4px;
-  width: auto;
-  border-radius: 6px;
-  font-size: 12px;
-  border: 1px solid var(--key-line);
-}
-@media (max-width: 760px) {
-  .kgrp-panel .kgrp-rail:not([data-expanded]) {
-    flex-wrap: nowrap;
-  }
-}
-.kgrp-panel .kgrp-selection {
-  display: contents;
-}
-.kgrp-panel .keys-priority {
-  grid-area: 2/2/4/3;
-  border-left: 1px solid var(--key-line);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px;
-  background: var(--key-bg);
-  min-width: 0;
-}
-.keys-priority > ul {
-  display: grid;
-  gap: 7px;
-  margin-top: 10px;
-}
-.keys-priority > ul > li,
-.keys-retry,
-.keys-coverage {
-  min-width: 0;
-  border: 1px solid var(--key-line);
-  background: var(--key-paper);
-  border-radius: 9px;
-  padding: 8px;
-}
-.keys-priority > ul > li:first-child {
-  border-color: var(--key-stroke);
-}
-.keys-link {
-  grid-column: 1/-1;
-  padding-top: 4px;
-  color: var(--key-live);
-  font-size: 11px;
-  text-align: center;
-}
-.keys-retry,
-.keys-coverage {
-  margin-block: 10px;
-  justify-content: space-between;
-  font-size: 12px;
-}
-.keys-coverage input {
-  width: 100%;
-}
-.keys-coverage button[aria-pressed='true'] {
-  color: var(--key-gold);
-}
-.keys-priority .kgrp-samples {
-  display: none;
-}
-.keys-priority .kgrp-signal[data-variant='trigger'] {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.keys-priority .kgrp-signal[data-variant='trigger'] .kgrp-rate {
-  font-size: 11px;
-  letter-spacing: normal;
-  color: var(--key-live);
-}
-.keys-priority .kgrp-signal:not([data-tone='healthy']) .kgrp-rate {
-  color: var(--key-soft);
-}
-.keys-priority .kgrp-ticks {
-  width: 68px;
-}
-.keys-priority > ul > li {
-  padding: 6px;
-}
-.keys-priority > ul > li button[aria-expanded] > span:last-child {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
-}
-.keys-priority
-  > ul
-  > li
-  button[aria-expanded]
-  > span:last-child
-  > :first-child {
-  width: 100%;
-  color: var(--key-ink);
-  font-size: 13px;
-}
-.kgrp-panel .kgrp-findbar input:focus-visible {
-  outline: none;
-}
-.kgrp-panel .kgrp-actions button,
-.kgrp-panel .kgrp-toolbar button:not(:first-child) {
-  border-radius: 7px;
-  border: 1px solid var(--key-stroke);
-}
-.kgrp-panel .kgrp-toolbar button:not(:first-child) {
-  padding-inline: 8px;
-}
-.kgrp-panel .kgrp-foot:has(> button) {
-  display: flex;
-  justify-content: space-between;
-}
-@container kgrp-menu (max-width: 520px) {
-  .kgrp-panel .kgrp-foot:has(> button) {
-    justify-content: center;
-  }
-  .kgrp-panel .kgrp-foot:not(:has(> button)) {
-    display: none;
-  }
-}
-.keys-priority section {
-  background: var(--key-paper);
-  border: 1px solid var(--key-line);
-  padding: 10px;
-}
-.keys-priority section .border-primary\/30 {
-  border-color: var(--key-line);
-}
-.kgrp-panel .kgrp-columns {
-  font-size: 11px;
-}
-.kgrp-panel .kgrp-columns button[aria-pressed='true'] {
-  color: var(--key-accent);
-}
-.kgrp-panel .kgrp-results:not(:has(.kgrp-signal)) .keys-sort {
-  display: flex;
-}
-.kgrp-panel .kgrp-price del {
-  font-size: 10px;
-  color: var(--key-soft);
-}
-.kgrp-panel .kgrp-row-title {
-  font-size: 13px;
-}
-.kgrp-panel .kgrp-foot > button {
-  order: 1;
-  padding: 7px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--key-line);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--key-accent);
-  font-size: 12px;
-}
-.kgrp-panel .kgrp-actions {
-  grid-row: 4;
-  padding-block: 10px;
-}
-@media (max-width: 960px) {
-  .kgrp-panel:has(.keys-priority) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(145px, 1fr) minmax(148px, 1fr) auto;
-    overflow-y: auto;
-  }
-  .kgrp-panel .keys-priority {
-    grid-area: 4/1/5/2;
-    border-left: 0;
-    border-top: 1px solid var(--key-line);
-    padding: 8px;
-  }
-  .kgrp-panel .kgrp-actions {
-    grid-row: 5;
-  }
-  .kgrp-panel .kgrp-actions > span,
-  .kgrp-panel .kgrp-hints {
-    display: none;
-  }
-  .kgrp-panel .kgrp-toolbar {
-    padding: 6px 10px;
-  }
 }

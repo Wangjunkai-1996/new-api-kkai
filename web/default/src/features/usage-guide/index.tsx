@@ -53,7 +53,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useSiteConfig } from '@/features/site-config'
 import { cn } from '@/lib/utils'
 
 import { getCCSwitchEndpoint } from '../keys/lib/cc-switch-url'
@@ -80,7 +79,6 @@ const FEATURED_TOOLS = [
 ].flatMap((id) => USAGE_TOOLS.filter((tool) => tool.id === id))
 
 export function UsageGuidePage() {
-  const { data: site } = useSiteConfig()
   const { t } = useTranslation()
   const [preset, setPreset] = useState<SetupPreset | null>(null)
   const [platform, setPlatform] = useState<PlatformFilter>('all')
@@ -107,18 +105,8 @@ export function UsageGuidePage() {
     <>
       <SectionPageLayout>
         <SectionPageLayout.Title>{t('Usage guide')}</SectionPageLayout.Title>
-        {site?.tenant_id === 0 && (
-          <SectionPageLayout.Actions>
-            <Link
-              className='inline-flex items-center gap-1 text-sm'
-              to='/academy'
-            >
-              <BookOpen size={16} /> {t('AI Academy')}
-            </Link>
-          </SectionPageLayout.Actions>
-        )}
         <SectionPageLayout.Content>
-          <div className='w-full space-y-6 py-2 sm:space-y-8 sm:py-4'>
+          <div className='mx-auto w-full max-w-[1800px] space-y-6 py-2 sm:space-y-8 sm:py-4'>
             <header className='space-y-2'>
               <h1 className='text-2xl leading-tight font-semibold tracking-tight sm:text-[26px]'>
                 {t('Start using AI from here')}

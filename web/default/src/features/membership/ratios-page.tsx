@@ -35,7 +35,6 @@ import {
   type MembershipRatioRow,
 } from './components/ratio-comparison'
 import { useMembership } from './hooks'
-import { hasMembershipBenefits } from './lib'
 
 export function MembershipRatiosPage() {
   const { t, i18n } = useTranslation()
@@ -49,7 +48,10 @@ export function MembershipRatiosPage() {
   const runtimeEnabled =
     catalog?.runtime_enabled !== false && self?.runtime_enabled !== false
   const active =
-    runtimeEnabled && hasMembershipBenefits(account, membership.now)
+    runtimeEnabled &&
+    account?.status === 'active' &&
+    account.expires_at > membership.now &&
+    account.amount_used < account.amount_total
   const current = view === 'current'
   const tiers = [...(catalog?.tiers ?? [])]
     .filter((tier) => tier.enabled)
@@ -186,7 +188,7 @@ export function MembershipRatiosPage() {
         </Button>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='w-full space-y-7 pb-8'>
+        <div className='mx-auto w-full max-w-6xl space-y-7 pb-8'>
           <header className='flex flex-col justify-between gap-5 pt-2 sm:flex-row sm:items-end'>
             <div>
               <p className='text-xs font-medium tracking-widest text-[#876321] dark:text-[#dec387]'>

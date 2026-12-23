@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Gift } from 'lucide-react'
-import { useId, useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
@@ -27,9 +27,9 @@ import '@/styles/wallet-bonus.css'
 
 import type { PaymentPricing } from '../payment-flow-types'
 
-const POP_MS = 460
-const FLIGHT_MS = 370
-const COUNT_MS = 410
+const POP_MS = 560
+const FLIGHT_MS = 390
+const COUNT_MS = 432
 const SETTLE = 'cubic-bezier(.21,.74,.32,1)'
 
 type WalletCreditSummaryProps = {
@@ -67,11 +67,9 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
   const formatAmount = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
-        minimumFractionDigits:
-          total?.unit === 'USD' ? Math.min(2, amountPrecision) : 0,
         maximumFractionDigits: amountPrecision,
       }),
-    [locale, amountPrecision, total?.unit]
+    [locale, amountPrecision]
   )
   // Intl can format decimal strings without first rounding them to a Number.
   const formatDecimal = formatAmount.format as (
@@ -85,8 +83,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
     style: 'percent',
     maximumFractionDigits: 2,
   }).format(bps / 10_000)
-  const trailId = useId()
-  const trailRef = useRef<SVGPathElement>(null)
   const creditRef = useRef<HTMLElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HTMLDivElement>(null)
@@ -97,7 +93,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
     const credit = creditRef.current
     const scene = sceneRef.current
     const ticket = ticketRef.current
-    const trail = trailRef.current
     const row = rowRef.current
     const bar = barRef.current
     if (!credit) return
@@ -108,10 +103,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
     if (typeof credit.animate !== 'function') return
 
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const summary = credit.closest('.wallet-checkout-summary')
-    const rail = summary
-      ?.closest('.wallet-checkout')
-      ?.querySelector('.calibration-rail [aria-current]')
     let frame = 0
     const effects: Animation[] = []
     const play = (
@@ -130,9 +121,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
         effect.cancel()
       }
       scene.hidden = true
-      summary?.classList.remove('wallet-fusing')
-      rail?.classList.remove('calibration-pulse')
-      trail?.removeAttribute('d')
       credit.textContent = formattedTotal
       ticket.style.transform = ''
       ticket.style.opacity = ''
@@ -146,6 +134,9 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
       bonusAnimation.played = true
       if (motion.matches) {
         credit.textContent = formattedTotal
+        play(row, [{ backgroundColor: 'var(--wallet-bonus-pulse)' }, {}], {
+          duration: 200,
+        })
         return
       }
 
@@ -157,19 +148,16 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
       scene.style.setProperty('--ticket-x', `${x}px`)
       scene.style.setProperty('--ticket-y', `${y}px`)
       scene.hidden = false
-      rail?.classList.add('calibration-pulse')
       const show = play(
         ticket,
         [
           {
             opacity: 0,
-            transform:
-              'perspective(900px) translateY(36px) rotateX(36deg) rotateY(-19deg) rotateZ(-9deg) scale(.5)',
+            transform: 'translateY(20px) scale(.53) rotate(-9deg)',
           },
           {
             opacity: 1,
-            transform:
-              'perspective(900px) translateY(-6px) rotateX(-7deg) rotateY(4deg) rotateZ(2deg) scale(1.06)',
+            transform: 'translateY(-4px) scale(1.04) rotate(1deg)',
             offset: 0.31,
           },
           { opacity: 1, transform: 'scale(1)', offset: 0.58 },
@@ -177,16 +165,12 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
         ],
         { duration: POP_MS, fill: 'both', easing: SETTLE }
       )
-      play(
-        bar.parentElement ?? bar,
-        [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
-        {
-          duration: 300,
-          delay: POP_MS + FLIGHT_MS,
-          fill: 'backwards',
-          easing: 'ease-out',
-        }
-      )
+      play(bar, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+        duration: 300,
+        delay: POP_MS + FLIGHT_MS,
+        fill: 'backwards',
+        easing: 'ease-out',
+      })
       show.onfinish = () => {
         const initialTarget = credit.getBoundingClientRect()
         const visibleTop = viewport?.offsetTop ?? 0
@@ -220,18 +204,7 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
           const dx = target.left + target.width / 2 - x
           const dy = target.top + target.height / 2 - y
           const lift = 4 * progress * (1 - progress)
-          const tx = dx * progress
-          const ty = dy * progress - arc * lift
-          const bank =
-            Math.atan2(dy - 4 * arc * (1 - 2 * progress), Math.abs(dx)) *
-            14 *
-            lift
-          ticket.style.transform = `perspective(900px) translate(${tx}px, ${ty}px) rotateZ(${bank}deg) rotateY(${-26 * lift}deg) scale(${1 - 0.78 * progress})`
-          // The partial quadratic uses the first control point of the split curve.
-          trail?.setAttribute(
-            'd',
-            `M ${x} ${y} Q ${x + tx / 2} ${y + (dy / 2 - 2 * arc) * progress} ${x + tx} ${y + ty}`
-          )
+          ticket.style.transform = `translate(${dx * progress}px, ${dy * progress - arc * lift}px) scale(${1 - 0.88 * progress}) rotate(${-7 * lift}deg)`
           ticket.style.opacity = String(1 - 0.65 * progress ** 4)
           if (time < 1) {
             frame = requestAnimationFrame(fly)
@@ -239,10 +212,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
           }
 
           scene.hidden = true
-          summary?.classList.add('wallet-fusing')
-          play(row, [{ backgroundColor: 'var(--wallet-bonus-pulse)' }, {}], {
-            duration: COUNT_MS,
-          })
           play(
             credit,
             [
@@ -270,18 +239,11 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
                     Math.min(
                       totalAmount,
                       baseAmount +
-                        Math.floor(
-                          giftAmount * step * (1 - (1 - progress) ** 4)
-                        ) /
-                          step
+                        Math.floor(giftAmount * step * progress) / step
                     )
                   )
             if (credit.textContent !== current) credit.textContent = current
             if (progress < 1) frame = requestAnimationFrame(count)
-            else {
-              summary?.classList.remove('wallet-fusing')
-              rail?.classList.remove('calibration-pulse')
-            }
           }
           frame = requestAnimationFrame(count)
         }
@@ -315,12 +277,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
           {formattedTotal}
         </strong>
         {unit && <small>{unit}</small>}
-        {hasBonus && (
-          <span
-            className='wallet-absorb'
-            data-bonus={`+${formattedGift} ${unit}`}
-          />
-        )}
       </div>
       <span className='wallet-credit-result sr-only' role='status'>
         {total ? `${formattedTotal} ${unit}` : t('Not available')}
@@ -362,21 +318,6 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
             aria-hidden='true'
           >
             <div className='wallet-bonus-light' />
-            <svg className='absolute inset-0 size-full'>
-              <defs>
-                <linearGradient id={trailId}>
-                  <stop stopColor='#ffd988' stopOpacity='0' />
-                  <stop offset='1' stopColor='#fff0be' />
-                </linearGradient>
-              </defs>
-              <path
-                ref={trailRef}
-                stroke={`url(#${trailId})`}
-                fill='none'
-                strokeWidth='2.5'
-                strokeLinecap='round'
-              />
-            </svg>
             <div className='wallet-bonus-ticket' ref={ticketRef}>
               <div className='wallet-bonus-face'>
                 <div className='wallet-bonus-copy'>
@@ -395,8 +336,8 @@ export function WalletCreditSummary(props: WalletCreditSummaryProps) {
                   </div>
                 </div>
                 <div className='wallet-bonus-stub'>
-                  <span>+{percent}</span>
-                  <small>{t('Bonus')}</small>
+                  <Gift size={23} />
+                  <span>{percent}</span>
                 </div>
                 <div className='wallet-bonus-reflection' />
               </div>

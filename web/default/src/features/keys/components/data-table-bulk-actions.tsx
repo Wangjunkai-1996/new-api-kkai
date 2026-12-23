@@ -22,6 +22,7 @@ import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { DataTableBulkActions as BulkActionsToolbar } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -29,10 +30,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
-import { handleServerError } from '@/lib/handle-server-error'
 
-import { updateApiKeyStatus } from '../api'
-import { API_KEY_STATUS } from '../constants'
 import type { ApiKey } from '../types'
 import { ApiKeysMultiDeleteDialog } from './api-keys-multi-delete-dialog'
 import { useApiKeys } from './api-keys-provider'
@@ -45,7 +43,7 @@ export function DataTableBulkActions<TData>({
   table,
 }: DataTableBulkActionsProps<TData>) {
   const { t } = useTranslation()
-  const { resolveRealKeysBatch, triggerRefresh } = useApiKeys()
+  const { resolveRealKeysBatch } = useApiKeys()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [isCopying, setIsCopying] = useState(false)
   const selectedRows = table.getFilteredSelectedRowModel().rows
@@ -82,55 +80,9 @@ export function DataTableBulkActions<TData>({
     }
   }, [selectedRows, resolveRealKeysBatch, t])
 
-  const [updating, setUpdating] = useState(false)
-  if (!selectedRows.length) return null
-  const changeStatus = async (status: number) => {
-    setUpdating(true)
-    let updated = 0
-    try {
-      for (const row of selectedRows) {
-        const item = row.original as ApiKey
-        if (item.status === status) continue
-        const result = await updateApiKeyStatus(item.id, status)
-        if (!result.success) {
-          handleServerError(result)
-          return
-        }
-        updated++
-      }
-      table.resetRowSelection()
-    } catch (error) {
-      handleServerError(error)
-    } finally {
-      if (updated) {
-        triggerRefresh()
-        toast.success(t('Updated {{count}} tokens', { count: updated }))
-      }
-      setUpdating(false)
-    }
-  }
   return (
     <>
-      <div className='keys-bulk'>
-        <strong>
-          {t('Selected {{count}}', { count: selectedRows.length })}
-        </strong>
-        <Button
-          size='sm'
-          disabled={updating}
-          variant='outline'
-          onClick={() => void changeStatus(API_KEY_STATUS.ENABLED)}
-        >
-          {t('Batch enable')}
-        </Button>
-        <Button
-          size='sm'
-          disabled={updating}
-          variant='outline'
-          onClick={() => void changeStatus(API_KEY_STATUS.DISABLED)}
-        >
-          {t('Batch disable')}
-        </Button>
+      <BulkActionsToolbar table={table} entityName='API key'>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -161,7 +113,6 @@ export function DataTableBulkActions<TData>({
               <Button
                 variant='destructive'
                 size='icon'
-                disabled={updating}
                 onClick={() => setShowDeleteConfirm(true)}
                 className='size-8'
                 aria-label={t('Delete selected API keys')}
@@ -175,15 +126,7 @@ export function DataTableBulkActions<TData>({
             <p>{t('Delete selected API keys')}</p>
           </TooltipContent>
         </Tooltip>
-        <Button
-          variant='ghost'
-          size='sm'
-          disabled={updating}
-          onClick={() => table.resetRowSelection()}
-        >
-          {t('Clear selection')}
-        </Button>
-      </div>
+      </BulkActionsToolbar>
 
       <ApiKeysMultiDeleteDialog
         open={showDeleteConfirm}

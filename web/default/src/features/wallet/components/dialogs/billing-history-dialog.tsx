@@ -28,7 +28,6 @@ import { Input } from '@/components/ui/input'
 import { useSiteConfig } from '@/features/site-config'
 import { hasPermission } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
-import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
@@ -98,10 +97,7 @@ export function BillingHistoryDialog(props: BillingHistoryDialogProps) {
       onOpenChange={props.onOpenChange}
       title={admin ? t('All top-up orders') : t('Order History')}
       description={description}
-      contentClassName={cn(
-        'max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none sm:max-w-[940px]',
-        !admin && 'wallet-order-history'
-      )}
+      contentClassName='max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none sm:max-w-[940px]'
       bodyClassName='space-y-4'
     >
       {!permitted ? (

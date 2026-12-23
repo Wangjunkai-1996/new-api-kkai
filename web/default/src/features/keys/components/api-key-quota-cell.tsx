@@ -39,8 +39,6 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
   useSystemConfigStore((state) => state.config.currency)
   const { meta: currency } = getCurrencyDisplay()
   const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
-  const card = props.variant === 'card'
-  const unlimitedLabel = card ? t('Unlimited') : t('Unlimited Quota')
   const used = props.apiKey.used_quota
   const remaining = props.apiKey.remain_quota
   const total = used + remaining
@@ -93,7 +91,9 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
     <QuotaDetailsPopover
       title={`${t('Quota')} (${quotaUnit})`}
       triggerLabel={
-        card ? `${t('Quota')} (${quotaUnit}); ${triggerLabel}` : triggerLabel
+        props.variant === 'card'
+          ? `${t('Quota')} (${quotaUnit}); ${triggerLabel}`
+          : triggerLabel
       }
       details={details}
       description={
@@ -105,8 +105,10 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
               'Total = used + remaining. It is not an initial allocation or a periodic budget; changing the remaining quota changes the total and percentage.'
             )
       }
-      className={card ? 'space-y-2.5' : 'max-w-45 space-y-1.5'}
-      triggerClassName={card ? 'py-0' : undefined}
+      className={
+        props.variant === 'card' ? 'space-y-2.5' : 'max-w-45 space-y-1.5'
+      }
+      triggerClassName={props.variant === 'card' ? 'py-0' : undefined}
       afterTrigger={
         !props.apiKey.unlimited_quota && (
           <Progress
@@ -124,12 +126,12 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
         data-slot='api-key-quota-values'
         className={cn(
           'grid w-full min-w-0 items-baseline gap-x-2 gap-y-1 text-sm',
-          card
+          props.variant === 'card'
             ? 'grid-cols-[auto_minmax(0,1fr)]'
-            : 'grid-cols-[minmax(0,1fr)_auto]'
+            : 'grid-cols-2'
         )}
       >
-        {card && (
+        {props.variant === 'card' && (
           <span className='text-muted-foreground'>
             {t('Remaining')}
             <span className='ml-1'>({quotaUnit})</span>
@@ -138,10 +140,9 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
         <span
           className={cn(
             'min-w-0 truncate',
-            card
+            props.variant === 'card'
               ? 'text-right text-sm leading-5 font-normal'
               : 'text-left font-medium',
-            !card && !hasProgress && 'col-span-full',
             !props.apiKey.unlimited_quota && 'tabular-nums',
             !props.apiKey.unlimited_quota &&
               remaining < 0 &&
@@ -151,27 +152,18 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
               'text-muted-foreground'
           )}
         >
-          {props.apiKey.unlimited_quota ? unlimitedLabel : formattedRemaining}
+          {props.apiKey.unlimited_quota ? t('Unlimited') : formattedRemaining}
         </span>
-        {!card && hasProgress && (
-          <span className='text-muted-foreground text-xs'>
-            {formattedPercentage}%
-          </span>
-        )}
-        {card && (
+        {props.variant === 'card' && (
           <span className='text-muted-foreground'>{t('Used amount')}</span>
         )}
         <span
           className={cn(
-            'text-muted-foreground min-w-0 truncate tabular-nums',
-            card
-              ? 'text-right text-sm leading-5 font-normal'
-              : 'col-span-full text-left text-xs'
+            'text-muted-foreground min-w-0 truncate text-right tabular-nums',
+            props.variant === 'card' && 'text-sm leading-5 font-normal'
           )}
         >
-          {!card && `${t('Used')} `}
           {formattedUsed}
-          {!card && hasProgress && ` / ${formattedTotal}`}
         </span>
       </span>
     </QuotaDetailsPopover>

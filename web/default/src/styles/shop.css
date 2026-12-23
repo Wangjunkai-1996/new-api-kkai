@@ -108,7 +108,9 @@ For commercial licensing, please contact support@quantumnous.com
 .shop.shop-storefront {
   --shop-line: var(--border);
   --shop-art: color-mix(in srgb, var(--card) 86%, #9badd0);
+  max-width: 76rem;
   min-height: auto;
+  margin-inline: auto;
   padding: 0 0 clamp(2rem, 5vw, 4rem);
   color: var(--foreground);
   background: transparent;
@@ -289,7 +291,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .shop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(30%, 340px), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.25rem;
 }
 .shop-card {

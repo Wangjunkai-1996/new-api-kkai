@@ -17,18 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, Crown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { formatQuota } from '@/lib/format'
 
 import { useMembership } from '../hooks'
-import {
-  availableMembershipQuota,
-  hasMembershipBenefits,
-  membershipEmblems,
-} from '../lib'
 
 export function MembershipWalletSummary() {
   const { t } = useTranslation()
@@ -37,57 +32,32 @@ export function MembershipWalletSummary() {
     self.isPending ||
     self.isError ||
     catalog.isError ||
-    catalog.data?.runtime_enabled === false ||
     self.data?.runtime_enabled === false
   ) {
     return null
   }
   const account = self.data?.account
-  const active = hasMembershipBenefits(account, now)
-  const tier = self.data?.tier
+  const active = account?.status === 'active' && account.expires_at > now
   return (
-    <section className='wallet-membership'>
-      <div className='flex w-full flex-wrap items-center gap-2'>
-        <img
-          width='44'
-          height='44'
-          alt=''
-          src={membershipEmblems[tier?.style ?? 'gold']}
-        />
-        <h2 className='min-w-0 flex-1 basis-20 text-sm font-semibold [overflow-wrap:anywhere]'>
+    <section className='wallet-membership wallet-enter bg-card flex items-center gap-3 rounded-[12px] border px-4 py-3'>
+      <span className='bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--wallet-gold)]'>
+        <Crown className='size-5' aria-hidden='true' />
+      </span>
+      <div className='wallet-membership-copy flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1'>
+        <h2 className='text-sm font-semibold [overflow-wrap:anywhere]'>
           {active && account
-            ? (tier?.name ?? account.tier_id)
+            ? (self.data?.tier?.name ?? account.tier_id)
             : t('Membership center')}
         </h2>
-        {active && account && (
-          <span className='vault-active'>
-            {t('{{count}} days remaining', {
-              count: Math.ceil((account.expires_at - now) / 86400),
-            })}
-          </span>
-        )}
-      </div>
-      <div className='bg-background text-muted-foreground w-full rounded-[9px] border p-3 text-xs leading-relaxed'>
-        {active && account ? (
-          <>
-            <div className='mb-1 flex flex-wrap justify-between gap-1'>
-              {t('Available now')}
-              <strong className='font-mono text-sky-800 dark:text-sky-200'>
-                {formatQuota(availableMembershipQuota(account))}
-              </strong>
-            </div>
-            {t(
-              'Membership pays first. If insufficient, your wallet covers the whole request.'
-            )}
-          </>
-        ) : (
-          t('View membership plans and your current benefits.')
-        )}
+        <p className='text-muted-foreground text-xs [overflow-wrap:anywhere]'>
+          {active && account
+            ? `${t('Available now')} ${formatQuota(Math.max(0, account.amount_total - account.amount_used - account.amount_reserved))}`
+            : t('View membership plans and your current benefits.')}
+        </p>
       </div>
       <Button
         variant='outline'
-        nativeButton={false}
-        className='h-9 w-full justify-between rounded-[8px] bg-transparent text-xs dark:border-slate-700 dark:text-white dark:hover:bg-slate-800'
+        className='h-10 shrink-0 gap-1.5 rounded-[9px] px-2.5 text-xs'
         render={<Link to='/membership' />}
       >
         {t('View membership')}

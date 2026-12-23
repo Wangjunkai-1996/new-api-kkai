@@ -32,51 +32,26 @@ import type {
 // API Key Management
 // ============================================================================
 
-// A cancellable lookup must not share another caller's in-flight GET.
-async function getTokenData<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = signal
-    ? await api.get<T>(url, { signal, disableDuplicate: true })
-    : await api.get<T>(url)
-  return res.data
-}
-
-export type TokenConnection = {
-  total: number
-  preferred?: Pick<
-    ApiKey,
-    | 'id'
-    | 'name'
-    | 'key'
-    | 'status'
-    | 'expired_time'
-    | 'unlimited_quota'
-    | 'remain_quota'
-  >
-  model?: string
-}
-
-export function getTokenConnection(signal: AbortSignal) {
-  return getTokenData<ApiResponse<TokenConnection>>(
-    '/api/token/connection',
-    signal
-  )
-}
-
 // Get paginated API keys list
-export function getApiKeys(
-  params: GetApiKeysParams = {},
-  signal?: AbortSignal
+export async function getApiKeys(
+  params: GetApiKeysParams = {}
 ): Promise<GetApiKeysResponse> {
   const { p = 1, size = 10 } = params
-  return getTokenData(`/api/token/?p=${p}&size=${size}`, signal)
+  const res = await api.get(`/api/token/?p=${p}&size=${size}`)
+  return res.data
 }
 
 // Search API keys by keyword or token (with pagination)
 export async function searchApiKeys(
   params: SearchApiKeysParams
 ): Promise<GetApiKeysResponse> {
-  const { p = 1, size = 20, ...filters } = params
-  const res = await api.post(`/api/token/search?p=${p}&size=${size}`, filters)
+  const { keyword = '', token = '', p, size } = params
+  const queryParams = new URLSearchParams()
+  if (keyword) queryParams.set('keyword', keyword)
+  if (token) queryParams.set('token', token)
+  if (p != null) queryParams.set('p', String(p))
+  if (size != null) queryParams.set('size', String(size))
+  const res = await api.get(`/api/token/search?${queryParams.toString()}`)
   return res.data
 }
 
@@ -94,18 +69,9 @@ export async function createApiKey(
   return res.data
 }
 
-type TokenSettings = ApiKeyFormData & { confirm_custom_group_exit?: true }
-
-export async function patchApiKey(
-  id: number,
-  changes: Partial<TokenSettings>
-): Promise<ApiResponse<ApiKey>> {
-  const res = await api.patch(`/api/token/${id}`, changes)
-  return res.data
-}
-
+// Update an existing API key
 export async function updateApiKey(
-  data: TokenSettings & { id: number }
+  data: ApiKeyFormData & { id: number; confirm_custom_group_exit?: true }
 ): Promise<ApiResponse<ApiKey>> {
   const res = await api.put('/api/token/', data)
   return res.data
@@ -166,11 +132,11 @@ export async function fetchTokenKeysBatch(ids: number[]): Promise<{
   return res.data
 }
 
-export function getTokenModels(
-  tokenId: number,
-  signal?: AbortSignal
+export async function getTokenModels(
+  tokenId: number
 ): Promise<ApiResponse<string[]>> {
-  return getTokenData(`/api/token/${tokenId}/models`, signal)
+  const res = await api.get(`/api/token/${tokenId}/models`)
+  return res.data
 }
 
 export async function getTokenAutoGroups(

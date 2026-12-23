@@ -93,7 +93,6 @@ export function MembershipOrderStatus(props: { order: MembershipOrder }) {
   }
   return (
     <Badge
-      data-membership-status={props.order.payment_state ?? props.order.status}
       variant={
         props.order.status === 'paid_exception' ||
         props.order.payment_state === 'review'

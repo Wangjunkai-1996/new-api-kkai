@@ -19,22 +19,17 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Info, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout/components/section-page-layout'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import { WalletUsageDetails } from '@/features/wallet/components/wallet-usage-details'
 import { useWalletBalance } from '@/features/wallet/hooks/use-wallet-balance'
-import {
-  useWalletUsageOverview,
-  walletBalanceSnapshot,
-} from '@/features/wallet/hooks/use-wallet-usage-overview'
+import { useWalletUsageOverview } from '@/features/wallet/hooks/use-wallet-usage-overview'
 import { formatQuota } from '@/lib/format'
-import { getModuleAccess } from '@/lib/nav-modules'
 
 import { getMembershipOrder } from './api'
 import { CurrentMembership } from './components/current-membership'
@@ -44,13 +39,12 @@ import { MembershipPurchaseDialog } from './components/purchase-dialog'
 import { MembershipSuccessDialog } from './components/success-dialog'
 import { MembershipTierCard } from './components/tier-card'
 import { useMembership } from './hooks'
-import { hasMembershipBenefits, isMembershipOrderPending } from './lib'
+import { isMembershipOrderPending } from './lib'
 import type { MembershipOrder, MembershipTier } from './types'
 
 import '@/styles/membership-page.css'
 
 export function MembershipCenter(props: {
-  initialView?: 'overview' | 'orders'
   initialTradeNo?: string
   onPaymentReturnHandled?: () => void
 }) {
@@ -65,9 +59,7 @@ export function MembershipCenter(props: {
   )
   const [returnRefreshFailed, setReturnRefreshFailed] = useState(false)
   const [returnRefreshing, setReturnRefreshing] = useState(false)
-  const [view, setView] = useState<'overview' | 'orders'>(
-    props.initialView ?? 'overview'
-  )
+  const [view, setView] = useState<'overview' | 'orders'>('overview')
   const wallet = useWalletBalance()
   const handledReturn = useRef(false)
   const returnedOrder = useQuery({
@@ -132,51 +124,17 @@ export function MembershipCenter(props: {
   const tiers = [...(catalog?.tiers ?? [])]
     .filter((tier) => tier.enabled)
     .sort((a, b) => a.rank - b.rank)
-  const currentOffer = tiers.find((tier) => tier.id === selectedTier?.id)
   const runtimeEnabled =
     catalog?.runtime_enabled !== false && self?.runtime_enabled !== false
-  const active = hasMembershipBenefits(self?.account, membership.now)
+  const active =
+    self?.account?.status === 'active' &&
+    self.account.expires_at > membership.now &&
+    self.account.amount_used < self.account.amount_total
   const walletUsage = useWalletUsageOverview(
     runtimeEnabled && !!self?.account && view === 'overview'
   )
-  const pricing = usePricingData(
-    view === 'overview' &&
-      runtimeEnabled &&
-      !!catalog?.group_quotes?.length &&
-      getModuleAccess('pricing').enabled
-  )
-  const quotes = catalog?.group_quotes
-  const groups = useMemo(() => {
-    if (!Array.isArray(quotes)) return []
-    const requests = new Map(
-      pricing.modelOrder?.requests?.map((name, index) => [name, index])
-    )
-    const models = [...pricing.models].sort(
-      (a, b) =>
-        (requests.get(a.model_name) ?? Infinity) -
-        (requests.get(b.model_name) ?? Infinity)
-    )
-    return quotes
-      .filter(Boolean)
-      .map((group) => {
-        const covered = models.filter((model) =>
-          model.enable_groups?.some(
-            (key) => key === group.group_key || key === 'all'
-          )
-        )
-        return { ...group, models: covered }
-      })
-      .sort(
-        (a, b) =>
-          (requests.get(a.models[0]?.model_name) ?? Infinity) -
-          (requests.get(b.models[0]?.model_name) ?? Infinity)
-      )
-  }, [pricing.models, pricing.modelOrder, quotes])
   const walletQuota =
-    walletBalanceSnapshot(
-      walletUsage,
-      wallet.data && !wallet.error ? wallet.dataUpdatedAt : undefined
-    )?.available_quota ?? wallet.data?.quota
+    walletUsage.snapshot?.available_quota ?? wallet.data?.quota
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>
@@ -218,10 +176,15 @@ export function MembershipCenter(props: {
         </Button>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='membership-page flex w-full flex-col gap-5 pb-8'>
+        <div className='membership-page-enter flex w-full flex-col gap-6 pb-8'>
           <header>
+            <p className='text-muted-foreground text-sm'>
+              {t(
+                'Your membership status, available quota, and pricing benefits.'
+              )}
+            </p>
             <nav
-              className='flex flex-wrap gap-x-6 gap-y-2 border-b text-sm'
+              className='mt-5 flex gap-6 border-b text-sm'
               aria-label={t('Membership center')}
             >
               <button
@@ -372,39 +335,34 @@ export function MembershipCenter(props: {
                     </Alert>
                   )}
                 {view === 'overview' && (
-                  <CurrentMembership
-                    membership={self}
-                    now={membership.now}
-                    footer={
-                      <>
-                        <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-1 text-xs'>
-                          <span>
-                            {walletUsage.enabled
-                              ? t('Wallet available balance')
-                              : t('Wallet')}
-                            {walletQuota !== undefined
-                              ? ` ${formatQuota(walletQuota)}`
-                              : ''}
-                            {' · '}
-                            {active
-                              ? t(
-                                  'Subscription quota is used first. If it cannot cover the full request reservation, the entire request uses your wallet at your existing group price.'
-                                )
-                              : t(
-                                  'Your existing group price is retained when the wallet pays.'
-                                )}
-                          </span>
-                          <Link
-                            to='/membership/ratios'
-                            className='hover:text-foreground'
-                          >
-                            {t('Membership ratios')} →
-                          </Link>
-                        </div>
-                        <WalletUsageDetails usage={walletUsage} />
-                      </>
-                    }
-                  />
+                  <>
+                    <CurrentMembership membership={self} now={membership.now} />
+                    <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-1 text-xs'>
+                      <span>
+                        {walletUsage.enabled
+                          ? t('Wallet available balance')
+                          : t('Wallet')}
+                        {walletQuota !== undefined
+                          ? ` ${formatQuota(walletQuota)}`
+                          : ''}
+                        {' · '}
+                        {walletUsage.enabled && active
+                          ? t(
+                              'Subscription quota is used first. If it cannot cover the full request reservation, the entire request uses your wallet at your existing group price.'
+                            )
+                          : t(
+                              'Your existing group price is retained when the wallet pays.'
+                            )}
+                      </span>
+                      <Link
+                        to='/membership/ratios'
+                        className='hover:text-foreground'
+                      >
+                        {t('Membership ratios')} →
+                      </Link>
+                    </div>
+                    <WalletUsageDetails usage={walletUsage} />
+                  </>
                 )}
                 {view === 'overview' && !catalog.sales_enabled && (
                   <Alert>
@@ -418,27 +376,25 @@ export function MembershipCenter(props: {
                 {view === 'overview' && (
                   <>
                     <section
-                      id='membership-plans'
-                      className='space-y-3'
+                      className='space-y-4'
                       aria-label={t('Membership plans')}
                     >
                       <div className='flex flex-wrap items-center justify-between gap-2'>
                         <h2 className='text-base font-semibold'>
                           {t('Membership plans')}
                         </h2>
-                        <span className='text-muted-foreground text-xs'>
-                          {t(
-                            'Membership quota is shared across your accessible groups. No automatic renewal.'
-                          )}
-                        </span>
+                        <Link
+                          to='/membership/ratios'
+                          className='text-muted-foreground hover:text-foreground text-xs'
+                        >
+                          {t('Membership ratios')} →
+                        </Link>
                       </div>
-                      <div className='grid grid-cols-1 gap-3 @3xl/content:grid-cols-3'>
+                      <div className='grid grid-cols-1 gap-3 md:grid-cols-3'>
                         {tiers.map((tier) => (
                           <MembershipTierCard
                             key={tier.id}
                             tier={tier}
-                            account={self.account}
-                            groups={groups}
                             salesEnabled={catalog.sales_enabled}
                             onPurchase={setSelectedTier}
                           />
@@ -446,7 +402,6 @@ export function MembershipCenter(props: {
                       </div>
                     </section>
                     <MembershipDiscounts
-                      groups={groups}
                       catalog={catalog}
                       currentDiscounts={self.discounts}
                       currentTier={active ? self.tier : null}
@@ -454,13 +409,12 @@ export function MembershipCenter(props: {
                     />
                     <details
                       id='membership-billing-guide'
-                      open
-                      className='membership-panel p-5'
+                      className='border-t pt-4'
                     >
                       <summary className='cursor-pointer text-sm font-medium'>
                         {t('How membership billing works')}
                       </summary>
-                      <div className='text-muted-foreground mt-4 grid gap-4 border-t pt-4 text-xs leading-relaxed md:grid-cols-3'>
+                      <div className='text-muted-foreground mt-4 space-y-3 text-sm leading-relaxed'>
                         <p>
                           {t(
                             'Subscription quota is used first. If it cannot cover the full request reservation, the entire request uses your wallet at your existing group price.'
@@ -472,9 +426,6 @@ export function MembershipCenter(props: {
                           )}
                         </p>
                         <p>
-                          {t(
-                            'Renewals and upgrades carry unused quota into a new 30-day period.'
-                          )}{' '}
                           {t(
                             'Quota expires after 30 days and is not reset or renewed automatically. A failed request returns unused reserved quota to its original source without extending validity.'
                           )}
@@ -490,15 +441,13 @@ export function MembershipCenter(props: {
         {selectedTier && self && catalog && (
           <MembershipPurchaseDialog
             key={selectedTier.id}
-            tier={currentOffer ?? selectedTier}
+            tier={
+              catalog.tiers.find((tier) => tier.id === selectedTier.id) ??
+              selectedTier
+            }
             membership={self}
             releaseId={catalog.release_id}
-            salesEnabled={
-              !!currentOffer &&
-              runtimeEnabled &&
-              catalog.sales_enabled &&
-              !error
-            }
+            salesEnabled={catalog.sales_enabled && !error}
             onClose={() => setSelectedTier(null)}
             onRefresh={() => {
               void membership.refresh()

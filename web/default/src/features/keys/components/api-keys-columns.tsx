@@ -20,25 +20,24 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { createSelectionColumn } from '@/components/data-table/core/selection-column'
 import { StatusBadge } from '@/components/status-badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { toIntlLocale } from '@/i18n/languages'
 import { getCurrencyDisplay } from '@/lib/currency'
-import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { API_KEY_STATUSES } from '../constants'
 import type { ApiKey } from '../types'
 import { ApiKeyGroupColumn } from './api-key-group-cell'
+import { ApiKeyQuotaCell } from './api-key-quota-cell'
 import {
   ApiKeyActivityCell,
   ApiKeyTimestampCell,
 } from './api-key-timestamp-cell'
 import {
-  ApiKeyValue,
-  IpsColumn,
-  ModelsColumn,
-  QuotaColumn,
+  ApiKeyCell,
+  IpRestrictionsCell,
+  ModelLimitsCell,
 } from './api-keys-cells'
 import { DataTableRowActions } from './data-table-row-actions'
 
@@ -51,7 +50,31 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
   const justNowLabel = t('Just now')
   return useMemo<ColumnDef<ApiKey>[]>(
     () => [
-      createSelectionColumn<ApiKey>(t),
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) =>
+              table.toggleAllPageRowsSelected(!!value)
+            }
+            aria-label={t('Select all')}
+            className='translate-y-[2px]'
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label={t('Select row')}
+            className='translate-y-[2px]'
+          />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+        size: 40,
+      },
       {
         accessorKey: 'name',
         header: t('Name'),
@@ -85,7 +108,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         id: 'key',
         accessorKey: 'key',
         header: t('API Key'),
-        cell: ApiKeyValue,
+        cell: ({ row }) => <ApiKeyCell apiKey={row.original} />,
         enableSorting: false,
         size: 260,
       },
@@ -93,8 +116,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         id: 'quota',
         accessorKey: 'remain_quota',
         header: `${t('Quota')} (${quotaUnit})`,
-        cell: QuotaColumn,
-        meta: { now },
+        cell: ({ row }) => <ApiKeyQuotaCell apiKey={row.original} now={now} />,
         size: 260,
         minSize: 260,
       },
@@ -110,7 +132,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         id: 'model_limits',
         accessorKey: 'model_limits',
         header: t('Models'),
-        cell: ModelsColumn,
+        cell: ({ row }) => <ModelLimitsCell apiKey={row.original} />,
         enableSorting: false,
         size: 160,
         meta: { mobileHidden: true },
@@ -119,7 +141,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         id: 'allow_ips',
         accessorKey: 'allow_ips',
         header: t('IP Restriction'),
-        cell: IpsColumn,
+        cell: ({ row }) => <IpRestrictionsCell apiKey={row.original} />,
         enableSorting: false,
         size: 160,
         meta: { mobileHidden: true },
@@ -142,7 +164,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
           if (expiredTime === -1) {
             return (
               <StatusBadge
-                label={t('Never expires')}
+                label={t('Never')}
                 variant='neutral'
                 copyable={false}
                 className='-ml-1.5'
@@ -155,12 +177,11 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
               now={now}
               locale={locale}
               justNowLabel={justNowLabel}
-              className={cn(
-                'text-muted-foreground',
-                expiredTime * 1000 <= now + 7 * 86400000 &&
-                  'text-amber-600 dark:text-amber-400',
-                expiredTime * 1000 <= now && 'text-destructive'
-              )}
+              className={
+                expiredTime * 1000 <= now
+                  ? 'text-destructive'
+                  : 'text-muted-foreground'
+              }
             />
           )
         },
@@ -170,7 +191,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       {
         id: 'actions',
         header: () => t('Actions'),
-        cell: DataTableRowActions,
+        cell: ({ row }) => <DataTableRowActions row={row} />,
         meta: { pinned: 'right' as const },
       },
     ],

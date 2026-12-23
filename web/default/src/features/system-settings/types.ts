@@ -329,7 +329,6 @@ export type BillingSettings = {
   GroupRatio: string
   UserUsableGroups: string
   GroupDisplayNames: string
-  GroupCandyModels: string
   GroupGroupRatio: string
   AutoGroups: string
   AutoGroupProfiles: string

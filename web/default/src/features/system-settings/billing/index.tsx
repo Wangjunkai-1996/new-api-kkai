@@ -57,7 +57,6 @@ const defaultBillingSettings: BillingSettings = {
   GroupRatio: '',
   UserUsableGroups: '',
   GroupDisplayNames: '{}',
-  GroupCandyModels: '',
   GroupGroupRatio: '',
   AutoGroups: '',
   AutoGroupProfiles: '{}',

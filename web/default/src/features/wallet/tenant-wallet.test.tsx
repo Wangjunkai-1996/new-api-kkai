@@ -123,6 +123,7 @@ vi.mock('./components/recharge-form-card', async (importOriginal) => {
       ) : (
         <>
           <p>Customer topup</p>
+          {props.membership}
           {props.topupInfo && (
             <>
               <input
@@ -226,15 +227,6 @@ it('uses the signed Alipay quote for the selected tier and the same custom amoun
   expect(await screen.findByText('102 USD')).toBeVisible()
   const summary = screen.getByRole('complementary', { name: 'Payment Summary' })
   expect(within(summary).getByText('+2')).toBeVisible()
-  expect(
-    within(summary).getByRole('button', { name: 'Review and Pay' })
-  ).toHaveTextContent('Alipay CNY 100.00')
-  const calls = quoteMock.mock.calls.length
-  fireEvent.click(
-    within(summary).getByRole('button', { name: 'Replay bonus animation' })
-  )
-  expect(quoteMock).toHaveBeenCalledTimes(calls)
-  expect(flow.create).not.toHaveBeenCalled()
   expect(quoteMock).toHaveBeenLastCalledWith(
     {
       payment_provider: 'epay',
@@ -248,7 +240,7 @@ it('uses the signed Alipay quote for the selected tier and the same custom amoun
   expect(flow.create).toHaveBeenCalledExactlyOnceWith(quoted)
   flow.create.mockClear()
   fireEvent.click(screen.getByRole('button', { name: /Custom Amount/ }))
-  const input = screen.getByRole('textbox', { name: 'Custom Amount' })
+  const input = screen.getByRole('spinbutton', { name: 'Custom Amount' })
   fireEvent.change(input, { target: { value: '99' } })
   expect(screen.getByRole('button', { name: 'Review and Pay' })).toBeDisabled()
   await waitFor(() =>
@@ -483,7 +475,7 @@ it.each([0, 12])(
       </QueryClientProvider>
     )
     expect(await screen.findByText('Customer topup')).toBeVisible()
-    for (const label of ['Subscription benefits']) {
+    for (const label of ['Membership benefits', 'Subscription benefits']) {
       if (tenantId === 0) expect(screen.getByText(label)).toBeVisible()
       else expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
@@ -500,6 +492,7 @@ it('hides purchase modules during a current order while its details remain visib
   )
   expect(screen.queryByText('Customer topup')).not.toBeInTheDocument()
   expect(screen.queryByText('Subscription benefits')).not.toBeInTheDocument()
+  expect(screen.queryByText('Membership benefits')).not.toBeInTheDocument()
   expect(
     screen.getByRole('heading', { name: 'Awaiting payment' })
   ).toBeVisible()

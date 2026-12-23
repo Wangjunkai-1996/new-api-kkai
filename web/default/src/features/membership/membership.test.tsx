@@ -77,9 +77,6 @@ import type {
   MembershipTier,
 } from './types'
 
-vi.mock('@/features/pricing/hooks/use-pricing-data', () => ({
-  usePricingData: () => ({ models: [] }),
-}))
 vi.mock('./api', () => ({
   cancelMembershipOrder: vi.fn(),
   checkMembershipPayment: vi.fn(),
@@ -226,7 +223,9 @@ describe('membership purchase and benefits', () => {
     const planCards = screen.getAllByRole('article')
     expect(planCards).toHaveLength(2)
     expect(within(planCards[0]).getByText('Included site quota')).toBeVisible()
-    expect(within(planCards[0]).getByText('Enterprise')).toBeVisible()
+    expect(
+      within(planCards[0]).queryByText('Enterprise')
+    ).not.toBeInTheDocument()
     expect(screen.getAllByText('Enterprise').length).toBeGreaterThan(0)
     vi.mocked(getWalletBalance).mockResolvedValue({
       success: true,
@@ -295,18 +294,6 @@ describe('membership purchase and benefits', () => {
       expect(screen.getByText('$57.87 · 59 pending')).toBeVisible()
     }
   )
-
-  it('includes reserved credits in the estimated upgrade carryover', () => {
-    render(
-      <MembershipTierCard
-        tier={{ ...tier, eligibility: { action: 'upgrade' } }}
-        account={membership.account}
-        salesEnabled
-        onPurchase={vi.fn()}
-      />
-    )
-    expect(screen.getByText(formatQuota(tier.quota + 400000))).toBeVisible()
-  })
 
   it('uses server eligibility rather than inferring rank from the tier name', async () => {
     const onPurchase = vi.fn()
@@ -443,7 +430,7 @@ describe('membership purchase and benefits', () => {
       />
     )
     const table = screen.getByRole('table', { name: 'Group discounts' })
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(5)
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(4)
     expect(
       within(table).getByRole('columnheader', { name: /Gold/ })
     ).toHaveAttribute('aria-current', 'true')
@@ -456,11 +443,7 @@ describe('membership purchase and benefits', () => {
     const group = within(table).getByRole('row', {
       name: /Enterprise.*Long-context requests/,
     })
-    const [wallet, ...cells] = within(group).getAllByRole('cell')
-    expect(within(wallet).getByText('0.2')).toBeVisible()
-    expect(screen.getByText('$75.00')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '$200' }))
-    expect(screen.getByText('$30.00')).toBeVisible()
+    const cells = within(group).getAllByRole('cell')
     expect(cells).toHaveLength(3)
     expect(within(cells[0]).getByText('0.17')).toBeVisible()
     expect(within(cells[0]).getByText('Save 15% vs wallet')).toBeVisible()
@@ -497,14 +480,9 @@ describe('membership purchase and benefits', () => {
     ).toBe(false)
     expect(within(cells[1]).getByText('0.16')).toBeVisible()
     expect(within(table).queryByText('0.17')).not.toBeInTheDocument()
-    fireEvent.change(
-      screen.getByRole('searchbox', {
-        name: 'Search by provider, group or model',
-      }),
-      {
-        target: { value: 'missing' },
-      }
-    )
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search groups' }), {
+      target: { value: 'missing' },
+    })
     expect(screen.getByText('No matching groups')).toBeVisible()
   })
 
@@ -518,13 +496,13 @@ describe('membership purchase and benefits', () => {
       />
     )
     const table = screen.getByRole('table', { name: 'Group discounts' })
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(2)
     expect(
       within(table).getByRole('columnheader', { name: /Gold/ })
     ).toHaveAttribute('aria-current', 'true')
-    const price = within(table).getAllByRole('cell')[1]
+    const price = within(table).getByRole('cell')
     expect(within(price).getByText('0.15')).toBeVisible()
-    expect(within(price).getByText('Lower wallet price retained')).toBeVisible()
+    expect(within(price).getByText('Existing discount retained')).toBeVisible()
   })
 
   it.each(['catalog', 'current membership', 'offered tier'])(
@@ -943,82 +921,6 @@ describe('membership publication validation', () => {
 })
 
 describe('membership payment safety', () => {
-  it('requires fresh purchase confirmation when the offer changes and blocks a withdrawn tier', async () => {
-    const client = new QueryClient()
-    vi.mocked(getMembershipCatalog).mockResolvedValue({
-      ...catalog,
-      tiers: [
-        {
-          ...tier,
-          payment_methods: [
-            ...(tier.payment_methods ?? []),
-            { provider: 'epay', method: 'wxpay', name: 'WeChat Pay' },
-          ],
-        },
-      ],
-    })
-    vi.mocked(getMembershipSelf).mockResolvedValue({
-      ...membership,
-      account: null,
-      tier: null,
-      discounts: [],
-    })
-    const router = createRouter({
-      routeTree: createRootRoute({ component: () => <MembershipCenter /> }),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    })
-    await router.load()
-    render(
-      <QueryClientProvider client={client}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    )
-    const plans = await screen.findAllByRole('article')
-    await userEvent.click(within(plans[0]).getByRole('button'))
-    const dialog = screen.getByRole('dialog')
-    const submit = within(dialog).getByRole('button', {
-      name: 'Continue to payment',
-    })
-    await userEvent.click(within(dialog).getByRole('checkbox'))
-    expect(submit).toBeEnabled()
-    const channel = within(dialog).getByRole('combobox')
-    await userEvent.selectOptions(channel, 'epay:wxpay')
-    expect(submit).toBeDisabled()
-    await userEvent.selectOptions(channel, 'stripe:card')
-    expect(within(dialog).getByRole('checkbox')).not.toBeChecked()
-    await userEvent.click(within(dialog).getByRole('checkbox'))
-    expect(submit).toBeEnabled()
-    const updated = {
-      ...catalog,
-      tiers: [{ ...tier, price_minor: 12900 }],
-    }
-    const catalogQuery = {
-      queryKey: ['membership'],
-      predicate: (query: { queryKey: readonly unknown[] }) =>
-        query.queryKey.at(-1) === 'catalog',
-    }
-    act(() => {
-      client.setQueriesData(catalogQuery, updated)
-    })
-    expect(await within(dialog).findByText('$129.00')).toBeVisible()
-    expect(submit).toBeDisabled()
-    await userEvent.click(within(dialog).getByRole('checkbox'))
-    expect(submit).toBeEnabled()
-    act(() => {
-      client.setQueriesData(catalogQuery, {
-        ...updated,
-        release_id: 5,
-        tiers: [],
-      })
-    })
-    await waitFor(() => expect(submit).toBeDisabled())
-    expect(within(dialog).getByRole('checkbox')).toHaveAttribute(
-      'aria-disabled',
-      'true'
-    )
-    expect(createMembershipOrder).not.toHaveBeenCalled()
-  })
-
   it.each([
     { status: 'expired', expires_at: membership.server_time },
     { status: 'exhausted', amount_used: tier.quota },
@@ -1299,7 +1201,6 @@ describe('membership payment safety', () => {
       name: 'Membership activated',
     })
     expect(within(dialog).getByText('Gold')).toBeVisible()
-    expect(within(dialog).getByText(order.trade_no)).toBeVisible()
     expect(await screen.findByText('Active')).toBeVisible()
     expect(getMembershipSelf).toHaveBeenCalledTimes(2)
     expect(within(dialog).getByText(formatQuota(order.quota))).toBeVisible()

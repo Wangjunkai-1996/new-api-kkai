@@ -82,14 +82,3 @@ export function useWalletUsageOverview(visible: boolean) {
     refresh,
   }
 }
-
-// A successful newer balance supersedes a snapshot only when usage refresh failed.
-export function walletBalanceSnapshot(
-  usage: ReturnType<typeof useWalletUsageOverview> | undefined,
-  balanceUpdatedAt?: number
-) {
-  if (usage?.error && (balanceUpdatedAt ?? 0) > usage.dataUpdatedAt) {
-    return undefined
-  }
-  return usage?.snapshot
-}

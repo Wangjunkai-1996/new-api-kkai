@@ -34,11 +34,7 @@ import {
   GROUP_EXPERIENCE_META,
 } from '../status'
 import type { GroupRecentEvent, GroupStatusWindow } from '../types'
-import {
-  GroupSignalBars,
-  GroupSignalInspector,
-  type GroupSignalHistory,
-} from './group-signal-bars'
+import { GroupSignalBars } from './group-signal-bars'
 
 import './cards.css'
 
@@ -102,7 +98,6 @@ export function GroupStatusCard(props: {
   const id = useId()
   const [showCacheHelp, setShowCacheHelp] = useState(false)
   const [requestKey, setRequestKey] = useState<string>()
-  const [checkKey, setCheckKey] = useState<string>()
   const { group, label: displayName, family, evidence } = props.row
   const description = getUserGroupDescription(group, displayName)
   const status = evidence.status
@@ -119,7 +114,6 @@ export function GroupStatusCard(props: {
       : ''
   const message = messageKey && t(messageKey)
   const rate = group.cache_stats?.request_hit_rate
-  const candy = group.candy_check
   const hasCacheRate =
     group.cache_stats?.status === 'ok' &&
     rate != null &&
@@ -149,42 +143,9 @@ export function GroupStatusCard(props: {
     '{{successful}} successful and {{failed}} failed requests',
     { successful, failed: requests.length - successful }
   )
-  const histories: GroupSignalHistory[] = [
-    {
-      kind: 'requests',
-      heading: t('Last 60 requests'),
-      summary,
-      inspectLabel: t('Inspect individual requests'),
-      entries: requests,
-      selectedKey: requestKey,
-      onSelect: setRequestKey,
-    },
-  ]
-  if (candy) {
-    const outcomes = {
-      passed: { status: 'success', label: t('Passed') },
-      wrong: { status: 'failure', label: t('Wrong answer') },
-      failed: { status: 'unknown', label: t('Check failed') },
-    } as const
-    histories.push({
-      kind: 'candy',
-      heading: t('Last 60 reasoning checks'),
-      summary: `${t('Candy test')} · ${candy.model}`,
-      inspectLabel: t('Inspect individual reasoning checks'),
-      emptyLabel: candy.unavailable ? t('Unavailable') : undefined,
-      entries: candy.recent_events.map((event) => ({
-        key: String(event.ts),
-        status: outcomes[event.status]?.status ?? 'unknown',
-        label: [
-          formatTimestampToDate(event.ts),
-          candy.model,
-          outcomes[event.status]?.label ?? t('Unavailable'),
-        ].join(' · '),
-      })),
-      selectedKey: checkKey,
-      onSelect: setCheckKey,
-    })
-  }
+  const index = requests.findIndex((request) => request.key === requestKey)
+  const selectedIndex = index < 0 ? requests.length - 1 : index
+  const selected = requests[selectedIndex]
 
   return (
     <article
@@ -278,13 +239,14 @@ export function GroupStatusCard(props: {
             'A request counts as a hit when more than 30% of its input tokens come from cache. Counts successful text requests with reported usage that meet the model’s minimum input length for caching, if known. Non-streaming requests must also have cached input.'
           )}
         </p>
-        {histories.map((history) => (
-          <GroupSignalBars
-            key={history.kind}
-            history={history}
-            onInspect={() => props.onExpandedChange(true)}
-          />
-        ))}
+        <GroupSignalBars
+          requests={requests}
+          summary={summary}
+          onSelect={(key) => {
+            setRequestKey(key)
+            props.onExpandedChange(true)
+          }}
+        />
       </div>
       <footer className='gs-card-footer'>
         <span>{message}</span>
@@ -320,9 +282,26 @@ export function GroupStatusCard(props: {
               <span className='sr-only'>{t('Group identifier')} </span>
               {group.group}
             </code>
-            {histories.map((history) => (
-              <GroupSignalInspector key={history.kind} history={history} />
-            ))}
+            {selected && (
+              <div className='gs-inspector'>
+                <span>{summary}</span>
+                <input
+                  type='range'
+                  aria-label={t('Inspect individual requests')}
+                  aria-valuetext={selected.label}
+                  min={0}
+                  max={requests.length - 1}
+                  step={1}
+                  value={selectedIndex}
+                  onChange={(event) =>
+                    setRequestKey(
+                      requests[event.currentTarget.valueAsNumber].key
+                    )
+                  }
+                />
+                <output>{selected.label}</output>
+              </div>
+            )}
           </>
         )}
       </div>

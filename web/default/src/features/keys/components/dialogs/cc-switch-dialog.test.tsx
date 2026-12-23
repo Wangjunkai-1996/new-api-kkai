@@ -159,32 +159,6 @@ describe('CC Switch dialog', () => {
     }
   )
 
-  test('keeps the key masked in command previews and includes it only on explicit copy', async () => {
-    apiMocks.getTokenModels.mockResolvedValue({
-      success: true,
-      data: ['gpt-6-astra'],
-    })
-    const user = userEvent.setup()
-    renderDialog()
-    await waitFor(() =>
-      expect(
-        screen.getByRole('combobox', { name: 'Primary Model' })
-      ).toHaveValue('gpt-6-astra')
-    )
-    for (const tab of ['CLI', 'cURL']) {
-      await user.click(screen.getByRole('button', { name: tab }))
-      expect(screen.queryByText(/sk-test/)).not.toBeInTheDocument()
-      await user.click(
-        screen.getByRole('button', { name: 'Copy command with API key' })
-      )
-      const cmd = await navigator.clipboard.readText()
-      expect(cmd).toContain('gpt-6-astra')
-      expect(cmd).toContain('sk-test')
-      expect(cmd).toContain(
-        tab === 'CLI' ? 'OPENAI_BASE_URL' : '/v1/chat/completions'
-      )
-    }
-  })
   test('keeps mixed families manual and clears Claude fields when switching applications', async () => {
     apiMocks.getTokenModels.mockResolvedValue({
       success: true,

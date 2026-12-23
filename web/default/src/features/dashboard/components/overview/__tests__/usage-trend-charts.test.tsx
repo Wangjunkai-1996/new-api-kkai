@@ -35,7 +35,6 @@ it('exposes chart data through keyboard-expandable tables', async () => {
   render(
     <UsageTrendCharts
       rows={rows}
-      metric='count'
       granularity='day'
       range={{
         start_timestamp: first,
@@ -62,30 +61,4 @@ it('exposes chart data through keyboard-expandable tables', async () => {
   expect(within(tables[0]).getByText('1,234')).toBeVisible()
   expect(within(tables[1]).getByText('model-a')).toBeVisible()
   expect(within(tables[1]).getByText('1,234')).toBeVisible()
-})
-
-it('keeps all models accessible while masking cost in totals and expanded tables', async () => {
-  const user = userEvent.setup()
-  const props = {
-    rows: Array.from({ length: 8 }, (_, i) => ({
-      ...rows[0],
-      model_name: `model-${i}`,
-      quota: 500000 * (i + 1),
-    })),
-    granularity: 'day' as const,
-    range: { start_timestamp: first, end_timestamp: first },
-  }
-  const view = render(<UsageTrendCharts {...props} />)
-  expect(screen.getByRole('img', { name: 'Spend by model' })).toBeVisible()
-  for (const trigger of screen.getAllByText('Table view')) {
-    await user.click(trigger)
-  }
-  for (const table of screen.getAllByRole('table')) {
-    expect(within(table).getByText('model-0')).toBeVisible()
-    expect(within(table).getByText('model-7')).toBeVisible()
-  }
-  view.rerender(<UsageTrendCharts {...props} hidden />)
-  for (const table of screen.getAllByRole('table')) {
-    expect(within(table).getAllByText('••••')).toHaveLength(8)
-  }
 })

@@ -34,7 +34,6 @@ import {
   canPurchaseMembership,
   formatMembershipPrice,
   membershipEmblems,
-  membershipCarry,
   openMembershipCheckout,
 } from '../lib'
 import type {
@@ -54,7 +53,7 @@ export function MembershipPurchaseDialog(props: {
 }) {
   const { t, i18n } = useTranslation()
   const [methodKey, setMethodKey] = useState('')
-  const [acceptedTerms, setAcceptedTerms] = useState<string>()
+  const [accepted, setAccepted] = useState(false)
   const methods = props.tier.payment_methods ?? []
   const selectedMethod =
     methods.find(
@@ -64,23 +63,10 @@ export function MembershipPurchaseDialog(props: {
   const renewal = props.tier.eligibility?.action === 'renew'
   const carriesQuota = upgrade || renewal
   const account = props.membership.account
-  const carry = membershipCarry(props.tier, account)
-  const expectedAccount = carriesQuota ? account : null
-  const purchasable = canPurchaseMembership(props.tier, props.salesEnabled)
-  // Refetches may change the offer while this dialog is open. Keep the in-flight mutation mounted.
-  const terms = JSON.stringify([
-    props.releaseId,
-    props.tier.id,
-    props.tier.price_minor,
-    props.tier.currency,
-    props.tier.quota,
-    selectedMethod?.provider,
-    selectedMethod?.method,
-    props.tier.eligibility?.action,
-    expectedAccount?.id,
-    expectedAccount?.revision,
-  ])
-  const accepted = purchasable && acceptedTerms === terms
+  const carry =
+    carriesQuota && account
+      ? Math.max(0, account.amount_total - account.amount_used)
+      : 0
   let title = t('Confirm membership purchase')
   if (upgrade) title = t('Upgrade membership')
   else if (renewal) title = t('Renew membership')
@@ -118,7 +104,7 @@ export function MembershipPurchaseDialog(props: {
         </span>
       }
       description={t('Benefits activate only after payment is confirmed.')}
-      contentClassName='membership-purchase rounded-2xl sm:max-w-[490px] sm:p-7'
+      contentClassName='rounded-2xl sm:max-w-[28rem] sm:p-7'
     >
       <div className='space-y-4'>
         <dl className='bg-muted/40 space-y-3 rounded-lg border p-4 text-sm'>
@@ -198,10 +184,7 @@ export function MembershipPurchaseDialog(props: {
                 ? `${selectedMethod.provider}:${selectedMethod.method}`
                 : ''
             }
-            onChange={(event) => {
-              setMethodKey(event.target.value)
-              setAcceptedTerms(undefined)
-            }}
+            onChange={(event) => setMethodKey(event.target.value)}
             className='border-input bg-background h-10 w-full rounded-md border px-3 text-sm'
             disabled={purchase.isPending}
           >
@@ -219,10 +202,8 @@ export function MembershipPurchaseDialog(props: {
           <Checkbox
             id='membership-purchase-confirm'
             checked={accepted}
-            onCheckedChange={(checked) =>
-              setAcceptedTerms(checked === true ? terms : undefined)
-            }
-            disabled={!purchasable || purchase.isPending || purchase.isSuccess}
+            onCheckedChange={(checked) => setAccepted(checked === true)}
+            disabled={purchase.isPending || purchase.isSuccess}
             className='mt-0.5'
           />
           <Label
@@ -234,11 +215,6 @@ export function MembershipPurchaseDialog(props: {
             )}
           </Label>
         </div>
-        {!purchasable && !purchase.isPending && !purchase.isSuccess && (
-          <p role='status' className='text-muted-foreground text-sm'>
-            {t('Currently unavailable')}
-          </p>
-        )}
         {purchase.isError && (
           <Alert variant='destructive'>
             <AlertDescription>
@@ -285,10 +261,12 @@ export function MembershipPurchaseDialog(props: {
               purchase.isPending ||
               purchase.isSuccess ||
               !accepted ||
-              !selectedMethod
+              !selectedMethod ||
+              !canPurchaseMembership(props.tier, props.salesEnabled)
             }
             onClick={() => {
-              if (selectedMethod && accepted) {
+              if (selectedMethod) {
+                const expectedAccount = carriesQuota ? account : null
                 purchase.mutate({
                   tier_id: props.tier.id,
                   payment_provider: selectedMethod.provider,

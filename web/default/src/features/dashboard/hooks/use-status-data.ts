@@ -16,14 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useId, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-
-import { getPreviewText } from '@/features/dashboard/lib/text'
-import { getAnnouncementKey } from '@/hooks/use-notifications'
 import { useStatus } from '@/hooks/use-status'
 import { publicApiAddress } from '@/lib/host-scope'
-import { useNotificationStore } from '@/stores/notification-store'
 
 import type { AnnouncementItem, ApiInfoItem, FAQItem } from '../types'
 
@@ -86,85 +80,5 @@ export function useDashboardContentVisibility() {
     announcements: hasStatus && status?.announcements_enabled !== false,
     faq: hasStatus && status?.faq_enabled !== false,
     uptimeKuma: hasStatus && status?.uptime_kuma_enabled !== false,
-  }
-}
-
-function announcementCategory(item: AnnouncementItem) {
-  if (item.type === 'warning' || item.type === 'error') return 'important'
-  if (/开票|發票|invoice/i.test(item.content)) return 'important'
-  const text = [item.content, item.extra].join(' ')
-  if (
-    /会员|會員|费率|費率|倍率|订阅|訂閱|membership|pricing|discount|subscription/i.test(
-      text
-    )
-  ) {
-    return 'membership'
-  }
-  if (
-    item.type === 'success' ||
-    /上线|上線|发布|發佈|新增|上新|更新|release|launch|update/i.test(text)
-  ) {
-    return 'release'
-  }
-  return 'general'
-}
-
-export function useOverviewAnnouncements(tenantNotice?: string) {
-  const { t } = useTranslation()
-  const { items, loading } = useAnnouncements()
-  const [selected, setSelected] = useState<AnnouncementItem | null>(null)
-  const [filter, setFilter] = useState('all')
-  const feedId = useId()
-  const store = useNotificationStore()
-  const categories = {
-    important: t('Important notice'),
-    membership: t('Membership rates'),
-    release: t('New features'),
-    general: t('Announcements'),
-  }
-  const tenant = tenantNotice !== undefined
-  const list: AnnouncementItem[] = tenant ? [] : items
-  if (tenantNotice) list.push({ content: tenantNotice })
-  const notices = list
-    .filter((item) => item?.content?.trim() || item?.extra?.trim())
-    .map((item) => {
-      const category = announcementCategory(item)
-      const key = getAnnouncementKey({ ...item })
-      const [first, ...rest] = (item.content || '').trim().split(/\n+/)
-      return {
-        item,
-        key,
-        category,
-        date: item.publishDate?.split(/[T ]/)[0],
-        title: getPreviewText(first, 120) || categories[category],
-        excerpt: getPreviewText(
-          rest.join(' ') || item.extra || first.slice(120),
-          200
-        ),
-        label: categories[category],
-        unread: tenant
-          ? store.lastReadNotice !== tenantNotice
-          : !store.readAnnouncementKeys.includes(key),
-      }
-    })
-  return {
-    notices,
-    loading,
-    feedId,
-    filter,
-    setFilter,
-    filters: {
-      all: t('All'),
-      important: categories.important,
-      membership: categories.membership,
-      release: categories.release,
-    },
-    selected,
-    setSelected,
-    open(notice: (typeof notices)[number]) {
-      setSelected(notice.item)
-      if (tenant) store.markNoticeRead(notice.item.content)
-      else store.markAnnouncementsRead([notice.key])
-    },
   }
 }

@@ -40,7 +40,6 @@ import {
 
 type AuthLayoutProps = {
   children: React.ReactNode
-  registering?: boolean
 }
 
 function AuthMascotProvider(props: { children: React.ReactNode }) {
@@ -72,12 +71,11 @@ function AuthMascotProvider(props: { children: React.ReactNode }) {
   )
 }
 
-function AuthCabinStage(
-  props: AuthLayoutProps & {
-    brandName?: string
-    isTenant: boolean
-  }
-) {
+function AuthCabinStage(props: {
+  children: React.ReactNode
+  brandName?: string
+  isTenant: boolean
+}) {
   const { shakeKey } = useAuthMascot()
   const cardRef = useRef<HTMLDivElement | null>(null)
   const [shaking, setShaking] = useState(false)
@@ -125,16 +123,10 @@ function AuthCabinStage(
   return (
     <main className='kkai-auth-stage'>
       <div className='kkai-cabin-wrap'>
-        <AuthMascot
-          brandName={props.brandName}
-          isTenant={props.isTenant}
-          registering={props.registering}
-        />
+        <AuthMascot brandName={props.brandName} isTenant={props.isTenant} />
         <div
           ref={cardRef}
-          onAnimationEnd={(event) => {
-            if (event.target === event.currentTarget) setShaking(false)
-          }}
+          onAnimationEnd={() => setShaking(false)}
           className={cn('kkai-auth-card', shaking && 'kkai-card-shake')}
         >
           {props.children}
@@ -214,11 +206,7 @@ export function AuthLayout(props: AuthLayoutProps) {
           </div>
         </header>
 
-        <AuthCabinStage
-          brandName={systemName}
-          isTenant={isTenant}
-          registering={props.registering}
-        >
+        <AuthCabinStage brandName={systemName} isTenant={isTenant}>
           {props.children}
         </AuthCabinStage>
       </div>

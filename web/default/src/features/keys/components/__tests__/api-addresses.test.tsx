@@ -80,11 +80,6 @@ it('shows every configured address and copies only the chosen visible URL', asyn
   const list = screen.getByRole('list', { name: 'API Addresses' })
   const rows = within(list).getAllByRole('listitem')
   expect(rows).toHaveLength(2)
-  expect(within(list).getAllByRole('button')).toHaveLength(2)
-  expect(screen.getByRole('button', { name: 'OpenAI (/v1)' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  )
   expect(rows[0]).toHaveTextContent('Global')
   expect(rows[0]).toHaveTextContent('Worldwide access')
   expect(within(rows[0]).getByText('https://api.kkai.win/v1')).toBeVisible()
@@ -168,19 +163,13 @@ it.each([
       name: `Copy API URL: ${url}`,
     })
     await user.tab()
-    expect(screen.getByRole('button', { name: 'OpenAI (/v1)' })).toHaveFocus()
-    await user.tab()
-    expect(
-      screen.getByRole('button', { name: 'Claude root URL' })
-    ).toHaveFocus()
-    await user.tab()
     expect(copy).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(writeText).toHaveBeenCalledWith(url)
   }
 )
 
-it('shows the full address and updates when configuration changes', async () => {
+it('keeps long addresses readable within the horizontal strip and updates when configuration changes', async () => {
   const user = userEvent.setup()
   const url =
     'https://regional-api-gateway.example.com/organization/production/openai-compatible/v1/'
@@ -195,7 +184,9 @@ it('shows the full address and updates when configuration changes', async () => 
     ],
   })
   const list = screen.getByRole('list', { name: 'API Addresses' })
-  expect(within(list).getByText(url)).toBeVisible()
+  expect(list).toHaveClass('flex-nowrap', 'overflow-x-auto')
+  expect(within(list).getByText(url)).toHaveClass('break-all')
+  expect(within(list).getByText(url)).not.toHaveClass('truncate')
 
   act(() => {
     client.setQueryData(STATUS_QUERY_KEY, {
@@ -217,33 +208,4 @@ it('shows the full address and updates when configuration changes', async () => 
     })
   )
   expect(await navigator.clipboard.readText()).toBe('https://new.example.com')
-})
-
-it('preserves mixed URLs until a protocol is selected, then updates both addresses', async () => {
-  const user = userEvent.setup()
-  renderAddresses({
-    api_info: [
-      { route: 'Global', url: 'https://example.com/proxy/v1/' },
-      { route: 'Images', url: 'https://images.example.com' },
-    ],
-  })
-  const claude = screen.getByRole('button', { name: 'Claude root URL' })
-  const openai = screen.getByRole('button', { name: 'OpenAI (/v1)' })
-  expect(claude).toHaveAttribute('aria-pressed', 'false')
-  expect(openai).toHaveAttribute('aria-pressed', 'false')
-  expect(screen.getByText('https://example.com/proxy/v1/')).toBeVisible()
-  expect(screen.getByText('https://images.example.com')).toBeVisible()
-  await user.click(claude)
-  expect(claude).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByText('https://images.example.com')).toBeVisible()
-  await user.click(
-    screen.getByRole('button', {
-      name: 'Copy API URL: https://example.com/proxy',
-    })
-  )
-  expect(await navigator.clipboard.readText()).toBe('https://example.com/proxy')
-  await user.click(openai)
-  expect(openai).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByText('https://example.com/proxy/v1')).toBeVisible()
-  expect(screen.getByText('https://images.example.com/v1')).toBeVisible()
 })

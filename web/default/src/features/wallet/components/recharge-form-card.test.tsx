@@ -16,20 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState, type ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { alipayBonusPricing, paymentQuote } from '../payment-flow-fixtures'
 import { RechargeFormCard } from './recharge-form-card'
 
-function rechargeProps(minTopup = 1): ComponentProps<typeof RechargeFormCard> {
+function rechargeProps(): ComponentProps<typeof RechargeFormCard> {
   return {
     topupInfo: {
       enable_online_topup: true,
@@ -38,7 +32,7 @@ function rechargeProps(minTopup = 1): ComponentProps<typeof RechargeFormCard> {
         { name: 'Alipay', type: 'alipay' },
         { name: 'WeChat Pay', type: 'wxpay', min_topup: 20 },
       ],
-      min_topup: minTopup,
+      min_topup: 1,
       stripe_min_topup: 1,
       amount_options: [10, 20],
       discount: { 20: 0.8 },
@@ -85,7 +79,7 @@ function InteractiveRecharge(props: { onAmount: (value: number) => void }) {
 }
 
 describe('wallet recharge design interactions', () => {
-  it('keeps custom amount selection in the amount group and accepts only safe whole amounts', async () => {
+  it('keeps custom amount selection in the amount group and accepts only safe whole amounts', () => {
     const onAmount = vi.fn()
     render(<InteractiveRecharge onAmount={onAmount} />)
     const amounts = screen.getByRole('group', { name: 'Select credit amount' })
@@ -94,9 +88,8 @@ describe('wallet recharge design interactions', () => {
     })
     fireEvent.click(custom)
     expect(onAmount).toHaveBeenLastCalledWith(0)
-    const input = screen.getByRole('textbox', { name: 'Custom Amount' })
-    await waitFor(() => expect(input).toHaveFocus())
-    expect(input).toHaveAttribute('inputmode', 'numeric')
+    const input = screen.getByRole('spinbutton', { name: 'Custom Amount' })
+    expect(input).toHaveAttribute('step', '1')
     fireEvent.change(input, { target: { value: '12.5' } })
     expect(onAmount).toHaveBeenLastCalledWith(0)
     expect(
@@ -108,11 +101,9 @@ describe('wallet recharge design interactions', () => {
     expect(onAmount).toHaveBeenLastCalledWith(25)
     expect(custom).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(custom)
-    expect(input).toHaveValue('25')
+    expect(input).toHaveValue(25)
     fireEvent.click(within(amounts).getByRole('button', { name: /^20 USD/ }))
-    expect(
-      screen.queryByRole('textbox', { name: 'Custom Amount' })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(
       within(amounts).getByRole('button', { name: /^20 USD/ })
     ).toHaveAttribute('aria-pressed', 'true')
@@ -155,17 +146,6 @@ describe('wallet recharge design interactions', () => {
     expect(methods.getByText('Alipay', { selector: 'span' })).toBeVisible()
     expect(methods.queryByRole('button')).not.toBeInTheDocument()
     rerender(
-      <RechargeFormCard
-        {...props}
-        topupInfo={topupInfo}
-        selectedPaymentMethod={undefined}
-      />
-    )
-    fireEvent.click(methods.getByRole('button', { name: 'Alipay' }))
-    expect(props.onPaymentMethodSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'alipay' })
-    )
-    rerender(
       <RechargeFormCard {...props} topupInfo={topupInfo} topupAmount={20} />
     )
     expect(methods.getByRole('button', { name: 'Alipay' })).toHaveAttribute(
@@ -206,30 +186,6 @@ describe('wallet recharge design interactions', () => {
     ).toBeVisible()
   })
 
-  it('uses the channel minimum and only suggests a nearby better bonus', () => {
-    const props: ComponentProps<typeof RechargeFormCard> = {
-      ...rechargeProps(125),
-      alipayTopupBonus: {
-        status: 'active',
-        tier_selection: 'threshold',
-        tiers_bps: { 100: 200, 500: 600 },
-      },
-      selectedPreset: null,
-      topupAmount: 199,
-    }
-    const { rerender } = render(<RechargeFormCard {...props} />)
-    const minimum = screen.getByRole('button', { name: /^125\s*\+2%$/ })
-    expect(minimum).toHaveAttribute('aria-current', 'step')
-    expect(
-      screen.queryByRole('button', { name: /^Add .* for/ })
-    ).not.toBeInTheDocument()
-    rerender(<RechargeFormCard {...props} topupAmount={200} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Add .* for \+6%/ }))
-    expect(props.onTopupAmountChange).toHaveBeenCalledWith(500)
-    fireEvent.click(minimum)
-    expect(props.onTopupAmountChange).toHaveBeenLastCalledWith(125)
-  })
-
   it('shows Alipay bonus tiers and uses the signed quote for cash and credits', () => {
     const props: ComponentProps<typeof RechargeFormCard> = {
       ...rechargeProps(),
@@ -258,7 +214,6 @@ describe('wallet recharge design interactions', () => {
         status: 'active',
         tiers_bps: { 100: 200, 200: 400, 500: 600, 800: 800, 1000: 1000 },
       },
-      availableQuota: 500000,
       selectedPreset: 100,
       topupAmount: 100,
       quote: paymentQuote(alipayBonusPricing()),
@@ -291,9 +246,6 @@ describe('wallet recharge design interactions', () => {
     expect(summary.queryByText('Original Price')).not.toBeInTheDocument()
     expect(summary.queryByText(/^You save/)).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /^Add .* for \+4%/ }))
-    expect(props.onSelectPreset).toHaveBeenCalledWith({ value: 200 })
-    expect(summary.getByText('Estimated balance after top-up')).toBeVisible()
     const discountedPayment = {
       amount_minor: '9800',
       currency: 'CNY',
@@ -310,12 +262,6 @@ describe('wallet recharge design interactions', () => {
           credit_display: { amount: '100', unit: 'USD' },
         })}
       />
-    )
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Switch to Alipay for bonus credits' })
-    )
-    expect(props.onPaymentMethodSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'alipay' })
     )
     expect(screen.queryByText(/% bonus/)).not.toBeInTheDocument()
     expect(screen.getByText('Up to 10% off')).toBeVisible()

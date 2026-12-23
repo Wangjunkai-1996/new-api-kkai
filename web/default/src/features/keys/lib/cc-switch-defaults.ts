@@ -26,7 +26,7 @@ export const CC_SWITCH_RECOMMENDED_MODELS: Record<CCSwitchApp, string> = {
   gemini: '',
 }
 
-export const NON_TEXT_MODEL =
+const NON_TEXT_MODEL =
   /(?:^|[/_.:-])(?:images?|video|audio|embeddings?|moderation|tts|transcribe|transcription|realtime|sora|dall-e|whisper|imagen|veo|nano-banana)(?:$|[/_.:-])/
 const CODEX_TEXT_MODEL =
   /(?:^|[/.:])(?:gpt-\d|chatgpt-\d|codex(?:-|$)|o[134](?:$|[-.:]))/

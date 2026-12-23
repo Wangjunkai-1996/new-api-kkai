@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuota } from '@/lib/format'
 
-import { availableMembershipQuota, membershipEmblems } from '../lib'
+import { membershipEmblems } from '../lib'
 import type { MembershipOrder, MembershipSelf } from '../types'
 
 import './success-dialog.css'
@@ -45,7 +45,12 @@ export function MembershipSuccessDialog(props: {
 }) {
   const { t, i18n } = useTranslation()
   const account = props.membership.account
-  const availableQuota = availableMembershipQuota(account)
+  const availableQuota = account
+    ? Math.max(
+        0,
+        account.amount_total - account.amount_used - account.amount_reserved
+      )
+    : 0
   const [displayQuota, setDisplayQuota] = useState(0)
   const reducedMotion =
     typeof window !== 'undefined' &&
@@ -110,10 +115,6 @@ export function MembershipSuccessDialog(props: {
           {props.order.tier_name}
         </p>
         <dl className='membership-success-bill bg-muted/40 mt-5 space-y-3 rounded-lg border p-4 text-left text-sm'>
-          <div className='flex justify-between gap-3 text-xs'>
-            <dt>{t('Order number')}</dt>
-            <dd className='font-mono break-all'>{props.order.trade_no}</dd>
-          </div>
           <div className='flex justify-between gap-3'>
             <dt className='text-muted-foreground'>{t('Included quota')}</dt>
             <dd className='font-medium tabular-nums'>

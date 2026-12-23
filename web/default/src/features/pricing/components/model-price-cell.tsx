@@ -32,7 +32,6 @@ import {
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
 import {
-  getMemberPricing,
   isPricingExplicitlyUnconfigured,
   isTokenBasedModel,
 } from '../lib/model-helpers'
@@ -98,7 +97,7 @@ function ModelPriceValue(props: {
       <span className='text-muted-foreground text-sm'>{t('Unset price')}</span>
     )
   }
-  let metrics: Array<{ label: string; value: string; field?: string }>
+  let metrics: Array<{ label: string; value: string }>
   const providerCaption = dynamic?.providerCount
     ? t('{{count}} providers', { count: dynamic.providerCount })
     : ''
@@ -148,7 +147,6 @@ function ModelPriceValue(props: {
             entry.labelKind === 'schema'
               ? entry.shortLabel
               : t(entry.shortLabel),
-          field: entry.field,
           value: `${entry.formattedRange ?? entry.formatted}${suffix}`,
         }
       })
@@ -211,7 +209,6 @@ function ModelPriceValue(props: {
         },
         {
           label: t('Output'),
-          field: 'output',
           value: formatPrice(
             model,
             'output',
@@ -261,7 +258,6 @@ function ModelPriceValue(props: {
             </span>
             <span
               className='min-w-0 font-mono text-sm break-words whitespace-normal tabular-nums'
-              data-price={metric.field}
               title={metric.value}
             >
               {metric.value}
@@ -284,11 +280,15 @@ export function ModelPriceCell(props: {
   options?: ModelPriceCellOptions
 }) {
   const { t } = useTranslation()
-  const memberModel = getMemberPricing(
-    props.model,
-    props.options?.selectedGroup
-  )
-  if (!memberModel) return <ModelPriceValue {...props} />
+  const ratios = props.model.membership_group_ratio
+  const memberModel = ratios
+    ? { ...props.model, group_ratio: ratios }
+    : props.model
+  const discounted =
+    ratios &&
+    getDynamicDisplayGroupRatio(memberModel, props.options?.selectedGroup) <
+      getDynamicDisplayGroupRatio(props.model, props.options?.selectedGroup)
+  if (!discounted) return <ModelPriceValue {...props} />
   return (
     <div className='space-y-2'>
       <div>

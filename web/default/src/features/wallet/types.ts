@@ -168,7 +168,6 @@ export interface TopupInfo {
 }
 
 export interface WalletPageProps {
-  availableQuota?: number
   initialShowHistory?: boolean
   initialTradeNo?: string
   invalidPaymentReturn?: boolean

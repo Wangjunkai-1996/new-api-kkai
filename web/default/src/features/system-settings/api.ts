@@ -39,13 +39,6 @@ export async function getSystemOptions() {
   return res.data
 }
 
-export async function getGroupCandyCatalog() {
-  const res = await api.get<{ success: boolean; data: Record<string, string[]> }>(
-    '/api/option/group_candy_models'
-  )
-  return res.data
-}
-
 export async function updateSystemOption(request: UpdateOptionRequest) {
   const res = await api.put<UpdateOptionResponse>('/api/option/', request)
   return res.data
