@@ -359,7 +359,7 @@ export function LegacyWalletPage(props: WalletPageProps) {
         initial={reduceMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={MOTION_TRANSITION.default}
-        className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-7'
+        className='flex w-full flex-col gap-4 sm:gap-7'
       >
         <div id='wallet-add-funds' className='scroll-mt-4'>
           <RechargeFormCard

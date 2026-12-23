@@ -193,7 +193,7 @@ export function Pricing() {
 
   if (error) {
     return (
-      <PublicLayout showMainContainer={false}>
+      <PublicLayout fluid showMainContainer={false}>
         <div role='alert' className='kkai-pricing-page px-4 pt-20'>
           <ErrorState
             title={t('Failed to load model pricing')}
@@ -206,9 +206,9 @@ export function Pricing() {
 
   if (isLoading) {
     return (
-      <PublicLayout showMainContainer={false}>
+      <PublicLayout fluid showMainContainer={false}>
         <div className='kkai-pricing-page'>
-          <div className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
+          <div className='w-full px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
             <LoadingSkeleton viewMode={viewMode} />
           </div>
         </div>
@@ -217,10 +217,10 @@ export function Pricing() {
   }
 
   return (
-    <PublicLayout showMainContainer={false}>
+    <PublicLayout fluid showMainContainer={false}>
       <div className='kkai-pricing-page'>
         <PricingHeroAmbient />
-        <PageTransition className='relative z-10 mx-auto w-full max-w-[1800px] px-3 pt-16 pb-12 sm:px-6 sm:pt-20 sm:pb-16 xl:px-8'>
+        <PageTransition className='relative z-10 w-full px-3 pt-16 pb-12 sm:px-6 sm:pt-20 sm:pb-16 xl:px-8'>
           <header className='mx-auto mb-6 max-w-4xl pt-4 text-center sm:mb-8 sm:pt-8'>
             <div className='kkai-pricing-eyebrow mb-4 text-xs font-medium'>
               <span aria-hidden className='kkai-pricing-live-dot' />

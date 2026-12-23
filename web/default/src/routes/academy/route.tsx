@@ -38,7 +38,7 @@ export const Route = createFileRoute('/academy')({
 function AcademyLayout() {
   const user = useAuthStore((s) => s.auth.user?.id)
   return (
-    <PublicLayout showMainContainer={false}>
+    <PublicLayout fluid showMainContainer={false}>
       <main className='academy' key={user ?? 'guest'}>
         <div className='ambient-top' />
         <div className='main-shell wrap page-pad'>

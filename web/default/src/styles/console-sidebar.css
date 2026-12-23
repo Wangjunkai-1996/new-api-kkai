@@ -54,11 +54,9 @@ For commercial licensing, please contact support@quantumnous.com
   [data-sidebar='menu-button'][data-active='true'] {
     box-shadow: inset 2px 0 0 #38bdf8;
   }
-  @media (64rem <= width < 72rem) {
-    > header button:has(> kbd) {
-      width: 7rem;
-    }
-  }
+}
+
+[data-slot='sidebar-wrapper'] {
   @container system-brand (width < 4.875rem) {
     > header a[href='/'] > .truncate {
       display: none;

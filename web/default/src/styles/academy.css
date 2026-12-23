@@ -33,7 +33,6 @@
   --radius: 14px;
   --radius-sm: 10px;
   --radius-xs: 7px;
-  --max-w: 1280px;
   --font-sans:
     'Avenir Next', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
     -apple-system, BlinkMacSystemFont, sans-serif;
@@ -287,9 +286,11 @@
     z-index: 1;
   }
   .wrap {
-    max-width: var(--max-w);
-    margin: 0 auto;
     padding: 0 clamp(16px, 3vw, 32px);
+  }
+  .wrap:has(> .reader-grid) {
+    max-width: 1280px;
+    margin-inline: auto;
   }
   .page-pad {
     padding-top: 24px;
@@ -627,7 +628,7 @@
     min-height: 240px;
   }
   .hero-visual-media img {
-    width: 100%;
+    width: min(100%, 560px);
     aspect-ratio: 16 / 10;
     object-fit: cover;
     border-radius: 10px;
@@ -938,7 +939,7 @@
   .cards-grid {
     margin-top: 18px;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
     gap: 16px;
   }
 

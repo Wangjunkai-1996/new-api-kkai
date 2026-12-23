@@ -1,5 +1,3 @@
-@import './console-sidebar.css';
-
 .dark .dashboard-cockpit,
 .dark .dashboard-heading {
   --bg: #03060d;

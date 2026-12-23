@@ -30,7 +30,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .wallet-content {
-  padding: 16px clamp(20px, 2.4cqw, 44px) 32px;
+  padding: 16px 16px 32px;
 }
 
 @font-face {

@@ -27,6 +27,8 @@ import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
+import '@/styles/console-sidebar.css'
+
 import { AppHeader } from './app-header'
 import { AppSidebar } from './app-sidebar'
 

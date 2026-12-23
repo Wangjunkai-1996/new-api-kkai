@@ -186,7 +186,7 @@ export function MembershipRatiosPage() {
         </Button>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='mx-auto w-full max-w-6xl space-y-7 pb-8'>
+        <div className='w-full space-y-7 pb-8'>
           <header className='flex flex-col justify-between gap-5 pt-2 sm:flex-row sm:items-end'>
             <div>
               <p className='text-xs font-medium tracking-widest text-[#876321] dark:text-[#dec387]'>

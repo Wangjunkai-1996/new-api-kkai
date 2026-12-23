@@ -118,7 +118,7 @@ export function UsageGuidePage() {
           </SectionPageLayout.Actions>
         )}
         <SectionPageLayout.Content>
-          <div className='mx-auto w-full max-w-[1800px] space-y-6 py-2 sm:space-y-8 sm:py-4'>
+          <div className='w-full space-y-6 py-2 sm:space-y-8 sm:py-4'>
             <header className='space-y-2'>
               <h1 className='text-2xl leading-tight font-semibold tracking-tight sm:text-[26px]'>
                 {t('Start using AI from here')}

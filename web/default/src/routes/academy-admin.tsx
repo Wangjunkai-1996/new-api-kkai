@@ -55,7 +55,7 @@ function AdminPage() {
   const user = useAuthStore((s) => s.auth.user)
   if (!user || user.role < ROLE.ADMIN) return null
   return (
-    <PublicLayout showMainContainer={false}>
+    <PublicLayout fluid showMainContainer={false}>
       <main className='academy'>
         <AcademyAdmin key={user.id} edit={edit} preview={preview} />
       </main>

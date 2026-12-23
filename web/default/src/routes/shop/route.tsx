@@ -45,7 +45,7 @@ function ShopLayout() {
     select: () => true,
   })
   return (
-    <PublicLayout>
+    <PublicLayout fluid={isCatalog}>
       <div className={isCatalog ? 'shop shop-storefront' : 'shop'}>
         {!isCatalog && (
           <nav className='shop-subnav' aria-label={t('KK Shop')}>

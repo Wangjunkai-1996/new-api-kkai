@@ -131,7 +131,7 @@ export function AppHeader({
             </div>
           )}
           {showSearch && (
-            <Search className='w-8 flex-none [&>span]:hidden sm:[&>span]:inline' />
+            <Search className='w-8 flex-none lg:max-[72rem]:w-28 [&>span]:hidden sm:[&>span]:inline' />
           )}
           <HeaderWallet />
           {showNotifications && (

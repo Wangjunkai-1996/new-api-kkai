@@ -188,7 +188,7 @@ function WalletPage(props: WalletProps) {
   return (
     <Main className='wallet-page'>
       <div className='min-h-0 flex-1 overflow-auto'>
-        <div className='wallet-content mx-auto flex w-full max-w-[1760px] flex-col gap-4'>
+        <div className='wallet-content flex w-full flex-col gap-4'>
           <header className='wallet-heading'>
             <div className='min-w-40 flex-1'>
               <h1 className='wallet-title'>{t('Wallet')}</h1>
