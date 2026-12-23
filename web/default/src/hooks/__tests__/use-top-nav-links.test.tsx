@@ -40,6 +40,9 @@ it.each([
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
     })
+    expect(result.current.some((link) => link.href === '/academy')).toBe(
+      scenario.tenant === 0
+    )
     expect(result.current.some((link) => link.href === '/about')).toBe(
       scenario.visible
     )

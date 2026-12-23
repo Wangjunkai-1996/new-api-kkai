@@ -58,6 +58,16 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/verify/methods":             accessTokenAnyRule,
 	"POST /api/verify":                    accessTokenAnyRule,
 
+	// Academy downloads and editorial actions require a browser session.
+	"GET /api/academy/articles/:id/files/:key": accessTokenSessionRule,
+	"GET /api/admin/academy":                   accessTokenSessionRule,
+	"GET /api/admin/academy/articles/:id":      accessTokenSessionRule,
+	"POST /api/admin/academy/articles":         accessTokenSessionRule,
+	"PUT /api/admin/academy/settings":          accessTokenSessionRule,
+	"POST /api/admin/academy/status":           accessTokenSessionRule,
+	"POST /api/admin/academy/files":            accessTokenSessionRule,
+	"GET /api/admin/academy/files/:key":        accessTokenSessionRule,
+
 	// Request tickets and their notification inbox belong to browser sessions.
 	"GET /api/requests":                         accessTokenSessionRule,
 	"POST /api/requests":                        accessTokenSessionRule,

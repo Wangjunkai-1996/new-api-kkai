@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronRight } from 'lucide-react'
+import { Box, ChevronRight } from 'lucide-react'
 import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -258,11 +258,21 @@ function CardPrice(props: CardPricesProps) {
         : []),
     ]
     priceSummary = prices.map((price) => (
-      <div key={price.type} className='flex min-w-0 flex-col gap-0.5'>
-        <span className='text-muted-foreground text-xs'>{price.label}</span>
+      <div
+        key={price.type}
+        className={cn(
+          'min-w-0 items-baseline gap-x-1 gap-y-0.5',
+          props.compact
+            ? 'flex flex-wrap'
+            : 'grid grid-cols-[auto_auto] justify-start'
+        )}
+      >
+        <span className='text-muted-foreground row-start-1 text-xs [overflow-wrap:anywhere]'>
+          {price.label}
+        </span>
         <span
           data-price={price.type}
-          className='font-mono text-sm font-semibold [overflow-wrap:anywhere] tabular-nums'
+          className='col-span-full row-start-2 font-mono text-sm font-semibold [overflow-wrap:anywhere] tabular-nums'
         >
           {formatPrice(
             model,
@@ -273,10 +283,10 @@ function CardPrice(props: CardPricesProps) {
             usdExchangeRate,
             props.selectedGroup
           )}
-          <span className='text-muted-foreground text-xs font-normal'>
-            {' '}
-            / {tokenUnitLabel}
-          </span>
+        </span>
+        <span className='text-muted-foreground col-start-2 row-start-1 font-mono text-[11px] whitespace-nowrap'>
+          {' '}
+          / {tokenUnitLabel}
         </span>
       </div>
     ))
@@ -354,7 +364,6 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const endpoints = props.model.supported_endpoint_types || []
   const modelIconKey = props.model.icon || props.model.vendor_icon
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 22) : null
-  const initial = props.model.model_name?.charAt(0).toUpperCase() || '?'
 
   return (
     <Card className='kkai-pricing-card h-full min-w-0 gap-2 rounded-2xl border pt-3.5 ring-0'>
@@ -363,11 +372,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           aria-hidden
           className='kkai-pricing-icon-box flex size-9 shrink-0 items-center justify-center rounded-[10px]'
         >
-          {modelIcon || (
-            <span className='text-muted-foreground text-sm font-bold'>
-              {initial}
-            </span>
-          )}
+          {modelIcon || <Box className='text-muted-foreground size-4' />}
         </div>
         <div className='min-w-0 flex-1'>
           <h3

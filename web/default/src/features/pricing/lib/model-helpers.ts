@@ -25,9 +25,18 @@ import type { PricingModel, PricingUsableGroup } from '../types'
 // Model Helper Utilities
 // ----------------------------------------------------------------------------
 
-/**
- * Get available groups for a model
- */
+export function getSelectableGroups(
+  usableGroup: PricingUsableGroup,
+  autoGroupChains?: AutoGroupChains
+): string[] {
+  return Object.keys(usableGroup).filter(
+    (group) =>
+      group !== FILTER_ALL &&
+      !EXCLUDED_GROUPS.includes(group) &&
+      !isAutoGroupName(group, autoGroupChains)
+  )
+}
+
 export function getAvailableGroups(
   model: PricingModel,
   usableGroup: PricingUsableGroup,
@@ -37,12 +46,10 @@ export function getAvailableGroups(
     ? model.enable_groups
     : []
 
-  return Object.keys(usableGroup)
-    .filter(
-      (g) =>
-        !EXCLUDED_GROUPS.includes(g) && !isAutoGroupName(g, autoGroupChains)
-    )
-    .filter((g) => modelEnableGroups.includes(g))
+  const groups = getSelectableGroups(usableGroup, autoGroupChains)
+  return modelEnableGroups.includes(FILTER_ALL)
+    ? groups
+    : groups.filter((group) => modelEnableGroups.includes(group))
 }
 
 /**

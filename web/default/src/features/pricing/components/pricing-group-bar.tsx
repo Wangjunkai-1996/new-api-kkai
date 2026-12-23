@@ -55,7 +55,7 @@ export const PricingGroupBar = memo(function PricingGroupBar(
   return (
     <section
       aria-label={t('Pricing group multiplier')}
-      className='kkai-pricing-panel mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3'
+      className='kkai-pricing-panel kkai-pricing-group-bar mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3'
     >
       <div className='flex min-w-0 flex-wrap items-center gap-2'>
         <span className='text-muted-foreground inline-flex items-center gap-1.5 text-xs font-semibold'>

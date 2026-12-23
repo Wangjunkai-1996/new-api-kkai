@@ -37,24 +37,28 @@ export function SearchBar(props: SearchBarProps) {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault()
-        inputRef.current?.focus()
+      if (e.defaultPrevented || e.isComposing) return
+      const input = inputRef.current
+      if (!input) return
+      if (e.key === 'Escape' && document.activeElement === input) {
+        input.blur()
+        return
       }
+      const shortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'
+      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey
+      if (!shortcut && !slash) return
       if (
-        e.key === '/' &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA'
+        slash &&
+        document.activeElement?.closest(
+          'input, textarea, select, [contenteditable]'
+        )
       ) {
-        e.preventDefault()
-        inputRef.current?.focus()
+        return
       }
-      if (e.key === 'Escape' && document.activeElement === inputRef.current) {
-        inputRef.current?.blur()
-      }
+      if (document.querySelector('dialog[open], [role="dialog"]')) return
+      e.preventDefault()
+      input.focus()
+      input.select()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)

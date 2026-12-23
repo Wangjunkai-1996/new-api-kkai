@@ -17,11 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 .wallet-credit-summary {
-  --wallet-bonus-ink: #f4d496;
-  --wallet-bonus-pulse: #6a5535;
-  border: 1px solid #645336;
+  --wallet-bonus-ink: light-dark(#87510c, #f4d496);
+  --wallet-bonus-pulse: light-dark(#ffe09e, #6a5535);
+  border: 1px solid light-dark(#cfb881, #645336);
   padding: 16px;
-  background: #050a14;
+  background: light-dark(#fff, #050a14);
   border-radius: 10px;
 }
 .wallet-credit-base,
@@ -39,7 +39,7 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: baseline;
   gap: 0 6px;
   position: relative;
-  color: #f4d496;
+  color: var(--wallet-bonus-ink);
   margin: 6px 0;
 }
 .wallet-credit-summary .wallet-estimated small,
@@ -338,7 +338,7 @@ For commercial licensing, please contact support@quantumnous.com
   );
 }
 .wallet-page .wallet-credit-summary .wallet-amount-track {
-  background: #70e3fc;
+  background: var(--wallet-strip);
   transform-origin: left;
 }
 .calibration-rail .calibration-pulse::after {

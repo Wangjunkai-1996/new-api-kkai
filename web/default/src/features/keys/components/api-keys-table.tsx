@@ -121,11 +121,14 @@ export function ApiKeysTable() {
     function focus(event: KeyboardEvent) {
       if (
         event.key !== '/' ||
+        event.defaultPrevented ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
         event.isComposing ||
-        document.querySelector('[role="dialog"],[role="alertdialog"]')
+        document.querySelector(
+          'dialog[open],[role="dialog"],[role="alertdialog"]'
+        )
       ) {
         return
       }
@@ -137,6 +140,7 @@ export function ApiKeysTable() {
       }
       event.preventDefault()
       input.current?.focus()
+      input.current?.select()
     }
     document.addEventListener('keydown', focus)
     return () => document.removeEventListener('keydown', focus)

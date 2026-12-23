@@ -85,6 +85,29 @@ it('allows registration without sending mail when email verification is off', as
   expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
 })
 
+it('shows password guidance while entering a registration password', async () => {
+  const user = userEvent.setup()
+  await renderAuthPage(SignUp, {
+    register_enabled: true,
+    system_name: 'Studio',
+  })
+  expect(
+    screen.getByRole('heading', { name: 'Create a Studio account' })
+  ).toBeVisible()
+  expect(screen.getByText('Sign up')).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+    'href',
+    '/sign-in'
+  )
+  const password = screen.getByPlaceholderText(
+    'Enter password (8–128 characters)'
+  )
+  expect(screen.queryByText('Password requirement')).toBeNull()
+  await user.type(password, 'abc')
+  expect(screen.getByText('Password requirement')).toBeVisible()
+  expect(password).toHaveAccessibleDescription(/Password requirement/)
+})
+
 it('does not offer a reset email on a direct visit when password login is off', async () => {
   await renderAuthPage(ForgotPassword, { password_login_enabled: false })
   expect(screen.queryByRole('button', { name: 'Send reset email' })).toBeNull()
@@ -125,7 +148,9 @@ it('lets existing users request a reset when registration and Turnstile are off'
   )
   expect(await screen.findByRole('button', { name: /Resend/ })).toBeDisabled()
   expect(await screen.findByText(/If this email is registered/)).toBeVisible()
-  expect(get.mock.calls.filter(([path]) => path === '/api/reset_password')).toHaveLength(1)
+  expect(
+    get.mock.calls.filter(([path]) => path === '/api/reset_password')
+  ).toHaveLength(1)
   expect(get).toHaveBeenCalledWith('/api/reset_password', {
     params: { email: 'user@example.org', turnstile: '' },
   })

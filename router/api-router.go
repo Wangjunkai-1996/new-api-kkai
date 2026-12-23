@@ -38,6 +38,7 @@ func SetApiRouter(router *gin.Engine) {
 	registerInvoiceRoutes(apiRouter)
 	registerWalletPaymentRoutes(apiRouter)
 	registerShopRoutes(apiRouter)
+	registerAcademyRoutes(apiRouter)
 	{
 		apiRouter.GET("/setup", controller.GetSetup)
 		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)

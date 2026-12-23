@@ -28,7 +28,7 @@ import {
   RotateCcw,
   Ticket,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -100,6 +100,7 @@ interface RechargeFormCardProps {
 export function RechargeFormCard(props: RechargeFormCardProps) {
   const { t, i18n } = useTranslation()
   const [customOpen, setCustomOpen] = useState(false)
+  const customInput = useRef<HTMLInputElement>(null)
   const [localAmount, setLocalAmount] = useState('')
   const customActive = customOpen || props.selectedPreset === null
 
@@ -236,7 +237,9 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     (method) => !method.unavailable && props.topupAmount >= method.minimum
   )
   const singleMethod =
-    availableMethods.length === 1 ? availableMethods[0] : undefined
+    availableMethods.length === 1 && availableMethods[0].selected
+      ? availableMethods[0]
+      : undefined
   const bonusCatalog =
     alipaySelected && props.alipayTopupBonus?.status === 'active'
       ? props.alipayTopupBonus
@@ -329,10 +332,12 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     formatTopupCreditAmount(amount, t('Tokens'))
 
   const handleCustomToggle = () => {
-    if (customActive) return
-    setCustomOpen(true)
-    setLocalAmount('')
-    props.onTopupAmountChange(0)
+    if (!customActive) {
+      setCustomOpen(true)
+      setLocalAmount('')
+      props.onTopupAmountChange(0)
+    }
+    requestAnimationFrame(() => customInput.current?.focus())
   }
 
   const handleAmountChange = (value: string) => {
@@ -418,23 +423,26 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
     )
   }
 
+  const rechargeHeading = (
+    <div className='wallet-section-heading'>
+      <h2 id='wallet-recharge-heading' tabIndex={-1}>
+        {t('Online Top-up')}
+      </h2>
+      <span className='text-muted-foreground text-xs'>
+        {t('For API usage')}
+      </span>
+    </div>
+  )
   return (
     <section
       className='wallet-recharge min-w-0'
       aria-labelledby='wallet-recharge-heading'
     >
-      <div className='wallet-section-heading'>
-        <h2 id='wallet-recharge-heading' tabIndex={-1}>
-          {t('Online Top-up')}
-        </h2>
-        <span className='text-muted-foreground text-xs'>
-          {t('For API usage')}
-        </span>
-      </div>
-
+      {!hasConfigurableTopup && rechargeHeading}
       {hasConfigurableTopup && (
         <div className='wallet-checkout'>
           <div className='wallet-amounts'>
+            {rechargeHeading}
             {highestTier && (
               <div className='calibration-panel'>
                 <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -561,6 +569,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                   {t('Custom Amount')}
                 </label>
                 <Input
+                  ref={customInput}
                   id='topup-amount'
                   type='text'
                   inputMode='numeric'
@@ -668,7 +677,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                 Number(props.quote?.promotion?.bonus_quota) > 0 && (
                   <button
                     type='button'
-                    className='ms-auto inline-flex min-h-7 items-center gap-1 rounded-md border px-2 text-xs text-[#f2d395] motion-reduce:hidden'
+                    className='ms-auto inline-flex min-h-7 items-center gap-1 rounded-md border px-2 text-xs text-[var(--wallet-gold)] motion-reduce:hidden'
                     onClick={props.onReplayBonus}
                   >
                     <RotateCcw aria-hidden='true' className='size-3 shrink-0' />

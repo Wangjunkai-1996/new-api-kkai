@@ -56,59 +56,12 @@
     /* Only the overview body should scroll when a control receives focus. */
     overflow: clip;
   }
-  /* Reserve a place beside the page actions when there is no sidebar. */
-  &:has(.network-diagnostic) {
-    --diagnostic-space: 56px;
-    .network-diagnostic__launcher:not([style]) {
-      top: calc(var(--app-header-height, 3rem) + 4px);
-      right: 12px;
-      bottom: auto;
-      width: 36px;
-      min-height: 36px;
-      height: 36px;
-      padding: 0;
-      .network-diagnostic__launcher-mascot {
-        width: 32px;
-        height: 32px;
-      }
-      .network-diagnostic__launcher-dot {
-        top: 0;
-        right: 0;
-        width: 8px;
-        height: 8px;
-      }
-      .network-diagnostic__launcher-grip,
-      .network-diagnostic__launcher-label {
-        display: none;
-      }
-    }
-  }
-  @media (min-width: 1024px) {
-    &:has([data-slot='sidebar'][data-state='expanded']) {
-      --diagnostic-space: 16px;
-      .network-diagnostic__launcher:not([style]) {
-        top: auto;
-        bottom: 12px;
-        left: 8px;
-        right: auto;
-        width: 86px;
-        height: 92px;
-        .network-diagnostic__launcher-mascot {
-          width: 66px;
-          height: 66px;
-        }
-        .network-diagnostic__launcher-label {
-          display: block;
-        }
-      }
-    }
-  }
 }
 div:has(> div > .dashboard-cockpit) {
   background: #f6f8fb;
   > div:first-child {
     padding-block: 8px;
-    padding-right: var(--diagnostic-space, 16px);
+    padding-right: 16px;
     border-bottom: 1px solid var(--sidebar-border);
     div:has(> h2 > .dashboard-heading) {
       min-width: max-content;
@@ -912,15 +865,6 @@ div:has(> div > .dashboard-cockpit) {
     .kpi-cell:not(:last-child) {
       border-right: 0;
       border-bottom: 1px solid var(--line);
-    }
-    .kpi-cell {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-      align-items: center;
-      padding-block: 10px;
-    }
-    .kpi-sub {
-      grid-column: 1/-1;
     }
     .bulletin-date {
       display: none;

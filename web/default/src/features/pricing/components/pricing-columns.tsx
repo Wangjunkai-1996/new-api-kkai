@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import {
   BadgeCell,
   BadgeListCell,
@@ -85,6 +86,12 @@ export function usePricingColumns(
                 {model.model_name}
               </span>
             )}
+            <CopyButton
+              value={model.model_name}
+              tooltip={t('Copy model name')}
+              className='ms-auto size-7 rounded-lg'
+              iconClassName='size-3.5'
+            />
           </div>
         )
       },

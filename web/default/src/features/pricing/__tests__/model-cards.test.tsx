@@ -715,6 +715,42 @@ describe('model cards', () => {
     expect(screen.getByRole('heading', { name: 'model-1' })).toBeVisible()
   })
 
+  it('expands wildcard pricing to usable non-routing groups without vendor metadata', async () => {
+    const request = { total: 40, successful: 30, minutes: 1 }
+    const wildcard = pricingModel({ enable_groups: ['all'] })
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: [
+          wildcard,
+          pricingModel({
+            id: 2,
+            model_name: 'exclusive',
+            enable_groups: ['premium'],
+          }),
+        ],
+        usable_group: { default: '', premium: '', auto: '', fallback: '' },
+        auto_group_chains: { fallback: ['default', 'premium'] },
+        request_rate_limits: { default: request, fallback: request },
+      },
+    })
+    const { result } = renderHook(() => usePricingData(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(result.current.models).toHaveLength(2))
+    const [shared, exclusive] = result.current.models
+    expect(shared.enable_groups).toEqual(['default', 'premium'])
+    expect(shared.requestLimits?.map((limit) => limit.group)).toEqual([
+      'default',
+    ])
+    expect(exclusive.enable_groups).toEqual(['premium'])
+    expect(wildcard.enable_groups).toEqual(['all'])
+  })
+
   it('preserves free member rates, disabled quotes and model-specific wallet rates', async () => {
     const wallet = { default: 1, premium: 3 }
     vi.spyOn(api, 'get').mockResolvedValue({

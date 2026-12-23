@@ -945,7 +945,18 @@ describe('membership publication validation', () => {
 describe('membership payment safety', () => {
   it('requires fresh purchase confirmation when the offer changes and blocks a withdrawn tier', async () => {
     const client = new QueryClient()
-    vi.mocked(getMembershipCatalog).mockResolvedValue(catalog)
+    vi.mocked(getMembershipCatalog).mockResolvedValue({
+      ...catalog,
+      tiers: [
+        {
+          ...tier,
+          payment_methods: [
+            ...(tier.payment_methods ?? []),
+            { provider: 'epay', method: 'wxpay', name: 'WeChat Pay' },
+          ],
+        },
+      ],
+    })
     vi.mocked(getMembershipSelf).mockResolvedValue({
       ...membership,
       account: null,
@@ -970,9 +981,15 @@ describe('membership payment safety', () => {
     })
     await userEvent.click(within(dialog).getByRole('checkbox'))
     expect(submit).toBeEnabled()
+    const channel = within(dialog).getByRole('combobox')
+    await userEvent.selectOptions(channel, 'epay:wxpay')
+    expect(submit).toBeDisabled()
+    await userEvent.selectOptions(channel, 'stripe:card')
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked()
+    await userEvent.click(within(dialog).getByRole('checkbox'))
+    expect(submit).toBeEnabled()
     const updated = {
       ...catalog,
-      release_id: 4,
       tiers: [{ ...tier, price_minor: 12900 }],
     }
     const catalogQuery = {

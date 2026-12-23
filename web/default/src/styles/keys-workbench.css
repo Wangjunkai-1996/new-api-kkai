@@ -1,22 +1,6 @@
 @import './console-sidebar.css';
 
 /* API token workspace. Dialogs live outside the page in Base UI portals. */
-[data-slot='sidebar-wrapper']:has(.keys-workbench) {
-  .network-diagnostic__launcher:not([style]) {
-    bottom: 12px;
-    right: 10px;
-    scale: 0.76;
-    transform-origin: right bottom;
-  }
-  @media (min-width: 1024px) {
-    &:has([data-slot='sidebar'][data-state='expanded'])
-      .network-diagnostic__launcher:not([style]) {
-      left: 8px;
-      right: auto;
-      transform-origin: left bottom;
-    }
-  }
-}
 div:has(> div > .keys-workbench) > div:first-child {
   padding-block: 8px;
   border-bottom: 1px solid var(--sidebar-border);

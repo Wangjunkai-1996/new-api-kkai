@@ -138,6 +138,9 @@ class MaintenanceReleaseTests(unittest.TestCase):
             "video-media-metadata-v1", "video-media-metadata-preparation", [3, 4],
         )
 
+    def test_academy_binds_the_application_archive_to_its_own_plan(self):
+        self.assert_expansion_preparation("academy-v1", "application", [3, 4])
+
     def test_wallet_refund_uses_the_unchanged_application_artifact(self):
         self.assert_expansion_preparation("wallet-refund-v1", "application", [3, 4])
 
@@ -168,6 +171,7 @@ class MaintenanceReleaseTests(unittest.TestCase):
         self.schema = copy.deepcopy(maintenance.MAINTENANCE_PROFILES[protocol][1])
         plan = maintenance.release_plan(self.metadata, "3" * 40, protocol)
         self.assertEqual(plan["purpose"], purpose)
+        self.assertEqual(plan["planned_deployment_protocol"], protocol)
         self.assertEqual(plan["schema_contract"]["runtime_max_version"], 21)
         self.assertEqual(plan["archive_sha256"], metadata["archive_sha256"])
         self.assertEqual(plan["schema_contract"]["required_expansions"], self.schema["required_expansions"])

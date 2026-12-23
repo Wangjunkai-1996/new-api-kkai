@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronRight, Sparkles } from 'lucide-react'
+import { Box, ChevronRight, Sparkles } from 'lucide-react'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -92,7 +92,6 @@ export const PricingSpotlight = memo(function PricingSpotlight(
           const iconKey = rawModel.icon || rawModel.vendor_icon
           const icon = iconKey ? getLobeIcon(iconKey, 20) : null
           const context = formatCatalogTokenCount(rawModel.context_length ?? 0)
-          const initial = rawModel.model_name?.charAt(0).toUpperCase() || '?'
 
           return (
             <button
@@ -106,11 +105,7 @@ export const PricingSpotlight = memo(function PricingSpotlight(
                   aria-hidden
                   className='kkai-pricing-icon-box flex size-8 shrink-0 items-center justify-center rounded-lg'
                 >
-                  {icon || (
-                    <span className='text-muted-foreground text-xs font-bold'>
-                      {initial}
-                    </span>
-                  )}
+                  {icon || <Box className='text-muted-foreground size-4' />}
                 </div>
                 <div className='min-w-0 flex-1'>
                   <div

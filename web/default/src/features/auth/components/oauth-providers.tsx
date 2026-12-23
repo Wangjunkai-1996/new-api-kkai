@@ -154,7 +154,7 @@ export function OAuthProviders({
         <span className='bg-border h-px flex-1' />
       </div>
 
-      <div className='flex flex-col gap-2'>
+      <div className='grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2'>
         {providerButtons.map(
           ({ key, label, onClick, icon, disabled: extraDisabled }) => (
             <Button
@@ -163,7 +163,7 @@ export function OAuthProviders({
               type='button'
               disabled={disabled || isLoading || extraDisabled}
               onClick={onClick}
-              className='h-11 w-full justify-center gap-2 rounded-lg'
+              className='h-auto min-h-11 w-full min-w-0 justify-center gap-1.5 rounded-[10px] px-2 text-xs [overflow-wrap:anywhere] whitespace-normal'
             >
               {icon}
               {label}

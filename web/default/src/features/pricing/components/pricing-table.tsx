@@ -113,7 +113,15 @@ export const PricingTable = memo(function PricingTable(
               key={row.id}
               row={row}
               className='hover:bg-muted/35 cursor-pointer transition-colors'
-              onClick={() => handleRowClick(row.original)}
+              onClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest('button, a')
+                ) {
+                  return
+                }
+                handleRowClick(row.original)
+              }}
             />
           )}
         />

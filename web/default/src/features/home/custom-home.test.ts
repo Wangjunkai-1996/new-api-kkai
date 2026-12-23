@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { readFileSync } from 'node:fs'
 
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const html = readFileSync('public/assets/kikai-home.html', 'utf8')
@@ -58,6 +58,27 @@ afterEach(() => {
 })
 
 describe('custom home clipboard controls', () => {
+  test('copies the exact example selected with the protocol keyboard controls', async () => {
+    writeText.mockResolvedValue(undefined)
+    const first = screen.getByRole('tab', { name: 'OpenAI Chat' })
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    const responses = screen.getByRole('tab', {
+      name: 'Responses',
+      selected: true,
+    })
+    expect(responses).toHaveFocus()
+    const example = screen.getByRole('tabpanel', { name: 'Responses' })
+    expect(example).toHaveTextContent('/v1/responses')
+    expect(example).toHaveTextContent('Content-Type: application/json')
+    screen.getByRole('button', { name: '复制示例' }).click()
+    await vi.waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(example.textContent)
+    )
+    fireEvent.keyDown(responses, { key: 'Home' })
+    fireEvent.keyDown(first, { key: 'ArrowLeft' })
+    expect(screen.getByRole('tab', { name: 'Gemini Native' })).toHaveFocus()
+  })
+
   test.each([
     ['copy-wechat-hero', 'duomimii_'],
     ['copy-wechat-ops', 'duomimii_'],

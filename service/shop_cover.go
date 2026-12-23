@@ -42,40 +42,13 @@ func SaveShopCover(ctx context.Context, store ImageAssetStore, reader io.Reader)
 	if len(content) > MaxShopCoverBytes {
 		return nil, ErrShopCoverTooLarge
 	}
-	mimeType := detectSupportedImageMIME(content)
-	width, height, err := decodeImageDimensions(bytes.NewReader(content), mimeType)
-	if err != nil || width <= 0 || height <= 0 || width > 4096 || height > 4096 || int64(width)*int64(height) > 16_000_000 {
-		return nil, ErrInvalidShopCover
-	}
-	source, _, err := image.Decode(bytes.NewReader(content))
-	if err != nil || source.Bounds().Dx() != width || source.Bounds().Dy() != height {
-		return nil, ErrInvalidShopCover
-	}
-	if err := ctx.Err(); err != nil {
+	data, width, height, err := normalizeEditorialImage(ctx, content)
+	if err != nil {
 		return nil, err
 	}
-	// Publish pixels only: remove EXIF/GPS, embedded payloads and animation,
-	// and keep a bounded, immutable cover independent of the original file.
-	if width > 1600 || height > 1600 {
-		if width >= height {
-			height, width = max(1, height*1600/width), 1600
-		} else {
-			width, height = max(1, width*1600/height), 1600
-		}
-	}
-	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.CatmullRom.Scale(canvas, canvas.Bounds(), source, source.Bounds(), draw.Over, nil)
-	var encoded bytes.Buffer
-	if err := jpeg.Encode(&encoded, canvas, &jpeg.Options{Quality: 88}); err != nil {
-		return nil, ErrInvalidShopCover
-	}
-	if encoded.Len() > MaxShopCoverBytes {
-		return nil, ErrShopCoverTooLarge
-	}
-	digest := sha256.Sum256(encoded.Bytes())
+	digest := sha256.Sum256(data)
 	filename := fmt.Sprintf("%x.jpg", digest)
-	if err := store.Put(ctx, "shop/covers/v1/"+filename, "image/jpeg", bytes.NewReader(encoded.Bytes()), int64(encoded.Len())); err != nil {
+	if err := store.Put(ctx, "shop/covers/v1/"+filename, "image/jpeg", bytes.NewReader(data), int64(len(data))); err != nil {
 		return nil, err
 	}
 	return &ShopCover{URL: "/api/shop/covers/" + filename, Width: width, Height: height}, nil
@@ -104,4 +77,39 @@ func ReadShopCover(ctx context.Context, store ImageAssetStore, filename string) 
 		return ImageAssetObject{}, ErrVideoAssetObjectNotFound
 	}
 	return object, nil
+}
+
+func normalizeEditorialImage(ctx context.Context, content []byte) ([]byte, int, int, error) {
+	mimeType := detectSupportedImageMIME(content)
+	width, height, err := decodeImageDimensions(bytes.NewReader(content), mimeType)
+	if err != nil || width <= 0 || height <= 0 || width > 4096 || height > 4096 || int64(width)*int64(height) > 16_000_000 {
+		return nil, 0, 0, ErrInvalidShopCover
+	}
+	source, _, err := image.Decode(bytes.NewReader(content))
+	if err != nil || source.Bounds().Dx() != width || source.Bounds().Dy() != height {
+		return nil, 0, 0, ErrInvalidShopCover
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, 0, err
+	}
+	// Publish pixels only: remove EXIF/GPS, embedded payloads and animation,
+	// and keep a bounded, immutable cover independent of the original file.
+	if width > 1600 || height > 1600 {
+		if width >= height {
+			height, width = max(1, height*1600/width), 1600
+		} else {
+			width, height = max(1, width*1600/height), 1600
+		}
+	}
+	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.CatmullRom.Scale(canvas, canvas.Bounds(), source, source.Bounds(), draw.Over, nil)
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, canvas, &jpeg.Options{Quality: 88}); err != nil {
+		return nil, 0, 0, ErrInvalidShopCover
+	}
+	if encoded.Len() > MaxShopCoverBytes {
+		return nil, 0, 0, ErrShopCoverTooLarge
+	}
+	return encoded.Bytes(), width, height, nil
 }

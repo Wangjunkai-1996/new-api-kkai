@@ -71,6 +71,11 @@ export function MembershipPurchaseDialog(props: {
   const terms = JSON.stringify([
     props.releaseId,
     props.tier.id,
+    props.tier.price_minor,
+    props.tier.currency,
+    props.tier.quota,
+    selectedMethod?.provider,
+    selectedMethod?.method,
     props.tier.eligibility?.action,
     expectedAccount?.id,
     expectedAccount?.revision,
@@ -193,7 +198,10 @@ export function MembershipPurchaseDialog(props: {
                 ? `${selectedMethod.provider}:${selectedMethod.method}`
                 : ''
             }
-            onChange={(event) => setMethodKey(event.target.value)}
+            onChange={(event) => {
+              setMethodKey(event.target.value)
+              setAcceptedTerms(undefined)
+            }}
             className='border-input bg-background h-10 w-full rounded-md border px-3 text-sm'
             disabled={purchase.isPending}
           >

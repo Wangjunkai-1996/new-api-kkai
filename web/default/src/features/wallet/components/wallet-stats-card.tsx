@@ -137,7 +137,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         )
       }
     >
-      <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
+      <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
         <span className='vault-serial'>
           KKAI ACCOUNT VAULT · REAL-TIME LEDGER
         </span>
@@ -157,8 +157,11 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
         aria-busy={balanceLoading || props.balanceRefreshing}
         className='wallet-balance min-w-0'
       >
-        <div className='text-muted-foreground flex items-center gap-2 text-xs'>
-          {balanceLabel}
+        <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
+          <span>{balanceLabel}</span>
+          <span className='text-[11px]'>
+            {t('Includes top-ups, rebates and gifts')}
+          </span>
         </div>
         <div className='vault-amount'>
           {balanceLoading ? (
@@ -170,9 +173,6 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
             <span ref={amount}>{balanceValue}</span>
           )}
         </div>
-        <p className='text-muted-foreground mt-2 text-xs'>
-          {t('Includes top-ups, rebates and gifts')}
-        </p>
         {!props.usage?.loading &&
           !balanceFromSnapshot &&
           (balanceLoading || props.balanceRefreshing) && (

@@ -198,6 +198,21 @@ describe('ApiKeyGroupCell', () => {
     }
   )
 
+  test('shows the saved route read-only when custom groups are unavailable', () => {
+    renderCell({
+      ...apiKey,
+      group: CUSTOM_GROUP,
+      auto_groups: ['premium', 'default'],
+    })
+    expect(screen.getByText('premium → default')).toBeVisible()
+    expect(screen.getByText(/Custom group routing/)).toHaveTextContent(
+      'Unavailable'
+    )
+    expect(screen.queryByText(CUSTOM_GROUP)).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(apiMocks.getTokenAutoGroups).not.toHaveBeenCalled()
+  })
+
   test('skips the custom catalog on tenant sites', async () => {
     contractState.capabilities = ['token_custom_group']
     contractState.tenantId = 5

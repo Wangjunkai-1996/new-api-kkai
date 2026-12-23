@@ -31,6 +31,7 @@ import { ModelCostEstimator } from '../components/model-cost-estimator'
 import { PricingGroupBar } from '../components/pricing-group-bar'
 import { PricingSpotlight } from '../components/pricing-spotlight'
 import { PricingTable } from '../components/pricing-table'
+import { SearchBar } from '../components/search-bar'
 import { getGroupRatioLabels } from '../lib/model-helpers'
 import type { PricingModel } from '../types'
 
@@ -375,11 +376,33 @@ describe('pricing redesign components', () => {
     expect(screen.queryByRole('region', { name: 'Cost Estimator' })).toBeNull()
   })
 
-  it('opens table details once with the keyboard', async () => {
+  it('selects the current search without stealing focus from an open drawer', () => {
+    render(<SearchBar value='claude' onChange={vi.fn()} onClear={vi.fn()} />)
+    const input = screen.getByRole<HTMLInputElement>('textbox')
+    fireEvent.keyDown(document, { key: 'k', metaKey: true })
+    expect(input).toHaveFocus()
+    expect(input.selectionEnd).toBe(6)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(input).not.toHaveFocus()
+    render(
+      <div role='dialog'>
+        <input type='search' />
+      </div>
+    )
+    const field = screen.getByRole('searchbox')
+    field.focus()
+    fireEvent.keyDown(field, { key: 'k', ctrlKey: true })
+    expect(field).toHaveFocus()
+  })
+
+  it('copies the table model ID independently and opens details once with the keyboard', async () => {
     const user = userEvent.setup()
     const onModelClick = vi.fn()
     const model = makeModel()
     render(<PricingTable models={[model]} onModelClick={onModelClick} />)
+    await user.click(screen.getByRole('button', { name: 'Copy model name' }))
+    expect(await navigator.clipboard.readText()).toBe(model.model_name)
+    expect(onModelClick).not.toHaveBeenCalled()
     const link = screen.getByRole('button', { name: model.model_name })
     link.focus()
     await user.keyboard('{Enter}')

@@ -270,6 +270,19 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     }
   }, [showChain, props.apiKey, candidates, modelMatchNames, options])
 
+  if (
+    group === CUSTOM_GROUP &&
+    !catalog.supported &&
+    !availableGroups.some((option) => option.value === group)
+  ) {
+    return (
+      <div className='text-muted-foreground text-xs wrap-anywhere'>
+        {t('Custom group routing')} · {t('Unavailable')}
+        <div>{props.apiKey.auto_groups?.join(' → ')}</div>
+      </div>
+    )
+  }
+
   if (chain) {
     const { order, byId } = chain
     return (

@@ -287,7 +287,10 @@ export function ApiKeysMutateDrawer({
       ...groups,
       {
         value: unavailableGroup,
-        label: unavailableGroup,
+        label:
+          unavailableGroup === CUSTOM_GROUP
+            ? t('Custom group routing')
+            : unavailableGroup,
         desc: t('Unavailable'),
         disabled: true,
       },

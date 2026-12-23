@@ -188,14 +188,14 @@ function WalletPage(props: WalletProps) {
   return (
     <Main className='wallet-page'>
       <div className='min-h-0 flex-1 overflow-auto'>
-        <div className='wallet-content mx-auto flex w-full max-w-[1760px] flex-col gap-5'>
+        <div className='wallet-content mx-auto flex w-full max-w-[1760px] flex-col gap-4'>
           <header className='wallet-heading'>
             <div className='min-w-40 flex-1'>
               <h1 className='wallet-title'>{t('Wallet')}</h1>
             </div>
             <Button
               variant='outline'
-              className='ms-auto h-10 shrink-0 gap-2 rounded-[9px] px-3'
+              className='ms-auto h-9 shrink-0 gap-2 rounded-[9px] px-3'
               onClick={() => openHistory(true)}
             >
               <History aria-hidden='true' />

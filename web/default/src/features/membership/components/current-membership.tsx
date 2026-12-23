@@ -87,14 +87,16 @@ export function CurrentMembership(props: {
           </div>
         )}
       </div>
-      <h2 className='mt-4 text-xl font-semibold'>
+      <h2 className='mt-3 text-xl font-semibold'>
         {account ? (tier?.name ?? account.tier_id) : t('Membership center')}
       </h2>
       {active && account ? (
         <>
-          <p className='text-muted-foreground mt-4 text-xs'>
-            {t('Available now')} · {t('Membership quota')}{' '}
-            {formatQuota(account.amount_total)}
+          <p className='text-muted-foreground mt-3 text-xs'>
+            {t('Available now')}{' '}
+            <span className='ms-1'>
+              ({t('Included quota')} {formatQuota(account.amount_total)})
+            </span>
           </p>
           <p className='vault-amount'>{formatQuota(available)}</p>
           <div className='credential-meter' aria-hidden='true'>
@@ -141,7 +143,7 @@ export function CurrentMembership(props: {
                 )}
           </p>
           <a
-            className='inline-block rounded-lg bg-white px-4 py-2 font-medium text-slate-950'
+            className='inline-block rounded-lg bg-slate-950 px-4 py-2 font-medium text-white dark:bg-white dark:text-slate-950'
             href='#membership-plans'
           >
             {t('Membership plans')}

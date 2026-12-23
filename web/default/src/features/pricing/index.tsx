@@ -22,7 +22,6 @@ import { useTranslation } from 'react-i18next'
 import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
-import { isAutoGroupName } from '@/lib/auto-groups'
 import { cn } from '@/lib/utils'
 
 import '@/styles/pricing-cosmic.css'
@@ -40,12 +39,7 @@ import {
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
-import {
-  ENDPOINT_TYPES,
-  EXCLUDED_GROUPS,
-  VIEW_MODES,
-  getEndpointOptions,
-} from './constants'
+import { ENDPOINT_TYPES, VIEW_MODES, getEndpointOptions } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
 import { getGroupRatioLabels } from './lib/model-helpers'
@@ -65,6 +59,7 @@ export function Pricing() {
     endpointMap,
     autoGroups,
     autoGroupChains,
+    availableGroups,
     modelOrder,
     isLoading,
     error,
@@ -114,15 +109,6 @@ export function Pricing() {
           ) || null
         : null,
     [models, selectedModelName]
-  )
-
-  const availableGroups = useMemo(
-    () =>
-      Object.keys(usableGroup || {}).filter(
-        (g) =>
-          !EXCLUDED_GROUPS.includes(g) && !isAutoGroupName(g, autoGroupChains)
-      ),
-    [usableGroup, autoGroupChains]
   )
 
   const groupRatioLabels = useMemo(

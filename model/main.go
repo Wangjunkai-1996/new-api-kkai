@@ -299,6 +299,11 @@ func migrateDB() error {
 	if err := InstallWalletRefundTrigger(DB); err != nil {
 		return err
 	}
+	// External-schema installations expand Academy separately. Keep it
+	// outside the baseline schema checks shared with earlier releases.
+	if err := DB.AutoMigrate(&AcademyCatalog{}, &AcademyArticle{}, &AcademyAsset{}); err != nil {
+		return err
+	}
 	if err := InitializeTenantUserIdentities(); err != nil {
 		return err
 	}

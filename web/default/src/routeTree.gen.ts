@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as authRouteRouteImport } from './routes/(auth)/route'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AcademyRouteRouteImport } from './routes/academy/route'
+import { Route as AcademyAdminRouteImport } from './routes/academy-admin'
 import { Route as CnRestrictedRouteImport } from './routes/cn-restricted'
 import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
 import { Route as ResellerRouteImport } from './routes/reseller'
@@ -42,6 +44,7 @@ import { Route as AuthenticatedShopAdminRouteRouteImport } from './routes/_authe
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as AuthenticatedVideoStudioRouteRouteImport } from './routes/_authenticated/video-studio/route'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
+import { Route as AcademyIndexRouteImport } from './routes/academy/index'
 import { Route as ConsoleLogRouteImport } from './routes/console/log'
 import { Route as ConsoleTopupRouteImport } from './routes/console/topup'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
@@ -99,6 +102,8 @@ import { Route as AuthenticatedVideoStudioCreateRouteImport } from './routes/_au
 import { Route as AuthenticatedVideoStudioLibraryRouteImport } from './routes/_authenticated/video-studio/library'
 import { Route as AuthenticatedVideoStudioTasksRouteImport } from './routes/_authenticated/video-studio/tasks'
 import { Route as AuthenticatedWalletIndexRouteImport } from './routes/_authenticated/wallet/index'
+import { Route as AcademyArticlesIdRouteImport } from './routes/academy/articles/$id'
+import { Route as AcademySeriesIdRouteImport } from './routes/academy/series/$id'
 import { Route as PricingModelIdIndexRouteImport } from './routes/pricing/$modelId/index'
 import { Route as ShopProductsProductIdRouteImport } from './routes/shop/products/$productId'
 import { Route as AuthenticatedShopAdminAftersalesIndexRouteImport } from './routes/_authenticated/shop-admin/aftersales/index'
@@ -146,6 +151,16 @@ const authRouteRoute = authRouteRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcademyRouteRoute = AcademyRouteRouteImport.update({
+  id: '/academy',
+  path: '/academy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcademyAdminRoute = AcademyAdminRouteImport.update({
+  id: '/academy-admin',
+  path: '/academy-admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CnRestrictedRoute = CnRestrictedRouteImport.update({
@@ -307,6 +322,11 @@ const AboutIndexRoute = AboutIndexRouteImport.update({
   id: '/about/',
   path: '/about/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AcademyIndexRoute = AcademyIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AcademyRouteRoute,
 } as any)
 const ConsoleLogRoute = ConsoleLogRouteImport.update({
   id: '/console/log',
@@ -635,6 +655,16 @@ const AuthenticatedWalletIndexRoute =
     path: '/wallet/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AcademyArticlesIdRoute = AcademyArticlesIdRouteImport.update({
+  id: '/articles/$id',
+  path: '/articles/$id',
+  getParentRoute: () => AcademyRouteRoute,
+} as any)
+const AcademySeriesIdRoute = AcademySeriesIdRouteImport.update({
+  id: '/series/$id',
+  path: '/series/$id',
+  getParentRoute: () => AcademyRouteRoute,
+} as any)
 const PricingModelIdIndexRoute = PricingModelIdIndexRouteImport.update({
   id: '/pricing/$modelId/',
   path: '/pricing/$modelId/',
@@ -845,7 +875,9 @@ const ShopBuyerOrdersOrderNoPayRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/academy': typeof AcademyRouteRouteWithChildren
   '/shop': typeof ShopRouteRouteWithChildren
+  '/academy-admin': typeof AcademyAdminRoute
   '/cn-restricted': typeof CnRestrictedRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/reseller': typeof ResellerRouteWithChildren
@@ -879,6 +911,7 @@ export interface FileRoutesByFullPath {
   '/oauth/$provider': typeof OauthProviderRoute
   '/reseller/$section': typeof ResellerSectionRoute
   '/about/': typeof AboutIndexRoute
+  '/academy/': typeof AcademyIndexRoute
   '/pricing/': typeof PricingIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/reseller/': typeof ResellerIndexRoute
@@ -906,6 +939,8 @@ export interface FileRoutesByFullPath {
   '/video-studio/create': typeof AuthenticatedVideoStudioCreateRoute
   '/video-studio/library': typeof AuthenticatedVideoStudioLibraryRoute
   '/video-studio/tasks': typeof AuthenticatedVideoStudioTasksRoute
+  '/academy/articles/$id': typeof AcademyArticlesIdRoute
+  '/academy/series/$id': typeof AcademySeriesIdRoute
   '/shop/products/$productId': typeof ShopProductsProductIdRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
@@ -969,6 +1004,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/academy-admin': typeof AcademyAdminRoute
   '/cn-restricted': typeof CnRestrictedRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/reseller-application': typeof ResellerApplicationRoute
@@ -994,6 +1030,7 @@ export interface FileRoutesByTo {
   '/oauth/$provider': typeof OauthProviderRoute
   '/reseller/$section': typeof ResellerSectionRoute
   '/about': typeof AboutIndexRoute
+  '/academy': typeof AcademyIndexRoute
   '/pricing': typeof PricingIndexRoute
   '/rankings': typeof RankingsIndexRoute
   '/reseller': typeof ResellerIndexRoute
@@ -1020,6 +1057,8 @@ export interface FileRoutesByTo {
   '/video-studio/create': typeof AuthenticatedVideoStudioCreateRoute
   '/video-studio/library': typeof AuthenticatedVideoStudioLibraryRoute
   '/video-studio/tasks': typeof AuthenticatedVideoStudioTasksRoute
+  '/academy/articles/$id': typeof AcademyArticlesIdRoute
+  '/academy/series/$id': typeof AcademySeriesIdRoute
   '/shop/products/$productId': typeof ShopProductsProductIdRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
@@ -1086,7 +1125,9 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/(auth)': typeof authRouteRouteWithChildren
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/academy': typeof AcademyRouteRouteWithChildren
   '/shop': typeof ShopRouteRouteWithChildren
+  '/academy-admin': typeof AcademyAdminRoute
   '/cn-restricted': typeof CnRestrictedRoute
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/reseller': typeof ResellerRouteWithChildren
@@ -1121,6 +1162,7 @@ export interface FileRoutesById {
   '/oauth/$provider': typeof OauthProviderRoute
   '/reseller/$section': typeof ResellerSectionRoute
   '/about/': typeof AboutIndexRoute
+  '/academy/': typeof AcademyIndexRoute
   '/pricing/': typeof PricingIndexRoute
   '/rankings/': typeof RankingsIndexRoute
   '/reseller/': typeof ResellerIndexRoute
@@ -1148,6 +1190,8 @@ export interface FileRoutesById {
   '/_authenticated/video-studio/create': typeof AuthenticatedVideoStudioCreateRoute
   '/_authenticated/video-studio/library': typeof AuthenticatedVideoStudioLibraryRoute
   '/_authenticated/video-studio/tasks': typeof AuthenticatedVideoStudioTasksRoute
+  '/academy/articles/$id': typeof AcademyArticlesIdRoute
+  '/academy/series/$id': typeof AcademySeriesIdRoute
   '/shop/products/$productId': typeof ShopProductsProductIdRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
@@ -1213,7 +1257,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/academy'
     | '/shop'
+    | '/academy-admin'
     | '/cn-restricted'
     | '/privacy-policy'
     | '/reseller'
@@ -1247,6 +1293,7 @@ export interface FileRouteTypes {
     | '/oauth/$provider'
     | '/reseller/$section'
     | '/about/'
+    | '/academy/'
     | '/pricing/'
     | '/rankings/'
     | '/reseller/'
@@ -1274,6 +1321,8 @@ export interface FileRouteTypes {
     | '/video-studio/create'
     | '/video-studio/library'
     | '/video-studio/tasks'
+    | '/academy/articles/$id'
+    | '/academy/series/$id'
     | '/shop/products/$productId'
     | '/channels/'
     | '/dashboard/'
@@ -1337,6 +1386,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/academy-admin'
     | '/cn-restricted'
     | '/privacy-policy'
     | '/reseller-application'
@@ -1362,6 +1412,7 @@ export interface FileRouteTypes {
     | '/oauth/$provider'
     | '/reseller/$section'
     | '/about'
+    | '/academy'
     | '/pricing'
     | '/rankings'
     | '/reseller'
@@ -1388,6 +1439,8 @@ export interface FileRouteTypes {
     | '/video-studio/create'
     | '/video-studio/library'
     | '/video-studio/tasks'
+    | '/academy/articles/$id'
+    | '/academy/series/$id'
     | '/shop/products/$productId'
     | '/channels'
     | '/dashboard'
@@ -1453,7 +1506,9 @@ export interface FileRouteTypes {
     | '/'
     | '/(auth)'
     | '/_authenticated'
+    | '/academy'
     | '/shop'
+    | '/academy-admin'
     | '/cn-restricted'
     | '/privacy-policy'
     | '/reseller'
@@ -1488,6 +1543,7 @@ export interface FileRouteTypes {
     | '/oauth/$provider'
     | '/reseller/$section'
     | '/about/'
+    | '/academy/'
     | '/pricing/'
     | '/rankings/'
     | '/reseller/'
@@ -1515,6 +1571,8 @@ export interface FileRouteTypes {
     | '/_authenticated/video-studio/create'
     | '/_authenticated/video-studio/library'
     | '/_authenticated/video-studio/tasks'
+    | '/academy/articles/$id'
+    | '/academy/series/$id'
     | '/shop/products/$productId'
     | '/_authenticated/channels/'
     | '/_authenticated/dashboard/'
@@ -1581,7 +1639,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   authRouteRoute: typeof authRouteRouteWithChildren
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AcademyRouteRoute: typeof AcademyRouteRouteWithChildren
   ShopRouteRoute: typeof ShopRouteRouteWithChildren
+  AcademyAdminRoute: typeof AcademyAdminRoute
   CnRestrictedRoute: typeof CnRestrictedRoute
   PrivacyPolicyRoute: typeof PrivacyPolicyRoute
   ResellerRoute: typeof ResellerRouteWithChildren
@@ -1623,6 +1683,20 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/academy': {
+      id: '/academy'
+      path: '/academy'
+      fullPath: '/academy'
+      preLoaderRoute: typeof AcademyRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/academy-admin': {
+      id: '/academy-admin'
+      path: '/academy-admin'
+      fullPath: '/academy-admin'
+      preLoaderRoute: typeof AcademyAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cn-restricted': {
@@ -1834,6 +1908,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/about/'
       preLoaderRoute: typeof AboutIndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/academy/': {
+      id: '/academy/'
+      path: '/'
+      fullPath: '/academy/'
+      preLoaderRoute: typeof AcademyIndexRouteImport
+      parentRoute: typeof AcademyRouteRoute
     }
     '/console/log': {
       id: '/console/log'
@@ -2233,6 +2314,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/wallet/'
       preLoaderRoute: typeof AuthenticatedWalletIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/academy/articles/$id': {
+      id: '/academy/articles/$id'
+      path: '/articles/$id'
+      fullPath: '/academy/articles/$id'
+      preLoaderRoute: typeof AcademyArticlesIdRouteImport
+      parentRoute: typeof AcademyRouteRoute
+    }
+    '/academy/series/$id': {
+      id: '/academy/series/$id'
+      path: '/series/$id'
+      fullPath: '/academy/series/$id'
+      preLoaderRoute: typeof AcademySeriesIdRouteImport
+      parentRoute: typeof AcademyRouteRoute
     }
     '/pricing/$modelId/': {
       id: '/pricing/$modelId/'
@@ -2822,6 +2917,22 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface AcademyRouteRouteChildren {
+  AcademyIndexRoute: typeof AcademyIndexRoute
+  AcademyArticlesIdRoute: typeof AcademyArticlesIdRoute
+  AcademySeriesIdRoute: typeof AcademySeriesIdRoute
+}
+
+const AcademyRouteRouteChildren: AcademyRouteRouteChildren = {
+  AcademyIndexRoute: AcademyIndexRoute,
+  AcademyArticlesIdRoute: AcademyArticlesIdRoute,
+  AcademySeriesIdRoute: AcademySeriesIdRoute,
+}
+
+const AcademyRouteRouteWithChildren = AcademyRouteRoute._addFileChildren(
+  AcademyRouteRouteChildren,
+)
+
 interface ShopBuyerRouteRouteChildren {
   ShopBuyerCheckoutProductIdRoute: typeof ShopBuyerCheckoutProductIdRoute
   ShopBuyerOrdersIndexRoute: typeof ShopBuyerOrdersIndexRoute
@@ -2876,7 +2987,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   authRouteRoute: authRouteRouteWithChildren,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AcademyRouteRoute: AcademyRouteRouteWithChildren,
   ShopRouteRoute: ShopRouteRouteWithChildren,
+  AcademyAdminRoute: AcademyAdminRoute,
   CnRestrictedRoute: CnRestrictedRoute,
   PrivacyPolicyRoute: PrivacyPolicyRoute,
   ResellerRoute: ResellerRouteWithChildren,

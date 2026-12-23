@@ -67,12 +67,12 @@ export function MembershipWalletSummary() {
           </span>
         )}
       </div>
-      <div className='bg-background text-muted-foreground w-full rounded-xl border p-3 text-xs leading-relaxed'>
+      <div className='bg-background text-muted-foreground w-full rounded-[9px] border p-3 text-xs leading-relaxed'>
         {active && account ? (
           <>
             <div className='mb-1 flex flex-wrap justify-between gap-1'>
               {t('Available now')}
-              <strong className='font-mono text-sky-200'>
+              <strong className='font-mono text-sky-800 dark:text-sky-200'>
                 {formatQuota(availableMembershipQuota(account))}
               </strong>
             </div>
@@ -87,7 +87,7 @@ export function MembershipWalletSummary() {
       <Button
         variant='outline'
         nativeButton={false}
-        className='h-9 w-full justify-between border-slate-700 bg-transparent text-xs text-white hover:bg-slate-800 hover:text-white'
+        className='h-9 w-full justify-between rounded-[8px] bg-transparent text-xs dark:border-slate-700 dark:text-white dark:hover:bg-slate-800'
         render={<Link to='/membership' />}
       >
         {t('View membership')}

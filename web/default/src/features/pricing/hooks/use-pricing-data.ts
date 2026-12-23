@@ -27,6 +27,8 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { getPricing } from '../api'
+import { FILTER_ALL } from '../constants'
+import { getSelectableGroups } from '../lib/model-helpers'
 
 /**
  * Recharge prices are entered in the configured display currency. The model
@@ -77,10 +79,20 @@ export function usePricingData(enabled = true) {
     ]
   )
 
-  const models = useMemo(() => {
-    if (!data?.data || !data?.vendors) return []
+  const autoGroupChains = useMemo(
+    () => normalizeAutoGroupChains(data?.auto_group_chains, data?.auto_groups),
+    [data?.auto_group_chains, data?.auto_groups]
+  )
 
-    const vendorMap = new Map(data.vendors.map((v) => [v.id, v]))
+  const availableGroups = useMemo(
+    () => getSelectableGroups(data?.usable_group ?? {}, autoGroupChains),
+    [data?.usable_group, autoGroupChains]
+  )
+
+  const models = useMemo(() => {
+    if (!data?.data) return []
+
+    const vendorMap = new Map((data.vendors ?? []).map((v) => [v.id, v]))
 
     const membershipGroupRatio = data.membership_group_quotes?.some(
       (quote) => quote.enabled && quote.membership_ratio < quote.wallet_ratio
@@ -110,14 +122,15 @@ export function usePricingData(enabled = true) {
       const vendor = model.vendor_id
         ? vendorMap.get(model.vendor_id)
         : undefined
+      // Expand the API wildcard once so filters, estimates and the table use the same groups.
+      const groups = model.enable_groups?.includes(FILTER_ALL)
+        ? availableGroups
+        : (model.enable_groups ?? [])
       return {
         ...model,
         key: model.model_name,
-        requestLimits: limits.filter(
-          (limit) =>
-            model.enable_groups?.includes('all') ||
-            model.enable_groups?.includes(limit.group)
-        ),
+        enable_groups: groups,
+        requestLimits: limits.filter((limit) => groups.includes(limit.group)),
         vendor_name: vendor?.name,
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,
@@ -125,12 +138,7 @@ export function usePricingData(enabled = true) {
         membership_group_ratio: membershipGroupRatio,
       }
     })
-  }, [data])
-
-  const autoGroupChains = useMemo(
-    () => normalizeAutoGroupChains(data?.auto_group_chains, data?.auto_groups),
-    [data?.auto_group_chains, data?.auto_groups]
-  )
+  }, [data, availableGroups])
 
   const groupDisplayNames = useMemo(() => {
     const usableGroups = data?.usable_group ?? {}
@@ -166,6 +174,7 @@ export function usePricingData(enabled = true) {
     endpointMap: data?.supported_endpoint ?? {},
     autoGroups: data?.auto_groups ?? [],
     autoGroupChains,
+    availableGroups,
     modelOrder: data?.model_order,
     isLoading,
     error,

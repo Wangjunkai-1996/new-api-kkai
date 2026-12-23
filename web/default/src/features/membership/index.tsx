@@ -426,12 +426,11 @@ export function MembershipCenter(props: {
                         <h2 className='text-base font-semibold'>
                           {t('Membership plans')}
                         </h2>
-                        <Link
-                          to='/membership/ratios'
-                          className='text-muted-foreground hover:text-foreground text-xs'
-                        >
-                          {t('Membership ratios')} →
-                        </Link>
+                        <span className='text-muted-foreground text-xs'>
+                          {t(
+                            'Membership quota is shared across your accessible groups. No automatic renewal.'
+                          )}
+                        </span>
                       </div>
                       <div className='grid grid-cols-1 gap-3 @3xl/content:grid-cols-3'>
                         {tiers.map((tier) => (

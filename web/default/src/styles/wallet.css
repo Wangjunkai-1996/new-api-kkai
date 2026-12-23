@@ -30,7 +30,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .wallet-content {
-  padding: 28px clamp(20px, 2.4cqw, 44px) 32px;
+  padding: 16px clamp(20px, 2.4cqw, 44px) 32px;
 }
 
 @font-face {
@@ -62,13 +62,19 @@ For commercial licensing, please contact support@quantumnous.com
   --border: #1c2b42;
   --muted-foreground: #a1b3ce;
 }
+.wallet-page .vault-main {
+  padding-block: 16px;
+}
+.wallet-page .wallet-membership {
+  gap: 12px;
+  padding: 18px;
+}
 .wallet-page .vault-metrics {
   align-items: start;
 }
 .wallet-page .wallet-metric-value {
-  font:
-    600 15px/1.4 ui-monospace,
-    monospace;
+  font-size: 14px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .vault-strip .wallet-holds {
@@ -76,17 +82,17 @@ For commercial licensing, please contact support@quantumnous.com
   flex-wrap: wrap;
   gap: 5px;
   padding: 4px 8px;
-  background: #362913;
+  background: light-dark(#fff2d6, #362913);
   border-radius: 5px;
 }
 .vault-strip .wallet-holds :is(dt, dd) {
-  color: #f3cf86;
+  color: light-dark(#804200, #f3cf86);
 }
 .wallet-page .wallet-usage a {
   margin-inline-start: auto;
 }
 .wallet-page .wallet-number {
-  font-family: 'Wallet Barlow', system-ui, sans-serif;
+  font-family: ui-monospace, monospace;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
@@ -107,7 +113,7 @@ For commercial licensing, please contact support@quantumnous.com
   align-items: center;
 }
 .wallet-page .wallet-title {
-  font-size: clamp(29px, 2.6cqw, 40px);
+  font-size: clamp(22px, 2cqw, 26px);
   font-weight: 680;
   letter-spacing: -0.035em;
   line-height: 1.15;
@@ -116,12 +122,12 @@ For commercial licensing, please contact support@quantumnous.com
   margin-bottom: 10px;
 }
 .wallet-page .wallet-section-heading h2 {
-  font-size: clamp(19px, 1.75cqw, 27px);
+  font-size: 16px;
   font-weight: 670;
   letter-spacing: -0.025em;
 }
 .wallet-page .wallet-group-heading {
-  margin: 16px 0 7px;
+  margin: 12px 0 7px;
 }
 .wallet-page .wallet-group-heading h3,
 .wallet-page .wallet-summary-heading h3 {
@@ -147,17 +153,21 @@ For commercial licensing, please contact support@quantumnous.com
 .wallet-page .wallet-amounts,
 .wallet-page .wallet-checkout-summary {
   min-width: 0;
-  padding: clamp(12px, 1.8cqw, 25px);
+  padding: 16px clamp(12px, 1.8cqw, 25px);
 }
 .wallet-page .wallet-checkout-summary {
-  --foreground: #f1f6ff;
-  --muted-foreground: #a9b9d3;
-  --wallet-strip: #76ddef;
-  --wallet-bonus-row: #28251e;
-  --wallet-border: #29384f;
+  --foreground: light-dark(#0b1220, #f1f6ff);
+  --muted-foreground: light-dark(#52647b, #a9b9d3);
+  --wallet-strip: light-dark(#087da4, #76ddef);
+  --wallet-bonus-row: light-dark(#fcf5e6, #28251e);
+  --wallet-border: light-dark(#dbe3ef, #29384f);
   --border: var(--wallet-border);
   color: var(--foreground);
-  background: linear-gradient(145deg, #0c172b, #060c18);
+  background: linear-gradient(
+    145deg,
+    light-dark(#f8fafd, #0c172b),
+    light-dark(#f1f5fb, #060c18)
+  );
   position: relative;
   display: flex;
   flex-direction: column;
@@ -169,7 +179,7 @@ For commercial licensing, please contact support@quantumnous.com
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: clamp(12px, 1.7cqw, 24px);
+  margin-bottom: 14px;
 }
 .calibration-panel,
 .calibration-switch {
@@ -290,8 +300,8 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .wallet-page .wallet-tier-bonus {
   align-content: space-between;
-  min-height: 80px;
-  padding-block: 9px;
+  min-height: 64px;
+  padding-block: 8px;
 }
 .wallet-page .wallet-tier[aria-pressed='true'] .wallet-tier-value {
   padding-inline-end: 10px;
@@ -304,7 +314,7 @@ For commercial licensing, please contact support@quantumnous.com
   min-width: 0;
 }
 .wallet-page .wallet-tier-value strong {
-  font-size: clamp(16px, 1.6cqw, 21px);
+  font-size: 16px;
   line-height: 1;
 }
 .wallet-page .wallet-tier small {
@@ -312,8 +322,10 @@ For commercial licensing, please contact support@quantumnous.com
   font-size: 10px;
 }
 .wallet-page .wallet-tier-reward {
-  display: grid;
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
   color: var(--wallet-gold);
   line-height: 1.23;
   min-width: 0;
@@ -357,7 +369,7 @@ For commercial licensing, please contact support@quantumnous.com
   display: block;
   min-width: 0;
   color: var(--foreground);
-  font-size: clamp(34px, 4.1cqw, 52px);
+  font-size: clamp(32px, 3.8cqw, 44px);
   line-height: 1;
 }
 .wallet-page .wallet-amount-track {
@@ -440,7 +452,7 @@ For commercial licensing, please contact support@quantumnous.com
   outline-offset: 3px;
 }
 .wallet-page .wallet-checkout-summary .wallet-estimated {
-  color: #f2d395;
+  color: var(--wallet-gold);
 }
 .wallet-page .wallet-submit {
   height: auto;
@@ -450,12 +462,16 @@ For commercial licensing, please contact support@quantumnous.com
   min-height: 44px;
   width: 100%;
   border-radius: 7px;
-  background: linear-gradient(105deg, #f6e2b0, #ddbc6e);
-  color: #271d12;
+  background: linear-gradient(
+    105deg,
+    light-dark(#925509, #f6e2b0),
+    light-dark(#a96207, #ddbc6e)
+  );
+  color: light-dark(#fff, #271d12);
   font-size: 13px;
 }
 .wallet-page .wallet-submit:hover:not(:disabled) {
-  background: #ffdda8;
+  background: light-dark(#864b05, #ffdda8);
 }
 .wallet-page .wallet-recharge-extras {
   display: grid;
@@ -479,6 +495,31 @@ For commercial licensing, please contact support@quantumnous.com
   }
   .wallet-page .wallet-title {
     font-size: 23px;
+  }
+  .wallet-page .vault-serial {
+    flex: 1;
+    font-size: 10px;
+  }
+  .wallet-page .wallet-membership {
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  .wallet-page .wallet-tier-custom:last-child:nth-child(4) {
+    grid-column: 1/-1;
+  }
+}
+@container (320px <= width <= 495px) {
+  .wallet-page .vault-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .wallet-page .vault-metrics > :not(:first-child) {
+    grid-column: auto;
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: 6px;
+  }
+  .wallet-page .wallet-metric-value {
+    font-size: 13px;
   }
 }
 @container wallet-recharge (max-width: 880px) {
@@ -522,6 +563,9 @@ For commercial licensing, please contact support@quantumnous.com
 
 .dark .wallet-order-history {
   --background: #080f1d;
+  --popover: var(--background);
+  --popover-foreground: #f1f6ff;
+  --input: #25334b;
   --card: #0b1528;
   --border: #203047;
   --muted: #112036;

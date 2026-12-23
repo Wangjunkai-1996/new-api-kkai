@@ -246,7 +246,7 @@ For commercial licensing, please contact support@quantumnous.com
   border-radius: 16px;
 }
 
-.kkai-pricing-panel .kkai-pricing-chip {
+.kkai-pricing-panel:not(.kkai-pricing-group-bar) .kkai-pricing-chip {
   border-radius: 8px;
 }
 
@@ -375,6 +375,9 @@ For commercial licensing, please contact support@quantumnous.com
   color: var(--kp-live);
 }
 
+.kkai-pricing-page .text-primary {
+  color: var(--kp-cyan);
+}
 :is(.kkai-pricing-page, .kkai-pricing-drawer)
   :is([data-price='output'], [data-price='outputPrice']),
 .kkai-pricing-accent-price {

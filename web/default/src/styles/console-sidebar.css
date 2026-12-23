@@ -54,4 +54,65 @@ For commercial licensing, please contact support@quantumnous.com
   [data-sidebar='menu-button'][data-active='true'] {
     box-shadow: inset 2px 0 0 #38bdf8;
   }
+  @media (64rem <= width < 72rem) {
+    > header button:has(> kbd) {
+      width: 7rem;
+    }
+  }
+  @container system-brand (width < 4.875rem) {
+    > header a[href='/'] > .truncate {
+      display: none;
+    }
+  }
+  /* Keep the launcher clear of page controls. Dragging sets an inline position. */
+  .network-diagnostic__launcher {
+    --launcher-size: 48px;
+    width: var(--launcher-size);
+    height: var(--launcher-size);
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--sidebar);
+    box-shadow: 0 2px 12px #16315129;
+
+    &:not([style]) {
+      left: 12px;
+      right: auto;
+      bottom: calc(8px + env(safe-area-inset-bottom));
+    }
+    .network-diagnostic__launcher-mascot {
+      width: calc(var(--launcher-size) - 4px);
+      height: calc(var(--launcher-size) - 4px);
+    }
+    .network-diagnostic__launcher-dot {
+      top: 0;
+      right: 0;
+    }
+    .network-diagnostic__launcher-grip,
+    .network-diagnostic__launcher-label {
+      display: none;
+    }
+  }
+  &:has(.network-diagnostic__launcher:not([style])) {
+    @media (min-width: 48rem) {
+      [data-slot='sidebar-content'] {
+        margin-bottom: 64px;
+      }
+    }
+    @media (width < 48rem) {
+      > header [data-slot='sidebar-trigger'] {
+        margin-left: clamp(32px, 10vw, 40px);
+      }
+    }
+  }
+  @media (width < 48rem) {
+    .network-diagnostic__launcher {
+      --launcher-size: clamp(32px, 9vw, 36px);
+      &:not([style]) {
+        top: calc((var(--app-header-height, 3rem) - var(--launcher-size)) / 2);
+        left: 6px;
+        bottom: auto;
+      }
+    }
+  }
 }

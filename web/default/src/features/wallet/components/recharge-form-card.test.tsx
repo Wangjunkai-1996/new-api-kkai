@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { useState, type ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -79,7 +85,7 @@ function InteractiveRecharge(props: { onAmount: (value: number) => void }) {
 }
 
 describe('wallet recharge design interactions', () => {
-  it('keeps custom amount selection in the amount group and accepts only safe whole amounts', () => {
+  it('keeps custom amount selection in the amount group and accepts only safe whole amounts', async () => {
     const onAmount = vi.fn()
     render(<InteractiveRecharge onAmount={onAmount} />)
     const amounts = screen.getByRole('group', { name: 'Select credit amount' })
@@ -89,6 +95,7 @@ describe('wallet recharge design interactions', () => {
     fireEvent.click(custom)
     expect(onAmount).toHaveBeenLastCalledWith(0)
     const input = screen.getByRole('textbox', { name: 'Custom Amount' })
+    await waitFor(() => expect(input).toHaveFocus())
     expect(input).toHaveAttribute('inputmode', 'numeric')
     fireEvent.change(input, { target: { value: '12.5' } })
     expect(onAmount).toHaveBeenLastCalledWith(0)
@@ -147,6 +154,17 @@ describe('wallet recharge design interactions', () => {
     )
     expect(methods.getByText('Alipay', { selector: 'span' })).toBeVisible()
     expect(methods.queryByRole('button')).not.toBeInTheDocument()
+    rerender(
+      <RechargeFormCard
+        {...props}
+        topupInfo={topupInfo}
+        selectedPaymentMethod={undefined}
+      />
+    )
+    fireEvent.click(methods.getByRole('button', { name: 'Alipay' }))
+    expect(props.onPaymentMethodSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'alipay' })
+    )
     rerender(
       <RechargeFormCard {...props} topupInfo={topupInfo} topupAmount={20} />
     )

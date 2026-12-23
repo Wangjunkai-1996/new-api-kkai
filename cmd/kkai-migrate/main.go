@@ -53,6 +53,8 @@ func main() {
 		membershipBillingRecoveryControllerProof string
 		rc49Expand                               string
 		rc49ControllerProof                      string
+		academyExpand                            string
+		academyProof                             string
 		walletRefundExpand                       string
 		walletRefundProof                        string
 		videoWebhookExpand                       string
@@ -95,9 +97,33 @@ func main() {
 	flag.StringVar(&videoMediaMetadataControllerProof, "video-media-metadata-controller-proof", "", "fixed root media metadata controller proof mount for apply")
 	flag.StringVar(&videoWebhookExpand, "video-webhook-expand", "", "optional video webhook schema: plan/check, or root-proof apply")
 	flag.StringVar(&videoWebhookControllerProof, "video-webhook-controller-proof", "", "fixed root video webhook controller proof mount for apply")
+	flag.StringVar(&academyExpand, "academy-expand", "", "optional academy schema: plan, check, or root-proof apply")
+	flag.StringVar(&academyProof, "academy-controller-proof", "", "fixed academy proof mount for apply")
 	flag.StringVar(&walletRefundExpand, "wallet-refund-expand", "", "optional wallet refund schema: plan, check, or root-proof apply")
 	flag.StringVar(&walletRefundProof, "wallet-refund-controller-proof", "", "fixed wallet refund proof mount for apply")
 	flag.Parse()
+	if academyExpand != "" || academyProof != "" {
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "academy-expand", "academy-controller-proof", "dsn", "dsn-stdin", "timeout", "json":
+			default:
+				log.Fatalf("--academy-expand cannot be combined with --%s", f.Name)
+			}
+		})
+		if !jsonOutput || flag.NArg() != 0 {
+			log.Fatal("--academy-expand requires --json")
+		}
+		dsn, err := resolveMigrationDSN(dsn, dsnFromStdin, os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if err := runOptionalExpansion(ctx, dsn, academyExpand, academyProof, os.Stdout, "/run/academy-expansion/proof.json", kkaimigrate.AcademyExpansion, "kkai_academy_expansion_proof_v1", kkaimigrate.PlanAcademyExpansion, kkaimigrate.AcademyPlanChecksum, kkaimigrate.ApplyAcademyExpansion); err != nil {
+			log.Fatalf("KKAI academy expansion: %v", err)
+		}
+		return
+	}
 	if walletRefundExpand != "" || walletRefundProof != "" {
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {

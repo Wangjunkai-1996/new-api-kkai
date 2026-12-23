@@ -27,6 +27,9 @@
   border-radius: 14px;
   background: var(--panel, var(--background));
 }
+#membership-plans {
+  scroll-margin-top: 106px;
+}
 .membership-plan {
   background: linear-gradient(
     160deg,
@@ -35,8 +38,16 @@
   );
   overflow-wrap: anywhere;
 }
+.membership-plan[aria-current],
 .membership-plan:has(.plan-primary) {
   border-color: color-mix(in srgb, var(--metal) 52%, var(--rule));
+}
+.membership-plan button,
+.membership-plan .plan-quota {
+  border-radius: 9px;
+}
+.plan-quota dd {
+  font-family: ui-monospace, monospace;
 }
 .plan-quota {
   min-height: 70px;

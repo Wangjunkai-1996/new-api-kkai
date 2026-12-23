@@ -229,6 +229,13 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           ...(site?.tenant_id === 0
             ? [
                 {
+                  title: t('Academy management'),
+                  url: '/academy-admin',
+                  activeUrls: ['/academy-admin'],
+                  icon: BookOpen,
+                  requiredRole: ROLE.ADMIN,
+                },
+                {
                   title: t('Shop administration'),
                   url: '/shop-admin',
                   activeUrls: ['/shop-admin'],
