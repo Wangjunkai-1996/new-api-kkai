@@ -75,9 +75,7 @@ div:has(> div > .dashboard-cockpit) {
   }
 }
 .dashboard-cockpit {
-  margin-inline: auto;
   width: 100%;
-  max-width: 1364px;
   display: flex;
   flex-direction: column;
   gap: 16px;
