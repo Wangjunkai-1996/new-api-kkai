@@ -33,9 +33,13 @@ export const covers = [
   'prompt',
   'news',
 ] as const
+
 export function coverURL(key: string) {
-  return `/assets/academy/${key || 'client'}.svg`
+  const prefix = (import.meta.env.ASSET_PREFIX || '/').replace(/\/$/, '')
+  const cover = covers.find((name) => name === key) ?? 'client'
+  return `${prefix}/assets/academy/${cover}.svg`
 }
+
 export type Asset = { id: string; name: string; size: number; inline: boolean }
 export type Topic = {
   id: string

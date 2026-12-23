@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
+import { coverURL } from './api'
 import { AcademySearch } from './common'
 import { parseGuide } from './markdown'
 import { GuideProse } from './prose'
@@ -27,6 +28,19 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 vi.mock('@/lib/api', () => ({ api: {} }))
+
+it('serves covers from the active frontend release and falls back to a known cover', () => {
+  try {
+    vi.stubEnv('ASSET_PREFIX', '/frontend-releases/test/default/')
+    expect(coverURL('news')).toBe(
+      '/frontend-releases/test/default/assets/academy/news.svg'
+    )
+    vi.stubEnv('ASSET_PREFIX', '/')
+    expect(coverURL('../missing')).toBe('/assets/academy/client.svg')
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
 
 it('selects the current search and leaves slash input alone while editing', () => {
   render(
