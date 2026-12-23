@@ -538,10 +538,24 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 					MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
 				}
 			}
-			if !affinityUsable && !capabilityMismatch && !ShouldKeepChannelAffinityOnChannelDisabled() {
+			// Compare against the saved groups, not the filtered candidates:
+			// outages, permission changes and retry limits must not relax strict binding.
+			outsideSelection := false
+			if custom && !affinityUsable && retry.LockedGroup == "" && err == nil && preferred != nil {
+				saved, _ := common.GetContextKeyType[[]string](c, constant.ContextKeyTokenAutoGroups)
+				groups := preferred.GetGroups()
+				outsideSelection = len(saved) > 0 && len(groups) > 0 && !slices.ContainsFunc(groups, func(group string) bool {
+					return slices.Contains(saved, group)
+				})
+			}
+			if outsideSelection {
+				ClearCurrentChannelAffinityCache(c)
+				// A fresh selection still follows the session rule on upstream failure.
+				c.Set(ginKeyChannelAffinitySkipRetry, RequestPolicy(c).SessionMode == "strict")
+			} else if !affinityUsable && !capabilityMismatch && !ShouldKeepChannelAffinityOnChannelDisabled() {
 				ClearCurrentChannelAffinityCache(c)
 			}
-			if !affinityUsable && RequestPolicy(c).SessionMode == "strict" {
+			if !affinityUsable && !outsideSelection && RequestPolicy(c).SessionMode == "strict" {
 				RequestPolicy(c).AddEvent(PolicyEvent{ChannelID: preferredChannelID, Decision: PolicyDecision{Action: "stop", Reason: "strict_session_binding_unavailable", Source: "session_rule"}})
 				return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Message: "strict_session_binding_unavailable"}
 			}

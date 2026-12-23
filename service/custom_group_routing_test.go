@@ -72,6 +72,33 @@ func TestCustomGroupRouting(t *testing.T) {
 			ch, _, err := SelectChannelForRequest(strict.Ctx, strict.ModelName, strict)
 			require.Nil(t, err)
 			require.Equal(t, pro.Id, ch.Id)
+			// A temporary outage must still respect strict affinity. Removing
+			// the bound group from the key must let the very next request route.
+			affinity.KeepOnChannelDisabled = true
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", pro.Id).Update("status", common.ChannelStatusManuallyDisabled).Error)
+			if cache {
+				require.NoError(t, model.SyncChannelCacheOnce())
+			}
+			unavailable := bound(45)
+			_, _, err = SelectChannelForRequest(unavailable.Ctx, unavailable.ModelName, unavailable)
+			require.NotNil(t, err)
+			assert.Equal(t, http.StatusServiceUnavailable, err.StatusCode)
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", pro.Id).Update("status", common.ChannelStatusEnabled).Error)
+			if cache {
+				require.NoError(t, model.SyncChannelCacheOnce())
+			}
+			edited := bound(45)
+			common.SetContextKey(edited.Ctx, constant.ContextKeyTokenAutoGroups, []string{"default", "IMG"})
+			ch, routed, err := SelectChannelForRequest(edited.Ctx, edited.ModelName, edited)
+			require.Nil(t, err)
+			require.NotNil(t, ch)
+			assert.Equal(t, first.Id, ch.Id)
+			assert.Equal(t, "default", routed)
+			assert.True(t, ShouldSkipRetryAfterChannelAffinityFailure(edited.Ctx))
+			_, found = GetPreferredChannelByAffinity(original.Ctx, original.ModelName, CustomTokenGroup)
+			assert.False(t, found)
+			RecordChannelAffinity(original.Ctx, pro.Id)
+			affinity.KeepOnChannelDisabled = previous.KeepOnChannelDisabled
 			affinity.Rules[0].SessionMode = "prefer"
 			prefer := bound(45)
 			ch, _, err = SelectChannelForRequest(prefer.Ctx, prefer.ModelName, prefer)

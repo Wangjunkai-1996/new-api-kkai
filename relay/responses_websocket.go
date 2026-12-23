@@ -46,6 +46,8 @@ type ResponsesWSRequestRunner func(*http.Request, string, func(*gin.Context) *ty
 // ResponsesWSErrorSanitizer applies the application public-error contract before forwarding upstream failures.
 type ResponsesWSErrorSanitizer func(*gin.Context, *types.NewAPIError) (int, types.OpenAIError)
 
+var errResponsesWSGroupRemoved = errors.New("this connection's group is no longer available. Please reconnect to use the updated groups")
+
 type responsesWSCreateEvent struct {
 	Type     string            `json:"type"`
 	EventID  string            `json:"event_id,omitempty"`
@@ -328,6 +330,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 
 	if s.lockedChannelID != 0 {
 		if apiErr = s.restoreConnectionContext(c, modelName); apiErr != nil {
+			if errors.Is(apiErr, errResponsesWSGroupRemoved) {
+				state.closeReason = errResponsesWSGroupRemoved.Error()
+			}
 			return apiErr
 		}
 		info = relaycommon.GenRelayInfoResponses(c, &create.Request)
@@ -858,14 +863,27 @@ func confirmedResponsesWSRejection(event responsesWSErrorEvent, payload []byte, 
 }
 
 func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model string) *types.NewAPIError {
+	group := common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup)
 	if tenantID := common.GetContextKeyInt64(c, appconstant.ContextKeyTenantID); tenantID > 0 {
-		group := common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup)
 		if group != s.lockedGroup {
 			return types.NewErrorWithStatusCode(errors.New("the connection group changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 		if _, err := service.ResolveTenantRequestCatalog(c.Request.Context(), tenantID, model, group); err != nil || !appmodel.IsChannelEnabledForGroupModel(group, model, s.lockedChannelID) {
 			return types.NewErrorWithStatusCode(errors.New("the connection model or channel is no longer available on this reseller site"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
+	}
+	pin, found, _ := service.GetChannelConstraints(c).ResolvedPin()
+	checkGroup := !found || group == service.CustomTokenGroup
+	if checkGroup && service.IsTokenRoutingGroup(group) {
+		if !slices.Contains(service.GetRequestAutoGroupCandidates(c, common.GetContextKeyString(c, appconstant.ContextKeyUserGroup), group), s.lockedGroup) {
+			err := errors.New("the connection group is no longer allowed")
+			if group == service.CustomTokenGroup {
+				err = errResponsesWSGroupRemoved
+			}
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		group = s.lockedGroup
+		common.SetContextKey(c, appconstant.ContextKeyAutoGroup, group)
 	}
 	// The channel type is not rechecked: a locked channel keeps its type, and
 	// the FilterResponsesWebSocket rules were applied when it was selected.
@@ -905,24 +923,11 @@ func (s *responsesWSSession) restoreConnectionContext(c *gin.Context, model stri
 		!reflect.DeepEqual(route.Auth, s.lockedRoute.Auth) {
 		return types.NewErrorWithStatusCode(errors.New("upstream route changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
-	pin, found, _ := service.GetChannelConstraints(c).ResolvedPin()
-	if found {
-		if pin.ChannelId != s.lockedChannelID {
-			return types.NewErrorWithStatusCode(errors.New("channel pin changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
-		}
+	if found && pin.ChannelId != s.lockedChannelID {
+		return types.NewErrorWithStatusCode(errors.New("channel pin changed; reconnect required"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
-	group := common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup)
-	if !found || group == service.CustomTokenGroup {
-		if service.IsTokenRoutingGroup(group) {
-			if !slices.Contains(service.GetRequestAutoGroupCandidates(c, common.GetContextKeyString(c, appconstant.ContextKeyUserGroup), group), s.lockedGroup) {
-				return types.NewErrorWithStatusCode(errors.New("the connection group is no longer allowed"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
-			}
-			group = s.lockedGroup
-			common.SetContextKey(c, appconstant.ContextKeyAutoGroup, group)
-		}
-		if !appmodel.IsChannelEnabledForGroupModel(group, model, s.lockedChannelID) {
-			return types.NewErrorWithStatusCode(errors.New("the connection channel is no longer allowed for this group and model"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
-		}
+	if checkGroup && !appmodel.IsChannelEnabledForGroupModel(group, model, s.lockedChannelID) {
+		return types.NewErrorWithStatusCode(errors.New("the connection channel is no longer allowed for this group and model"), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
 	if common.GetContextKeyString(c, appconstant.ContextKeyTokenGroup) == service.CustomTokenGroup {
 		if err := middleware.ApplyCustomGroupLimit(c, s.lockedGroup); err != nil {
