@@ -28,7 +28,6 @@ import { getConfiguredApiAddress, publicApiAddress } from '@/lib/host-scope'
 
 export function ApiKeysAddresses() {
   const [protocol, setProtocol] = useState<'openai' | 'claude'>()
-  const [line, setLine] = useState('')
   const { t } = useTranslation()
   const { status, loading } = useStatus()
   const { items } = useApiInfo()
@@ -44,8 +43,10 @@ export function ApiKeysAddresses() {
         },
       ]
 
-  const active = addresses.find((item) => item.url === line) ?? addresses[0]
-  const mode = protocol ?? (/\/v1\/?$/.test(active.url) ? 'openai' : 'claude')
+  const hasV1 = addresses.map(({ url }) => /\/v1\/?$/.test(url))
+  const openai = protocol ? protocol === 'openai' : hasV1.every(Boolean)
+  const claude = protocol ? protocol === 'claude' : !hasV1.some(Boolean)
+
   return (
     <section className='keys-endpoint' aria-label={t('API Addresses')}>
       <strong>{t('API endpoint')}</strong>
@@ -53,8 +54,24 @@ export function ApiKeysAddresses() {
         <LoadingState inline size='sm' message={t('Loading...')} />
       ) : (
         <>
+          <div className='keys-seg'>
+            <button
+              type='button'
+              aria-pressed={openai}
+              onClick={() => setProtocol('openai')}
+            >
+              OpenAI (/v1)
+            </button>
+            <button
+              type='button'
+              aria-pressed={claude}
+              onClick={() => setProtocol('claude')}
+            >
+              {t('Claude root URL')}
+            </button>
+          </div>
           <div
-            className='keys-lines flex flex-nowrap overflow-x-auto'
+            className='keys-lines'
             role='list'
             aria-label={t('API Addresses')}
           >
@@ -63,67 +80,31 @@ export function ApiKeysAddresses() {
               const root = url.replace(/\/v1\/?$/, '').replace(/\/+$/, '')
               if (protocol === 'openai') url = `${root}/v1`
               if (protocol === 'claude') url = root
-              const chosen = active === address
-              const route = (
-                <>
-                  <span
-                    className={`size-1.5 rounded-full ${getBgColorClass(address.color)}`}
-                  />
-                  {address.route}
-                  {address.description && (
-                    <span className='sr-only'>{address.description}</span>
-                  )}
-                </>
-              )
               return (
-                <div key={address.url} role='listitem' data-active={chosen}>
-                  {addresses.length === 1 ? (
-                    <span className='keys-line' title={address.description}>
-                      {route}
-                    </span>
-                  ) : (
-                    <button
-                      type='button'
-                      className='keys-line'
-                      aria-pressed={chosen}
-                      title={address.description}
-                      onClick={() => setLine(address.url)}
-                    >
-                      {route}
-                    </button>
-                  )}
-                  <div className='keys-url'>
-                    <code className='break-all'>{url}</code>
-                    <CopyButton
-                      value={url}
-                      variant='outline'
-                      size='sm'
-                      tooltip={t('Copy API URL')}
-                      successChildren={t('Copied')}
-                      aria-label={`${t('Copy API URL')}: ${url}`}
-                    >
-                      {t('Copy')}
-                    </CopyButton>
-                  </div>
+                <div key={address.url} role='listitem' className='keys-url'>
+                  <span className='keys-line' title={address.description}>
+                    <span
+                      className={`size-1.5 rounded-full ${getBgColorClass(address.color)}`}
+                    />
+                    {address.route}
+                    {address.description && (
+                      <span className='sr-only'>{address.description}</span>
+                    )}
+                  </span>
+                  <code className='break-all'>{url}</code>
+                  <CopyButton
+                    value={url}
+                    variant='outline'
+                    size='sm'
+                    tooltip={t('Copy API URL')}
+                    successChildren={t('Copied')}
+                    aria-label={`${t('Copy API URL')}: ${url}`}
+                  >
+                    {t('Copy')}
+                  </CopyButton>
                 </div>
               )
             })}
-          </div>
-          <div className='keys-seg'>
-            <button
-              type='button'
-              aria-pressed={mode === 'openai'}
-              onClick={() => setProtocol('openai')}
-            >
-              OpenAI (/v1)
-            </button>
-            <button
-              type='button'
-              aria-pressed={mode === 'claude'}
-              onClick={() => setProtocol('claude')}
-            >
-              {t('Claude root URL')}
-            </button>
           </div>
         </>
       )}
