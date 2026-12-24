@@ -83,6 +83,10 @@ describe('group status card', () => {
     expect(wrong).toHaveAttribute('data-result', 'failure')
     expect(wrong).toBe(trace.lastElementChild)
     expect(wrong.title).toContain('gpt-5 · Wrong answer')
+    fireEvent.click(wrong)
+    expect(
+      screen.getByText('No answer was saved for this check.')
+    ).toBeVisible()
     expect(screen.getByText('Last 60 requests')).toBeVisible()
     expect(screen.getByText('Last 60 reasoning checks')).toBeVisible()
     expect(screen.getByText('Stable')).toBeVisible()
@@ -101,6 +105,36 @@ describe('group status card', () => {
     expect(
       screen.queryByText('Last 60 reasoning checks')
     ).not.toBeInTheDocument()
+  })
+
+  test('shows the selected original answer and reason as plain text', () => {
+    const original = '  <b>不确定</b>\n个  '
+    render(
+      <CardFixture
+        group={{
+          ...BASE_GROUP,
+          candy_check: {
+            model: 'gpt-5',
+            recent_events: [
+              { ts: 300, status: 'wrong', reason: 'format', answer: original },
+              { ts: 600, status: 'wrong', reason: 'calculation', answer: '20' },
+              { ts: 900, status: 'failed' },
+            ],
+          },
+        }}
+      />
+    )
+    fireEvent.click(screen.getByTitle(/Incorrect answer format/))
+    expect(screen.getByText(/Incorrect answer format/)).toBeVisible()
+    const reply = screen.getByText(/<b>不确定/)
+    expect(reply.textContent).toBe(original)
+    expect(screen.getByText('Expected answer: 21')).toBeVisible()
+    fireEvent.click(screen.getByTitle(/Calculation error/))
+    expect(screen.getByText(/Calculation error/)).toBeVisible()
+    expect(screen.getByText('20')).toBeVisible()
+    expect(screen.queryByText(/<b>不确定/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTitle(/Check failed/))
+    expect(screen.queryByText('Original answer')).not.toBeInTheDocument()
   })
 
   test('shows the configured name, full description and canonical key in details', () => {

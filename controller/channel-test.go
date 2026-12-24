@@ -44,7 +44,7 @@ type testResult struct {
 	localErr    error
 	quotaErr    error
 	newAPIError *relaytypes.NewAPIError
-	candyStatus string
+	candy       service.CandySample
 }
 
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
@@ -596,7 +596,7 @@ func runChannelDiagnostic(ctx context.Context, channel *model.Channel, testUserI
 		Other:            other,
 	})
 	if candyGroup != "" {
-		return testResult{candyStatus: gradeCandyResponse(respBody)}
+		return testResult{candy: gradeCandyResponse(respBody)}
 	}
 	common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	return testResult{

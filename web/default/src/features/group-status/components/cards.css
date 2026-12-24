@@ -318,6 +318,22 @@
   color: var(--gs-ink);
   line-height: 1.5;
 }
+.gs-candy-answer {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--gs-muted);
+}
+.gs-candy-answer bdi {
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--gs-paper);
+  color: var(--gs-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12em;
+  overflow: auto;
+}
 @media (pointer: coarse) {
   .gs-card-footer button {
     min-height: 44px;

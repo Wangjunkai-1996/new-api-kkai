@@ -78,6 +78,8 @@ export type GroupStatusEntry = {
     recent_events: {
       ts: number
       status: 'passed' | 'wrong' | 'failed'
+      answer?: string
+      reason?: 'calculation' | 'format'
     }[]
   }
 }

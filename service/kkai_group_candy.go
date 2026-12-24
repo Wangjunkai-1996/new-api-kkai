@@ -19,6 +19,8 @@ const (
 type CandySample struct {
 	Model     string `json:"model"`
 	Status    string `json:"status"`
+	Answer    string `json:"answer,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 	CheckedAt int64  `json:"checked_at"`
 }
 
@@ -31,6 +33,8 @@ type GroupCandyCheck struct {
 type CandyEvent struct {
 	Timestamp int64  `json:"ts"`
 	Status    string `json:"status"`
+	Answer    string `json:"answer,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // Share the decoded rounds across viewers for a single live refresh interval.
@@ -85,7 +89,7 @@ func groupCandyChecks(now time.Time, visible []string) map[string]*GroupCandyChe
 			if !ok || sample.Model != check.Model || sample.CheckedAt <= 0 || sample.CheckedAt > now.Unix() {
 				continue
 			}
-			check.RecentEvents = append(check.RecentEvents, CandyEvent{Timestamp: sample.CheckedAt, Status: sample.Status})
+			check.RecentEvents = append(check.RecentEvents, CandyEvent{Timestamp: sample.CheckedAt, Status: sample.Status, Answer: sample.Answer, Reason: sample.Reason})
 		}
 		slices.Reverse(check.RecentEvents)
 	}

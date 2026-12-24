@@ -23,7 +23,7 @@ func TestGroupCandyOnlyGradesCompletedAnswers(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
 		{fmt.Sprintf(candyReply, " 21 "), service.CandyPassed},
 		{fmt.Sprintf(candyReply, "121"), service.CandyWrong},
-		{fmt.Sprintf(candyReply, "21 个"), service.CandyWrong},
+		{fmt.Sprintf(candyReply, "21 个"), service.CandyPassed},
 		{fmt.Sprintf(candyReply, ""), service.CandyFailed},
 		{`{"status":"completed","output":[{"type":"reasoning","content":[{"type":"output_text","text":"21"}]}]}`, service.CandyFailed},
 		{`{"status":"incomplete","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"21"}]}]}`, service.CandyFailed},
@@ -42,8 +42,33 @@ data: {"type":"response.completed","response":{"status":"completed"}}`, service.
 		{`data: {"type":"response.output_text.delta","delta":"21"}
 data: {"type":"response.completed","response":` + fmt.Sprintf(candyReply, "22") + `}`, service.CandyWrong},
 	} {
-		assert.Equal(t, tc.want, gradeCandyResponse([]byte(tc.body)), tc.body)
+		sample := gradeCandyResponse([]byte(tc.body))
+		assert.Equal(t, tc.want, sample.Status, tc.body)
+		if tc.want == service.CandyFailed {
+			assert.Empty(t, sample.Answer)
+			assert.Empty(t, sample.Reason)
+		}
 	}
+}
+
+func TestGroupCandyFinalAnswer(t *testing.T) {
+	for _, tc := range []struct{ text, reason string }{
+		{" 21 ", ""}, {" 20 ", "calculation"}, {"121", "calculation"}, {"-21", "calculation"},
+		{"021", "format"}, {"21个", ""}, {"9+12=21", ""}, {"答案是21", ""},
+		{"210", "calculation"}, {"21.5", "format"}, {"**21**", ""}, {"无法计算", "format"},
+	} {
+		sample := gradeCandyResponse([]byte(fmt.Sprintf(candyReply, tc.text)))
+		assert.Equal(t, tc.text, sample.Answer)
+		assert.Equal(t, tc.reason, sample.Reason, tc.text)
+		if tc.reason == "" {
+			assert.Equal(t, service.CandyPassed, sample.Status, tc.text)
+		} else {
+			assert.Equal(t, service.CandyWrong, sample.Status, tc.text)
+		}
+	}
+	body := `data: {"type":"response.output_text.delta","delta":"21"}
+data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","content":[{"type":"output_text","text":"private"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"23"}]}]}}`
+	assert.Equal(t, service.CandySample{Status: service.CandyWrong, Answer: "23", Reason: "calculation"}, gradeCandyResponse([]byte(body)))
 }
 
 func TestGroupCandyScheduledCheck(t *testing.T) {
@@ -84,7 +109,7 @@ func TestGroupCandyScheduledCheck(t *testing.T) {
 		assert.NoError(t, common.Unmarshal(request.Input, &input))
 		assert.Equal(t, []map[string]string{{"role": "user", "content": candyPrompt}}, input)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, candyReply, "21")
+		_, _ = fmt.Fprintf(w, candyReply, " 答案是21。 ")
 	}))
 	t.Cleanup(upstream.Close)
 	require.NoError(t, db.Model(&model.Channel{}).Where("id = 2").Updates(map[string]any{"base_url": upstream.URL, "models": "gpt-5"}).Error)
@@ -114,6 +139,8 @@ func TestGroupCandyScheduledCheck(t *testing.T) {
 	assert.Equal(t, "gpt-5", check.Model)
 	require.Len(t, check.RecentEvents, 1)
 	assert.Equal(t, service.CandyPassed, check.RecentEvents[0].Status)
+	assert.Equal(t, " 答案是21。 ", check.RecentEvents[0].Answer)
+	assert.Empty(t, check.RecentEvents[0].Reason)
 	assert.Positive(t, check.RecentEvents[0].Timestamp)
 	assert.EqualValues(t, 1, calls.Load())
 	var user model.User
@@ -128,7 +155,7 @@ func TestGroupCandyScheduledCheck(t *testing.T) {
 	model.CacheQuotaDataLock.Unlock()
 
 	require.NoError(t, db.Model(&model.Channel{}).Where("id = 2").Update("param_override", `{"tools":[{"type":"web_search"}]}`).Error)
-	assert.Equal(t, service.CandyFailed, checkGroupCandy(t.Context(), user.Id, "vip", "gpt-5"))
+	assert.Equal(t, service.CandyFailed, checkGroupCandy(t.Context(), user.Id, "vip", "gpt-5").Status)
 	assert.EqualValues(t, 1, calls.Load(), "reject tool overrides before dispatch")
 	require.NoError(t, model.UpdateOption(model.GroupCandyModelsOption, "{}"))
 	result, err = service.GetKKAIGroupStatuses(view)

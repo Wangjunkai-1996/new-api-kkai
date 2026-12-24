@@ -32,6 +32,7 @@ export type GroupSignalHistory = {
   entries: {
     key: string
     label: string
+    answer?: string
     status: 'success' | 'failure' | 'unknown'
   }[]
   selectedKey?: string
@@ -88,6 +89,7 @@ export function GroupSignalInspector({
 }: {
   history: GroupSignalHistory
 }) {
+  const { t } = useTranslation()
   const { entries, selectedKey } = history
   if (!entries.length) return null
   const index = entries.findIndex((entry) => entry.key === selectedKey)
@@ -108,7 +110,24 @@ export function GroupSignalInspector({
           history.onSelect(entries[event.currentTarget.valueAsNumber].key)
         }
       />
-      <output>{selected.label}</output>
+      <output>
+        {selected.label}
+        {history.kind === 'candy' && selected.status !== 'unknown' && (
+          <span className='gs-candy-answer'>
+            {selected.answer ? (
+              <>
+                <span>{t('Original answer')}</span>
+                <bdi dir='auto'>{selected.answer}</bdi>
+              </>
+            ) : (
+              <span>{t('No answer was saved for this check.')}</span>
+            )}
+            {selected.status === 'failure' && (
+              <span>{t('Expected answer: 21')}</span>
+            )}
+          </span>
+        )}
+      </output>
     </div>
   )
 }

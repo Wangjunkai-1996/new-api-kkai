@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -60,9 +61,10 @@ func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runner
 			if ctx.Err() != nil || model.GroupCandyModels()[group] != name {
 				return
 			}
-			status := checkGroupCandy(ctx, userID, group, name)
+			sample := checkGroupCandy(ctx, userID, group, name)
+			sample.Model, sample.CheckedAt = name, time.Now().Unix()
 			mu.Lock()
-			results[group] = service.CandySample{Model: name, Status: status, CheckedAt: time.Now().Unix()}
+			results[group] = sample
 			mu.Unlock()
 		})
 	}
@@ -74,7 +76,7 @@ func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runner
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, results, nil)
 }
 
-func checkGroupCandy(ctx context.Context, userID int, group, name string) string {
+func checkGroupCandy(ctx context.Context, userID int, group, name string) service.CandySample {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	channel, err := model.GetRandomSatisfiedChannel(group, name, 0, []dto.ChannelFilter{
@@ -82,24 +84,28 @@ func checkGroupCandy(ctx context.Context, userID int, group, name string) string
 		{Kind: dto.FilterTaskPluginIdentity, RequestPath: "/v1/responses"},
 	})
 	if err != nil || channel == nil {
-		return service.CandyFailed
+		return service.CandySample{Status: service.CandyFailed}
 	}
 	result := runChannelDiagnostic(ctx, channel, userID, name, string(relaytypes.EndpointTypeOpenAIResponse), shouldUseStreamForAutomaticChannelTest(channel), group)
-	if result.candyStatus == "" || ctx.Err() != nil {
-		return service.CandyFailed
+	if result.candy.Status == "" || ctx.Err() != nil {
+		return service.CandySample{Status: service.CandyFailed}
 	}
-	return result.candyStatus
+	return result.candy
 }
+
+// Match a whole number even next to words or units, never part of 121, -21 or 21.5.
+var candyNumber = regexp.MustCompile(`[-−]?[0-9]+(?:\.[0-9]+)?`)
+var candyInteger = regexp.MustCompile(`^[+-]?[0-9]+$`)
 
 // Only grade the assistant's completed output. A partial stream can contain
 // plausible answers in reasoning, deltas or error messages.
-func gradeCandyResponse(body []byte) string {
+func gradeCandyResponse(body []byte) service.CandySample {
 	body = bytes.TrimSpace(body)
 	var response relaydto.OpenAIResponsesResponse
 	var deltas strings.Builder
 	if bytes.HasPrefix(body, []byte("{")) {
 		if common.Unmarshal(body, &response) != nil {
-			return service.CandyFailed
+			return service.CandySample{Status: service.CandyFailed}
 		}
 	} else {
 		for line := range bytes.Lines(body) {
@@ -110,26 +116,26 @@ func gradeCandyResponse(body []byte) string {
 			}
 			var event relaydto.ResponsesStreamResponse
 			if common.Unmarshal(payload, &event) != nil || event.Error != nil {
-				return service.CandyFailed
+				return service.CandySample{Status: service.CandyFailed}
 			}
 			switch event.Type {
 			case "response.output_text.delta":
 				if response.Status != nil {
-					return service.CandyFailed
+					return service.CandySample{Status: service.CandyFailed}
 				}
 				deltas.WriteString(event.Delta)
 			case "response.completed", "response.done":
 				if event.Response == nil {
-					return service.CandyFailed
+					return service.CandySample{Status: service.CandyFailed}
 				}
 				response = *event.Response
 			case "error", "response.failed", "response.incomplete", "response.refusal.delta", "response.refusal.done":
-				return service.CandyFailed
+				return service.CandySample{Status: service.CandyFailed}
 			}
 		}
 	}
 	if string(response.Status) != `"completed"` || response.Error != nil || response.IncompleteDetails != nil {
-		return service.CandyFailed
+		return service.CandySample{Status: service.CandyFailed}
 	}
 	var answer strings.Builder
 	for _, item := range response.Output {
@@ -137,11 +143,11 @@ func gradeCandyResponse(body []byte) string {
 			continue
 		}
 		if item.Status != "" && item.Status != "completed" {
-			return service.CandyFailed
+			return service.CandySample{Status: service.CandyFailed}
 		}
 		for _, part := range item.Content {
 			if part.Type == "refusal" {
-				return service.CandyFailed
+				return service.CandySample{Status: service.CandyFailed}
 			}
 			if part.Type == "output_text" {
 				answer.WriteString(part.Text)
@@ -155,12 +161,18 @@ func gradeCandyResponse(body []byte) string {
 		text = deltas.String()
 	}
 	// 12 stars guarantee both flavors, 9 circles guarantee at least one.
-	switch strings.TrimSpace(text) {
-	case "21":
-		return service.CandyPassed
-	case "":
-		return service.CandyFailed
-	default:
-		return service.CandyWrong
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return service.CandySample{Status: service.CandyFailed}
 	}
+	for _, number := range candyNumber.FindAllString(trimmed, -1) {
+		if number == "21" {
+			return service.CandySample{Status: service.CandyPassed, Answer: text}
+		}
+	}
+	reason := "format"
+	if candyInteger.MatchString(trimmed) && strings.TrimLeft(strings.TrimPrefix(trimmed, "+"), "0") != "21" {
+		reason = "calculation"
+	}
+	return service.CandySample{Status: service.CandyWrong, Answer: text, Reason: reason}
 }

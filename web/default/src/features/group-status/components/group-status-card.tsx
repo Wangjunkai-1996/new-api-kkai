@@ -166,6 +166,10 @@ export function GroupStatusCard(props: {
       wrong: { status: 'failure', label: t('Wrong answer') },
       failed: { status: 'unknown', label: t('Check failed') },
     } as const
+    const reasons = {
+      calculation: t('Calculation error'),
+      format: t('Incorrect answer format'),
+    }
     histories.push({
       kind: 'candy',
       heading: t('Last 60 reasoning checks'),
@@ -174,11 +178,14 @@ export function GroupStatusCard(props: {
       emptyLabel: candy.unavailable ? t('Unavailable') : undefined,
       entries: candy.recent_events.map((event) => ({
         key: String(event.ts),
+        answer: event.answer,
         status: outcomes[event.status]?.status ?? 'unknown',
         label: [
           formatTimestampToDate(event.ts),
           candy.model,
-          outcomes[event.status]?.label ?? t('Unavailable'),
+          event.status === 'wrong' && event.reason
+            ? (reasons[event.reason] ?? t('Wrong answer'))
+            : (outcomes[event.status]?.label ?? t('Unavailable')),
         ].join(' · '),
       })),
       selectedKey: checkKey,
