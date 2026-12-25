@@ -9,6 +9,7 @@
   --gs-accent: light-dark(#2768a3, #87b4ea);
   --gs-signal: light-dark(#39875e, #4b9b71);
   --gs-fail: light-dark(#c95050, #ed6f6d);
+  --gs-warn: light-dark(#b45309, #fbbf24);
   --gs-nosig: light-dark(#c8ccc9, #5c605d);
   --gs-mint: light-dark(#177348, #86e6b8);
   container-type: inline-size;

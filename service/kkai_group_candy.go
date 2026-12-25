@@ -1,7 +1,9 @@
 package service
 
 import (
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,11 +12,31 @@ import (
 )
 
 const (
-	CandyInterval = 5 * time.Minute
-	CandyPassed   = "passed"
-	CandyWrong    = "wrong"
-	CandyFailed   = "failed"
+	CandyInterval  = 5 * time.Minute
+	CandyPassed    = "passed"
+	CandySuspected = "suspected"
+	CandyDegraded  = "degraded"
+	CandyWrong     = CandySuspected
+	CandyFailed    = "failed"
 )
+
+var candyAnswerNumber = regexp.MustCompile(`[-−]?[0-9]+(?:\.[0-9]+)?`)
+
+// ClassifyCandyAnswer grades the final numeric answer from the diagnostic.
+func ClassifyCandyAnswer(answer string) string {
+	numbers := candyAnswerNumber.FindAllString(strings.TrimSpace(answer), -1)
+	if len(numbers) == 0 {
+		return CandyFailed
+	}
+	switch numbers[len(numbers)-1] {
+	case "21":
+		return CandyPassed
+	case "29":
+		return CandyDegraded
+	default:
+		return CandySuspected
+	}
+}
 
 type CandySample struct {
 	Model     string `json:"model"`
@@ -88,6 +110,10 @@ func groupCandyChecks(now time.Time, visible []string) map[string]*GroupCandyChe
 			sample, ok := samples[group]
 			if !ok || sample.Model != check.Model || sample.CheckedAt <= 0 || sample.CheckedAt > now.Unix() {
 				continue
+			}
+			if sample.Answer != "" {
+				sample.Status = ClassifyCandyAnswer(sample.Answer)
+				sample.Reason = ""
 			}
 			check.RecentEvents = append(check.RecentEvents, CandyEvent{Timestamp: sample.CheckedAt, Status: sample.Status, Answer: sample.Answer, Reason: sample.Reason})
 		}

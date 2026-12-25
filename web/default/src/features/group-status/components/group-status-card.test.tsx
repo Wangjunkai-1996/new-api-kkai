@@ -69,7 +69,8 @@ describe('group status card', () => {
             recent_events: [
               { ts: 300, status: 'passed' },
               { ts: 600, status: 'failed' },
-              { ts: 900, status: 'wrong' },
+              { ts: 900, status: 'suspected' },
+              { ts: 1200, status: 'degraded' },
             ],
           },
         }}
@@ -77,13 +78,17 @@ describe('group status card', () => {
     )
     const trace = screen.getByRole('img', { name: 'Candy test · gpt-5' })
     expect(trace.children).toHaveLength(60)
-    const [passed, unknown, wrong] = [...trace.querySelectorAll('button')]
+    const [passed, unknown, suspected, degraded] = [
+      ...trace.querySelectorAll('button'),
+    ]
     expect(passed).toHaveAttribute('data-result', 'success')
     expect(unknown).toHaveAttribute('data-result', 'unknown')
-    expect(wrong).toHaveAttribute('data-result', 'failure')
-    expect(wrong).toBe(trace.lastElementChild)
-    expect(wrong.title).toContain('gpt-5 · Wrong answer')
-    fireEvent.click(wrong)
+    expect(suspected).toHaveAttribute('data-result', 'suspected')
+    expect(suspected.title).toContain('Suspected degradation')
+    expect(degraded).toHaveAttribute('data-result', 'failure')
+    expect(degraded).toBe(trace.lastElementChild)
+    expect(degraded.title).toContain('Clear degradation')
+    fireEvent.click(suspected)
     expect(
       screen.getByText('No answer was saved for this check.')
     ).toBeVisible()
@@ -96,8 +101,8 @@ describe('group status card', () => {
       name: 'Inspect individual reasoning checks',
     })
     expect(slider).toHaveAttribute('aria-valuetext', unknown.title)
-    fireEvent.change(slider, { target: { value: '2' } })
-    expect(slider).toHaveAttribute('aria-valuetext', wrong.title)
+    fireEvent.change(slider, { target: { value: '3' } })
+    expect(slider).toHaveAttribute('aria-valuetext', degraded.title)
     expect(
       screen.getByRole('slider', { name: 'Inspect individual requests' })
     ).toHaveAttribute('aria-valuetext', expect.stringContaining('Success'))
@@ -128,7 +133,6 @@ describe('group status card', () => {
     expect(screen.getByText(/Incorrect answer format/)).toBeVisible()
     const reply = screen.getByText(/<b>不确定/)
     expect(reply.textContent).toBe(original)
-    expect(screen.getByText('Expected answer: 21')).toBeVisible()
     fireEvent.click(screen.getByTitle(/Calculation error/))
     expect(screen.getByText(/Calculation error/)).toBeVisible()
     expect(screen.getByText('20')).toBeVisible()

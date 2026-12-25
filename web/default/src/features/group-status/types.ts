@@ -77,7 +77,7 @@ export type GroupStatusEntry = {
     unavailable?: boolean
     recent_events: {
       ts: number
-      status: 'passed' | 'wrong' | 'failed'
+      status: 'passed' | 'wrong' | 'suspected' | 'degraded' | 'failed'
       answer?: string
       reason?: 'calculation' | 'format'
     }[]

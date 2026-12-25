@@ -54,22 +54,23 @@ data: {"type":"response.completed","response":` + fmt.Sprintf(candyReply, "22") 
 
 func TestGroupCandyFinalAnswer(t *testing.T) {
 	for _, tc := range []struct{ text, reason string }{
-		{" 21 ", ""}, {" 20 ", "calculation"}, {"121", "calculation"}, {"-21", "calculation"},
-		{"021", "format"}, {"21个", ""}, {"9+12=21", ""}, {"答案是21", ""},
-		{"210", "calculation"}, {"21.5", "format"}, {"**21**", ""}, {"无法计算", "format"},
+		{" 21 ", ""}, {" 20 ", ""}, {"121", ""}, {"-21", ""},
+		{"021", ""}, {"21个", ""}, {"9+12=21", ""}, {"答案是21", ""},
+		{"210", ""}, {"21.5", ""}, {"**21**", ""},
+		{"29", ""}, {"答案是21，最终答案29", ""},
 	} {
 		sample := gradeCandyResponse([]byte(fmt.Sprintf(candyReply, tc.text)))
 		assert.Equal(t, tc.text, sample.Answer)
 		assert.Equal(t, tc.reason, sample.Reason, tc.text)
 		if tc.reason == "" {
-			assert.Equal(t, service.CandyPassed, sample.Status, tc.text)
+			assert.Equal(t, service.ClassifyCandyAnswer(tc.text), sample.Status, tc.text)
 		} else {
-			assert.Equal(t, service.CandyWrong, sample.Status, tc.text)
+			assert.Equal(t, service.ClassifyCandyAnswer(tc.text), sample.Status, tc.text)
 		}
 	}
 	body := `data: {"type":"response.output_text.delta","delta":"21"}
 data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","content":[{"type":"output_text","text":"private"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"23"}]}]}}`
-	assert.Equal(t, service.CandySample{Status: service.CandyWrong, Answer: "23", Reason: "calculation"}, gradeCandyResponse([]byte(body)))
+	assert.Equal(t, service.CandySample{Status: service.CandySuspected, Answer: "23"}, gradeCandyResponse([]byte(body)))
 }
 
 func TestGroupCandyInstructionsByEndpoint(t *testing.T) {

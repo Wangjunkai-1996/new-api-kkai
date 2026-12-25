@@ -163,7 +163,9 @@ export function GroupStatusCard(props: {
   if (candy) {
     const outcomes = {
       passed: { status: 'success', label: t('Passed') },
-      wrong: { status: 'failure', label: t('Wrong answer') },
+      degraded: { status: 'failure', label: t('Clear degradation') },
+      suspected: { status: 'suspected', label: t('Suspected degradation') },
+      wrong: { status: 'suspected', label: t('Suspected degradation') },
       failed: { status: 'unknown', label: t('Check failed') },
     } as const
     const reasons = {
@@ -184,7 +186,7 @@ export function GroupStatusCard(props: {
           formatTimestampToDate(event.ts),
           candy.model,
           event.status === 'wrong' && event.reason
-            ? (reasons[event.reason] ?? t('Wrong answer'))
+            ? (reasons[event.reason] ?? t('Suspected degradation'))
             : (outcomes[event.status]?.label ?? t('Unavailable')),
         ].join(' · '),
       })),

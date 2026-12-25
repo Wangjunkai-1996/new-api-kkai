@@ -1394,6 +1394,8 @@
     "Calculating priority...": "正在计算优先级…",
     "Calculating...": "计算中...",
     "Calculation error": "计算错误",
+    "Clear degradation": "明确降智",
+    "Suspected degradation": "疑似降智",
     "Call 1: the token group is premium": "调用 ①：令牌分组是 premium",
     "Call 2: the token group is default": "调用 ②：令牌分组是 default",
     "Call 3: the token has no group": "调用 ③：令牌没设置分组",

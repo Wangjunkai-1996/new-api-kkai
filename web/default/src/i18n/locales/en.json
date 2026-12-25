@@ -1394,6 +1394,8 @@
     "Calculating priority...": "Calculating priority...",
     "Calculating...": "Calculating...",
     "Calculation error": "Calculation error",
+    "Clear degradation": "Clear degradation",
+    "Suspected degradation": "Suspected degradation",
     "Call 1: the token group is premium": "Call 1: the token group is premium",
     "Call 2: the token group is default": "Call 2: the token group is default",
     "Call 3: the token has no group": "Call 3: the token has no group",

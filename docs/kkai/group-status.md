@@ -17,14 +17,15 @@ and do not debit the user's quota.
 
 For enabled, visible groups, `candy_check.recent_events` contains results for
 the selected model from the last 60 rounds, oldest first. The second bar under
-the request history shows green when the final text contains the number `21`, including `21个` and `9+12=21`,
-red for each wrong answer and gray for missing or incomplete answers. Select
-a bar to see the time, model, result and original final answer. New completed
-checks store the assistant's final text in the task result and expose it as
-`answer` to users who can see that group. Wrong answers include a `reason` of
-`calculation` for a different integer or `format` for other responses, including
-explanations without a matching number. A larger number such as `121` does not match. Older samples lack these fields.
-Reasoning, incomplete output and error bodies are excluded.
+the request history is green when the final numeric answer is `21`, red when
+it is `29`, and orange for any other numeric answer. A missing numeric answer
+or an incomplete/failed response is gray. When a response contains multiple
+numbers, the final numeric token is graded. Select a bar to see the time,
+model, result and original final answer. New completed checks store the
+assistant's final text in the task result and expose it as `answer` to users
+who can see that group. Older samples with a saved answer are reclassified
+using the current rules when displayed. Reasoning, incomplete output and error
+bodies are excluded.
 The history is independent of the
 traffic window. A single puzzle cannot establish general model quality or identity.
 

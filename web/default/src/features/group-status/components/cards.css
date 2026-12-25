@@ -253,6 +253,10 @@
   height: 60%;
   background: var(--gs-fail);
 }
+.gs-trace button[data-result='suspected']::after {
+  height: 80%;
+  background: var(--gs-warn);
+}
 .gs-empty-trace {
   display: grid;
   min-height: 22px;

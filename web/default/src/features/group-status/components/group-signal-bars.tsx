@@ -33,7 +33,7 @@ export type GroupSignalHistory = {
     key: string
     label: string
     answer?: string
-    status: 'success' | 'failure' | 'unknown'
+    status: 'success' | 'failure' | 'suspected' | 'unknown'
   }[]
   selectedKey?: string
   onSelect: (key: string) => void
@@ -121,9 +121,6 @@ export function GroupSignalInspector({
               </>
             ) : (
               <span>{t('No answer was saved for this check.')}</span>
-            )}
-            {selected.status === 'failure' && (
-              <span>{t('Expected answer: 21')}</span>
             )}
           </span>
         )}

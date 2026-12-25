@@ -28,21 +28,26 @@ func TestGroupCandyRecentHistoryForVisibleGroups(t *testing.T) {
 	for i := 0; i < 62; i++ {
 		timestamp := now.Add(time.Duration(i-61) * CandyInterval).Unix()
 		status := CandyPassed
+		answer := ""
 		switch i {
 		case 59:
 			status = CandyFailed
 		case 61:
 			status = CandyWrong
+			answer = "29"
 		}
 		result, err := common.Marshal(map[string]CandySample{
-			"vip":    {Model: "gpt-5", Status: status, CheckedAt: timestamp},
+			"vip":    {Model: "gpt-5", Status: status, Answer: answer, CheckedAt: timestamp},
 			"hidden": {Model: "gpt-6", Status: CandyWrong, CheckedAt: timestamp},
 		})
 		require.NoError(t, err)
 		id, err := model.GenerateSystemTaskID()
 		require.NoError(t, err)
 		require.NoError(t, model.DB.Create(&model.SystemTask{Type: model.SystemTaskTypeGroupCandy, TaskID: id, Status: model.SystemTaskStatusSucceeded, Result: string(result)}).Error)
-		want = append(want, CandyEvent{Timestamp: timestamp, Status: status})
+		if answer != "" {
+			status = ClassifyCandyAnswer(answer)
+		}
+		want = append(want, CandyEvent{Timestamp: timestamp, Status: status, Answer: answer})
 	}
 	status, err := GetKKAIGroupStatuses(view)
 	require.NoError(t, err)
@@ -58,6 +63,19 @@ func TestGroupCandyRecentHistoryForVisibleGroups(t *testing.T) {
 	common.OptionMap[model.GroupCandyModelsOption] = `{"vip":"gpt-6"}`
 	pending := groupCandyChecks(now, []string{"vip"})["vip"]
 	assert.Empty(t, pending.RecentEvents)
+}
+
+func TestClassifyCandyAnswer(t *testing.T) {
+	for _, tc := range []struct{ answer, status string }{
+		{"21", CandyPassed},
+		{"29", CandyDegraded},
+		{"22", CandySuspected},
+		{"121", CandySuspected},
+		{"答案是21，最终答案29", CandyDegraded},
+		{"无法确定", CandyFailed},
+	} {
+		assert.Equal(t, tc.status, ClassifyCandyAnswer(tc.answer), tc.answer)
+	}
 }
 
 func TestGroupCandyScheduleDoesNotDriftWithInferenceTime(t *testing.T) {

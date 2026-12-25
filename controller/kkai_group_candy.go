@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -124,10 +123,6 @@ func newGroupCandyRequest(channel *model.Channel, name string) (*relaydto.OpenAI
 	return req, err
 }
 
-// Match a whole number even next to words or units, never part of 121, -21 or 21.5.
-var candyNumber = regexp.MustCompile(`[-−]?[0-9]+(?:\.[0-9]+)?`)
-var candyInteger = regexp.MustCompile(`^[+-]?[0-9]+$`)
-
 // Only grade the assistant's completed output. A partial stream can contain
 // plausible answers in reasoning, deltas or error messages.
 func gradeCandyResponse(body []byte) service.CandySample {
@@ -196,14 +191,9 @@ func gradeCandyResponse(body []byte) service.CandySample {
 	if trimmed == "" {
 		return service.CandySample{Status: service.CandyFailed}
 	}
-	for _, number := range candyNumber.FindAllString(trimmed, -1) {
-		if number == "21" {
-			return service.CandySample{Status: service.CandyPassed, Answer: text}
-		}
+	status := service.ClassifyCandyAnswer(trimmed)
+	if status == service.CandyFailed {
+		return service.CandySample{Status: service.CandyFailed}
 	}
-	reason := "format"
-	if candyInteger.MatchString(trimmed) && strings.TrimLeft(strings.TrimPrefix(trimmed, "+"), "0") != "21" {
-		reason = "calculation"
-	}
-	return service.CandySample{Status: service.CandyWrong, Answer: text, Reason: reason}
+	return service.CandySample{Status: status, Answer: text}
 }
