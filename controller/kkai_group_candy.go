@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"regexp"
 	"strings"
 	"sync"
@@ -16,6 +17,9 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
+
+//go:embed codex_probe_instructions.txt
+var candyProbeInstructions string
 
 const candyPrompt = `在一个黑色的袋子里放有三种口味的糖果，每种糖果有两种不同的形状（圆形和五角星形，不同的形状靠手感可以分辨）。现已知不同口味的糖和不同形状的数量统计如下表。参赛者需要在活动前决定摸出的糖果数目，那么，最少取出多少个糖果才能保证手中同时拥有不同形状的苹果味和桃子味的糖？（同时手中有圆形苹果味匹配五角星桃子味糖果，或者有圆形桃子味匹配五角星苹果味糖果都满足要求）
 形状 | 苹果味 | 桃子味 | 西瓜味
@@ -86,7 +90,7 @@ func checkGroupCandy(ctx context.Context, userID int, group, name string) servic
 	if err != nil || channel == nil {
 		return service.CandySample{Status: service.CandyFailed}
 	}
-	result := runChannelDiagnostic(ctx, channel, userID, name, string(relaytypes.EndpointTypeOpenAIResponse), shouldUseStreamForAutomaticChannelTest(channel), group)
+	result := runChannelDiagnostic(ctx, channel, userID, name, string(relaytypes.EndpointTypeOpenAIResponse), true, group)
 	if result.candy.Status == "" || ctx.Err() != nil {
 		return service.CandySample{Status: service.CandyFailed}
 	}

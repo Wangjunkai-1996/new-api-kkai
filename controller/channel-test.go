@@ -289,9 +289,13 @@ func runChannelDiagnostic(ctx context.Context, channel *model.Channel, testUserI
 		if err != nil {
 			return testResult{localErr: err}
 		}
+		instructions, err := common.Marshal(candyProbeInstructions)
+		if err != nil {
+			return testResult{localErr: err}
+		}
 		request = &dto.OpenAIResponsesRequest{
-			Model: testModel, Input: input, Stream: lo.ToPtr(isStream),
-			MaxOutputTokens: lo.ToPtr(uint(4096)), Store: json.RawMessage("false"),
+			Model: testModel, Input: input, Stream: lo.ToPtr(true),
+			Instructions: json.RawMessage(instructions), Store: json.RawMessage("false"),
 		}
 	}
 

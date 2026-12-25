@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -72,6 +73,9 @@ data: {"type":"response.completed","response":{"status":"completed","output":[{"
 }
 
 func TestGroupCandyScheduledCheck(t *testing.T) {
+	oldStreamingTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldStreamingTimeout })
 	setupAutoGroupAccessRouter(t)
 	db := model.DB
 	require.NoError(t, db.AutoMigrate(&model.SystemTask{}, &model.SystemTaskLock{}, &model.Option{}, &model.Log{}))
@@ -104,12 +108,16 @@ func TestGroupCandyScheduledCheck(t *testing.T) {
 		assert.Equal(t, "gpt-5", request.Model)
 		assert.Empty(t, request.Tools)
 		assert.JSONEq(t, "false", string(request.Store))
-		assert.Equal(t, common.GetPointer(uint(4096)), request.MaxOutputTokens)
+		assert.Nil(t, request.MaxOutputTokens)
+		assert.True(t, request.Stream != nil && *request.Stream)
+		instructions, err := common.Marshal(candyProbeInstructions)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(instructions), string(request.Instructions))
 		var input []map[string]string
 		assert.NoError(t, common.Unmarshal(request.Input, &input))
 		assert.Equal(t, []map[string]string{{"role": "user", "content": candyPrompt}}, input)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, candyReply, " 答案是21。 ")
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":%s}\n\ndata: [DONE]\n\n", fmt.Sprintf(candyReply, " 答案是21。 "))
 	}))
 	t.Cleanup(upstream.Close)
 	require.NoError(t, db.Model(&model.Channel{}).Where("id = 2").Updates(map[string]any{"base_url": upstream.URL, "models": "gpt-5"}).Error)
