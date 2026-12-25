@@ -285,18 +285,11 @@ func runChannelDiagnostic(ctx context.Context, channel *model.Channel, testUserI
 
 	request := buildTestRequest(testModel, endpointType, channel, isStream)
 	if candyGroup != "" {
-		input, err := common.Marshal([]map[string]string{{"role": "user", "content": candyPrompt}})
+		probe, err := newGroupCandyRequest(channel, testModel)
 		if err != nil {
 			return testResult{localErr: err}
 		}
-		instructions, err := common.Marshal(candyProbeInstructions)
-		if err != nil {
-			return testResult{localErr: err}
-		}
-		request = &dto.OpenAIResponsesRequest{
-			Model: testModel, Input: input, Stream: lo.ToPtr(true),
-			Instructions: json.RawMessage(instructions), Store: json.RawMessage("false"),
-		}
+		request = probe
 	}
 
 	info, err := relaycommon.GenRelayInfo(c, relayFormat, request, nil)

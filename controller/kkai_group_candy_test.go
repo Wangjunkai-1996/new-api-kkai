@@ -72,6 +72,23 @@ data: {"type":"response.completed","response":{"status":"completed","output":[{"
 	assert.Equal(t, service.CandySample{Status: service.CandyWrong, Answer: "23", Reason: "calculation"}, gradeCandyResponse([]byte(body)))
 }
 
+func TestGroupCandyInstructionsByEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		channelType int
+		baseURL     string
+		want        bool
+	}{
+		{constant.ChannelTypeOpenAI, "", false},
+		{constant.ChannelTypeOpenAI, "https://API.OpenAI.com./v1", false},
+		{constant.ChannelTypeSub2API, "https://api.openai.com.example.org", true},
+		{constant.ChannelTypeCodex, "", true},
+	} {
+		req, err := newGroupCandyRequest(&model.Channel{Type: tc.channelType, BaseURL: &tc.baseURL}, "gpt-5")
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, len(req.Instructions) != 0, "channel %d %q", tc.channelType, tc.baseURL)
+	}
+}
+
 func TestGroupCandyScheduledCheck(t *testing.T) {
 	oldStreamingTimeout := constant.StreamingTimeout
 	constant.StreamingTimeout = 30
@@ -107,15 +124,17 @@ func TestGroupCandyScheduledCheck(t *testing.T) {
 		assert.NoError(t, common.DecodeJson(r.Body, &request))
 		assert.Equal(t, "gpt-5", request.Model)
 		assert.Empty(t, request.Tools)
-		assert.JSONEq(t, "false", string(request.Store))
+		assert.Nil(t, request.Store)
 		assert.Nil(t, request.MaxOutputTokens)
 		assert.True(t, request.Stream != nil && *request.Stream)
 		instructions, err := common.Marshal(candyProbeInstructions)
 		require.NoError(t, err)
 		assert.JSONEq(t, string(instructions), string(request.Instructions))
-		var input []map[string]string
+		var input []map[string]any
 		assert.NoError(t, common.Unmarshal(request.Input, &input))
-		assert.Equal(t, []map[string]string{{"role": "user", "content": candyPrompt}}, input)
+		assert.Equal(t, []map[string]any{{
+			"role": "user", "content": []any{map[string]any{"type": "input_text", "text": candyPrompt}},
+		}}, input)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":%s}\n\ndata: [DONE]\n\n", fmt.Sprintf(candyReply, " 答案是21。 "))
 	}))

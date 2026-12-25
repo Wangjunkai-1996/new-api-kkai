@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaydto "github.com/QuantumNous/new-api/relaykit/dto"
@@ -95,6 +97,31 @@ func checkGroupCandy(ctx context.Context, userID int, group, name string) servic
 		return service.CandySample{Status: service.CandyFailed}
 	}
 	return result.candy
+}
+
+func newGroupCandyRequest(channel *model.Channel, name string) (*relaydto.OpenAIResponsesRequest, error) {
+	input, err := common.Marshal([]map[string]any{{
+		"role":    "user",
+		"content": []map[string]string{{"type": "input_text", "text": candyPrompt}},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	req := &relaydto.OpenAIResponsesRequest{Model: name, Input: input, Stream: common.GetPointer(true)}
+	base := strings.TrimSpace(channel.GetBaseURL())
+	if base == "" {
+		base = constant.GetChannelBaseURL(channel.Type)
+	}
+	endpoint, err := url.Parse(base)
+	if err != nil {
+		return nil, err
+	}
+	// Match Sub2's direct Platform API probe. The Codex adaptor sets store=false for OAuth.
+	if channel.Type != constant.ChannelTypeCodex && strings.EqualFold(strings.TrimSuffix(endpoint.Hostname(), "."), "api.openai.com") {
+		return req, nil
+	}
+	req.Instructions, err = common.Marshal(candyProbeInstructions)
+	return req, err
 }
 
 // Match a whole number even next to words or units, never part of 121, -21 or 21.5.
