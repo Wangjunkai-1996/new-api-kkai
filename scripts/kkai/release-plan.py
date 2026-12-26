@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+from release_common import controller_prerequisite
 from release_review import SCOPES, SHA, contract, document, release_plan
 
 
@@ -167,7 +168,7 @@ def builder_check(problems, notes):
 def preflight(head, sides, pin):
     branch = git("branch", "--show-current").decode().strip()
     dirty = bool(git("status", "--porcelain=v1", "-z", "--untracked-files=all"))
-    problems, notes = [], []
+    problems, notes, pending = [], [], []
     if branch != "production/kkrich":
         problems.append("当前分支不是 production/kkrich")
     if dirty:
@@ -181,8 +182,14 @@ def preflight(head, sides, pin):
             if Path(git("rev-parse", "--show-toplevel", cwd=infra).decode().strip()) != infra.resolve():
                 raise ValueError
             git("cat-file", "-e", pin["KKAI_INFRA_SHA"] + "^{commit}", cwd=infra)
-        except (OSError, ValueError, subprocess.SubprocessError):
+            upgrade = controller_prerequisite(infra, pin["KKAI_INFRA_SHA"], "backend" in sides)
+            if upgrade:
+                pending.append(upgrade)
+        except (OSError, subprocess.SubprocessError):
             problems.append("同级 infra 仓库或指定控制器提交不可读")
+        except (RuntimeError, ValueError) as exc:
+            problems.append(str(exc) or "同级 infra 仓库无效")
+        notes.append("现场待核实已安装控制器和实际运行状态，本地检查无法确认")
     space = shutil.disk_usage(".local-releases" if Path(".local-releases").is_dir() else ".").free
     notes.append(f"默认产物盘可用 {space / 2**30:.1f} GiB，需预留临时目录和归档空间")
     if not space:
@@ -232,7 +239,7 @@ def preflight(head, sides, pin):
     for name in sorted(inputs):
         if not Path(name).is_file():
             problems.append(f"缺少输入文件 {name}")
-    return {"branch": branch, "clean": not dirty, "problems": problems, "notes": notes}
+    return {"branch": branch, "clean": not dirty, "problems": problems, "pending": pending, "notes": notes}
 
 
 def build(args):
@@ -275,6 +282,8 @@ def build(args):
         checks.append("python3 -B scripts/kkai/backend_review_test.py -v")
     if any(p.startswith(("scripts/kkai/backend_release", "scripts/kkai/backend_live", "scripts/kkai/backend_preview")) for p in files):
         checks.append("python3 -B scripts/kkai/backend_release_test.py -v")
+    if any(p.startswith(("scripts/kkai/release_timing", "scripts/kkai/release_common")) for p in files):
+        checks.append("python3 -B scripts/kkai/release_timing_test.py -v")
     if "frontend" in kinds:
         checks.append("定向验证受影响页面、导航、桌面与手机布局、浅色与深色主题")
     if kinds & {"backend", "schema"}:
@@ -334,9 +343,11 @@ def display(result):
         print("仅恢复指定页面时，选择性恢复源码再发布，逐项核对保留功能。")
     for line in result["flags"] + local["notes"]:
         print("·", line)
+    for step in local["pending"]:
+        print("待升级", step)
     for problem in local["problems"]:
         print("! 本地预检", problem)
-    if not local["problems"]:
+    if not local["problems"] and not local["pending"]:
         print("本地静态预检未发现阻断项。")
     for check in result["checks"]:
         print("建议检查", check)

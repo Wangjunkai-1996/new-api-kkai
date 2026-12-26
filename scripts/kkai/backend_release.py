@@ -16,7 +16,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from backend_review import RECORD, VERSION, validate
-from release_common import ROOT, INFRA, checkout, checksum, offline_guard, require, save
+from release_common import ROOT, INFRA, checkout, checksum, finish_timing, offline_guard, require, save
 sys.path.insert(1, str(INFRA / "scripts/production"))
 from release_review import (BACKEND_EVIDENCE, DIGEST, LABEL, SHA, contract, document,
                             protocol_fields, read_file, timestamp)
@@ -416,6 +416,7 @@ def main():
         directory = base / metadata.stem
         print(f"METADATA={metadata}\nBACKEND_DELIVERY={directory}", flush=True)
         state = deliver(Production(pin), directory, metadata, head, proof, pin, workflow, reuse)
+        finish_timing(directory)
         print(f"Cleanup {state['cleanup']}. Verify rollback pair, retention, inventory and cleanup under the runbook.")
         print(f"Business testing is user-owned: {workflow}")
 

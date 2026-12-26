@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,9 +16,28 @@ from release_review import SHA, read_file
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 INFRA = ROOT.parent / "kkai-infra"
+PRE_7C = "61dd699b9dd86eed62929ccf17e9b80770772a40"
+ROLLOUT_7C = "31783e0c9ea250c177ad9ede181024f0758dd6ce"
 OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "-o", "IdentitiesOnly=yes",
            "-o", "ProxyCommand=none", "-o", "ProxyJump=none", "-o", "KexAlgorithms=curve25519-sha256",
            "-i", str(Path.home() / ".ssh/ovh_sys1")]
+
+
+# Only the first-live timer passes a private, anonymous file through Make.
+_TIMING_FD = os.environ.pop("KKAI_RELEASE_TIMING_FD", None)
+_intervals = []
+
+
+def finish_timing(directory):
+    if _TIMING_FD is None:
+        return
+    try:
+        fd = int(_TIMING_FD)
+        info = os.fstat(fd)
+        if fd > 2 and stat.S_ISREG(info.st_mode) and info.st_nlink == 0:
+            os.write(fd, json.dumps([directory.name, _intervals]).encode())
+    except (ValueError, OverflowError, OSError):
+        print("Timing unavailable; preserve the release outcome.", file=sys.stderr)
 
 
 @contextmanager
@@ -28,6 +48,8 @@ def operation(name):
         yield
     finally:
         end = time.monotonic_ns()
+        if _TIMING_FD is not None:
+            _intervals.append((name, start, end))
         print(f"RELEASE_INTERVAL={name} {start} {end}", file=sys.stderr, flush=True)
 
 
@@ -79,11 +101,40 @@ def controller_command(argv, receipt, timeout):
     return read_file(out), read_file(err)
 
 
+def git(repo, *args):
+    return command(["git", *args], cwd=repo)[0].strip()
+
+
+def controller_prerequisite(infra, sha, backend):
+    """Return the one authorized upgrade or reject unexpected local drift."""
+    pending = backend and sha == PRE_7C
+    paths = ["Makefile", "scripts/production/newapi_status.py", "scripts/production/kkai-frontend-manual-deploy",
+             "scripts/production/kkai_frontend_*.py", "scripts/production/kkai_console_*.py",
+             "scripts/production/kkai-newapi-manual-deploy"]
+    if backend:
+        try:
+            if pending:
+                git(infra, "merge-base", "--is-ancestor", sha, ROLLOUT_7C)
+            else:
+                git(infra, "merge-base", "--is-ancestor", ROLLOUT_7C, sha)
+        except RuntimeError as exc:
+            raise ValueError("无法核实 7C 控制器版本，请检查绑定提交和本地历史") from exc
+        paths.extend(["scripts/production/kkai-newapi-rollout", "scripts/production/kkai-newapi-staged-candidate"])
+    # The read-only error-window tool can advance separately from the installed controller.
+    readers = ["scripts/production/newapi_error_window*.py"] if backend else []
+    scope = [] if pending else [*paths, *readers]
+    if git(infra, "status", "--porcelain", "--untracked-files=all", "--", *scope):
+        raise ValueError("基础设施仓库有影响发布的未提交改动")
+    try:
+        git(infra, "diff", "--quiet", ROLLOUT_7C if pending else sha, "--", *paths)
+    except RuntimeError as exc:
+        raise ValueError("本地控制器文件与所需提交不一致或无法核对") from exc
+    if pending:
+        return "后端首次发布前需按 AGENTS.md 核实并完成 7C 安装、自检和 SHA 绑定"
+
+
 @operation("checkout")
 def checkout(root, infra, pin, *, reuse, original=None, backend=False):
-    def git(repo, *args):
-        return command(["git", *args], cwd=repo)[0].strip()
-
     if (git(root, "branch", "--show-current") != b"production/kkrich" or
             git(root, "status", "--porcelain=v1", "--untracked-files=all") or
             git(infra, "rev-parse", "--show-toplevel").decode() != str(infra.resolve())):
@@ -91,24 +142,10 @@ def checkout(root, infra, pin, *, reuse, original=None, backend=False):
     for name in ("build-manual-release.sh", "deploy-manual-release.sh", "frontend-build-release.sh"):
         if not os.access(root / "scripts/kkai" / name, os.X_OK):
             raise ValueError("required manual release script missing")
-    paths = ["Makefile", "scripts/production/newapi_status.py", "scripts/production/kkai-frontend-manual-deploy",
-             "scripts/production/kkai_frontend_*.py", "scripts/production/kkai_console_*.py",
-             "scripts/production/kkai-newapi-manual-deploy"]
     if backend:
         require(sys.platform == "darwin", "backend delivery requires the operator Mac")
-        # An old checkout can match an old pin yet reject promotion only after 100% traffic.
-        rollout_identity_since = "31783e0c9ea250c177ad9ede181024f0758dd6ce"
-        try:
-            git(infra, "merge-base", "--is-ancestor", rollout_identity_since, pin["KKAI_INFRA_SHA"])
-        except RuntimeError as exc:
-            raise ValueError("cannot verify rollout identity support in the pinned controller; "
-                             "check local history, controller installation and pin before release") from exc
-        paths.extend(["scripts/production/kkai-newapi-rollout", "scripts/production/kkai-newapi-staged-candidate"])
-    # The read-only error-window tool can advance separately from the installed controller.
-    readers = ["scripts/production/newapi_error_window*.py"] if backend else []
-    if git(infra, "status", "--porcelain", "--", *paths, *readers):
-        raise ValueError("infra release helpers have local changes")
-    git(infra, "diff", "--quiet", pin["KKAI_INFRA_SHA"], "--", *paths)
+    pending = controller_prerequisite(infra, pin["KKAI_INFRA_SHA"], backend)
+    require(not pending, pending)
     head = original if original is not None else git(root, "rev-parse", "HEAD").decode()
     if not SHA.fullmatch(head):
         raise ValueError("invalid target commit")

@@ -15,7 +15,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from release_common import ROOT, INFRA, checksum, offline_guard, operation, require, save
+from release_common import ROOT, INFRA, checksum, finish_timing, offline_guard, operation, require, save
 LIB = INFRA / "scripts/production"
 if not (LIB / "kkai_frontend_artifact.py").is_file():
     sys.exit("frontend-release requires the sibling ../kkai-infra checkout")
@@ -305,6 +305,8 @@ def main():
     with (directory / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         summary(deliver(action, remote, a, expected, directory, os.getenv("WORKFLOW", "review affected frontend pages")))
+        if action == "release":
+            finish_timing(directory)
 
 
 if __name__ == "__main__":

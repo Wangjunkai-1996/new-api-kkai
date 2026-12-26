@@ -38,11 +38,19 @@ build, repackage or switch the frontend. Frontend prepare/activate runs outside
 backend candidate/rollout transactions. Local code does not prove installation.
 Routine external releases do not repeat the initial Edge/ACME adoption.
 
-For both first-live measurements, bracket Make with a monotonic clock and
-retain the wrapper's `RELEASE_INTERVAL=<operation> <start_ns> <end_ns>` lines
-from stderr. They contain no command arguments. Count wrapper-only checks,
-extra queries and startup as overhead. Deduct only required work, once per
-interval. Report source contract generation separately, including cold builds.
+For the first eligible live measurement on each side, export the inputs
+below (including `METADATA` only for reuse) and prefix the exact Make command
+with `python3 -IB scripts/kkai/release_timing.py`. For example, run
+`python3 -IB scripts/kkai/release_timing.py make frontend-release-live`
+or `python3 -IB scripts/kkai/release_timing.py make backend-release-live`.
+This executes Make once with the terminal attached and measures it from
+outside. Use the private `timing-draft.json` beside that release's `state.json`.
+It retains the monotonic `RELEASE_INTERVAL` data without raw stderr. Count
+startup, wrapper-only checks and extra queries as overhead. Deduct only the
+union of required work. Report source contract generation separately, including
+cold builds. Review the deductions and complete the evidence below before
+recording a verified pass. Never replay delivery for timing. After a verified
+pass use the ordinary Make command without the prefix.
 
 **Default frontend release and one-time 4C verification**
 

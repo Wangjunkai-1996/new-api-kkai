@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import release_common
 
 
 TOOL = Path(__file__).resolve().with_name("release-plan.py")
@@ -63,6 +66,37 @@ class ReleasePlanTests(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertEqual(data["assessment"], "planning_only")
         return data
+
+    def test_7c_pending_is_distinct_from_controller_drift_and_frontend(self):
+        infra = self.root / "kkai-infra"
+        infra.mkdir()
+        self.git("-C", str(infra), "init", "-q")
+
+        rollout = infra / "scripts/production/kkai-newapi-rollout"
+        rollout.parent.mkdir(parents=True)
+
+        def revision(value):
+            rollout.write_text(value)
+            self.git("-C", str(infra), "add", ".")
+            self.git("-C", str(infra), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                     "commit", "-qm", "fixture")
+            return self.git("-C", str(infra), "rev-parse", "HEAD")
+
+        old = revision("before")
+        new = revision("after")
+        with patch.object(release_common, "PRE_7C", old), patch.object(release_common, "ROLLOUT_7C", new):
+            check = release_common.controller_prerequisite
+            self.assertIn("7C", check(infra, old, True))
+            self.assertIsNone(check(infra, new, True))
+            self.assertIsNone(check(infra, old, False))
+            revision("uninstalled")
+            with self.assertRaisesRegex(ValueError, "不一致"):
+                check(infra, new, True)
+            with self.assertRaisesRegex(ValueError, "7C"):
+                check(infra, "0" * 40, True)
+            (infra / "Makefile").write_text("dirty")
+            with self.assertRaisesRegex(ValueError, "未提交"):
+                check(infra, old, True)
 
     def test_independent_baselines_do_not_repeat_released_components(self):
         self.write("router/api.go", "new API")

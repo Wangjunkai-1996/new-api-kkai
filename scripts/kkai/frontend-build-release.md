@@ -53,8 +53,8 @@ Keep the original files through recovery. Report also accepts `REVIEW=<file>`
 for the existing evidence review. Reuse the verified controller entries in
 `state.json` under `evidence` relative to that directory. A lost response or
 an unbound prepare requires separate reconciliation. Never synthesize a receipt.
-For 4C, retain only the monotonic `RELEASE_INTERVAL` lines from stderr for
-timing and measure total elapsed time outside Make. Technical acceptance leaves error review,
+For 4C, use the [first-live timer](release-record.md#首次实战计时) in AGENTS.md
+and review the private `timing-draft.json` beside `state.json`. Technical acceptance leaves error review,
 affected workflow checks and retention/cleanup outstanding. Follow the
 runbook for those steps, including warnings and interrupted uploads.
 The wrapper never prunes releases or rolls back automatically.

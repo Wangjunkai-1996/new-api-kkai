@@ -65,9 +65,20 @@ make backend-release-live SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"
 用 `make backend-report METADATA="$metadata" REVIEW="$review_index"` 汇总。
 未完成清理须单独报告，不能通过重复晋级消除告警。
 
-正式入口在 stderr 以 `RELEASE_INTERVAL=操作 起始纳秒 结束纳秒` 输出单调时钟区间。
-从 Make 外侧记录总耗时，只扣除必需工作的区间并集。单独列出源码声明生成、网络、
-观察和归因耗时，额外检查计入封装。只留计时行，不把完整 stderr 放入脱敏报告。
+### 首次实战计时
+
+仅在已授权的首次验证中，按 AGENTS.md 先导出发布参数，再给原始 Make 命令加
+`python3 -IB scripts/kkai/release_timing.py` 前缀。只接受 `make frontend-release-live`
+和 `make backend-release-live`，保留终端交互和退出结果。计时从启动 Make 前到退出后，
+通过私有临时文件复用 `RELEASE_INTERVAL` 的单调时钟数据，不记录 stderr 原文。
+技术阶段成功后，在本次发布目录生成权限 0600 的 `timing-draft.json`，不覆盖已有文件。
+
+`total_ns` 减去必需区间并集 `required_union_ns` 得到 `overhead_ns`。启动、checkout、
+前端本地复检和中间两次指针复查计入额外耗时。按 `phases` 中相对起止纳秒和 `deducted`
+复核各项，分列源码契约生成、网络、观察和归因。严格小于 2 秒才标为 `under_2s`。
+缺少关键回执或操作次数不符标为 `incomplete`。失败、计时缺失或超标只记录差距，不重放发布。
+草稿始终待复核，须另行完成错误审阅、回退及清理等验收，才可写入正式首次验证记录。
+
 stage 的组合回执同时供预检和 stage 索引引用，晋级直接引用私有 `promote.stdout`。
 
 构建和 stage 入口现在自动在产物目录生成独立的私有 JSON 记录，通过 stderr 输出

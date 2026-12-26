@@ -287,7 +287,7 @@ def doctor(metadata, groups, root):
                 local["notes"].append("归档摘要与 metadata 一致")
             except (ValueError, OSError):
                 problems.append("归档缺失、不可读或摘要不匹配。核对历史清理记录，勿自动重建")
-    local["notes"].append("未验证已安装控制器、实时数据库契约、候选或回滚状态")
+    local["notes"].append("现场还需核实实时数据库契约、候选和回滚状态")
     attempts = inspect_attempts([r for group in groups for r in group])
     return dict(local=local, findings=[a for a in attempts if "advice" in a])
 
@@ -334,7 +334,9 @@ def display(data):
             print("-", version)
     elif "local" in data:
         local = data["local"]
-        print(local["branch"], "本地待处理", len(local["problems"]))
+        print(local["branch"], "本地异常", len(local["problems"]), "待升级", len(local["pending"]))
+        for step in local["pending"]:
+            print("- 待升级", step)
         for message in local["problems"] + local["notes"]:
             print("-", message)
         for advice, count in Counter(a["advice"] for a in data["findings"]).items():
