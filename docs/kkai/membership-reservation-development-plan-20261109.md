@@ -348,7 +348,7 @@ go test ./pkg/kkaiattribution -count=1 -timeout=90s
 
 回退必须保留恢复表、已保存证据和资金终态。**旧核账程序若不知道旁表中的可信证据，可能按“无日志”误补偿，因此不能仅凭新增表是 additive 就声称任意旧版本可回退。** 首次启用前准备懂得优先读取旁表证据的兼容回退版本，或在受控回退流程暂停旧补偿作业并有明确恢复安排；不能依赖删除新表或清空证据回退。
 
-后端发布遵循 [NewAPI 本地交付入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md) 的精确 schema 合约、external、stage、10%/50%/100% 灰度、promote 及发布后证据/清理。文档不指定当前颜色、生产版本或 schema profile；业务补偿与部署分开。首批本地开发未执行生产访问或构建。
+后端发布遵循 [NewAPI 本地交付入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory) 的精确 schema 合约、external、stage、10%/50%/100% 灰度、promote 及发布后证据/清理。文档不指定当前颜色、生产版本或 schema profile；业务补偿与部署分开。首批本地开发未执行生产访问或构建。
 
 ## 10. 开发启动检查表
 

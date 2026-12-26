@@ -2,7 +2,7 @@
 
 本文件说明应用侧增量结构和迁移协议。新增代码不代表生产控制器已经安装，
 也不授权执行数据库迁移、发布、历史补查或真实支付验收。
-生产准备仍从 `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md` 进入。
+生产准备仍从 [NewAPI 发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory) 进入。
 
 ## 数据范围
 

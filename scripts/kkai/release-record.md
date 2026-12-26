@@ -12,12 +12,13 @@
 网络、操作人复核和生产观察，不能证明真实上线开销。
 
 正式入口仅适用于已授权、已完成 runbook 21 过渡、前端兼容且保持不动的普通
-format 2 后端完整上线。先按全局 NewAPI 入口和 infra runbook 15 验明范围、定向测试、
+format 2 后端完整上线。先按 [NewAPI 发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory) 和 infra runbook 15 验明范围、定向测试、
 源码契约、已安装控制器能力及实时只读数据库证据。旧格式、联合变更、只构建、
 只 stage、代理受托生产业务 E2E、迁移和特殊恢复继续走原手册。默认由用户上线后
 自验登录业务。封装不安装控制器、不迁移、不更换前端、不操作代码托管。
 
-执行代理在 Mac 的交互终端使用以下命令。前两项参数由执行代理准备。
+执行代理先按应用规则处理一次性 7C 升级，再从最终提交取证。首次实战用[计时入口](#首次实战计时)，
+将参数作为环境变量导出。已完成首次验证时，在 Mac 的交互终端使用以下命令。
 
 ```bash
 make backend-release-live SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"

@@ -11,12 +11,13 @@ Select `--schema-contract` from the exact target commit and fresh read-only
 live schema, canonical digest and required expansion receipts. Profile names
 are not fixed schema versions; missing evidence is a blocker, never a reason
 to default to `bridge`. Generic deployment preflight is not schema evidence.
-The normal release entry is
-`/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`.
+Start with the
+[NewAPI release entry](../../AGENTS.md#kkai-manual-production-delivery-mandatory).
 The local [release review tools](../../scripts/kkai/release-review.md) provide
 offline plans and evidence inventories without running production commands.
 
-After verifying the selected profile, build the normal external backend with:
+For a full eligible backend release use `make backend-release-live` as directed
+by the entry. For a separate build after profile verification, use
 
 ```bash
 scripts/kkai/build-manual-release.sh --schema-contract "${verified_schema_profile}" --frontend-mode external
@@ -114,11 +115,12 @@ whose label or environment disagrees with the request. Do not change
 `FRONTEND_MODE` by editing a running container; build a new immutable image.
 
 The external image may be staged privately with the pinned controller before
-the Edge mode switch. Its exact paired frontend and effective external Edge
-must be verified before any external backend canary or promotion. The
-`external_frontend` tag supplies empty embed symbols so the backend can run
-without a frontend tree; the edge provides the actual `default` or `classic`
-SPA files.
+the initial Edge mode switch. Before any external backend canary or
+promotion, verify effective external Edge and the selected frontend against
+the candidate and serving backend. Use exact pairing for format 1 and verified
+API compatibility for format 2. The `external_frontend` tag supplies empty
+embed symbols so the backend runs without a frontend tree. The Edge serves
+the production `default` theme.
 
 For a local compile-only check (no Docker image or deployment is produced):
 
@@ -133,38 +135,18 @@ are unchanged and continue to require and embed the built frontend assets.
 When running that binary directly, set `FRONTEND_MODE=external`; the Docker
 development image and compose service set it automatically.
 
-The standalone frontend artifact is built locally with
-`scripts/kkai/frontend-build-release.sh`. It uses the same source commit as
-the backend, runs a filtered frozen Bun install, and emits only the modern
-`default` theme directory, `manifest.sha256`, `frontend.json`, `release-pair.json`, and
-a `.tar.gz` archive. Artifact builds force a relative API base even when a local
-`.env.production` contains `VITE_REACT_APP_SERVER_URL`; the edge must therefore
-proxy API requests on the same origin. The script does not switch a live
-frontend pointer or deploy anything. Use `--skip-install` only for isolated
-tests with a prepared dependency tree.
+For the standalone frontend artifact follow the
+[frontend build guide](../../scripts/kkai/frontend-build-release.md).
+Format 2 uses the frontend commit's API requirements and can ship independently
+of a compatible backend. Only legacy format 1 uses `--legacy-pair` with exact
+backend release, source, image, schema and API coordinates from the verified
+manifest. Follow infrastructure runbook 20 for that path. Backend and frontend
+source commits can differ. Never infer a schema profile from a historical example.
 
-```bash
-scripts/kkai/frontend-build-release.sh \
-  --schema-contract bridge \
-  --theme default \
-  --backend-source-sha "$(git rev-parse HEAD)" \
-  --backend-release-id "${BACKEND_RELEASE_ID:?set the backend release ID from backend metadata}" \
-  --backend-image-digest "${BACKEND_IMAGE_DIGEST:?set the image ID from the checksummed backend archive}" \
-  --api-contract "${API_CONTRACT:?set the API contract accepted by the edge controller}"
-```
-
-For a real release pair, pass the exact backend release ID emitted by
-`build-manual-release.sh`; the script's same-ID fallback is intended only for
-local builds that deliberately use one shared release identifier. The API
-contract has no implicit default; use the integer registered by the backend and
-edge controller for the pair.
-
-The artifact intentionally has no `frontend_mode` field. Mode belongs to the
-backend/edge contract: an embedded backend supports either Edge mode during the
-transition, while an external backend requires effective external Edge. The
-artifact controller checks exact backend source/release/image/schema/API
-coordinates before install. A locally prepared pair must be checked against
-the actual staged manifest before installation and before changing either mode.
+The artifact has no `frontend_mode` field. Mode belongs to the backend/Edge
+contract. The external backend requires effective external Edge. The artifact
+build uses a relative API base, so the Edge must proxy API requests on the same
+origin. Building never switches a frontend pointer.
 
 The installed edge controller verifies both the archive checksum and every
 entry in `manifest.sha256` before publishing an immutable theme path. The
@@ -182,9 +164,9 @@ send the public prefix to NewAPI. During local Rsbuild development, set
 returns a plain 404 for an unmatched web request in external mode, so a missing
 edge fallback is visible instead of silently serving an empty embedded page.
 
-For `embedded` to `external`, build the exact pair locally, install the pinned
-controller under production authorization, and stage the backend only after
-the previous release's 24-hour rollback retention is satisfied. Install and
+For the initial `embedded` to `external` transition under runbook 20,
+build the exact pair locally, install the pinned controller under production
+authorization and preserve the required 24-hour rollback assets. Install and
 verify the paired artifact while public Edge is embedded. Use the pinned
 infrastructure runbook's `prepare-edge` and explicitly accepted `apply-edge`
 plan to activate the private static service through graceful HUP, then verify
@@ -241,7 +223,7 @@ old entries from this builder (never run a workspace-wide Docker prune):
 docker buildx prune --builder kkai-mirror-builder --filter until=168h
 ```
 
-Stage the metadata file explicitly with:
+For a separate authorized stage, use the exact metadata file.
 
 ```bash
 scripts/kkai/deploy-manual-release.sh --stage .local-releases/<version>.json
@@ -252,7 +234,7 @@ preserves stdout/stderr and performs one read-only `candidate-status` query.
 Treat that result as authoritative and do not retry stage or rebuild the same
 commit until the controller state has been routed.
 
-This replaces only the inactive blue/green slot and exposes the candidate on
-the production host's loopback interface. It does not switch public traffic;
-promotion remains a separate operator action after acceptance. Production
+Stage replaces only the idle blue/green slot. The candidate publishes no host
+port. Use its verified private Docker target through the operator Mac's SSH
+tunnel. Follow runbook 15 for candidate checks, canary and promotion. Production
 images are built and deployed only through this local/manual path.

@@ -465,7 +465,7 @@ apply 必须：
 
 主要依据：
 
-- [全局 NewAPI 生产入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md)
+- [全局 NewAPI 生产入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory)
 - [infra 正常发布手册](/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/kkai-infra/docs/runbooks/15-newapi-manual-deployment.md)
 - [infra 备份恢复手册](/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/kkai-infra/docs/runbooks/05-backup-restore.md)
 - [infra 辅助服务手册](/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/kkai-infra/docs/runbooks/11-auxiliary-services.md)

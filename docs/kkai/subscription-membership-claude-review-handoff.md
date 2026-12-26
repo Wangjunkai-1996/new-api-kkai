@@ -23,7 +23,7 @@
 | 用户会员倍率说明页 | <https://api.kkai.win/membership/ratios> |
 | 管理端入口 | <https://api.kkai.win/subscriptions> → 会员管理；配置、异常订单、待核对调用等位于此功能内 |
 | 配套基础设施仓库（需要查发布实现时再读） | `/Users/tokk/Documents/Codex/2026-08-04/s-y-s-s/kkai-infra` |
-| 生产发布入口手册 | `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md` |
+| 生产发布入口手册 | [NewAPI 发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory) |
 
 建议从当前应用目录开始：
 

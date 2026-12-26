@@ -6,8 +6,10 @@ separate, immutable production artifact. It does not upload files, change
 
 ## Frontend commands (format 2)
 
+Start at the [NewAPI release entry](../../AGENTS.md#kkai-manual-production-delivery-mandatory).
 Run from the application root with the confirmed sibling `../kkai-infra`
-checkout. The wrapper reuses its archive and contract validators.
+checkout. The wrapper reuses its archive and contract validators. For the
+first eligible 4C measurement use the timer prefix with exported inputs.
 
 ```bash
 make frontend-release                         # offline rehearsal with disposable data
@@ -117,8 +119,9 @@ its immutable manifest, then follow runbook 21's frontend release procedure:
    verified current backend manifest. The controller rechecks actual runtime
    compatibility, loaded Edge routes and selection identity under its locks.
    Frontend activation runs outside backend candidate/rollout transactions.
-3. Verify the public entry, versioned JS/CSS, affected pages/APIs, error handling
-   and relevant SSE flows. If present, verify the public `assets/kikai-home.html`
+3. Verify the public entry, versioned JS/CSS, API compatibility and error
+   evidence. Leave signed-in business checks, including relevant SSE flows,
+   to the user unless explicitly assigned. If present, verify the public `assets/kikai-home.html`
    checksum and `no-store` caching as required by runbook 21.
 
 Frontend-only delivery does not build, stage, canary or promote a backend. A

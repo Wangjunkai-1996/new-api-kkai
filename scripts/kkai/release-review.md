@@ -1,6 +1,6 @@
 # 日常发布计划与证据汇总
 
-正常发布权威入口仍是 `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`。
+正式发布从 [NewAPI 发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory) 开始。
 本页只说明本地辅助工具，不复制服务器事务或批准规则。`release-record.py plan` 和 `report` 仅读取显式指定的
 本地文件并输出 JSON/Markdown，不执行 Git、SSH、构建、迁移、切流、回滚或清理，也不写文件。
 保存输出时由调用者使用 `umask 077` 和独立路径；不要覆盖已有发布证据。

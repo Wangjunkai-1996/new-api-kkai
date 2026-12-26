@@ -54,4 +54,4 @@ RELAY-05 以已验证的同步纯文本 HTTP 作为 Sub2API 终态凭证首个�
 - RELAY-02 和 RELAY-03 影响前台路径时，定向运行 `go test ./controller -run '^TestMembershipUnknownOutcomeStopsOtherwiseRetryableChannelFailure$'` 和 `go test ./service -run '^TestMembership(FailedUsageAndFeeSettleOneOriginalAuthorization|AcceptedResponseWithoutUsageRemainsUncertain|TruncatedStreamCannotSettleEstimatedPartialUsage|ResponsesAccountingDistinguishesReportedZeroFromEstimates|DispatchPersistsAndEnforcesTheSameDeadline)$'`。 [重试测试](../../../controller/relay_pool_retry_test.go#L157) · [定向账务测试](../../../service/membership_lifecycle_test.go)
 - RELAY-04 和 RELAY-05 影响恢复队列时，定向运行 `go test ./service -run '^TestMembershipRecoveryWorker(ModesKeepEarlyEvidenceAndAgedFallbackSeparate|CompensatesOnlyEligiblePilotHold)$'`，并补验上表对应的钱包试点并发场景和跨服务样例。 [恢复测试](../../../service/membership_billing_recovery_test.go)
 
-[NewAPI 发布入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md) · [infra runbook 15](../../../../kkai-infra/docs/runbooks/15-newapi-manual-deployment.md)
+[NewAPI 发布入口](../../../AGENTS.md#kkai-manual-production-delivery-mandatory) · 基础设施仓库 `docs/runbooks/15-newapi-manual-deployment.md`

@@ -87,4 +87,4 @@ const elapsedMs = Math.round(performance.now() - started)
 
 后端定向验证：`204` 空正文、禁缓存、无数据库/模型调用；限频及 `429`；允许和拒绝的 Origin、非主站租户边界。集成验收须从实际控制台 Origin 打开页面，确认公网 `api.kkai.win` 返回可读取的 `204` 且不被 Edge 缓存或挑战，再用两种明显不同的本机出口做人工对照。设计预览的按钮和数字不构成上述验收证据。
 
-本文件不授权构建或部署。后续若执行发布，按届时已安装的 NewAPI 控制器能力与维护中的 [发布入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md)选择后端/联合路径；不得由本设计文档推断当前生产版本、槽位、CORS 或回滚状态。本地实现按受影响模块做定向验证；预览图和模拟数字不是产品验收证据。
+本文件不授权构建或部署。后续若执行发布，按届时已安装的 NewAPI 控制器能力与维护中的 [发布入口](../../../AGENTS.md#kkai-manual-production-delivery-mandatory)选择后端/联合路径；不得由本设计文档推断当前生产版本、槽位、CORS 或回滚状态。本地实现按受影响模块做定向验证；预览图和模拟数字不是产品验收证据。

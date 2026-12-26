@@ -8,6 +8,16 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 ## KKAI Manual Production Delivery (Mandatory)
 
+For KKAI production builds, releases, deployment status, blue-green slots,
+rollback or `api.kkai.win`, read the complete NewAPI release entry at
+`docs/runbooks/00-newapi-release.md` in the confirmed infrastructure checkout.
+Use the user's explicit selection, otherwise check only the sibling
+`../kkai-infra/docs/runbooks/00-newapi-release.md`. Verify the Git root,
+Makefile, status and manual deployment scripts. Ask only if missing, invalid
+or conflicting. Never search historical clones. The workstation symlink
+is only a shortcut. Always use the selected repository file if they differ.
+Follow its scope-specific reading limits, safety gates and cleanup rules.
+
 **Automatic release scope**
 
 Explicit limits and production freezes take precedence. “提交推送” alone means
@@ -33,35 +43,14 @@ format-specific runbook in a compatible sequence, normally a backward-compatible
 backend first, then frontend activation. Infrastructure changes beyond the
 one-time 7C upgrade below and database migrations require separate authorization.
 
-For every task involving KKAI production builds, releases, deployment status,
-blue-green slots, rollback, or `api.kkai.win`:
+Before claiming current production state, use the confirmed infrastructure
+checkout's `make newapi-status`. Select the installed format from current
+evidence. Format 1 retains exact pairing under runbook 20. Format 2 requires
+verified runbook 21 adoption. Keep compatible frontend artifacts and pointers
+unchanged during backend delivery. Run frontend prepare/activate outside
+backend candidate and rollout transactions. Routine releases skip Edge adoption.
 
-1. Read `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`.
-   It defines the normal fast path and when exceptional runbooks are required.
-2. Prefer the infrastructure checkout explicitly selected by the user. If none
-   is specified, check only `../kkai-infra` beside the confirmed application
-   checkout. Use it when it is a Git root with the documented status and manual
-   deployment scripts; ask only if it is absent, invalid, or conflicts with an
-   explicit selection. Never scan or compare historical clones during a release.
-3. From that confirmed checkout, run `make newapi-status` once before treating
-   the production version, active slot, or basic health as current. Never reuse
-   mutable production state from an old chat.
-4. For an eligible backend-only release, use the default wrapper below.
-   It runs `scripts/kkai/build-manual-release.sh` and passes the exact metadata
-   to `scripts/kkai/deploy-manual-release.sh --stage METADATA.json`. Run these
-   scripts separately only when the applicable manual path calls for them.
-
-Select release scope before applying step 4. Documentation-only work needs no
-build or production access. A frontend-only change follows runbook 21 for
-format 2, or runbook 20 for legacy format 1, against the current backend
-manifest and does not stage or promote a backend. A backend
-or combined release uses `--frontend-mode external` and the complete
-10%/50%/100% canary (at least 120 seconds per level). Format 1 retains exact
-frontend/backend pairing. After runbook 21's controller/Edge/contract migration,
-format 2 uses explicit API compatibility: compatible backend updates must not
-build, repackage or switch the frontend. Frontend prepare/activate runs outside
-backend candidate/rollout transactions. Local code does not prove installation.
-Routine external releases do not repeat the initial Edge/ACME adoption.
+**First live measurements**
 
 For the first eligible live measurement on each side, export the inputs
 below (including `METADATA` only for reuse) and prefix the exact Make command
@@ -75,7 +64,12 @@ startup, wrapper-only checks and extra queries as overhead. Deduct only the
 union of required work. Report source contract generation separately, including
 cold builds. Review the deductions and complete the evidence below before
 recording a verified pass. Never replay delivery for timing. After a verified
-pass use the ordinary Make command without the prefix.
+pass use the ordinary Make command without the prefix. For each side save the
+redacted source SHA, release ID, UTC window, phase timings, calculation, evidence
+references and outcome at its path below. Report measurement separately from
+release success. Mark it passed only with complete evidence and overhead below
+2 seconds. Otherwise record the gap and retry measurement on the next eligible
+release. Never shorten a safety gate.
 
 **Default frontend release and one-time 4C verification**
 
@@ -92,21 +86,9 @@ or an ambiguous transaction. Never replay a switch to collect evidence.
 
 On the next authorized format 2 frontend-only release, automatically perform
 4C during that same run unless a verified pass is already recorded in
-`.local-releases/frontend/delivery/4c.md`. Before starting, arrange monotonic
-timing for the whole command and individual operations. Measure wrapper overhead
-as wall time minus non-overlapping time spent on required build, transfer,
-controller and acceptance work. Include startup and wrapper-only checks.
-Phase history alone misses startup and build time. Never rebuild, re-upload
-or activate again for timing.
-
-Confirm the exact release, current/previous pointers, public assets and cache
-headers, API compatibility, health and rollback plan. Complete the runbook
-error review and cleanup even after the wrapper reports `accepted`. Save a
-redacted local record with the release ID, source SHA, UTC window, phase times,
-overhead calculation, evidence references and outcome. Report 4C separately
-from release success. Mark 4C passed only with complete evidence and overhead
-below 2 seconds. Otherwise record the gap and retry 4C on the next eligible
-release. After a pass, skip only the extra 4C measurement.
+`.local-releases/frontend/delivery/4c.md`. Confirm current/previous pointers,
+public assets and cache headers, API compatibility, health and rollback plan.
+Complete error review and cleanup even after the wrapper reports `accepted`.
 
 **Default backend release and first live verification**
 
@@ -138,14 +120,16 @@ support. Only then update `KKAI_INFRA_SHA` in
 `scripts/kkai/manual-deployment-contract.env`, validate and commit that change
 locally on `production/kkrich`. Continue normal delivery from the clean resulting
 commit with fresh evidence. Stop on any failed gate or unexpected mismatch.
-This authorization excludes unrelated upgrades, migrations and Git pushes.
+This prerequisite grants no other upgrade, migration or Git push authority.
+Honor a separately requested application push under the scope rules above.
 
 The executing agent identifies affected workflows, runs scoped checks and
 prepares the private, redacted schema evidence from the exact source and fresh
 read-only observations. Verify installed image and database checks before
 claiming `stage_verifies_image`. Stop on missing or conflicting evidence.
-Run `make backend-release-live SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"`
-in an attended terminal on the Mac. The unsuffixed target stays offline.
+In an attended terminal on the Mac, set `SCHEMA_EVIDENCE="$proof"` and
+`WORKFLOW="$affected"` for `make backend-release-live`. Use the timing prefix
+when applicable. The unsuffixed target stays offline.
 Reuse a verified, unstaged artifact with `METADATA="$metadata"`. After interruption
 inspect `make backend-resume METADATA="$metadata"` locally. When authorized, use
 `make backend-resume-live METADATA="$metadata"` for read-only reconciliation.
@@ -157,21 +141,13 @@ user approval. Never prefill responses. At `closeout-required`, verify routing
 and rollback, complete the runbook cleanup and summarize the completed index
 with `make backend-report METADATA="$metadata" REVIEW="$review_index"`.
 
-On the next eligible live release, automatically measure wrapper overhead
-unless `.local-releases/backend-delivery/first-live.md` records a verified pass.
-Start monotonic timing before Make. Subtract the union of measured intervals
-for required build, transfer, controller, acceptance, observation and operator
-review work from total command time. Include startup and wrapper-only work.
-Never repeat delivery or shorten a gate for measurement.
+Automatically measure the next eligible backend release unless
+`.local-releases/backend-delivery/first-live.md` records a verified pass.
+Include the target slot and rollout ID. Verify candidate identity, all three
+canary windows, internal finalize, immediate and five-minute health checks,
+the 60-second log delay, error review, rollback readiness and cleanup.
 
-Save the redacted result there with source SHA, version, target slot, rollout ID,
-UTC window, phase timings, calculation and evidence references. Verify candidate
-identity, all three canary windows, promotion and internal finalize, immediate
-and five-minute health checks, the 60-second log delay, error review, rollback
-readiness and cleanup. Report release and measurement outcomes separately.
-Mark verification passed only with complete evidence and overhead below 2 seconds.
-Otherwise record the gap and measure again on the next eligible release.
-After a pass skip only the extra measurement.
+**Backend safety and closeout**
 
 Select `--schema-contract` explicitly from the exact target commit's runtime
 contract and fresh read-only live-schema evidence. `bridge` and `feature` are
@@ -194,49 +170,21 @@ The pin selects the installed controller revision, not necessarily the latest
 documentation-only infra HEAD. Documentation changes alone do not require a
 controller reinstall, pin change, image build or full regression suite.
 
-The only production application branch is the local `production/kkrich` branch.
-Before a build, the worktree must be clean, the current commit and tree objects
-must be readable, and the local manual build, deploy, and contract files must be
-present. Production delivery has no network code-hosting prerequisite. Do not
-use an old clone or a temporary branch as a substitute.
+Build from the clean local `production/kkrich` branch on the operator Mac.
+The backend wrapper uses `scripts/kkai/build-manual-release.sh` once per
+immutable source and `scripts/kkai/deploy-manual-release.sh --stage METADATA.json`
+with the exact artifact. Keep stage and promote separate. Use
+`--frontend-mode external` and 10%/50%/100% canary with at least 120 seconds
+per level. The private candidate uses the production writer database
+with background jobs disabled and can modify business data. Real business
+testing is user-owned after release unless explicitly assigned to the agent.
+Record the affected workflows. Complete technical acceptance and closeout
+without waiting for credentials or another sign-off.
 
-An operator builds one Linux AMD64 image from the confirmed local checkout,
-transfers its archive over the private SSH path, and explicitly invokes the
-manual production deployer. Staging loads and verifies the image, replaces only
-the idle slot, and exposes it through a private candidate proxy. It does not
-switch the public router, stable alias, writer, Redis, release pointers, or
-rollback pointers.
-An authorized production release proceeds through frontend activation or backend
-promotion once its technical gates pass. The user performs real, signed-in
-business acceptance after release by default. Record the affected workflows for
-the user and run production business tests only when the user asks. Complete
-delivery without waiting for a test account or a separate acceptance reply.
-Fixes to issues reported during acceptance of that release follow the same
-authorized delivery workflow. A build-only or stage-only request ends at its
-requested step. Stop on a version mismatch, a known release-related failure,
-a newly discovered risk, or a change of scope.
-
-The promote wrapper finalizes the canary internally. Do not unconditionally
-finalize a second time. For an interrupted finalize, use the recorded rollout
-ID, target version and target slot together; slot-only lookup can match old
-history. Error-window review is performed by the executing operator/agent and
-does not introduce another user approval step.
-
-Build one immutable release per exact source commit. If a failed build reveals
-a required source, lockfile, or build-dependency change, validate and commit the
-new local production commit before building its new immutable release. That is
-a new release attempt, not permission to keep rebuilding an unchanged tree.
-
-For an application-only release, follow only the normal-release portion of the
-global entry and infrastructure runbook. Read slot, schema, or recovery sections
-only when the task actually changes or invokes those mechanisms.
-
-After a successful backend/combined or frontend-only release, complete the
-post-release cleanup in the global NewAPI runbook. Inventory local and production
-artifacts, remove only verified unreferenced items through the documented paths,
-preserve active/rollback and format-specific retention assets, and track any
-cleanup warning or deferred item to a documented disposition. A successful
-promotion does not prove cleanup.
+Promotion includes finalize. Reconcile an interruption with the original
+rollout ID, version and slot. Never replay a write to discover its outcome.
+Follow runbook 00 for post-release evidence and cleanup on both sides.
+Preserve rollback and retention assets and report deferred items separately.
 
 - Never build a production image on the production host.
 - Never use `latest`, reuse a release version, or deploy a dirty worktree.

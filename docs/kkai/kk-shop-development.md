@@ -153,7 +153,7 @@ flowchart LR
 
 ### 6.3 发布边界
 
-schema变更和正式部署另遵守 `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`。本轮为本地 backend/combined + schema 代码开发，不查询可变生产状态，不构建发布镜像、不改 controller pin、不运行生产迁移。开发实现不能授权生产变更。
+schema变更和正式部署另遵守 [NewAPI 发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory)。本轮为本地 backend/combined + schema 代码开发，不查询可变生产状态，不构建发布镜像、不改 controller pin、不运行生产迁移。开发实现不能授权生产变更。
 
 已在当前 catalog 分配 schema 19，共 16 张新增商城表；应用要求 canonical ledger 回执，普通 CLI 不开放直接应用 target 19。发布前仍须逐一核对 runtime contracts、canonical digest、扩展回执及受影响功能门禁。选定精确目标源码和实时只读DB证据后才决定build profile。schema扩展仍需单独明确授权。
 

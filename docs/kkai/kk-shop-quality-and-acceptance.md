@@ -378,7 +378,7 @@ PostgreSQL 18.4 + 实际 Gin 路由、密码登录/session、操作 proof、lead
 4. 清理与 key 保留策略：过期停止揭示和密文销毁分开；未结责任、退款证据、交易引用可保留；恢复备份不会丢加密 key；不能把“退货”实现为已售凭据自动回库。
 5. 停新单演练与回退责任承接：旧运行版本不识别商城任务时，不允许只退应用就遗留已收款订单。说明由哪个仍兼容的处理器继续核实/交付/退款，或在开启新单前完成兼容改造；未知任务保持可见，不被清理。
 
-生产执行时重新完整阅读 [NewAPI 发布入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md)，按当时确认的应用/同级 infra checkout 及已安装能力选路径。当前文档/原型不证明生产版本、槽位或 format 2 已安装。
+生产执行时重新完整阅读 [NewAPI 发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory)，按当时确认的应用/同级 infra checkout 及已安装能力选路径。当前文档/原型不证明生产版本、槽位或 format 2 已安装。
 
 - 只有实际发布任务才取得当前 infra `make newapi-status`；schema 兼容另以新鲜只读数据库证据和精确镜像 `/kkai-migrate --describe-contract --dialect postgres --json` 核实。schema 变化需单独明确授权及对应手册，不由开机 AutoMigrate 或默认 profile 解决。
 - 本地 Mac 从干净 `production/kkrich` 精确提交构建唯一不可变产物；应用 contract pin 与实际安装控制器一致。stage、候选精确版本验收、10%/50%/100% 每档至少 120 秒、promote 分开。候选使用生产 writer 身份，不能在其中运行本文件会建删测试数据的 DB fixture。

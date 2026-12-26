@@ -146,7 +146,7 @@ bun run test src/lib/auth-query-cache.test.ts src/lib/http-client-credit-epoch.t
 
 初次整合讨论未访问生产；后续 Redis 专项已取得时间绑定的只读状态与 Redis 拓扑证据，见专项方案。该快照不代替未来发布前的现场门禁，也不证明 schema 或前端格式兼容。
 
-后续获准发布时，按[全局发布入口](/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md)从当前确认的同级 infra 执行 `make newapi-status`，取得独立 schema 证据，核对 installed controller pin 与真实前端格式。
+后续获准发布时，按[全局发布入口](../../AGENTS.md#kkai-manual-production-delivery-mandatory)从当前确认的同级 infra 执行 `make newapi-status`，取得独立 schema 证据，核对 installed controller pin 与真实前端格式。
 
 若新增 schema 需要扩展，按专用流程单独授权与执行，先具备新 schema 下可运行的回退应用。若缓存协议仍不兼容新旧节点，停止普通灰度，按已评审兼容准备版或维护路径处理。两项都通过后才走常规发布。
 

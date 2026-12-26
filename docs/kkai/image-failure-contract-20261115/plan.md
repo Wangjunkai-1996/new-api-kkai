@@ -146,7 +146,7 @@ Sub2API infra 为全局手册明确引用的 `/Users/tokk/Documents/Codex/2026-0
 以两份全局手册和本次确认安装的控制器为执行准绳：
 
 - `/Users/tokk/Documents/Codex/runbooks/sub2api-upgrade-and-deployment.md`
-- `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`
+- [NewAPI 发布入口](../../../AGENTS.md#kkai-manual-production-delivery-mandatory)
 
 冻结串行顺序：**NewAPI 后端 → NewAPI 前端 → NewAPI 完整观察与收尾 → Sub2API image → Sub2API 完整观察与收尾**。先建立安全诊断能力再启用生产者协议。两端独立制品/独立回滚，禁止并发 stage/canary/promote（Sub2 控制器保护非目标容器生命周期）。协议标志为 additive，不要求同时切换。
 
