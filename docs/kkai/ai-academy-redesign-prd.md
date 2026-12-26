@@ -2,7 +2,6 @@
 
 - **日期**：2026-12-22
 - **交互设计预览稿**：[ai-academy-redesign-preview.html](./ai-academy-redesign-preview.html)（零依赖单文件，浏览器直接打开即可交互；支持 `?theme=light` / `?theme=dark`）
-- **历史对比参考**：GPT 原型保留在 [docs/kkai/ai-academy/index.html](./ai-academy/index.html)，未作覆盖，方便并排对比
 
 ---
 
