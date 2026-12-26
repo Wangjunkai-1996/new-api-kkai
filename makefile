@@ -20,6 +20,10 @@ all: build-web start-api
 release-plan:
 	@python3 -B scripts/kkai/release-plan.py
 
+.PHONY: backend-stats backend-doctor backend-report
+backend-stats backend-doctor backend-report:
+	@python3 -IB scripts/kkai/backend_review.py $(patsubst backend-%,%,$@)
+
 .PHONY: frontend-build frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report
 frontend-build:
 	@scripts/kkai/frontend-build-release.sh --theme default

@@ -271,6 +271,8 @@ def build(args):
         checks.append("python3 scripts/kkai/release-plan_test.py -v")
     if any(p.startswith(("scripts/kkai/release-review", "scripts/kkai/release_review")) for p in files):
         checks.append("python3 scripts/kkai/release-review_test.py -v")
+    if any(p.startswith(("scripts/kkai/backend_review", "scripts/kkai/release_review", "scripts/kkai/release-plan")) for p in files):
+        checks.append("python3 -B scripts/kkai/backend_review_test.py -v")
     if "frontend" in kinds:
         checks.append("定向验证受影响页面、导航、桌面与手机布局、浅色与深色主题")
     if kinds & {"backend", "schema"}:

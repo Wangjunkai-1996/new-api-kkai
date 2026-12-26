@@ -5,6 +5,41 @@
 本地文件并输出 JSON/Markdown，不执行 Git、SSH、构建、迁移、切流、回滚或清理，也不写文件。
 保存输出时由调用者使用 `umask 077` 和独立路径；不要覆盖已有发布证据。
 
+## 后端发布离线复核
+
+在应用仓库根目录运行。三个入口只读本机文件，只有 doctor 会额外查询本地 Git。
+不连接 Docker、代码托管或生产，不执行上传、切流、恢复或清理。默认输出摘要，
+加 `FORMAT=json` 可查看结构化结果。退出 0 仅表示报告生成成功，结论始终待复核。
+
+```bash
+make backend-stats
+make backend-doctor
+make backend-report LIMIT=5
+make backend-doctor METADATA="$metadata"
+make backend-report METADATA="$metadata" REVIEW="$review_index"
+```
+
+- `backend-stats` 默认按最后一次尝试的 UTC 开始时间取最近 20 个版本，包括失败或
+  未完成的版本。每版分别取第一条成功构建和第一条成功 stage，统计中位数和最近秩 P90。
+  各行单列样本数。阶段耗时来自单调时钟，总耗时用 UTC 起止秒。完整的
+  `build-to-stage` 包含间隔和重试，截止首次成功 stage，不含后续灰度及验收。
+  上传速率用归档 MiB 除以传输秒数。超过 300 秒仅作提示。失败次数、受影响版本数、
+  未结束记录、重复成功和身份冲突单列。阶段失败不证明根因。
+- `backend-doctor` 复用发布计划的分支、工作区、控制器 pin、构建锁、磁盘、
+  本地工具和 Buildx 配置检查。给出历史失败的排查建议。旧记录无关联回执时保留未知。
+  指定精确 metadata 后额外核对 HEAD、产物用途、标签、平台和归档 SHA-256。
+  已清理的归档不影响历史报告。生产 schema 兼容性和远端事务仍须按正式手册核对。
+- `backend-report` 默认列出版本索引。用 `METADATA` 指定一版，自动关联同目录的
+  构建、stage、人工阶段计时和各次 stage 私有回执，核对版本、完整源码 SHA 和归档摘要。
+  `REVIEW` 可选，按下文复核索引补充灰度、晋级、错误窗口和清理等正式证据。
+  关联文件摘要与已索引证据分开显示。即使计时成功或回执字段匹配，缺少的正式证据仍列为待补。
+  结果不明时保留原记录，获授权后按 [恢复说明](release-record.md) 只读核对。
+
+默认扫描 `.local-releases/` 顶层的标准 backend-build、stage 和 manual-check 记录。
+可用 `RELEASE_DIR` 指定其他本地目录，用正整数 `LIMIT` 限制版本数。跳过的异常记录数
+按筛选版本数之前的扫描范围统计。指定 `METADATA` 时只查该文件所在目录和对应版本。
+离线回归命令为 `python3 -B scripts/kkai/backend_review_test.py -v`。
+
 ## 一键分析本地提交
 
 在应用仓库根目录运行 `make release-plan`，预览 HEAD 相对第一父提交的差异。初始提交按全树新增处理。
