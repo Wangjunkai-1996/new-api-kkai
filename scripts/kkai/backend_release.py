@@ -288,7 +288,7 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
             and ops.now() < expires, "handoff mismatch")
     evidence("handoff-ready", handoff)
     checkpoint("promoting")
-    stdout, stderr = ops.promote(directory)
+    stdout, stderr = ops.promote(directory, state)
     verify_promotion(stdout, state)
     evidence("promote", directory / "promote.stdout")
     if any(warning in stdout + stderr for warning in

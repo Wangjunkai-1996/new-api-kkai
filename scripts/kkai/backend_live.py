@@ -19,6 +19,11 @@ CONTROL = "/usr/local/sbin/kkai-newapi-manual-deploy"
 ROLLOUT = "/usr/local/sbin/kkai-newapi-rollout"
 
 
+def rollout_coordinates(state):
+    return ["--rollout-id", state["rollout_id"], "--target-slot", state["target_slot"],
+            "--target-version", state["release_id"]]
+
+
 def resume_status(metadata, coordinates):
     command([str(HERE / "release-resume-status.sh"), "--metadata", str(metadata), *coordinates],
             timeout=180, capture=False)
@@ -177,8 +182,7 @@ class Production:
     def rollout(self, action, state, level):
         args = []
         if action != "status":
-            args = ["--rollout-id", state["rollout_id"], "--target-slot", state["target_slot"],
-                    "--target-version", state["release_id"]]
+            args = rollout_coordinates(state)
             if action in ("start", "apply"):
                 args.extend(["--percent", str(level), "--observation-seconds", "120"])
         return json.loads(self.ssh(ROLLOUT, action, *args, "--json"))
@@ -199,8 +203,9 @@ class Production:
         return dict(decision=decision, reason=reason)
 
     @operation("promote")
-    def promote(self, directory):
-        args = ["ssh", *OPTIONS, "sys1", shlex.join(["sudo", "-n", CONTROL, "promote", *self.flags])]
+    def promote(self, directory, state):
+        promote = ["sudo", "-n", CONTROL, "promote", *self.flags, *rollout_coordinates(state)]
+        args = ["ssh", *OPTIONS, "sys1", shlex.join(promote)]
         try:
             return controller_command(args, directory / "promote", 3600)
         except RuntimeError:

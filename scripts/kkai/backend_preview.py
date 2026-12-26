@@ -115,7 +115,10 @@ class Simulation:
         self.calls.append("review-" + role)
         return dict(decision="unrelated", reason="simulation")
 
-    def promote(self, directory):
+    def promote(self, directory, state):
+        if (state["rollout_id"], state["target_slot"], state["release_id"]) != (
+                self.snapshot["rollout_id"], self.snapshot["target_slot"], self.snapshot["target_version"]):
+            raise ValueError("promotion target changed")
         self.calls.append("promote")
         self.promoted = True
         output = fields(KKAI_CANDIDATE_PROMOTE_RESULT="promoted", KKAI_CANDIDATE_VERSION=self.version,

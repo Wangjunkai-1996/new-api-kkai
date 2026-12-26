@@ -196,6 +196,22 @@ class BackendTests(unittest.TestCase):
         with patch.object(self.ops, "wait_until"), self.assertRaises(ValueError):
             self.run_release()
 
+    def test_replacement_after_handoff_cannot_be_promoted(self):
+        for key, value in (("target_version", "other"), ("rollout_id", "other"), ("target_slot", "blue")):
+            self.reset()
+            original = self.ops.rollout
+
+            def replaced(action, state, level):
+                reply = original(action, state, level)
+                if action == "handoff-ready":
+                    self.ops.snapshot[key] = value
+                return reply
+
+            with self.subTest(key=key), patch.object(self.ops, "rollout", replaced), \
+                    self.assertRaisesRegex(ValueError, "promotion target changed"):
+                self.run_release()
+            self.assertFalse(self.ops.promoted)
+
     def test_unresolved_attribution_blocks_each_level(self):
         for stop in ("canary-10", "canary-50", "canary-100", "error-window"):
             self.reset()
@@ -222,8 +238,8 @@ class BackendTests(unittest.TestCase):
             self.run_release()
         self.reset()
         original = self.ops.promote
-        with patch.object(self.ops, "promote", side_effect=lambda path: (
-                original(path)[0], b"New API image cleanup was incomplete")):
+        with patch.object(self.ops, "promote", side_effect=lambda path, state: (
+                original(path, state)[0], b"New API image cleanup was incomplete")):
             self.assertEqual(self.run_release()["cleanup"], "warning")
         self.reset()
         original = self.ops.status
@@ -320,6 +336,13 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][-4:], ["--schema-contract", "feature", "--frontend-mode", "external"])
             with self.assertRaises(ValueError):
                 ops.api("127.0.0.1:22")
+        with patch("backend_live.controller_command") as promote:
+            ops.promote(self.ops.directory, state)
+            promote.assert_called_once()
+            self.assertEqual(promote.call_args.args[0][-1],
+                "sudo -n /usr/local/sbin/kkai-newapi-manual-deploy promote --expected-infra-sha "
+                + self.pin["KKAI_INFRA_SHA"] + " --deployment-protocol router-v3-staged --rollout-id "
+                + state["rollout_id"] + " --target-slot green --target-version " + self.ops.version)
 
     def test_default_make_has_no_external_effects(self):
         for name in ("ssh", "scp", "curl", "docker", "git", "bun", "go"):

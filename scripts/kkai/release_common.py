@@ -96,6 +96,13 @@ def checkout(root, infra, pin, *, reuse, original=None, backend=False):
              "scripts/production/kkai-newapi-manual-deploy"]
     if backend:
         require(sys.platform == "darwin", "backend delivery requires the operator Mac")
+        # An old checkout can match an old pin yet reject promotion only after 100% traffic.
+        rollout_identity_since = "31783e0c9ea250c177ad9ede181024f0758dd6ce"
+        try:
+            git(infra, "merge-base", "--is-ancestor", rollout_identity_since, pin["KKAI_INFRA_SHA"])
+        except RuntimeError as exc:
+            raise ValueError("cannot verify rollout identity support in the pinned controller; "
+                             "check local history, controller installation and pin before release") from exc
         paths.extend(["scripts/production/kkai-newapi-rollout", "scripts/production/kkai-newapi-staged-candidate"])
     # The read-only error-window tool can advance separately from the installed controller.
     readers = ["scripts/production/newapi_error_window*.py"] if backend else []
