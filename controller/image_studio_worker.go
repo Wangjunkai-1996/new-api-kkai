@@ -82,7 +82,7 @@ func runImageGenerationEvent(ctx context.Context, event model.KKAIOutboxEvent) (
 	if execution.State == model.ImageGenerationExecutionResultReady || execution.State == model.ImageGenerationExecutionDispatching || execution.State == model.ImageGenerationExecutionUnknown {
 		// An interrupted request is never automatically submitted again, even if the
 		// provider has not supplied a request ID or an API for retrieving its result.
-		if err := service.CompleteImageExecution(ctx, model.DB, id, fence, ""); err == nil {
+		if err := service.RecoverImageDelivery(ctx, model.DB, execution, generation, fence); err == nil {
 			return nil
 		} else if !errors.Is(err, model.ErrImageAccountingNotReady) {
 			return err
@@ -333,25 +333,14 @@ func executeAsyncImage(runCtx, workerCtx context.Context, generation *model.KKAI
 		return relaytypes.NewError(err, "archive_failed")
 	}
 	archiveStarted := time.Now()
-	archive, archiveErr := pipeline.ArchiveGeneration(archiveCtx, *generation, results)
-	readyCount, archiveCode := 0, "ok"
-	if archive != nil {
-		readyCount = archive.Ready
-	}
+	readyCount, archiveErr := pipeline.ArchiveAsyncDelivery(c, *generation, results)
+	archiveCode := "ok"
 	if archiveErr != nil || readyCount == 0 {
 		archiveCode = "archive_incomplete"
 	}
 	logger.LogInfo(c, fmt.Sprintf("event=image_async_archive_finished generation_id=%d request_id=%q elapsed_ms=%d output_count=%d code=%s", generation.ID, generation.RequestID, time.Since(archiveStarted).Milliseconds(), readyCount, archiveCode))
-	if archive == nil || archive.Ready == 0 {
-		return relaytypes.NewError(errors.Join(archiveErr, errors.New("no image result was archived")), "archive_failed")
+	if archiveErr != nil {
+		return relaytypes.NewError(archiveErr, "archive_failed")
 	}
-	if archiveErr != nil || archive.Failed > 0 {
-		if err := service.DiscardNonReadySubmittingImageGenerationAssets(archiveCtx, model.DB, generation.ID); err != nil {
-			return err
-		}
-	}
-	if err := service.PrepareImageStudioDeliveryBilling(c, len(results), archive.Ready); err != nil {
-		return err
-	}
-	return service.CompleteImageExecution(archiveCtx, model.DB, generation.ID, fence, "")
+	return nil
 }

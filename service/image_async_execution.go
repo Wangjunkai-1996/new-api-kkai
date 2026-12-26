@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -109,6 +110,10 @@ func CompleteImageExecution(ctx context.Context, db *gorm.DB, generationID int64
 }
 
 func CompleteImageExecutionWithDescription(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, failureCode string, description *types.ImageErrorDescription) error {
+	return completeImageExecution(ctx, db, generationID, fence, failureCode, description, nil)
+}
+
+func completeImageExecution(ctx context.Context, db *gorm.DB, generationID int64, fence model.ImageExecutionFence, failureCode string, description *types.ImageErrorDescription, outputs []model.KKAIImageAsset) error {
 	var completed model.KKAIImageGeneration
 	var mutation *model.ImageGenerationBillingMutation
 	var unresolvedEvidence bool
@@ -128,6 +133,11 @@ func CompleteImageExecutionWithDescription(ctx context.Context, db *gorm.DB, gen
 		}
 		if generation.Status != model.ImageGenerationStatusSubmitting {
 			return ErrImageGenerationConflict
+		}
+		if len(outputs) > 0 {
+			if err := publishImageDelivery(ctx, tx, execution, &generation, outputs); err != nil {
+				return err
+			}
 		}
 		accounting, accountingErr := model.GetImageGenerationAccounting(ctx, tx, generationID)
 		var ready, staging int64
@@ -191,7 +201,18 @@ func CompleteImageExecutionWithDescription(ctx context.Context, db *gorm.DB, gen
 		if err := FinishImageGeneration(ctx, tx, generationID, status, count, quota, stage, code, message); err != nil {
 			return err
 		}
-		if err := tx.Model(execution).Updates(map[string]any{"state": model.ImageGenerationExecutionDone, "updated_at": time.Now().Unix()}).Error; err != nil {
+		done := map[string]any{"state": model.ImageGenerationExecutionDone, "updated_at": time.Now().Unix()}
+		// Keep the reusable inputs, not a second copy of the accounting log.
+		var fields map[string]common.RawMessage
+		if common.UnmarshalJsonStr(execution.Payload, &fields) == nil && fields["delivery_v1"] != nil {
+			delete(fields, "delivery_v1")
+			encoded, err := common.Marshal(fields)
+			if err != nil {
+				return err
+			}
+			done["payload"] = string(encoded)
+		}
+		if err := tx.Model(execution).Updates(done).Error; err != nil {
 			return err
 		}
 		completed = generation

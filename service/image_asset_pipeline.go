@@ -83,7 +83,7 @@ func (pipeline *ImageAssetPipeline) ArchiveGeneration(
 	}
 	archiveResult := &ImageArchiveResult{Assets: make([]model.KKAIImageAsset, 0, len(results))}
 	for position := range results {
-		asset, err := pipeline.archiveResult(ctx, generation, position, results[position])
+		asset, err := pipeline.archiveResult(ctx, generation, position, results[position], false)
 		results[position].Base64 = ""
 		results[position].URL = ""
 		results[position].RevisedPrompt = ""
@@ -105,6 +105,7 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 	generation model.KKAIImageGeneration,
 	position int,
 	result ImageRelayResult,
+	stageOnly bool,
 ) (model.KKAIImageAsset, error) {
 	now := time.Now().Unix()
 	objectKey := fmt.Sprintf("image-studio/users/%d/generations/%d/%03d-original", generation.UserID, generation.ID, position)
@@ -154,6 +155,12 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 		asset.FailureReason = "temporary_file_unavailable"
 		return asset, nil
 	}
+	asset.OriginalFilename = generatedImageAssetFilename(asset.ID, archive.MIMEType)
+	asset.MIMEType = archive.MIMEType
+	asset.SizeBytes = archive.SizeBytes
+	asset.Width = archive.Width
+	asset.Height = archive.Height
+	asset.SHA256 = archive.SHA256
 	putCompensationKey := imageAssetPutCompensationEventKey(asset.ID)
 	compensationAvailableAt := time.Now().Add(
 		time.Duration(image_studio_setting.Get().SubmissionTimeoutSecs)*time.Second + time.Minute,
@@ -161,6 +168,19 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 	if err := pipeline.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := requireImageExecutionOwnershipTx(ctx, tx, generation.ID); err != nil {
 			return err
+		}
+		if stageOnly {
+			// Keep the expected digest and the cleanup job durable before PUT.
+			// A new owner can verify even a write whose acknowledgement was lost.
+			compensationAvailableAt = time.Now().Add(ImageExecutionTimeout + ImageArchiveTimeout + ImageRecoveryGrace + time.Minute)
+			updated := tx.Model(&model.KKAIImageAsset{}).Where("id = ? AND state = ? AND deleted_at = 0", asset.ID, model.ImageAssetStateStaging).
+				Updates(imageOutputMetadata(asset))
+			if updated.Error != nil {
+				return updated.Error
+			}
+			if updated.RowsAffected != 1 {
+				return ErrImageGenerationConflict
+			}
 		}
 		return EnqueueKKAIOutboxEvent(
 			ctx, tx, putCompensationKey, ImageAssetDeleteTopic,
@@ -173,6 +193,11 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 	}
 	putErr := pipeline.store.Put(ctx, objectKey, archive.MIMEType, file, archive.SizeBytes)
 	closeErr := file.Close()
+	if stageOnly {
+		// Never delete an uncertain PUT here. The next owner may already be
+		// recovering it. Only the fenced finalizer may cancel compensation.
+		return asset, errors.Join(putErr, closeErr)
+	}
 	if putErr != nil || closeErr != nil {
 		if markErr := pipeline.markAssetFailed(ctx, asset.ID, "object_store_write_failed"); markErr != nil {
 			return model.KKAIImageAsset{}, markErr
@@ -182,7 +207,6 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 		asset.FailureReason = "object_store_write_failed"
 		return asset, nil
 	}
-	filename := generatedImageAssetFilename(asset.ID, archive.MIMEType)
 
 	err = pipeline.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := requireImageExecutionOwnershipTx(ctx, tx, generation.ID); err != nil {
@@ -191,55 +215,58 @@ func (pipeline *ImageAssetPipeline) archiveResult(
 		if err := requireSubmittingImageGeneration(tx, generation.ID); err != nil {
 			return err
 		}
-		updated := tx.Model(&model.KKAIImageAsset{}).
-			Where("id = ? AND state = ?", asset.ID, model.ImageAssetStateStaging).
-			Updates(map[string]any{
-				"state": model.ImageAssetStateReady, "mime_type": archive.MIMEType,
-				"original_filename": filename,
-				"size_bytes":        archive.SizeBytes, "width": archive.Width, "height": archive.Height,
-				"sha256": archive.SHA256, "failure_reason": "", "updated_at": time.Now().Unix(),
-			})
-		if updated.Error != nil {
-			return updated.Error
-		}
-		if updated.RowsAffected != 1 {
-			return ErrInvalidImageAssetPipeline
-		}
-		if err := EnqueueKKAIOutboxEvent(
-			ctx, tx, "image-thumbnail:"+strconv.FormatInt(asset.ID, 10)+":v1",
-			ImageAssetThumbnailTopic, strconv.FormatInt(asset.ID, 10), time.Now(),
-			imageThumbnailPayload{AssetID: asset.ID},
-		); err != nil {
-			return err
-		}
-		deliveredAt := time.Now().Unix()
-		completed := tx.Model(&model.KKAIOutboxEvent{}).Where(
-			"event_key = ? AND topic = ? AND status = ?",
-			putCompensationKey, ImageAssetDeleteTopic, model.KKAIOutboxStatusPending,
-		).Updates(map[string]any{
-			"status": model.KKAIOutboxStatusDelivered, "delivered_at": deliveredAt,
-			"locked_at": 0, "locked_by": "", "last_error": "",
-		})
-		if completed.Error != nil {
-			return completed.Error
-		}
-		if completed.RowsAffected != 1 {
-			return ErrImageGenerationConflict
-		}
-		return nil
+		return publishImageOutput(ctx, tx, asset)
 	})
 	if err != nil {
 		_ = pipeline.store.Delete(ctx, []string{objectKey})
 		return model.KKAIImageAsset{}, fmt.Errorf("finalize image asset: %w", err)
 	}
 	asset.State = model.ImageAssetStateReady
-	asset.OriginalFilename = filename
-	asset.MIMEType = archive.MIMEType
-	asset.SizeBytes = archive.SizeBytes
-	asset.Width = archive.Width
-	asset.Height = archive.Height
-	asset.SHA256 = archive.SHA256
 	return asset, nil
+}
+
+func imageOutputMetadata(asset model.KKAIImageAsset) map[string]any {
+	return map[string]any{
+		"mime_type": asset.MIMEType, "original_filename": asset.OriginalFilename,
+		"size_bytes": asset.SizeBytes, "width": asset.Width, "height": asset.Height,
+		"sha256": asset.SHA256, "failure_reason": "", "updated_at": time.Now().Unix(),
+	}
+}
+
+func publishImageOutput(ctx context.Context, tx *gorm.DB, asset model.KKAIImageAsset) error {
+	fields := imageOutputMetadata(asset)
+	fields["state"] = model.ImageAssetStateReady
+	updated := tx.Model(&model.KKAIImageAsset{}).
+		Where("id = ? AND state = ? AND deleted_at = 0", asset.ID, model.ImageAssetStateStaging).
+		Updates(fields)
+	if updated.Error != nil {
+		return updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return ErrInvalidImageAssetPipeline
+	}
+	if err := EnqueueKKAIOutboxEvent(
+		ctx, tx, "image-thumbnail:"+strconv.FormatInt(asset.ID, 10)+":v1",
+		ImageAssetThumbnailTopic, strconv.FormatInt(asset.ID, 10), time.Now(),
+		imageThumbnailPayload{AssetID: asset.ID},
+	); err != nil {
+		return err
+	}
+	deliveredAt := time.Now().Unix()
+	completed := tx.Model(&model.KKAIOutboxEvent{}).Where(
+		"event_key = ? AND topic = ? AND status = ? AND locked_by = '' AND attempts = 0",
+		imageAssetPutCompensationEventKey(asset.ID), ImageAssetDeleteTopic, model.KKAIOutboxStatusPending,
+	).Updates(map[string]any{
+		"status": model.KKAIOutboxStatusDelivered, "delivered_at": deliveredAt,
+		"locked_at": 0, "locked_by": "", "last_error": "",
+	})
+	if completed.Error != nil {
+		return completed.Error
+	}
+	if completed.RowsAffected != 1 {
+		return model.ErrImageAccountingNotReady
+	}
+	return nil
 }
 
 func imageAssetPutCompensationEventKey(assetID int64) string {

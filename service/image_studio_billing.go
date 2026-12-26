@@ -158,51 +158,17 @@ func PrepareImageStudioDeliveryBilling(c *gin.Context, providerOutputCount int, 
 		return nil
 	}
 
-	accounting := *guard.accounting
-	quota := max(accounting.TargetQuota, accounting.AssessedQuota)
-	if accounting.PricingSnapshot != nil {
-		var err error
-		quota, err = imagepricing.CalculateQuotaStrict(accounting.PricingSnapshot, deliveredOutputCount)
-		if err != nil {
-			return ErrImageStudioQuoteStale
-		}
-		accounting.PricingActualCount = deliveredOutputCount
-	} else if deliveredOutputCount < accounting.OutputCount {
-		prorated := decimal.NewFromInt(int64(quota)).
-			Mul(decimal.NewFromInt(int64(deliveredOutputCount))).
-			Div(decimal.NewFromInt(int64(accounting.OutputCount)))
-		var clamp *common.QuotaClamp
-		quota, clamp = common.QuotaFromDecimalChecked(prorated)
-		if clamp != nil {
-			return clamp
-		}
+	accounting, err := guard.deliveryAccounting(c, providerOutputCount, deliveredOutputCount)
+	if err != nil {
+		return err
 	}
-	if guard.relayInfo.MembershipBillingRequestID != "" {
-		accounting.AssessedQuota = quota
-		quota = MembershipCharge(guard.relayInfo, quota)
-	}
-	if quota < 0 || quota > guard.maxQuota {
-		return ErrImageStudioQuoteStale
-	}
-	accounting.OutputCount = deliveredOutputCount
-	accounting.TargetQuota = quota
-	accounting.LogParams.Quota = quota
-	if accounting.LogParams.Other == nil {
-		accounting.LogParams.Other = model.NewLogOther()
-	}
-	attachQuotaSaturation(c, guard.relayInfo, accounting.LogParams.Other)
-	accounting.LogParams.Other.SetAdmin("image_outputs", map[string]int{
-		"provider":  providerOutputCount,
-		"delivered": deliveredOutputCount,
-	})
-
 	prepareContext, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 10*time.Second)
 	defer cancel()
 	if err := model.DB.WithContext(prepareContext).Transaction(func(tx *gorm.DB) error {
 		if err := requireImageExecutionOwnershipTx(prepareContext, tx, accounting.GenerationID); err != nil {
 			return err
 		}
-		if err := model.PrepareImageGenerationAccounting(prepareContext, tx, accounting.GenerationID, accounting); err != nil {
+		if err := model.PrepareImageGenerationAccounting(prepareContext, tx, accounting.GenerationID, *accounting); err != nil {
 			return err
 		}
 		if _, fence, ok := ImageExecutionFenceFromContext(prepareContext); ok {
@@ -220,10 +186,52 @@ func PrepareImageStudioDeliveryBilling(c *gin.Context, providerOutputCount int, 
 	}); err != nil {
 		return err
 	}
-	guard.accounting = &accounting
+	guard.accounting = accounting
 	guard.accountingStored = true
-	guard.finalQuota = quota
+	guard.finalQuota = accounting.TargetQuota
 	return nil
+}
+
+func (guard *imageStudioBillingGuard) deliveryAccounting(c *gin.Context, providerOutputCount, deliveredOutputCount int) (*model.ImageGenerationAccountingPayload, error) {
+	accounting := *guard.accounting
+	quota := max(accounting.TargetQuota, accounting.AssessedQuota)
+	if accounting.PricingSnapshot != nil {
+		var err error
+		quota, err = imagepricing.CalculateQuotaStrict(accounting.PricingSnapshot, deliveredOutputCount)
+		if err != nil {
+			return nil, ErrImageStudioQuoteStale
+		}
+		accounting.PricingActualCount = deliveredOutputCount
+	} else if deliveredOutputCount < accounting.OutputCount {
+		prorated := decimal.NewFromInt(int64(quota)).
+			Mul(decimal.NewFromInt(int64(deliveredOutputCount))).
+			Div(decimal.NewFromInt(int64(accounting.OutputCount)))
+		var clamp *common.QuotaClamp
+		quota, clamp = common.QuotaFromDecimalChecked(prorated)
+		if clamp != nil {
+			return nil, clamp
+		}
+	}
+	if guard.relayInfo.MembershipBillingRequestID != "" {
+		accounting.AssessedQuota = quota
+		quota = MembershipCharge(guard.relayInfo, quota)
+	}
+	if quota < 0 || quota > guard.maxQuota {
+		return nil, ErrImageStudioQuoteStale
+	}
+	accounting.OutputCount = deliveredOutputCount
+	accounting.TargetQuota = quota
+	accounting.LogParams.Quota = quota
+	if accounting.LogParams.Other == nil {
+		accounting.LogParams.Other = model.NewLogOther()
+	}
+	attachQuotaSaturation(c, guard.relayInfo, accounting.LogParams.Other)
+	accounting.LogParams.Other.SetAdmin("image_outputs", map[string]int{
+		"provider":  providerOutputCount,
+		"delivered": deliveredOutputCount,
+	})
+
+	return &accounting, nil
 }
 
 func CommitImageStudioBilling(c *gin.Context) error {

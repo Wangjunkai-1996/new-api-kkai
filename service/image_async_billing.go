@@ -81,7 +81,6 @@ func RestoreImageGenerationBilling(c *gin.Context, db *gorm.DB, generation *mode
 	}
 	var stored model.KKAIImageGeneration
 	var subscription model.UserSubscription
-	var membershipRecord *model.MembershipBillingRecord
 	err := db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if _, err := model.RequireImageExecutionFenceTx(tx, generation.ID, fence); err != nil {
 			return err
@@ -94,39 +93,20 @@ func RestoreImageGenerationBilling(c *gin.Context, db *gorm.DB, generation *mode
 			stored.UserID != info.UserId || stored.TokenID != info.TokenId {
 			return model.ErrImageBillingStateConflict
 		}
+		info.BillingSource = stored.BillingSource
 		if stored.BillingSource == model.TaskBillingSourceSubscription {
 			return tx.First(&subscription, stored.SubscriptionID).Error
 		}
-		if stored.BillingSource == model.MembershipSource || stored.BillingSource == model.ImageMembershipWalletSource {
-			membershipRecord = &model.MembershipBillingRecord{}
-			if err := tx.First(membershipRecord, "request_id = ?", model.MembershipImageBillingKey(stored.ID)).Error; err != nil {
-				return err
-			}
-			if membershipRecord.State != "reserved" || membershipRecord.Scope != model.MembershipBillingScopeImage ||
-				membershipRecord.UserID != stored.UserID || membershipRecord.TokenID != stored.TokenID ||
-				membershipRecord.ReservedQuota != int64(stored.ReservedQuota) ||
-				(stored.BillingSource == model.MembershipSource && membershipRecord.Source != model.MembershipSource) ||
-				(stored.BillingSource == model.ImageMembershipWalletSource && membershipRecord.Source != model.MembershipWalletSource) ||
-				(info.UsingGroup != "" && info.UsingGroup != membershipRecord.GroupKey) {
-				return model.ErrImageBillingStateConflict
-			}
-		}
-		return nil
+		return restoreImageMembership(tx, &stored, info)
 	})
 	if err != nil {
 		return err
 	}
-	info.BillingSource = stored.BillingSource
 	info.FinalPreConsumedQuota = stored.ReservedQuota
 	info.SubscriptionId = stored.SubscriptionID
 	info.SubscriptionPreConsumed = int64(stored.ReservedQuota)
 	info.SubscriptionAmountTotal = subscription.AmountTotal
 	info.SubscriptionAmountUsedAfterPreConsume = subscription.AmountUsed
-	if membershipRecord != nil {
-		if err := ApplyMembershipReservation(info, membershipRecord); err != nil {
-			return err
-		}
-	}
 	if guard, ok := imageStudioBillingGuardFromContext(c); ok {
 		guard.maxQuota = stored.ReservedQuota
 	}
@@ -135,4 +115,23 @@ func RestoreImageGenerationBilling(c *gin.Context, db *gorm.DB, generation *mode
 		fence: &fence, expectedStatus: stored.Status,
 	}
 	return SetImageStudioGenerationID(c, stored.ID)
+}
+
+func restoreImageMembership(tx *gorm.DB, stored *model.KKAIImageGeneration, info *relaycommon.RelayInfo) error {
+	if stored.BillingSource == model.MembershipSource || stored.BillingSource == model.ImageMembershipWalletSource {
+		membershipRecord := &model.MembershipBillingRecord{}
+		if err := tx.First(membershipRecord, "request_id = ?", model.MembershipImageBillingKey(stored.ID)).Error; err != nil {
+			return err
+		}
+		if membershipRecord.State != "reserved" || membershipRecord.Scope != model.MembershipBillingScopeImage ||
+			membershipRecord.UserID != stored.UserID || membershipRecord.TokenID != stored.TokenID ||
+			membershipRecord.ReservedQuota != int64(stored.ReservedQuota) ||
+			(stored.BillingSource == model.MembershipSource && membershipRecord.Source != model.MembershipSource) ||
+			(stored.BillingSource == model.ImageMembershipWalletSource && membershipRecord.Source != model.MembershipWalletSource) ||
+			(info.UsingGroup != "" && info.UsingGroup != membershipRecord.GroupKey) {
+			return model.ErrImageBillingStateConflict
+		}
+		return ApplyMembershipReservation(info, membershipRecord)
+	}
+	return nil
 }

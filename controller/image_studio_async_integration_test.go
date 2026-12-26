@@ -272,7 +272,7 @@ func TestImageAsyncWorkerEditExecutesAndArchivesExactlyOnce(t *testing.T) {
 	if model.MembershipEnabled() {
 		t.Skip("legacy fixture runs with membership disabled")
 	}
-	testImageAsyncWorkerEditFunding(t, 0, 3_000_000, 1)
+	testImageAsyncWorkerEditFunding(t, 0, 3_000_000, 1, false)
 }
 
 func TestMembershipImageAsyncWorkerEditFundingAndPartialDelivery(t *testing.T) {
@@ -287,11 +287,21 @@ func TestMembershipImageAsyncWorkerEditFundingAndPartialDelivery(t *testing.T) {
 		{"member_zero_wallet_partial", 1_000_000, 0, 2},
 		{"whole_wallet_fallback", 100, 3_000_000, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) { testImageAsyncWorkerEditFunding(t, tc.memberQuota, tc.wallet, tc.count) })
+		t.Run(tc.name, func(t *testing.T) { testImageAsyncWorkerEditFunding(t, tc.memberQuota, tc.wallet, tc.count, false) })
 	}
 }
 
-func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQuota, requestedCount int) {
+func TestImageAsyncWorkerDeliveryRollback(t *testing.T) {
+	if model.MembershipEnabled() {
+		t.Run("membership_partial", func(t *testing.T) { testImageAsyncWorkerEditFunding(t, 1_000_000, 0, 2, true) })
+		t.Run("wallet_fallback", func(t *testing.T) { testImageAsyncWorkerEditFunding(t, 100, 3_000_000, 1, true) })
+		return
+	}
+	t.Run("edit", func(t *testing.T) { testImageAsyncWorkerEditFunding(t, 0, 3_000_000, 1, true) })
+	t.Run("partial", func(t *testing.T) { testImageAsyncWorkerEditFunding(t, 0, 3_000_000, 2, true) })
+}
+
+func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQuota, requestedCount int, interrupt bool) {
 	t.Helper()
 	// The runtime R2 provider caches its client. Isolate its test endpoint from
 	// other tests without adding a production-only cache reset hook.
@@ -361,12 +371,19 @@ func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQu
 		assetIDs[position], objects[key] = asset.ID, body
 	}
 	var objectsMu sync.Mutex
-	var storagePuts atomic.Int32
+	var storagePuts, recoveryReads atomic.Int32
+	reading := make(chan struct{})
+	resume, unblock := context.WithCancel(context.Background())
+	defer unblock()
 	storage := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		defer request.Body.Close()
 		key := strings.TrimPrefix(request.URL.Path, "/image-test/")
 		switch request.Method {
 		case http.MethodGet:
+			if interrupt && requestedCount == 1 && strings.Contains(key, "/generations/") && recoveryReads.Add(1) == 1 {
+				close(reading)
+				<-resume.Done()
+			}
 			objectsMu.Lock()
 			body, found := objects[key]
 			objectsMu.Unlock()
@@ -408,8 +425,12 @@ func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQu
 		Images                           [][]byte
 	}
 	observed := make(chan providerRequest, 2)
+	data := []map[string]string{{"b64_json": base64.StdEncoding.EncodeToString(outputImage)}}
+	if interrupt && requestedCount == 2 {
+		data = append(data, data[0])
+	}
 	providerResponse, err := common.Marshal(map[string]any{
-		"created": 1, "data": []map[string]string{{"b64_json": base64.StdEncoding.EncodeToString(outputImage)}},
+		"created": 1, "data": data,
 		"usage": map[string]int{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
 	})
 	require.NoError(t, err)
@@ -528,8 +549,81 @@ func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQu
 	processor := service.NewKKAIOutboxProcessor(db, "async-edit-integration")
 	require.NoError(t, processor.Register(service.ImageGenerateTopic, runImageGenerationEvent))
 	beforeSignals := perfmetrics.QueryKKAIGroupRecentSignals([]string{service.ImageStudioTokenGroup}, 60).Events
+	injected := false
+	if interrupt {
+		// Fail after accounting, publication and settlement, just before commit.
+		require.NoError(t, db.Callback().Update().Before("gorm:update").Register("interrupt-delivery", func(tx *gorm.DB) {
+			values, _ := tx.Statement.Dest.(map[string]any)
+			if tx.Statement.Table == "kkai_image_executions" && values["state"] == model.ImageGenerationExecutionDone {
+				injected = true
+				tx.AddError(errors.New("injected completion failure"))
+			}
+		}))
+	}
 	batch, err := processor.ProcessBatch(ctx, 1)
 	require.NoError(t, err)
+	if interrupt {
+		require.True(t, injected)
+		require.Equal(t, 1, batch.Deferred)
+		require.NoError(t, db.Callback().Update().Remove("interrupt-delivery"))
+		require.NoError(t, db.First(generation, generation.ID).Error)
+		require.Equal(t, model.ImageGenerationBillingStateProcessing, generation.BillingState)
+		require.NoError(t, db.First(&user, 407).Error)
+		assert.EqualValues(t, walletAfterReserve, user.Quota)
+		if account != nil {
+			record, err := model.GetMembershipBillingRecord(model.MembershipImageBillingKey(generation.ID))
+			require.NoError(t, err)
+			assert.Equal(t, "reserved", record.State)
+		}
+		_, err = model.GetImageGenerationAccounting(ctx, db, generation.ID)
+		require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+		var pending []model.KKAIImageAsset
+		require.NoError(t, db.Where("generation_id = ? AND state = ?", generation.ID, model.ImageAssetStateStaging).Order("id").Find(&pending).Error)
+		require.Len(t, pending, len(data))
+		var pendingCleanup int64
+		require.NoError(t, db.Model(&model.KKAIOutboxEvent{}).Where("topic = ? AND status = ?", service.ImageAssetDeleteTopic, model.KKAIOutboxStatusPending).Count(&pendingCleanup).Error)
+		assert.EqualValues(t, len(data), pendingCleanup)
+		processor = service.NewKKAIOutboxProcessor(db, "replacement-worker")
+		require.NoError(t, processor.Register(service.ImageGenerateTopic, runImageGenerationEvent))
+		var dispatch model.KKAIOutboxEvent
+		require.NoError(t, db.Where("topic = ?", service.ImageGenerateTopic).First(&dispatch).Error)
+		var stale chan error
+		if len(data) == 1 {
+			// Pause a real recovery GET, expire its claim, and let another worker
+			// finish while the first still has the object in flight.
+			dispatch.LockedBy, dispatch.LockedAt = "old-recovery", time.Now().Unix()
+			require.NoError(t, db.Model(&dispatch).Updates(map[string]any{"locked_by": dispatch.LockedBy, "locked_at": dispatch.LockedAt}).Error)
+			stale = make(chan error, 1)
+			go func() { stale <- runImageGenerationEvent(ctx, dispatch) }()
+			select {
+			case <-reading:
+			case err := <-stale:
+				t.Fatalf("first recovery exited before GET: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("recovery GET did not start")
+			}
+			require.NoError(t, db.Model(&model.KKAIOutboxEvent{}).Where("id = ?", dispatch.ID).Update("locked_at", time.Now().Add(-time.Hour).Unix()).Error)
+		} else {
+			// Same length, wrong digest. Wait while recovery is possible, then
+			// settle just the surviving image using the original discounted price.
+			objectsMu.Lock()
+			objects[pending[1].ObjectKey][0] ^= 1
+			objectsMu.Unlock()
+			require.NoError(t, db.Model(&dispatch).Update("available_at", time.Now().Unix()).Error)
+			batch, err = processor.ProcessBatch(ctx, 1)
+			require.NoError(t, err)
+			require.Equal(t, 1, batch.Deferred)
+			require.NoError(t, db.Model(&model.KKAIImageExecution{}).Where("generation_id = ?", generation.ID).Update("recovery_deadline_at", time.Now().Unix()-1).Error)
+		}
+		require.NoError(t, db.Model(&model.KKAIOutboxEvent{}).Where("id = ?", dispatch.ID).Update("available_at", time.Now().Unix()).Error)
+		batch, err = processor.ProcessBatch(ctx, 1)
+		require.NoError(t, err)
+		if stale != nil {
+			unblock()
+			require.Error(t, <-stale)
+			assert.EqualValues(t, 2, recoveryReads.Load())
+		}
+	}
 	require.Equal(t, 1, batch.Delivered, "%+v", batch)
 	afterSignals := perfmetrics.QueryKKAIGroupRecentSignals([]string{service.ImageStudioTokenGroup}, 60).Events
 	require.Len(t, afterSignals, len(beforeSignals)+1)
@@ -563,15 +657,24 @@ func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQu
 	var execution model.KKAIImageExecution
 	require.NoError(t, db.First(&execution, "generation_id = ?", generation.ID).Error)
 	assert.Equal(t, model.ImageGenerationExecutionDone, execution.State)
+	assert.NotContains(t, execution.Payload, "delivery_v1")
+	input, err := service.GetImageGenerationInput(ctx, db, generation.UserID, generation.ID)
+	require.NoError(t, err)
+	assert.Equal(t, submission.Mode, input.Mode)
 	assert.Equal(t, channel.Id, execution.DispatchChannelID)
+	receipt, err := model.GetImageGenerationAccounting(ctx, db, generation.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, receipt.OutputCount)
+	assert.Equal(t, charged, receipt.TargetQuota)
+	assert.Equal(t, 1, receipt.PricingActualCount)
 	var output model.KKAIImageAsset
-	require.NoError(t, db.Where("generation_id = ? AND kind = ?", generation.ID, model.ImageAssetKindOutput).Take(&output).Error)
+	require.NoError(t, db.Where("generation_id = ? AND kind = ? AND deleted_at = 0", generation.ID, model.ImageAssetKindOutput).Take(&output).Error)
 	assert.Equal(t, model.ImageAssetStateReady, output.State)
 	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(outputImage)), output.SHA256)
 	objectsMu.Lock()
 	assert.Equal(t, outputImage, objects[output.ObjectKey])
 	objectsMu.Unlock()
-	assert.EqualValues(t, 1, storagePuts.Load())
+	assert.EqualValues(t, len(data), storagePuts.Load())
 	var remainingReferences int64
 	require.NoError(t, db.Model(&model.KKAIImageGenerationReference{}).Where("generation_id = ?", generation.ID).Count(&remainingReferences).Error)
 	assert.Zero(t, remainingReferences)
@@ -584,12 +687,12 @@ func testImageAsyncWorkerEditFunding(t *testing.T, memberQuota int64, startingQu
 	require.NoError(t, err)
 	assert.Equal(t, 1, batch.Delivered)
 	assert.EqualValues(t, 1, providerCalls.Load())
-	assert.EqualValues(t, 1, storagePuts.Load())
+	assert.EqualValues(t, len(data), storagePuts.Load())
 	assert.Equal(t, afterSignals, perfmetrics.QueryKKAIGroupRecentSignals([]string{service.ImageStudioTokenGroup}, 60).Events, "redelivery must not duplicate provider samples")
 	require.NoError(t, db.First(&user, 407).Error)
 	assert.EqualValues(t, walletAfterDelivery, user.Quota)
 	var outputCount int64
-	require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("generation_id = ? AND kind = ?", generation.ID, model.ImageAssetKindOutput).Count(&outputCount).Error)
+	require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("generation_id = ? AND kind = ? AND deleted_at = 0", generation.ID, model.ImageAssetKindOutput).Count(&outputCount).Error)
 	assert.EqualValues(t, 1, outputCount)
 	if account != nil {
 		record, err := model.GetMembershipBillingRecord(model.MembershipImageBillingKey(generation.ID))
