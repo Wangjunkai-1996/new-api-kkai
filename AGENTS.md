@@ -85,6 +85,28 @@ support and a compatible, unchanged frontend. Follow the applicable manual
 path for legacy or combined releases, build-only or stage-only requests,
 agent-assigned business E2E, migrations and exceptional recovery.
 
+**One-time 7C controller upgrade.** An explicit “后端上线” also authorizes
+this prerequisite without another confirmation. Before schema evidence
+or build, verify the installed controller SHA and protocol against the app
+contract. Skip this upgrade when they match and the installed revision
+includes 7C with verified rollout identity support. Never downgrade.
+
+For the transition from `61dd699b9dd86eed62929ccf17e9b80770772a40` to
+`31783e0c9ea250c177ad9ede181024f0758dd6ce` only, follow the infra controller
+procedure separately from application delivery. Require healthy baseline
+status, no pending deployment, candidate or rollout, and passing `make policy`
+evidence for the exact target. Install from that clean root-owned revision
+with `scripts/production/install-newapi-manual-deployer.sh --source-dir DIR`.
+If that target is already installed with the old app pin, resume at verification.
+
+Require `kkai-newapi-manual-deploy self-test`, `make newapi-status` reporting
+`HEALTHY`, and verified installed SHA, protocol and version/slot/rollout-ID
+support. Only then update `KKAI_INFRA_SHA` in
+`scripts/kkai/manual-deployment-contract.env`, validate and commit that change
+locally on `production/kkrich`. Continue normal delivery from the clean resulting
+commit with fresh evidence. Stop on any failed gate or unexpected mismatch.
+This authorization excludes unrelated upgrades, migrations and Git pushes.
+
 The executing agent identifies affected workflows, runs scoped checks and
 prepares the private, redacted schema evidence from the exact source and fresh
 read-only observations. Verify installed image and database checks before
