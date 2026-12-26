@@ -1,9 +1,37 @@
 # 日常发布计划与证据汇总
 
 正常发布权威入口仍是 `/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`。
-本页只说明本地辅助工具，不复制服务器事务或批准规则。`plan`、`report` 仅读取显式指定的
+本页只说明本地辅助工具，不复制服务器事务或批准规则。`release-record.py plan` 和 `report` 仅读取显式指定的
 本地文件并输出 JSON/Markdown，不执行 Git、SSH、构建、迁移、切流、回滚或清理，也不写文件。
 保存输出时由调用者使用 `umask 077` 和独立路径；不要覆盖已有发布证据。
+
+## 一键分析本地提交
+
+在应用仓库根目录运行 `make release-plan`，预览 HEAD 相对第一父提交的差异。初始提交按全树新增处理。
+有未提交内容时会警示，范围仍只计算到 HEAD。此入口可以读本地 Git、工具版本和配置，
+禁止 Git 自动补取对象，不执行 SSH、Docker 命令、构建、回退或清理。
+
+已掌握两个独立源码基线时，用本地可读的完整 40 位提交 SHA 分别比较。前端格式可选。
+
+```bash
+make release-plan FRONTEND_BASE="$frontend_sha" BACKEND_BASE="$backend_sha" FRONTEND_FORMAT=2
+make release-plan FRONTEND_BASE="$frontend_sha" BACKEND_BASE="$backend_sha" ROLLBACK_TO="$old_frontend_sha" PLAN_FORMAT=json
+```
+
+- 前端差异仅对照前端基线，后端和 schema 对照后端基线。两边都打包的许可证文件分别比较。
+  文档、工具和基础设施提示汇总两侧差异。移动文件按删除和新增处理。schema 或未知路径转专用复核。
+- 缺任一基线时，该侧使用最近提交预览，`scope` 为 `unknown`，`comparison_scope` 只表达本地差异。
+  显式无效的基线会报错退出。不会从历史产物、远端分支或一个组件的 SHA 猜测另一个组件的状态。
+- `ROLLBACK_TO` 只模拟整包前端回退，从指定的前端基线（省略时为 HEAD）比较到旧提交。
+  留意 `rollback_preview.deleted`、共享导航和受影响功能。保留清单按路径提示学院、工作室、
+  钱包及令牌等功能，不能证明功能一定存在或不受影响。选择性恢复页面后仍需定向验收。
+- 按涉及的组件检查分支、工作区、树对象、脚本、合约、同级 infra 的 pin 对象、构建锁、
+  默认产物盘可用空间、Bun 版本及 Docker / Buildx 本地配置。无完整基线的非文档预览同时检查两侧。
+  不启动构建器，不连接守护进程。自定义工具路径、实际容量需求、BuildKit 运行状态、
+  平台支持及源码可归档性仍需按正式手册确认。
+- 返回 0 表示生成了计划。查看 `preflight.problems`、`flags` 和 `checks`，建议检查不会自动执行。
+  JSON 的 `plan` 复用下方的手工计划格式，仅在基线完整、合约可读且范围适用时生成。
+  始终为 `planning_only`。本地对比不证明已安装版本、实时数据库兼容性或回滚就绪。
 
 ## 1. 先声明范围与独立基线
 
@@ -89,6 +117,7 @@ canary-50、canary-100、handoff-ready、promote、status-immediate、status-del
 error-window、rollback、cleanup。canary 项使用每档至少 120 秒结束后的官方 JSON；
 status 项使用即时和延迟官方 JSON。工具校验这些主要回执的身份、顺序和时间；schema、
 preflight、handoff、错误归因、回滚组合、清理内容仍由操作者复核，不重复实现控制器。
+各档灰度窗口须按顺序且互不重叠，前端 prepare、activate、public-acceptance 的观测时间不能倒序。
 
 format 2 前端 evidence 角色：compatibility、frontend-prepare、frontend-activate、
 public-acceptance、rollback、cleanup；不需要 backend windows/slot/rollout。attribution_evidence
@@ -119,6 +148,9 @@ python3 scripts/kkai/release-record.py report \
 清理处置分别展示。执行任何下一步前仍核对官方状态，禁止自动重试 stage/promote/rollback。
 
 ## 5. 定向验证
+
+`python3 scripts/kkai/release-plan_test.py -v` 使用独立的临时 Git 夹具验证双基线、默认预览、
+回退风险、环境异常及只读边界。
 
 `python3 scripts/kkai/release-review_test.py -v` 使用本地确定性文件夹具，覆盖缺项、错身份、
 旧 rollout、窗口/写入保护、前端幂等回执、清理延期、业务归属及离线不写文件；不访问生产。

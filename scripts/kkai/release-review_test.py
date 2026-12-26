@@ -109,6 +109,16 @@ class ReleaseReviewTest(unittest.TestCase):
                 self.assertTrue(any(role in issue for issue in result["issues"]))
                 path.write_text(original)
 
+    def test_overlapping_canaries_cannot_share_observation_time(self):
+        review = self.backend_review()
+        path = self.root / "canary-50.txt"
+        value = json.loads(path.read_text())
+        value["state"]["observation_started_at"] = "2026-08-05T10:02:59Z"
+        self.write(path, value)
+        result = self.report(review)
+        self.assertEqual(result["evidence_completeness"], "incomplete")
+        self.assertTrue(any("overlap" in issue for issue in result["issues"]))
+
     def test_missing_early_and_overlapping_evidence_never_passes(self):
         original = self.backend_review()
         cases = (("missing-status", "status-delayed", None), ("short-canary", "canary-100", "10:06:00"),
@@ -157,6 +167,9 @@ class ReleaseReviewTest(unittest.TestCase):
         result = self.report(review)
         self.assertEqual(result["evidence_completeness"], "ready_for_operator_review")
         self.assertNotIn("backend_source_sha", result)
+        early = copy.deepcopy(review)
+        early["evidence"]["public-acceptance"]["observed_at"] = "2026-08-05T10:00:01Z"
+        self.assertEqual(self.report(early)["evidence_completeness"], "incomplete")
         self.write(self.root / "frontend-prepare.txt", "FRONTEND_PREPARE_RESULT=already-prepared\n")
         self.assertEqual(self.report(review)["evidence_completeness"], "incomplete")
 

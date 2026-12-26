@@ -192,7 +192,7 @@ def release_report(args):
     if not isinstance(observations, dict) or set(observations) - set((*required, "business-acceptance")):
         raise ValueError("unsupported evidence role")
     now = dt.datetime.now(dt.timezone.utc)
-    observed = {}
+    observed, canary_windows = {}, {}
     for role in required:
         if role not in observations:
             missing.append(role)
@@ -238,9 +238,17 @@ def release_report(args):
                      and state.get("rollout_id") == rollout and state.get("percent") == int(role.split("-")[1]))
             start, end = timestamp(state["observation_started_at"]), timestamp(state["observation_ends_at"])
             valid = valid and (end - start).total_seconds() >= 120 and when >= end
+            canary_windows[role] = (start, end)
         if not valid:
             issues.append(f"{role}: identity, result or observation gate mismatch")
-    if not frontend:
+    if frontend:
+        ordered = [observed[role] for role in ("frontend-prepare", "frontend-activate", "public-acceptance") if role in observed]
+        if ordered != sorted(ordered):
+            issues.append("frontend evidence was captured out of release order")
+    else:
+        windows = [canary_windows[role] for role in ("canary-10", "canary-50", "canary-100") if role in canary_windows]
+        if any(previous[1] > current[0] for previous, current in zip(windows, windows[1:])):
+            issues.append("canary observation windows overlap or run out of order")
         ordered = [observed[role] for role in ("stage", "candidate", "candidate-api", "canary-10", "canary-50", "canary-100", "handoff-ready", "promote", "status-immediate", "status-delayed", "error-window") if role in observed]
         if ordered != sorted(ordered):
             issues.append("backend evidence was captured out of release order")

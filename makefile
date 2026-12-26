@@ -16,6 +16,10 @@ DEV_SQLITE_PATH ?= one-api.db
 
 all: build-web start-api
 
+.PHONY: release-plan
+release-plan:
+	@python3 -B scripts/kkai/release-plan.py
+
 web-install:
 	@echo "Installing web dependencies..."
 	@cd ./web && bun install --frozen-lockfile --network-concurrency=1 --concurrent-scripts=1 --filter ./default
