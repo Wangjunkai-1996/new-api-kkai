@@ -20,6 +20,20 @@ all: build-web start-api
 release-plan:
 	@python3 -B scripts/kkai/release-plan.py
 
+.PHONY: frontend-build frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report
+frontend-build:
+	@scripts/kkai/frontend-build-release.sh --theme default
+
+# Ignore LIVE from the environment. Only the exact command-line value opts in.
+override frontend_live_flag :=
+ifeq ($(origin LIVE),command line)
+ifeq ($(LIVE),1)
+override frontend_live_flag := --live
+endif
+endif
+frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report:
+	@python3 -IB scripts/kkai/frontend_release.py $(patsubst frontend-%,%,$@) $(frontend_live_flag)
+
 web-install:
 	@echo "Installing web dependencies..."
 	@cd ./web && bun install --frozen-lockfile --network-concurrency=1 --concurrent-scripts=1 --filter ./default

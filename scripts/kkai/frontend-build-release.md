@@ -4,6 +4,57 @@
 separate, immutable production artifact. It does not upload files, change
 `current` or `previous`, restart services, or invoke a deployment controller.
 
+## Frontend commands (format 2)
+
+Run from the application root with the confirmed sibling `../kkai-infra`
+checkout. The wrapper reuses its archive and contract validators.
+
+```bash
+make frontend-release                         # offline rehearsal with disposable data
+make frontend-preview METADATA="$metadata"    # rehearse with an existing archive
+make frontend-verify METADATA="$metadata"     # local integrity checks only
+make frontend-report METADATA="$metadata"     # inspect saved evidence offline
+```
+
+Preview and verify accept an optional local `BACKEND_MANIFEST` for compatibility
+checks. Simulation uses temporary storage and synthetic controller and HTTP
+responses. It performs no build, upload, SSH or public request. For a separate
+local build, `make frontend-build` runs the existing default builder and may
+download dependencies. Keep its exact metadata path.
+
+Only after authorization and confirmation of runbook 21 adoption, use
+`make frontend-release LIVE=1 WORKFLOW="affected pages"`. This builds once,
+uploads the pair together, prepares, activates against the original current
+ID and checks public content, caching, contracts, backend version and rollback
+order. Supply `METADATA="$metadata"` to reuse the exact artifact for the clean
+HEAD in `.local-releases/frontend/`. No latest-file selection or fallback to
+legacy delivery is supported. Use the manual path for format 1 or first adoption.
+
+After interruption run `make frontend-resume LIVE=1 METADATA="$metadata"`.
+This reads remote evidence and updates only the local record. Continue with
+the same arguments on the next target shown below. Stop on an unresolved
+transaction, changed identity or an ambiguous activation and use runbook 21.
+
+| Verified phase | Next target |
+| --- | --- |
+| `checked` or `uploaded` | `frontend-prepare` uploads only if needed and stops before switching |
+| `prepared` | `frontend-activate` |
+| `activated` or `accepting` | `frontend-accept` |
+| `accepted` | `frontend-report` without LIVE, then review and cleanup |
+
+The private `.local-releases/frontend/delivery/<release-id>/` directory holds
+state, UTC history, digests, upload paths and sanitized controller results.
+Keep the original files through recovery. Report also accepts `REVIEW=<file>`
+for the existing evidence review. Technical acceptance leaves error review,
+affected workflow checks and retention/cleanup outstanding. Follow the
+runbook for those steps, including warnings and interrupted uploads.
+The wrapper never prunes releases or rolls back automatically.
+
+Run `python3 -B scripts/kkai/frontend_release_test.py -v` offline. The optional
+`--benchmark` measures the entire Make preview of a synthetic 2,026-entry
+archive against a two-second budget, excluding fixture creation. It does not
+measure Bun, real network latency, controller work or production acceptance.
+
 ## Normal production format (2)
 
 Run from the clean local `production/kkrich` checkout:

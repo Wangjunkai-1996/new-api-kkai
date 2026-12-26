@@ -265,6 +265,8 @@ def build(args):
     checks = ["git diff --check " + base + " " + head for base in sorted(set(bases.values()) - {None, head})]
     if any(p.startswith(("scripts/kkai/frontend-", "web/bun.lock")) for p in files):
         checks.append("bash scripts/kkai/frontend-build-release_test.sh")
+    if any(p.startswith("scripts/kkai/frontend_") for p in files):
+        checks.append("python3 -B scripts/kkai/frontend_release_test.py -v")
     if any(p.startswith(("scripts/kkai/release-plan", "scripts/kkai/release_review")) for p in files):
         checks.append("python3 scripts/kkai/release-plan_test.py -v")
     if any(p.startswith(("scripts/kkai/release-review", "scripts/kkai/release_review")) for p in files):
