@@ -53,6 +53,7 @@ export function ApiKeysDialogs() {
         open={open === 'cc-switch'}
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
         tokenKey={resolvedKey}
+        tokenGroup={currentRow?.group}
         tokenId={currentRow?.id || 0}
       />
     </>

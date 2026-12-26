@@ -460,7 +460,8 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
       PRESETS[preset].app,
       PRESETS[preset].groupLabel,
       models,
-      secret
+      secret,
+      siteConfig.data?.tenant_id === 0 ? current.groupKey : undefined
     )
     if (!isCurrent(preset, requestId)) return
     window.open(url, '_blank', 'noopener,noreferrer')

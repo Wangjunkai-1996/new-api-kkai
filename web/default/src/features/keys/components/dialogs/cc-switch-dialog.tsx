@@ -27,6 +27,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { useSiteConfig } from '@/features/site-config'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { privateUserQueryKey } from '@/lib/private-query-cache'
 import { useAuthStore } from '@/stores/auth-store'
@@ -67,6 +68,7 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   tokenKey: string
+  tokenGroup?: string | null
   tokenId: number
 }
 
@@ -85,6 +87,8 @@ export function CCSwitchDialog(props: Props) {
 function CCSwitchForm(props: Props & { userId: number }) {
   const { t } = useTranslation()
   const { systemName } = useSystemConfig()
+  const site = useSiteConfig()
+  const userGroup = useAuthStore((state) => state.auth.user?.group)
   const [selectedApp, setSelectedApp] = useState<CCSwitchApp | null>(null)
   const [customName, setCustomName] = useState<string | null>(null)
   const name = customName ?? systemName
@@ -153,7 +157,9 @@ function CCSwitchForm(props: Props & { userId: number }) {
     const key = props.tokenKey.startsWith('sk-')
       ? props.tokenKey
       : `sk-${props.tokenKey}`
-    const url = buildCCSwitchURL(app, name, models, key)
+    const platformGroup =
+      site.data?.tenant_id === 0 ? props.tokenGroup || userGroup : undefined
+    const url = buildCCSwitchURL(app, name, models, key, platformGroup)
     window.open(url, '_blank')
     props.onOpenChange(false)
   }

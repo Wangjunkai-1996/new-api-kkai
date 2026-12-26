@@ -166,6 +166,11 @@ describe('QuickSetupDialog', () => {
     expect(mocks.fetchTokenKey).toHaveBeenCalledWith(123)
     expect(String(open.mock.calls[0][0])).toContain('ccswitch://v1/import')
     expect(String(open.mock.calls[0][0])).toContain('apiKey=sk-secret-key')
+    const params = new URL(String(open.mock.calls[0][0])).searchParams
+    expect(params.get('configFormat')).toBe('toml')
+    expect(atob(params.get('config') ?? '')).toContain(
+      '[model_providers.custom]\nsupports_websockets = true'
+    )
   })
 
   test('does not guess a group when display names are duplicated', async () => {
