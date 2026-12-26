@@ -8,6 +8,31 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 ## KKAI Manual Production Delivery (Mandatory)
 
+**Automatic release scope**
+
+Explicit limits and production freezes take precedence. “提交推送” alone means
+validate, commit and push only the requested application changes. “上线”
+authorizes delivery through closeout without a Git push. “提交推送上线” requests
+both. Keep Git synchronization separate, include any resulting application
+pin commit in the requested push and report both outcomes independently.
+Never extend application push authorization to the infrastructure repository.
+
+Honor “前端上线” and “后端上线” without expanding scope. For an unqualified
+release, identify the intended changes first. Skip production access and
+builds for work limited to documentation or tooling with no runtime effect.
+Otherwise compare the clean target commit against the independently verified
+deployed frontend and backend source SHAs using
+`make release-plan FRONTEND_BASE="$frontend_sha" BACKEND_BASE="$backend_sha"`.
+Review the full differences and compatibility flags. A last-commit preview
+cannot establish release scope. Resolve missing baselines, unrelated pending
+changes or ambiguous scope before proceeding. Skip unchanged components.
+
+Route each single-component release through its default path below, including
+the applicable first-live measurement. For combined changes follow the
+format-specific runbook in a compatible sequence, normally a backward-compatible
+backend first, then frontend activation. Infrastructure changes beyond the
+one-time 7C upgrade below and database migrations require separate authorization.
+
 For every task involving KKAI production builds, releases, deployment status,
 blue-green slots, rollback, or `api.kkai.win`:
 
@@ -93,9 +118,9 @@ support and a compatible, unchanged frontend. Follow the applicable manual
 path for legacy or combined releases, build-only or stage-only requests,
 agent-assigned business E2E, migrations and exceptional recovery.
 
-**One-time 7C controller upgrade.** An explicit “后端上线” also authorizes
-this prerequisite without another confirmation. Before schema evidence
-or build, verify the installed controller SHA and protocol against the app
+**One-time 7C controller upgrade.** A full release including the backend
+authorizes this prerequisite without another confirmation. Before schema
+evidence or build, verify the installed controller SHA and protocol against the app
 contract. Skip this upgrade when they match and the installed revision
 includes 7C with verified rollout identity support. Never downgrade.
 
