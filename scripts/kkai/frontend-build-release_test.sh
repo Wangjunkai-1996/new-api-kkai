@@ -82,6 +82,17 @@ case "${1:-}" in
     mkdir -p -- "${dist}/static"
     printf '<!doctype html><title>%s</title>\n' "${theme}" >"${dist}/index.html"
     printf '%s\n' "${theme}-bundle" >"${dist}/static/${theme}.js"
+    : >"${dist}/static/empty"
+    printf '\000\377\n' >"${dist}/static/中文 asset.bin"
+    printf 'nested manifest\n' >"${dist}/static/manifest.sha256"
+    printf 'sort before static/\n' >"${dist}/static-file"
+    case ${KKAI_TEST_BAD_ASSET:-} in
+      symlink) ln -s index.html "${dist}/link" ;;
+      fifo) mkfifo "${dist}/fifo" ;;
+      newline) : >"${dist}/"$'bad\nname' ;;
+      backslash) : >"${dist}/bad\\name" ;;
+      unreadable) chmod 000 "${dist}/static/empty" ;;
+    esac
     ;;
   *)
     echo "unexpected bun invocation: $*" >&2
@@ -116,6 +127,37 @@ run_build() {
         "$@" 2>&1
   )" || fail "build ${id} failed\n${output}"
   printf '%s\n' "${output}"
+}
+
+check_manifest() {
+  local output_dir=$1 id=$2 file
+  local checksum=(sha256sum)
+  if ! command -v sha256sum >/dev/null; then checksum=(shasum -a 256); fi
+  (
+    cd "${output_dir}/frontend-releases/${id}"
+    find . -type f ! -path ./manifest.sha256 -print | LC_ALL=C sort |
+      while IFS= read -r file; do
+        "${checksum[@]}" "${file#./}"
+      done >"${test_root}/expected.sha256"
+    cmp "${test_root}/expected.sha256" manifest.sha256 || fail 'manifest bytes differ from per-file checksums'
+  )
+
+  # Optionally exercise the actual controller reader without requiring infra in app-only CI.
+  if [[ -n ${KKAI_TEST_FRONTEND_VALIDATOR_DIR:-} ]]; then
+    PYTHONPATH="${KKAI_TEST_FRONTEND_VALIDATOR_DIR}" python3 -B - "${output_dir}" "${id}" <<'PY'
+from pathlib import Path
+import sys
+from kkai_frontend_archive import extract
+from kkai_frontend_artifact import validate_metadata
+from kkai_frontend_tree import verify
+
+output, release_id = Path(sys.argv[1]), sys.argv[2]
+artifact = validate_metadata(output / (release_id + ".json"))
+tree = output / "extracted" / release_id
+extract(artifact, tree)
+verify(artifact, tree)
+PY
+  fi
 }
 
 out_both="${test_root}/out-both"
@@ -154,7 +196,7 @@ tar -tzf "${out_both}/${release_id}.tar.gz" | grep -F "frontend-releases/${relea
   fail 'default frontend is absent from archive'
 tar -tzf "${out_both}/${release_id}.tar.gz" | grep -F "frontend-releases/${release_id}/classic/index.html" >/dev/null ||
   fail 'classic frontend is absent from archive'
-grep -F 'LICENSE' "${release_root}/manifest.sha256" >/dev/null || fail 'legal files are absent from manifest'
+check_manifest "${out_both}" "${release_id}"
 [[ ! -e ${lock_dir} ]] || fail 'frontend build lock was not removed'
 record_path="$(sed -n 's/^RELEASE_RECORD=//p' <<<"${build_output}")"
 archive_bytes="$(wc -c < "${out_both}/${release_id}.tar.gz" | tr -d '[:space:]')"
@@ -315,6 +357,19 @@ jq -e --slurpfile contract "${ROOT}/web/default/console-contract.json" \
   "${test_root}/independent/${independent_id}.json" >/dev/null || fail 'independent artifact still binds a backend'
 [[ ! -e "${test_root}/independent/frontend-releases/${independent_id}/release-pair.json" ]] ||
   fail 'independent artifact contains a legacy pair'
+check_manifest "${test_root}/independent" "${independent_id}"
+
+for bad_asset in symlink fifo newline backslash unreadable; do
+  if [[ ${bad_asset} == unreadable && ${EUID} == 0 ]]; then continue; fi
+  bad_dir="${test_root}/bad-${bad_asset}"
+  if failure="$(KKAI_TEST_BAD_ASSET="${bad_asset}" run_build "${bad_dir}" bad --skip-install 2>&1)"; then
+    fail "accepted ${bad_asset} in release"
+  fi
+  grep -Eq 'frontend-manifest:|unexpected symlink' <<<"${failure}" ||
+    fail "unexpected failure for ${bad_asset}: ${failure}"
+  [[ ! -e ${bad_dir}/frontend-releases/bad && ! -e ${bad_dir}/bad.tar.gz &&
+     ! -e ${bad_dir}/bad.json && ! -e ${lock_dir} ]] || fail "${bad_asset} left a partial release or lock"
+done
 
 # A real, tiny Git fixture exercises immutable inputs without invoking Bun or
 # changing the application's branch, index, source tree, or dependency cache.
@@ -323,7 +378,7 @@ mkdir -p "${fixture}/web/default" "${fixture}/docs/kkai" "${fixture}/scripts/kka
 cp "${ROOT}/LICENSE" "${ROOT}/NOTICE" "${ROOT}/THIRD-PARTY-LICENSES.md" "${fixture}/"
 cp "${ROOT}/web/default/console-contract.json" "${fixture}/web/default/"
 cp "${ROOT}/docs/kkai/upstream-baseline.env" "${fixture}/docs/kkai/"
-cp "${ROOT}/scripts/kkai/frontend-build-release-package.sh" "${fixture}/scripts/kkai/"
+cp "${ROOT}/scripts/kkai/frontend-build-release-package.sh" "${ROOT}/scripts/kkai/frontend-manifest.py" "${fixture}/scripts/kkai/"
 cp "${ROOT}/scripts/kkai/release-record.sh" "${ROOT}/scripts/kkai/release-record.py" "${ROOT}/scripts/kkai/release_review.py" "${fixture}/scripts/kkai/"
 printf 'committed-input\n' >"${fixture}/web/default/input.txt"
 printf 'test-lock\n' >"${fixture}/web/bun.lock"

@@ -360,7 +360,7 @@ if (( dry_run )); then
   exit 0
 fi
 
-for command_name in "${bun_bin}" "${git_bin}" "${jq_bin}" "${tar_bin}" mktemp find sort awk tr mv cp wc; do
+for command_name in "${bun_bin}" "${git_bin}" "${jq_bin}" "${tar_bin}" mktemp find python3 awk tr mv cp wc; do
   require_command "${command_name}"
 done
 [[ -d "${source_root}" ]] || die "source root does not exist: ${source_root}"

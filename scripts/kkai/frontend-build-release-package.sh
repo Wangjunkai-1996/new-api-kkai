@@ -9,8 +9,6 @@
 package_frontend_release() {
   kkai_record_phase package-digests
   local manifest_path
-  local file
-  local relative_path
   local manifest_sha256
   local tmp_archive
   local archive_sha256
@@ -95,12 +93,7 @@ package_frontend_release() {
   if (( ! legacy_pair )); then rm -- "${tmp_release}/release-pair.json"; fi
 
   manifest_path="${tmp_release}/manifest.sha256"
-  : >"${manifest_path}"
-  while IFS= read -r file; do
-    [[ "${file}" == "${manifest_path}" ]] && continue
-    relative_path="${file#"${tmp_release}/"}"
-    printf '%s  %s\n' "$(sha256_file "${file}")" "${relative_path}" >>"${manifest_path}"
-  done < <(find "${tmp_release}" -type f -print | LC_ALL=C sort)
+  python3 "${build_source_root}/scripts/kkai/frontend-manifest.py" "${tmp_release}" >"${manifest_path}"
   [[ -s "${manifest_path}" ]] || die "frontend release contains no files"
   manifest_sha256="$(sha256_file "${manifest_path}")"
 

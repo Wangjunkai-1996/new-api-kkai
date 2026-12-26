@@ -94,6 +94,13 @@ backend release, source, image or schema pairing. `manifest.sha256` covers every
 release file except itself, including legal notices. Outer metadata also records
 the archive and manifest digests. Format 2 has no `release-pair.json`.
 
+Both formats use one Python process to stream the release files through SHA-256.
+The manifest sorts relative paths by their UTF-8 bytes and writes a
+lowercase digest, two spaces, the path and a newline per file. Symbolic links,
+special files, backslashes, line breaks and unreadable inputs stop packaging
+before publication. An explicit `KKAI_FRONTEND_SHA256_BIN` still selects the
+custom executable per file for local tests.
+
 The release tree, archive and outer metadata are prepared in a temporary sibling
 and moved into place only after a successful build. Existing release IDs are
 rejected; failure removes incomplete outputs. Only the pinned infrastructure
@@ -133,8 +140,16 @@ Run the seconds-scale regression with mocked Bun:
 scripts/kkai/frontend-build-release_test.sh
 ```
 
+With the infrastructure checkout beside the app, run the same fixtures through
+its local metadata, archive and extracted-tree validators for both formats:
+
+```bash
+KKAI_TEST_FRONTEND_VALIDATOR_DIR=../kkai-infra/scripts/production bash scripts/kkai/frontend-build-release_test.sh
+```
+
 It covers packaging, legal-file checksums, frozen filtered installs, format 2,
-local legacy themes, duplicate rejection, dry-run and failed-build cleanup,
+byte-for-byte manifest comparison, unsafe asset rejection, failure cleanup,
+local legacy themes, duplicate rejection, dry-run,
 production Bun pinning, ignored local input isolation, hook mutation rejection,
 and clean HEAD changes during a build. It does not install dependencies, compile a real bundle, contact
 production, or replace release acceptance.
