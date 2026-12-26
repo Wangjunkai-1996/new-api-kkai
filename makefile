@@ -24,23 +24,23 @@ release-plan:
 backend-stats backend-doctor backend-report:
 	@python3 -IB scripts/kkai/backend_review.py $(patsubst backend-%,%,$@)
 
-.PHONY: backend-release backend-resume
+# Only literal live targets select the production adapter. Make inherits variable
+# assignments from parent processes as command-line arguments, including LIVE.
+.PHONY: backend-release backend-resume backend-release-live backend-resume-live
 backend-release backend-resume:
-	@python3 -IB scripts/kkai/backend_release.py $(patsubst backend-%,%,$@) $(release_live_flag)
+	@python3 -IB scripts/kkai/backend_release.py $(patsubst backend-%,%,$@)
+backend-release-live backend-resume-live:
+	@python3 -IB scripts/kkai/backend_release.py $(patsubst backend-%-live,%,$@) --live
 
-.PHONY: frontend-build frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report
+.PHONY: frontend-build frontend-verify frontend-preview frontend-release frontend-report
 frontend-build:
 	@scripts/kkai/frontend-build-release.sh --theme default
+frontend-verify frontend-preview frontend-release frontend-report:
+	@python3 -IB scripts/kkai/frontend_release.py $(patsubst frontend-%,%,$@)
 
-# Ignore LIVE from the environment. Only the exact command-line value opts in.
-override release_live_flag :=
-ifeq ($(origin LIVE),command line)
-ifeq ($(LIVE),1)
-override release_live_flag := --live
-endif
-endif
-frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report:
-	@python3 -IB scripts/kkai/frontend_release.py $(patsubst frontend-%,%,$@) $(release_live_flag)
+.PHONY: frontend-release-live frontend-prepare-live frontend-activate-live frontend-accept-live frontend-resume-live
+frontend-release-live frontend-prepare-live frontend-activate-live frontend-accept-live frontend-resume-live:
+	@python3 -IB scripts/kkai/frontend_release.py $(patsubst frontend-%-live,%,$@) --live
 
 web-install:
 	@echo "Installing web dependencies..."

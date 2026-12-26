@@ -60,7 +60,11 @@ else: sys.exit(99)
             result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("RESUME_STATUS=", result.stdout)
+            archived = command + ["--finalized"]
+            self.assertNotEqual(subprocess.run(archived, env=environment, capture_output=True, timeout=10).returncode, 0)
             environment["ROLLOUT_NONE"] = "1"
+            self.assertEqual(subprocess.run(archived, env=environment, capture_output=True, timeout=10).returncode, 0)
+            self.assertNotEqual(subprocess.run(command, env=environment, capture_output=True, timeout=10).returncode, 0)
             result = subprocess.run(command[:4], env=environment, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("RESUME_STATUS=read-only", result.stdout)

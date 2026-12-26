@@ -13,8 +13,8 @@ import tempfile
 import time
 
 from frontend_release import HERE, ROOT, INFRA, checksum, require
-from frontend_transport import OPTIONS, checkout as verify_checkout, command
-from release_review import document, timestamp
+from frontend_transport import OPTIONS, checkout as verify_checkout, command, controller_command
+from release_review import contract, document, timestamp
 
 CONTROL = "/usr/local/sbin/kkai-newapi-manual-deploy"
 ROLLOUT = "/usr/local/sbin/kkai-newapi-rollout"
@@ -34,11 +34,16 @@ def checkout(pin, reuse):
 def resume_status(metadata, coordinates):
     command([str(HERE / "release-resume-status.sh"), "--metadata", str(metadata), *coordinates],
             timeout=180, capture=False)
+    if "--finalized" in coordinates:
+        status = Production(contract(HERE / "manual-deployment-contract.env")).status()
+        require(status["overall"] and status["health"] == "ok" and status["snapshot"] == "stable"
+                and status["rollback"] == "ready" and status["version"] == metadata.stem
+                and status["active_slot"] == coordinates[1], "finalized backend status differs")
 
 
 # Use the installed format 2 validators. Output only release coordinates, never the manifest.
 PAIR = b"""
-import json, sys
+import json, sys, time
 from pathlib import Path
 sys.path.insert(0, '/usr/local/libexec')
 from kkai_frontend_pointers import target, TRANSACTION_FILE
@@ -70,7 +75,7 @@ for path in {serving, manifest}:
 data = load(manifest)
 slot = data['active_slot']
 image = data['images'][slot]
-print(json.dumps(dict(serving=str(serving), slot=slot, version=image['version'], source=image['source_revision'],
+print(json.dumps(dict(server_time=time.time(), serving=str(serving), slot=slot, version=image['version'], source=image['source_revision'],
       profile=image['schema_contract'], image=image['image'], frontend=dict(release_id=current, previous=previous,
       format_version=a.format_version, manifest_sha256=a.manifest_sha256, api_contract=a.api_contract,
       required_capabilities=a.required_capabilities))))
@@ -80,6 +85,7 @@ print(json.dumps(dict(serving=str(serving), slot=slot, version=image['version'],
 class Production:
     mode = "live"
     now = staticmethod(time.time)
+    monotonic = staticmethod(time.monotonic)
 
     def __init__(self, pin):
         self.flags = ["--expected-infra-sha", pin["KKAI_INFRA_SHA"],
@@ -102,6 +108,21 @@ class Production:
                     version=fields["Version"], health=fields["Health"], snapshot=fields["Snapshot"],
                     rollback=fields["Rollback"], release=fields["Release"])
 
+    def source_contract(self, head, profile):
+        # Match the external Dockerfile tags and linker mode. Never resolve modules online.
+        tags = {"bridge": "kkai_bridge,external_frontend", "feature": "external_frontend"}[profile]
+        result = subprocess.run([
+            "go", "run", "-mod=readonly", "-buildvcs=false", "-tags=" + tags,
+            "-ldflags=-s -w -X github.com/QuantumNous/new-api/common.SchemaManagementMode=external",
+            "./cmd/kkai-migrate", "--describe-contract", "--dialect", "postgres", "--json"],
+            cwd=ROOT, env=dict(os.environ, GOENV="off", GOFLAGS="", GOTOOLCHAIN="local", GOWORK="off",
+                               CGO_ENABLED="0", GOPROXY="off", GONOPROXY="none", GOVCS="*:off"),
+            stdout=subprocess.PIPE, check=True, timeout=120)
+        require(command(["git", "rev-parse", "HEAD"], cwd=ROOT)[0].strip().decode() == head
+                and not command(["git", "status", "--porcelain", "--untracked-files=all"], cwd=ROOT)[0],
+                "checkout changed during schema verification")
+        return json.loads(result.stdout)
+
     def preflight(self, profile):
         raw = self.ssh(CONTROL, "preflight", *self.flags, "--schema-contract", profile,
                        "--frontend-mode", "external")
@@ -109,10 +130,18 @@ class Production:
         return raw
 
     def frontend(self, version):
+        sent = self.now()
         self.pair = json.loads(self.ssh("/usr/bin/python3", "-IB", "-", version, data=PAIR))
+        self.clock_sample = (sent, self.pair["server_time"], self.now(), self.monotonic())
         require(self.pair["version"] == version and self.pair["serving"] == self.serving,
                 "serving or candidate manifest changed")
         return self.pair["frontend"]
+
+    def check_clock(self):
+        sent, server, received, sampled = self.clock_sample
+        require(sent - 2 <= server <= received + 2 and
+                abs(self.now() - received - (self.monotonic() - sampled)) <= 2,
+                "clock skew before rollout, inspect current state")
 
     def image(self, version, slot, head, profile):
         require((self.pair["version"], self.pair["slot"], self.pair["source"], self.pair["profile"])
@@ -124,13 +153,13 @@ class Production:
                  "--builder", "kkai-mirror-builder", "--schema-contract", profile, "--frontend-mode", "external"],
                 timeout=3600, capture=False)
 
-    def stage(self, metadata):
+    def stage(self, metadata, prior):
         # The deployer validates the archive, preserves private receipts and handles an uncertain stage once.
         result = subprocess.run([str(HERE / "deploy-manual-release.sh"), "--stage", str(metadata)],
                                 env=dict(os.environ, KKAI_EXPECTED_PREFLIGHT_SHA256=self.expected_preflight),
                                 stdout=subprocess.PIPE, timeout=3600)
         require(result.returncode == 0, "stage failed or uncertain, inspect the deployer's original evidence")
-        record, = metadata.parent.glob(metadata.stem + ".stage-*.json")
+        record, = (p for p in metadata.parent.glob(metadata.stem + ".stage-*.json") if p.name not in prior)
         row = document(record)
         require(row["result"] == "passed" and row["release_id"] == metadata.stem and
                 row["identity"]["archive_sha256"] == document(metadata)["archive_sha256"], "wrong stage record")
@@ -166,8 +195,9 @@ class Production:
                 args.extend(["--percent", str(level), "--observation-seconds", "120"])
         return json.loads(self.ssh(ROLLOUT, action, *args, "--json"))
 
-    def wait_until(self, deadline):
-        time.sleep(max(0, deadline - self.now()))
+    def wait_until(self, deadline, minimum):
+        time.sleep(max(0, deadline - self.now(), minimum - self.monotonic()))
+        require(self.monotonic() >= minimum, "monotonic observation incomplete")
 
     def review(self, role):
         # An operator records attribution using approved evidence, never a blind yes/no.
@@ -180,16 +210,11 @@ class Production:
 
     def promote(self, directory):
         args = ["ssh", *OPTIONS, "sys1", shlex.join(["sudo", "-n", CONTROL, "promote", *self.flags])]
-        out, err = directory / "promote.stdout", directory / "promote.stderr"
-        with out.open("xb") as stdout, err.open("xb") as stderr:
-            os.fchmod(stdout.fileno(), 0o600)
-            os.fchmod(stderr.fileno(), 0o600)
-            try:
-                subprocess.run(args, stdout=stdout, stderr=stderr, timeout=3600, check=True)
-            except subprocess.SubprocessError:
-                (directory / "candidate-after-error").write_bytes(self.candidate())
-                raise RuntimeError("promotion uncertain, inspect private receipts before recovery") from None
-        return out.read_bytes(), err.read_bytes()
+        try:
+            return controller_command(args, directory / "promote", 3600)
+        except RuntimeError:
+            (directory / "candidate-after-error").write_bytes(self.candidate())
+            raise
 
     def errors(self, windows):
         result = subprocess.run(["make", "-s", "newapi-error-window"], cwd=INFRA,

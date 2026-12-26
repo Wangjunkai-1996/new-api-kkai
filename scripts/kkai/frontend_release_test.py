@@ -15,7 +15,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 from frontend_release import ArtifactError, INFRA, ROOT, checksum, deliver, document, inspect_archive
 from frontend_preview import Simulation, fixture
-from frontend_transport import Production, CONTROL, build_once
+from frontend_transport import Production, CONTROL, build_once, controller_command, checkout
 from frontend_observe import observe
 
 sys.path.insert(0, str(INFRA / "scripts/tests"))
@@ -51,7 +51,7 @@ class ControllerTests(IndependentReleaseFixture):
                 self.assertEqual(proof, checksum(json.dumps(document(metadata), sort_keys=True).encode()))
             return result
 
-        def prepare(artifact, state):
+        def prepare(artifact, state, receipt):
             args = ("prepare", "--metadata", str(metadata), "--backend-manifest", str(self.backend))
             run(*args)
             self.assertEqual(observe("second")["current"], "first")
@@ -59,7 +59,7 @@ class ControllerTests(IndependentReleaseFixture):
 
         remote.observe = snapshot
         remote.prepare = prepare
-        remote.activate = lambda artifact, state: run("activate", "--release-id", artifact.release_id,
+        remote.activate = lambda artifact, state, receipt: run("activate", "--release-id", artifact.release_id,
             "--expected-current-release", state["expected_current"], "--backend-manifest", str(self.backend))
         remote.rollback = lambda: json.loads(run("rollback-plan", "--backend-manifest", str(self.rollback_manifest))[0])
         with patch("frontend_observe.Path", side_effect=paths.__getitem__), contextlib.redirect_stdout(io.StringIO()):
@@ -222,7 +222,7 @@ class DeliveryTests(unittest.TestCase):
     def test_default_make_never_uses_live_environment_or_network(self):
         env = dict(os.environ, LIVE="1", METADATA=str(self.path))
         env.pop("BACKEND_MANIFEST", None)
-        env.pop("MAKEFLAGS", None)
+        env.update(MAKEFLAGS="-- LIVE=1", GNUMAKEFLAGS="LIVE=1")
         for name in ("ssh", "scp", "curl", "bun", "docker"):
             path = self.root / name
             path.write_text('#!/bin/sh\ntouch "$TRIPPED"\nexit 1\n')
@@ -235,11 +235,36 @@ class DeliveryTests(unittest.TestCase):
                 self.assertIn(b'"mode": "simulation"', result.stdout)
         self.assertFalse((self.root / "called").exists())
 
+    def test_failed_controller_preserves_private_output_without_replay(self):
+        base = self.root / "activate-1"
+        argv = [sys.executable, "-IBc", "import sys;print('partial');sys.exit('private error')"]
+        with self.assertRaisesRegex(RuntimeError, "uncertain") as failed:
+            controller_command(argv, base, 5)
+        self.assertNotIn("private error", str(failed.exception))
+        for ext, value in ((".stdout", b"partial"), (".stderr", b"private error")):
+            receipt = base.with_suffix(ext)
+            self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(receipt.read_bytes().strip(), value)
+        with self.assertRaises(FileExistsError):
+            controller_command(argv, base, 5)
+
+    def test_read_only_checkout_uses_original_commit_while_writes_use_head(self):
+        def git(argv, **kwargs):
+            replies = {"branch": b"production/kkrich", "--show-toplevel": str(INFRA).encode(),
+                       "HEAD": b"b" * 40}
+            return replies.get(argv[-1], replies.get(argv[1], b"")), False
+
+        with patch("frontend_transport.command", side_effect=git) as run:
+            pin = {"KKAI_INFRA_SHA": "1" * 40}
+            self.assertEqual(checkout(ROOT, INFRA, pin, reuse=True, original=self.a.source_sha), self.a.source_sha)
+            self.assertEqual(run.call_args.args[0][-1], self.a.source_sha)
+            self.assertEqual(checkout(ROOT, INFRA, pin, reuse=True), "b" * 40)
+
     def test_ssh_adapter_uses_original_coordinates_and_controller(self):
         live = Production(INFRA, {"KKAI_INFRA_SHA": "1" * 40})
         manifest = "/srv/kkai/newapi-releases/example/release-manifest.yml"
-        with patch("frontend_transport.command", return_value=(b"ok", False)) as run:
-            live.activate(self.a, {"backend": {"manifest": manifest}, "expected_current": "previous-exact"})
+        with patch("frontend_transport.controller_command", return_value=(b"ok", b"")) as run:
+            live.activate(self.a, {"backend": {"manifest": manifest}, "expected_current": "previous-exact"}, self.root / "activate")
             command = run.call_args.args[0]
             self.assertEqual(command[-2], "sys1")
             self.assertIn("ProxyCommand=none", command)

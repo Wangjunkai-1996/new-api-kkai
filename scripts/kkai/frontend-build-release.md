@@ -22,28 +22,33 @@ responses. It performs no build, upload, SSH or public request. For a separate
 local build, `make frontend-build` runs the existing default builder and may
 download dependencies. Keep its exact metadata path.
 
+The unsuffixed release target stays offline even with `LIVE=1`.
 Only after authorization and confirmation of runbook 21 adoption, use
-`make frontend-release LIVE=1 WORKFLOW="affected pages"`. This builds once,
+`make frontend-release-live WORKFLOW="affected pages"`. This builds once,
 uploads the pair together, prepares, activates against the original current
 ID and checks public content, caching, contracts, backend version and rollback
 order. Supply `METADATA="$metadata"` to reuse the exact artifact for the clean
 HEAD in `.local-releases/frontend/`. No latest-file selection or fallback to
 legacy delivery is supported. Use the manual path for format 1 or first adoption.
 
-After interruption run `make frontend-resume LIVE=1 METADATA="$metadata"`.
-This reads remote evidence and updates only the local record. Continue with
+After interruption run `make frontend-resume-live METADATA="$metadata"`.
+Resume and accept check the original commit, its lockfile and API contract
+against the archive and journal even if HEAD advanced. Writes still require
+the exact HEAD. Resume reads remote evidence and updates only local state. Continue with
 the same arguments on the next target shown below. Stop on an unresolved
 transaction, changed identity or an ambiguous activation and use runbook 21.
 
 | Verified phase | Next target |
 | --- | --- |
-| `checked` or `uploaded` | `frontend-prepare` uploads only if needed and stops before switching |
-| `prepared` | `frontend-activate` |
-| `activated` or `accepting` | `frontend-accept` |
-| `accepted` | `frontend-report` without LIVE, then review and cleanup |
+| `checked` or `uploaded` | `frontend-prepare-live` uploads only if needed and stops before switching |
+| `prepared` | `frontend-activate-live` |
+| `activated` or `accepting` | `frontend-accept-live` |
+| `accepted` | `frontend-report` then review and cleanup |
 
 The private `.local-releases/frontend/delivery/<release-id>/` directory holds
-state, UTC history, digests, upload paths and sanitized controller results.
+state, UTC history, digests, upload paths and private controller stdout/stderr
+per attempt, including partial output on failure. Keep diagnostics private.
+Only protocol results and verified identities belong in reports.
 Keep the original files through recovery. Report also accepts `REVIEW=<file>`
 for the existing evidence review. Technical acceptance leaves error review,
 affected workflow checks and retention/cleanup outstanding. Follow the

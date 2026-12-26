@@ -77,13 +77,13 @@ class Simulation:
     def uploaded(self, a, directory):
         return self.transferred
 
-    def prepare(self, a, state):
+    def prepare(self, a, state, receipt):
         if not self.transferred:
             raise ValueError("missing simulated upload")
         self.prepared = True
         return f"FRONTEND_PREPARE_RESULT=prepared\nFRONTEND_RELEASE_ID={a.release_id}\n".encode(), False
 
-    def activate(self, a, state):
+    def activate(self, a, state, receipt):
         if not self.prepared or self.current != state["expected_current"]:
             raise ValueError("simulated activation drift")
         self.previous, self.current = self.current, self.release

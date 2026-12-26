@@ -1,5 +1,6 @@
 """Disposable backend rehearsal with a virtual clock and a synthetic controller."""
 
+from copy import deepcopy
 from pathlib import Path
 from frontend_release import ROOT, checksum, document, save
 
@@ -32,13 +33,23 @@ class Simulation:
                               runtime_min_version=1, runtime_max_version=1, migration_target_version=1,
                               migration_set_digest=digest, compatible_prefixes={"1": digest},
                               required_expansions=expansions))
+        self.source = deepcopy(self.proof["source_contract"])
         self.api_contract = document(ROOT / "common/console_contract.json")["feature"]
         self.calls = []
 
     def now(self):
         return self.clock
 
-    def wait_until(self, deadline):
+    monotonic = now
+
+    def source_contract(self, head, profile):
+        return self.source
+
+    def check_clock(self):
+        pass
+
+    def wait_until(self, deadline, minimum):
+        deadline = max(deadline, minimum)
         self.waited += deadline - self.clock
         self.clock = deadline
 
@@ -70,7 +81,7 @@ class Simulation:
                         image_tag="kkai-newapi-manual:" + self.version, platform="linux/amd64",
                         archive=archive.name, archive_sha256=checksum(archive.read_bytes()), console_contract=self.api_contract))
 
-    def stage(self, metadata):
+    def stage(self, metadata, prior):
         self.calls.append("stage")
         if checksum(metadata.with_suffix(".tar").read_bytes()) != document(metadata)["archive_sha256"]:
             raise ValueError("archive digest mismatch")

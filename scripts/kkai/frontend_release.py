@@ -50,7 +50,7 @@ class Entry(HTMLParser):
             self.assets.add(fields["href"])
 
 
-def inspect_archive(metadata, live=False):
+def inspect_archive(metadata, live=False, *, historical=False):
     a = validate_metadata(metadata)
     require(a.format_version == 2 and metadata.name == a.release_id + ".json",
             "only exact format 2 frontend metadata is supported")
@@ -60,13 +60,19 @@ def inspect_archive(metadata, live=False):
         verify(a, tree)
         manifest = _manifest_entries(tree / "manifest.sha256")
         if live:
+            def source(path):
+                if historical:
+                    from frontend_transport import command
+                    return command(["git", "show", a.source_sha + ":" + path], cwd=ROOT)[0]
+                return (ROOT / path).read_bytes()
+
             build = document(tree / "frontend.json")["build"]
-            baseline = (ROOT / "docs/kkai/upstream-baseline.env").read_text()
+            baseline = source("docs/kkai/upstream-baseline.env").decode()
             bun, = re.findall(r"^KKAI_BUN_VERSION=(\S+)$", baseline, re.M)
-            api = document(ROOT / "web/default/console-contract.json")
+            api = json.loads(source("web/default/console-contract.json"))
             require(build["install"] == "frozen" and build["package_manager"] == "bun"
                     and build["bun_version"] == bun and build["lockfile"] == "web/bun.lock"
-                    and build["lockfile_sha256"] == checksum((ROOT / "web/bun.lock").read_bytes()),
+                    and build["lockfile_sha256"] == checksum(source("web/bun.lock")),
                     "unexpected frontend build provenance")
             require(a.api_contract == api["api_contract"] and
                     sorted(a.required_capabilities) == sorted(api["required_capabilities"]),
@@ -156,8 +162,12 @@ def deliver(action, remote, a, expected, directory, workflow):
             and snapshot["selected"] and snapshot["prepared"]), "frontend selection drift")
         return snapshot
 
-    def receipt(phase, result, accepted):
-        output, warning = result
+    def control(phase, operation, accepted):
+        # Checkpoint the attempt before SSH so even a lost reply has a private location.
+        name = f"{phase}-{len(state['history'])}"
+        state.setdefault("receipts", {})[phase] = name + ".stdout"
+        record("preparing" if phase == "prepare" else "activating")
+        output, warning = operation(a, state, directory / name)
         fields = protocol_fields(output)
         value = fields.get("FRONTEND_" + phase.upper() + "_RESULT")
         require(value in accepted, f"invalid {phase} result")
@@ -168,8 +178,6 @@ def deliver(action, remote, a, expected, directory, workflow):
         state[phase] = value
         if warning:
             state["cleanup"] = "warning"
-        save(directory / (phase + ".json"), {"result": value, "release_id": fields.get("FRONTEND_RELEASE_ID"),
-                                             "warning": warning})
 
     if not getattr(remote, "health", None):
         remote.status()
@@ -203,8 +211,7 @@ def deliver(action, remote, a, expected, directory, workflow):
             snapshot = observe()
             require(snapshot["current"] == state["expected_current"], "current changed during upload")
             if not snapshot["prepared"]:
-                record("preparing")
-                receipt("prepare", remote.prepare(a, state), ("prepared", "already-prepared"))
+                control("prepare", remote.prepare, ("prepared", "already-prepared"))
                 snapshot = observe()
         require(snapshot["prepared"] and snapshot["current"] == state["expected_current"],
                 "exact prepared receipt missing or current changed")
@@ -216,8 +223,7 @@ def deliver(action, remote, a, expected, directory, workflow):
     if action in ("activate", "release"):
         require(state["phase"] == "prepared" and snapshot["prepared"]
                 and snapshot["current"] == state["expected_current"], "activation requires the original prepared pair")
-        record("activating")
-        receipt("activate", remote.activate(a, state), ("activated", "already-active"))
+        control("activate", remote.activate, ("activated", "already-active"))
         remote.status()
         snapshot = observe()
         require(snapshot["current"] == a.release_id, "activation was not confirmed")
@@ -297,16 +303,19 @@ def main():
 
     from frontend_transport import Production, checkout, build_once
     pin = contract(HERE / "manual-deployment-contract.env")
-    head = checkout(ROOT, INFRA, pin, reuse=metadata is not None)
+    historical = action in ("resume", "accept")
+    require(not historical or metadata, "original METADATA is required")
+    original = read_metadata(metadata).source_sha if historical else None
+    head = checkout(ROOT, INFRA, pin, reuse=metadata is not None, original=original)
     remote = Production(INFRA, pin)
     if metadata is None:
         require(action in ("release", "prepare"), "original METADATA is required")
         remote.status()
         metadata = build_once(ROOT, output, head)
     os.umask(0o077)
-    a, expected = inspect_archive(metadata, live=True)
+    a, expected = inspect_archive(metadata, live=True, historical=historical)
     require(a.source_sha == head and metadata == output / (a.release_id + ".json"),
-            "expected exact HEAD artifact in the standard frontend output directory")
+            "expected exact source artifact in the standard frontend output directory")
     directory = output / "delivery" / a.release_id
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(not directory.is_symlink() and not directory.stat().st_mode & 0o077, "unsafe delivery directory")

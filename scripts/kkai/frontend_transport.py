@@ -33,7 +33,20 @@ def command(argv, *, timeout=60, data=None, cwd=None, capture=True):
     return result.stdout, bool(result.stderr)
 
 
-def checkout(root, infra, pin, *, reuse):
+def controller_command(argv, receipt, timeout):
+    # Stream directly into exclusive files. Timeouts and non-zero returns keep partial output.
+    out, err = receipt.with_suffix(".stdout"), receipt.with_suffix(".stderr")
+    with out.open("xb") as stdout, err.open("xb") as stderr:
+        os.fchmod(stdout.fileno(), 0o600)
+        os.fchmod(stderr.fileno(), 0o600)
+        try:
+            subprocess.run(argv, stdout=stdout, stderr=stderr, timeout=timeout, check=True)
+        except (subprocess.SubprocessError, OSError):
+            raise RuntimeError(f"uncertain outcome, inspect private receipts at {receipt}.* before recovery") from None
+    return read_file(out), read_file(err)
+
+
+def checkout(root, infra, pin, *, reuse, original=None):
     def git(repo, *args):
         return command(["git", *args], cwd=repo)[0].strip()
 
@@ -50,7 +63,7 @@ def checkout(root, infra, pin, *, reuse):
     if git(infra, "status", "--porcelain", "--", *paths):
         raise ValueError("infra release helpers have local changes")
     git(infra, "diff", "--quiet", pin["KKAI_INFRA_SHA"], "--", *paths)
-    head = git(root, "rev-parse", "HEAD").decode()
+    head = original if original is not None else git(root, "rev-parse", "HEAD").decode()
     if not SHA.fullmatch(head):
         raise ValueError("invalid target commit")
     git(root, "cat-file", "-e", head + "^{commit}")
@@ -84,8 +97,12 @@ class Production:
         self.health = None
         self.connection = http.client.HTTPSConnection("api.kkrich.ltd", timeout=15)
 
-    def ssh(self, *args, data=None):
-        return command(["ssh", *OPTIONS, "sys1", shlex.join(args)], timeout=180, data=data)
+    def ssh(self, *args, data=None, receipt=None):
+        argv = ["ssh", *OPTIONS, "sys1", shlex.join(args)]
+        if receipt:
+            raw, err = controller_command(argv, receipt, 180)
+            return raw, bool(err)
+        return command(argv, timeout=180, data=data)
 
     def status(self):
         raw, _ = command(["make", "-s", "newapi-status"], cwd=self.infra)
@@ -146,7 +163,7 @@ class Production:
         return raw.decode().splitlines() == [f"{digest}  {name}" for digest, name in zip(
             (hashlib.sha256(a.metadata_path.read_bytes()).hexdigest(), a.archive_sha256), paths)]
 
-    def prepare(self, a, state):
+    def prepare(self, a, state, receipt):
         directory = state["upload"]
         if not UPLOAD.fullmatch(directory):
             raise ValueError("invalid upload directory")
@@ -156,12 +173,12 @@ class Production:
         if raw.decode().strip() != state["artifact"]["metadata_sha256"] + "  " + path:
             raise ValueError("uploaded metadata changed")
         return self.ssh("sudo", "-n", CONTROL, "prepare", "--metadata", path,
-                        "--backend-manifest", state["backend"]["manifest"])
+                        "--backend-manifest", state["backend"]["manifest"], receipt=receipt)
 
-    def activate(self, a, state):
+    def activate(self, a, state, receipt):
         return self.ssh("sudo", "-n", CONTROL, "activate", "--release-id", a.release_id,
                         "--expected-current-release", state["expected_current"],
-                        "--backend-manifest", state["backend"]["manifest"])
+                        "--backend-manifest", state["backend"]["manifest"], receipt=receipt)
 
     def rollback(self):
         raw, _ = self.ssh("sudo", "-n", CONTROL, "rollback-plan", "--backend-manifest",

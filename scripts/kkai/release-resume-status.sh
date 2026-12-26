@@ -7,8 +7,9 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly ROOT
 die() { echo "release-resume-status: $*" >&2; exit 1; }
 
-[[ $# == 2 && $1 == --metadata || $# == 6 && $1 == --metadata && $3 == --slot && $5 == --rollout-id ]] ||
-  die 'usage: release-resume-status.sh --metadata METADATA.json [--slot blue|green --rollout-id ID]'
+[[ $# == 2 && $1 == --metadata ||
+   ( $# == 6 || ( $# == 7 && $7 == --finalized ) ) && $1 == --metadata && $3 == --slot && $5 == --rollout-id ]] ||
+  die 'usage: release-resume-status.sh --metadata METADATA.json [--slot blue|green --rollout-id ID [--finalized]]'
 metadata=$2
 expected_slot=${4:-}
 expected_rollout=${6:-}
@@ -54,7 +55,12 @@ rollout="$(ssh "${ssh_options[@]}" sys1 sudo -n /usr/local/sbin/kkai-newapi-roll
 printf '%s\n' "${rollout}"
 jq -e 'type == "object" and .result == "status" and (.drift | type == "array") and (.drift | length == 0) and (.status != "recovery_required")' <<<"${rollout}" >/dev/null ||
   die 'rollout state has drift or requires recovery'
-if [[ -n ${expected_rollout} ]]; then
+if [[ ${7:-} == --finalized ]]; then
+  # The wrapper checks the exact promotion and finalize receipt first. Inactive alone proves nothing.
+  grep -qx 'KKAI_CANDIDATE_STATUS=none' <<<"$candidate" || die 'unexpected candidate after finalize'
+  jq -e '.status == "inactive" and .state == null' <<<"$rollout" >/dev/null ||
+    die 'unexpected rollout after finalize'
+elif [[ -n $expected_rollout ]]; then
   jq -e --arg id "${expected_rollout}" --arg slot "${expected_slot}" --arg version "${version}" \
     '.healthy == true and .state.rollout_id == $id and .state.target_slot == $slot and .state.target_version == $version' \
     <<<"${rollout}" >/dev/null || die 'rollout ID/version/slot differs from recorded coordinates'

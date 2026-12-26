@@ -15,7 +15,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from backend_review import VERSION
+from backend_review import RECORD, VERSION, validate
 from frontend_release import ROOT, INFRA, checksum, offline_guard, require, save
 from release_review import (BACKEND_EVIDENCE, DIGEST, LABEL, SHA, contract, document,
                             protocol_fields, read_file, timestamp)
@@ -29,17 +29,22 @@ def utc(seconds):
     return dt.datetime.fromtimestamp(int(seconds), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def schema_gate(proof, head, pin, now):
-    """Compare the operator's source declaration and independent read-only observation."""
-    require(set(proof) == {"source_sha", "infra_sha", "schema_contract", "source_contract",
+def fresh(proof, now):
+    require(0 <= now - timestamp(proof["observed_at"]).timestamp() <= 300, "stale or future schema evidence")
+
+
+def schema_gate(proof, head, pin, ops):
+    """Compare the exact build profile with independent read-only observations."""
+    require(set(proof) - {"source_contract"} == {"source_sha", "infra_sha", "schema_contract",
             "stage_verifies_image", "observed_at", "live_version", "canonical_digest",
             "expansion_receipts", "frontend_format", "frontend_id", "active_slot", "backend_version"},
             "unexpected or missing schema evidence fields")
     require(SHA.fullmatch(head) and proof["source_sha"] == head and proof["infra_sha"] == pin["KKAI_INFRA_SHA"]
             and proof["schema_contract"] in ("bridge", "feature")
             and proof["stage_verifies_image"] is True, "unverified source, profile or installed controller")
-    require(0 <= now - timestamp(proof["observed_at"]).timestamp() <= 300, "stale or future schema evidence")
-    source = proof["source_contract"]
+    fresh(proof, ops.now())
+    source = ops.source_contract(head, proof["schema_contract"])
+    require(proof.setdefault("source_contract", source) == source, "declaration differs from source contract")
     version = proof["live_version"]
     require(set(source) == {"runtime_min_version", "runtime_max_version", "migration_target_version",
             "migration_kind", "migration_set_digest", "compatible_prefixes", "required_expansions",
@@ -98,9 +103,56 @@ def rollout_gate(snapshot, state, level):
     return start, end
 
 
+def stage_records(metadata):
+    return {p.name for p in metadata.parent.glob(metadata.stem + ".stage-*.json")}
+
+
+def check_unstaged(metadata, directory, m, pin):
+    # Only terminal failures before SCP are reusable. Missing or running records
+    # after entering stage do not prove a transaction had no effect.
+    attempts = stage_records(metadata)
+    for name in attempts:
+        row = document(metadata.parent / name)
+        match = RECORD.fullmatch(name)
+        require(match, "unknown stage record")
+        validate(row, match)
+        phases = row["phases"]
+        require(row["source_sha"] == m["source_sha"] and row["result"] == "failed"
+                and 1 <= len(phases) <= 2 and phases[-1]["result"] == "failed"
+                and row["identity"]["archive_sha256"] == m["archive_sha256"]
+                and row["identity"]["schema_contract"] == m["schema_contract"]
+                and row["identity"]["frontend_mode"] == "external"
+                and row["identity"]["infra_sha"] == pin["KKAI_INFRA_SHA"]
+                and row["identity"]["deployment_protocol"] == pin["KKAI_DEPLOYMENT_PROTOCOL"],
+                "upload possible or attempt mismatch, use backend-resume")
+    if directory.exists():
+        require(not directory.is_symlink(), "unsafe previous attempt")
+        old = document(directory / "state.json")
+        require(old["mode"] == "live" and old["source_sha"] == m["source_sha"]
+                and old["release_id"] == m["version"] and old["pin"] == pin
+                and old["schema_contract"] == m["schema_contract"]
+                and old["phase"] in ("checking", "building", "staging")
+                and not old.get("rollout_id"), "inspect original attempt with backend-resume")
+        if old["phase"] == "staging":
+            require(old["metadata_sha256"] == checksum(read_file(metadata))
+                    and old["archive_sha256"] == m["archive_sha256"]
+                    and len(attempts - set(old["prior_stage_records"])) == 1,
+                    "unknown stage outcome, use backend-resume")
+        directory.rename(directory.with_name(directory.name + ".prior-" + uuid.uuid4().hex))
+    return attempts
+
+
 def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     """Only this function advances a new release. Recovery never calls it."""
     version = metadata.stem
+    if not reuse and directory.exists():
+        raise FileExistsError("existing delivery, use backend-resume")
+    profile = schema_gate(proof, head, pin, ops)
+    require(version != proof["backend_version"], "target already active")
+    prior = set()
+    if reuse:
+        m = metadata_gate(metadata, head, version, proof["schema_contract"])
+        prior = check_unstaged(metadata, directory, m, pin)
     directory.mkdir(mode=0o700, exist_ok=False)
     state = dict(mode=ops.mode, source_sha=head, release_id=version, workflow=workflow,
                  business_testing="user-owned", cleanup="pending", assessment="review_required",
@@ -131,13 +183,11 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
                 and report["version"] == expected, "status, version, slot or rollback gate failed")
         evidence(role, report)
 
-    checkpoint("checking")
-    profile = schema_gate(proof, head, pin, ops.now())
-    require(version != proof["backend_version"], "target already active")
-    evidence("schema", proof)
     active = proof["active_slot"]
     slot = "green" if active == "blue" else "blue"
     state.update(active_slot=active, target_slot=slot, schema_contract=profile, pin=pin)
+    checkpoint("checking")
+    evidence("schema", proof)
     health("baseline", proof["backend_version"], active)
     expected = dict(KKAI_PREFLIGHT_RESULT="ready", KKAI_INFRA_SHA=pin["KKAI_INFRA_SHA"],
                     KKAI_DEPLOYMENT_PROTOCOL=pin["KKAI_DEPLOYMENT_PROTOCOL"], KKAI_SCHEMA_CONTRACT=profile,
@@ -152,7 +202,7 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     require_compatible(front["api_contract"], front["required_capabilities"],
                        document(ROOT / "common/console_contract.json")[profile])
     state["frontend"] = front
-    schema_gate(proof, head, pin, ops.now())
+    fresh(proof, ops.now())
     if not reuse:
         checkpoint("building")
         ops.build(metadata, profile)
@@ -162,9 +212,11 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     state.update(archive_sha256=m["archive_sha256"], metadata_sha256=checksum(read_file(metadata)))
     end = int(ops.now())
     state["windows"].update(baseline_start=utc(end - 300), baseline_end=utc(end))
+    state["prior_stage_records"] = sorted(prior)
+    require(stage_records(metadata) == prior, "stage history changed")
     checkpoint("staging")
     require(checksum(read_file(metadata)) == state["metadata_sha256"], "metadata changed before stage")
-    raw, stage_started = ops.stage(metadata)
+    raw, stage_started = ops.stage(metadata, prior)
     fields = protocol_fields(raw)
     require(fields.items() >= expected.items() and fields["KKAI_CANDIDATE_STAGE_RESULT"] == "staged",
             "stage preflight drift or invalid receipt")
@@ -195,7 +247,9 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     for level in (10, 50, 100):
         role = f"canary-{level}"
         require(ops.now() + 120 < expires, "insufficient candidate lifetime")
+        ops.check_clock()
         checkpoint("starting-" + role)
+        minimum = ops.monotonic() + 120
         sent = int(ops.now())
         reply = ops.rollout("start" if level == 10 else "apply", state, level)
         require(reply["result"] == ("started" if level == 10 else "applied"), "wrong rollout receipt")
@@ -204,7 +258,7 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
         evidence(role + "-start", reply)
         checkpoint("observing-" + role)
         print("OBSERVE_UNTIL=" + utc(window[1]), flush=True)
-        ops.wait_until(max(window[1], sent + 120))
+        ops.wait_until(max(window[1], sent + 120), minimum)
         snapshot = ops.rollout("status", state, level)
         require(snapshot["result"] == "status" and snapshot["status"] == "active"
                 and snapshot["healthy"] is True and snapshot["drift"] == []
@@ -224,27 +278,23 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     evidence("handoff-ready", handoff)
     checkpoint("promoting")
     stdout, stderr = ops.promote(directory)
-    fields = protocol_fields(stdout)
-    require(fields["KKAI_CANDIDATE_PROMOTE_RESULT"] in ("promoted", "recovered")
-            and fields["KKAI_CANDIDATE_VERSION"] == version
-            and fields["KKAI_ROLLOUT_RESULT"] in ("finalized", "already_finalized")
-            and fields["KKAI_ROLLOUT_ROLLOUT_ID"] == state["rollout_id"]
-            and fields["KKAI_ROLLOUT_TARGET_SLOT"] == slot, "promotion or internal finalize not confirmed")
+    verify_promotion(stdout, state)
     evidence("promote", stdout)
     if any(warning in stdout + stderr for warning in
            (b"release retention cleanup was incomplete", b"New API image cleanup was incomplete")):
         state["cleanup"] = "warning"
+    promoted_at = ops.monotonic()
     start = int(ops.now())
     state["windows"].update(candidate_start=utc(start), candidate_end=utc(start + 300))
     checkpoint("promoted")
     health("status-immediate", version, slot)
     checkpoint("post-observation")
-    ops.wait_until(start + 300)
+    ops.wait_until(start + 300, promoted_at + 300)
     require(ops.now() >= start + 300, "short post-promotion observation")
     health("status-delayed", version, slot)
     require(ops.frontend(version) == front, "post-promotion frontend drift")
     checkpoint("log-delay")
-    ops.wait_until(start + 360)
+    ops.wait_until(start + 360, promoted_at + 360)
     require(ops.now() >= start + 360, "log write protection")
     errors = ops.errors(state["windows"])
     require(b"Assessment: review_required" in errors, "error-window not collected")
@@ -259,6 +309,15 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
         workflows=[workflow], evidence={k: v for k, v in state["evidence"].items() if k in BACKEND_EVIDENCE}))
     checkpoint("closeout-required")
     return state
+
+
+def verify_promotion(stdout, state):
+    fields = protocol_fields(stdout)
+    require(fields["KKAI_CANDIDATE_PROMOTE_RESULT"] in ("promoted", "recovered")
+            and fields["KKAI_CANDIDATE_VERSION"] == state["release_id"]
+            and fields["KKAI_ROLLOUT_RESULT"] in ("finalized", "already_finalized")
+            and fields["KKAI_ROLLOUT_ROLLOUT_ID"] == state["rollout_id"]
+            and fields["KKAI_ROLLOUT_TARGET_SLOT"] == state["target_slot"], "promotion or internal finalize not confirmed")
 
 
 def resume(metadata, remote=None):
@@ -279,6 +338,13 @@ def resume(metadata, remote=None):
         require(re.fullmatch("[a-f0-9]{32}", state["rollout_id"]) and state["target_slot"] in ("blue", "green"),
                 "missing rollout coordinates")
         coordinates = ["--slot", state["target_slot"], "--rollout-id", state["rollout_id"]]
+    if state["phase"] in ("promoted", "post-observation", "log-delay", "review-errors", "closeout-required"):
+        require(coordinates, "missing finalized rollout identity")
+        verify_promotion(read_file(directory / "promote.stdout"), state)
+        coordinates.append("--finalized")
+    elif state["phase"] == "promoting" and (directory / "promote.stdout").exists():
+        # A lost SSH exit status is ambiguous even if the stream appears complete.
+        print("Promotion interrupted: inspect private stdout/stderr and official state. Never retry blindly.")
     print(json.dumps(dict(phase=state["phase"], version=version, coordinates=coordinates,
                           assessment="review_required")))
     if remote:
@@ -326,10 +392,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         reuse = metadata is not None
         if reuse:
-            require(metadata.parent == OUTPUT and re.fullmatch(VERSION, metadata.stem)
-                    and not any(OUTPUT.glob(metadata.stem + ".stage-*.json")),
-                    "use original unstaged metadata or inspect the previous attempt with backend-resume")
-            metadata_gate(metadata, head, metadata.stem, proof["schema_contract"])
+            require(metadata.parent == OUTPUT and re.fullmatch(VERSION, metadata.stem), "expected original METADATA")
         else:
             for path in OUTPUT.glob("kkai-prod-*-" + head[:9] + ".json"):
                 require(document(path)["source_sha"] != head, "existing artifact, supply exact METADATA")

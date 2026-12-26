@@ -44,10 +44,10 @@ Treat an explicit “前端上线” request as authorization for the full front
 release and normal closeout. Respect narrower requests and any production freeze.
 Once scope, installed format 2 support and the current backend are confirmed,
 follow runbook 21 and `scripts/kkai/frontend-build-release.md`. Use
-`make frontend-release LIVE=1` with `WORKFLOW` naming the affected pages.
-Without `LIVE=1` this is an offline rehearsal. Reuse a verified existing artifact
+`make frontend-release-live` with `WORKFLOW` naming the affected pages.
+The unsuffixed release target always rehearses offline. Reuse a verified artifact
 with `METADATA="$metadata"`. After interruption, first run
-`make frontend-resume LIVE=1 METADATA="$metadata"` and continue only from the
+`make frontend-resume-live METADATA="$metadata"` and continue only from the
 verified phase with the original coordinates. Stop on drift, incompatibility
 or an ambiguous transaction. Never replay a switch to collect evidence.
 
@@ -83,11 +83,11 @@ The executing agent identifies affected workflows, runs scoped checks and
 prepares the private, redacted schema evidence from the exact source and fresh
 read-only observations. Verify installed image and database checks before
 claiming `stage_verifies_image`. Stop on missing or conflicting evidence.
-Run `make backend-release LIVE=1 SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"`
-in an attended terminal on the operator Mac. Without `LIVE=1` this only rehearses.
+Run `make backend-release-live SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"`
+in an attended terminal on the Mac. The unsuffixed target stays offline.
 Reuse a verified, unstaged artifact with `METADATA="$metadata"`. After interruption
-inspect `make backend-resume METADATA="$metadata"` and follow the runbook for
-read-only reconciliation with the original coordinates. Never replay a write
+inspect `make backend-resume METADATA="$metadata"` locally. When authorized, use
+`make backend-resume-live METADATA="$metadata"` for read-only reconciliation. Never replay a write
 to determine its outcome.
 
 Review redacted errors during each canary window and after promotion. The

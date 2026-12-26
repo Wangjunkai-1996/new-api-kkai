@@ -97,6 +97,24 @@ class BackendTests(unittest.TestCase):
                     self.run_release()
                 self.assertEqual(self.ops.calls, [])
 
+    def test_schema_bound_to_profile_not_self_consistent_operator_input(self):
+        self.ops.source["runtime_min_version"] = 21
+        with self.assertRaisesRegex(ValueError, "differs from source"):
+            self.run_release()
+        self.assertFalse(self.ops.calls)
+        self.reset()
+        del self.ops.proof["source_contract"]
+        self.run_release()
+        self.assertEqual(document(self.ops.directory / "schema")["source_contract"], self.ops.source)
+
+    def test_skew_stops_before_first_write_to_router(self):
+        live = Production(self.pin)
+        now = live.now()
+        live.clock_sample = (now, now - 4, now, live.monotonic())
+        with patch.object(self.ops, "check_clock", live.check_clock), self.assertRaisesRegex(ValueError, "skew"):
+            self.run_release()
+        self.assertNotIn("start-10", self.ops.calls)
+
     def test_preflight_and_incompatible_frontend_stop_before_build(self):
         for method, value in (("preflight", b"KKAI_PREFLIGHT_RESULT=ready\n"),
                               ("frontend", dict(self.ops.frontend(""), required_capabilities=["unsupported"]))):
@@ -115,6 +133,31 @@ class BackendTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest"):
             self.run_release(reuse=True)
         self.assertNotIn("start-10", self.ops.calls)
+
+    def test_only_proven_pre_upload_failure_allows_explicit_reuse(self):
+        self.ops.mode = "live"
+        with patch.object(self.ops, "stage", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            self.run_release()
+        with self.assertRaisesRegex(ValueError, "unknown stage"):
+            self.run_release(reuse=True)
+        m = document(self.ops.metadata)
+        path = self.ops.metadata.with_suffix(".stage-attempt.json")
+        when = utc(self.ops.now())
+        failed = dict(started_at=when, finished_at=when, result="failed", exit_code=1)
+        ok = dict(failed, result="passed", exit_code=0, duration_seconds=1)
+        identity = dict(archive_sha256=m["archive_sha256"], schema_contract="feature", frontend_mode="external",
+                        infra_sha=self.pin["KKAI_INFRA_SHA"], deployment_protocol=self.pin["KKAI_DEPLOYMENT_PROTOCOL"])
+        row = dict(failed, format_version=1, kind="stage", identity=identity, release_id=m["version"],
+                   source_sha=m["source_sha"], phases=[dict(ok, name="artifact-validation")])
+        for name in ("upload", "preflight"):
+            phases = row["phases"] + ([dict(ok, name="preflight")] if name == "upload" else [])
+            save(path, dict(row, phases=phases + [dict(failed, name=name, duration_seconds=1)]))
+            if name == "upload":
+                with self.assertRaisesRegex(ValueError, "upload possible"):
+                    self.run_release(reuse=True)
+        self.assertEqual(self.run_release(reuse=True)["phase"], "closeout-required")
+        self.assertEqual(self.ops.calls.count("build"), 1)
+        self.assertTrue(list(path.parent.glob("delivery.prior-*/state.json")))
 
     def test_candidate_status_api_and_pointer_drift(self):
         for method, value in (("candidate", b"KKAI_CANDIDATE_STATUS=expired\n"),
@@ -209,12 +252,28 @@ class BackendTests(unittest.TestCase):
                 resume(self.ops.metadata, reader)
             self.assertEqual(reader.call_count, 1)
 
+    def test_finalized_resume_requires_matching_receipt_before_remote_read(self):
+        state = self.run_release()
+        directory = self.ops.metadata.parent / "backend-delivery" / self.ops.version
+        directory.mkdir(parents=True)
+        save(directory / "state.json", dict(state, mode="live"))
+        receipt = (self.ops.directory / "promote").read_bytes()
+        with patch("backend_live.resume_status") as reader:
+            (directory / "promote.stdout").write_bytes(receipt.replace(state["rollout_id"].encode(), b"wrong"))
+            with self.assertRaises(ValueError):
+                resume(self.ops.metadata, reader)
+            reader.assert_not_called()
+            (directory / "promote.stdout").write_bytes(receipt)
+            resume(self.ops.metadata, reader)
+            reader.assert_called_once_with(self.ops.metadata,
+                ["--slot", "green", "--rollout-id", state["rollout_id"], "--finalized"])
+
     def test_delayed_status_and_log_protection_cannot_be_skipped(self):
         for deadline in (660, 720):
             self.reset()
             wait = self.ops.wait_until
             with self.subTest(seconds=deadline), patch.object(self.ops, "wait_until",
-                    side_effect=lambda end: wait(end - 1 if end == 1785542400 + deadline else end)), \
+                    side_effect=lambda end, minimum: wait(end - 1 if end == 1785542400 + deadline else end, 0)), \
                     self.assertRaises(ValueError):
                 self.run_release()
             self.assertNotIn("errors", self.ops.calls)
@@ -249,9 +308,9 @@ class BackendTests(unittest.TestCase):
             tool.chmod(0o755)
         env = dict(os.environ, LIVE="1", PATH=str(self.root)+":"+os.environ["PATH"],
                    METADATA="", SCHEMA_EVIDENCE="", TRIPPED=str(self.root / "connected"))
-        env.pop("MAKEFLAGS", None)
+        env.update(MAKEFLAGS="-- LIVE=1", GNUMAKEFLAGS="LIVE=1")
         for args, ok in ((["backend-release"], True), (["backend-resume"], False),
-                         (["backend-release", "LIVE=1"], False)):
+                         (["backend-release", "LIVE=1"], True), (["backend-release-live"], False)):
             result = subprocess.run(["make", *args], env=env, capture_output=True, cwd=ROOT, timeout=5)
             self.assertEqual(result.returncode == 0, ok, result.stderr)
             if ok:
@@ -261,7 +320,7 @@ class BackendTests(unittest.TestCase):
 
 def benchmark():
     started = time.perf_counter()
-    result = subprocess.run(["make", "backend-release", "LIVE=0"], cwd=ROOT, timeout=10, check=True,
+    result = subprocess.run(["make", "backend-release"], cwd=ROOT, timeout=10, check=True,
                             env=dict(os.environ, METADATA="", SCHEMA_EVIDENCE=""), capture_output=True)
     elapsed = time.perf_counter() - started
     if b"SIMULATION=passed VIRTUAL_WAIT_SECONDS=720" not in result.stdout:
