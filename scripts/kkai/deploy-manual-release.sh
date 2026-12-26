@@ -353,6 +353,11 @@ if ! ssh "${SSH_OPTIONS[@]}" "${HOST}" \
 fi
 cat -- "${evidence_dir}/preflight.stderr" >&2
 preflight_output="$(<"${evidence_dir}/preflight.stdout")"
+# Bind a wrapped release to the controller and active topology seen before the build.
+if [[ -n ${KKAI_EXPECTED_PREFLIGHT_SHA256:-} ]]; then
+  [[ "$(sha256_file "${evidence_dir}/preflight.stdout")" == "${KKAI_EXPECTED_PREFLIGHT_SHA256}" ]] ||
+    die "production preflight changed since build preparation; archive was not uploaded"
+fi
 require_single_exact_line \
   "${preflight_output}" \
   KKAI_PREFLIGHT_RESULT \

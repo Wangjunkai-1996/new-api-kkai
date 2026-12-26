@@ -383,6 +383,18 @@ test_preflight_failure_prevents_upload() {
     fail 'failed preflight diagnostics were not retained'
 }
 
+test_changed_preflight_blocks_wrapped_upload() {
+  local output directory digest
+  if output="$(KKAI_EXPECTED_PREFLIGHT_SHA256=stale run_stage ready 2>&1)"; then
+    fail "changed preflight allowed upload"
+  fi
+  grep -F 'preflight changed since build preparation' <<<"${output}" >/dev/null || fail "wrong drift diagnostic"
+  ! grep -q '^scp ' "${call_log}" || fail "archive uploaded after baseline drift"
+  directory="$(sed -n 's/^RELEASE_EVIDENCE=//p' <<<"${output}")"
+  digest="$(shasum -a 256 "${directory}/preflight.stdout" | awk '{print $1}')"
+  KKAI_EXPECTED_PREFLIGHT_SHA256="${digest}" run_stage ready >/dev/null 2>&1 || fail "identical preflight blocked"
+}
+
 test_record_initialization_failure_prevents_remote_calls() {
   local output status
   if output="$(KKAI_TEST_RECORD_INIT_FAIL=true run_stage ready 2>&1)"; then
@@ -1003,6 +1015,7 @@ test_tenant_routing_override_is_explicit_and_validated_before_remote_calls
 test_contract_pins_staged_controller
 test_requires_explicit_stage_action
 test_preflight_failure_prevents_upload
+test_changed_preflight_blocks_wrapped_upload
 test_record_initialization_failure_prevents_remote_calls
 test_invalid_ssh_options_prevent_remote_calls
 test_failed_upload_preserves_exit_and_phase

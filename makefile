@@ -24,19 +24,23 @@ release-plan:
 backend-stats backend-doctor backend-report:
 	@python3 -IB scripts/kkai/backend_review.py $(patsubst backend-%,%,$@)
 
+.PHONY: backend-release backend-resume
+backend-release backend-resume:
+	@python3 -IB scripts/kkai/backend_release.py $(patsubst backend-%,%,$@) $(release_live_flag)
+
 .PHONY: frontend-build frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report
 frontend-build:
 	@scripts/kkai/frontend-build-release.sh --theme default
 
 # Ignore LIVE from the environment. Only the exact command-line value opts in.
-override frontend_live_flag :=
+override release_live_flag :=
 ifeq ($(origin LIVE),command line)
 ifeq ($(LIVE),1)
-override frontend_live_flag := --live
+override release_live_flag := --live
 endif
 endif
 frontend-verify frontend-preview frontend-release frontend-prepare frontend-activate frontend-accept frontend-resume frontend-report:
-	@python3 -IB scripts/kkai/frontend_release.py $(patsubst frontend-%,%,$@) $(frontend_live_flag)
+	@python3 -IB scripts/kkai/frontend_release.py $(patsubst frontend-%,%,$@) $(release_live_flag)
 
 web-install:
 	@echo "Installing web dependencies..."

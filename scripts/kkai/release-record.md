@@ -3,6 +3,61 @@
 日常只读计划、证据汇总及输入格式见 [release-review.md](release-review.md)。
 `plan` / `report` 不调用 Git、SSH、构建或生产命令，不写文件；结果不是上线授权。
 
+## 后端发布入口
+
+`make backend-release` 默认仅演练。临时目录中的合成产物、模拟控制器和虚拟时钟
+走完下列检查，不执行 Git、Docker、SSH、HTTP、真实构建或等待。用
+`python3 -B scripts/kkai/backend_release_test.py -v` 检查故障分支，改用
+`--benchmark` 计量整个离线 Make 进程，目标低于 2 秒。该数字不包含实际外部命令、
+网络、操作人复核和生产观察，不能证明真实上线开销。
+
+正式入口仅适用于已授权、已完成 runbook 21 过渡、前端兼容且保持不动的普通
+format 2 后端完整上线。先按全局 NewAPI 入口和 infra runbook 15 验明范围、定向测试、
+源码契约、已安装控制器能力及实时只读数据库证据。旧格式、联合变更、只构建、
+只 stage、代理受托生产业务 E2E、迁移和特殊恢复继续走原手册。默认由用户上线后
+自验登录业务。封装不安装控制器、不迁移、不更换前端、不操作代码托管。
+
+执行代理在 Mac 的交互终端使用以下命令。前两项参数由执行代理准备。
+
+```bash
+make backend-release LIVE=1 SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"
+```
+
+`WORKFLOW` 填写受影响流程。`SCHEMA_EVIDENCE` 指向本次复核过的私有脱敏 JSON。
+只记录以下字段，禁止附带连接串、凭据、请求正文或原始日志。
+
+| 字段 | 来源 |
+| --- | --- |
+| `source_sha`、`schema_contract`、`source_contract` | 干净 HEAD 的完整 SHA、显式 profile 和该提交该 profile 的完整 Postgres 声明对象，包含 min/max/target、迁移策略、canonical prefixes、digest、required_expansions。按源码和目录核对，禁止套用历史表 |
+| `observed_at`、`live_version`、`canonical_digest`、`expansion_receipts` | 官方只读观察 UTC 秒时间、整数版本、带 sha256 前缀的摘要及已完成并验证的扩展名到摘要映射。封装要求构建准备时证据不超过 300 秒 |
+| `infra_sha`、`stage_verifies_image` | 本次核实的安装 SHA。只有已确认该版本在 stage 中按不可变镜像 ID 执行 describe-contract 且校验实时数据库，才填 true 并复用这次校验。其他情形按手册在本机核对精确镜像 |
+| `backend_version`、`active_slot`、`frontend_format`、`frontend_id` | 本次确认的后端版本、槽位、整数 2 及选中的前端 ID |
+
+上述输入承载执行代理核实的事实，不能凭填写 JSON 代替取证。封装复查状态和 pin，
+构建前检查前端、数据库契约与回执。原部署脚本在上传前再次校验本次预检摘要。
+已有同提交的未尝试 stage 产物时另传 `METADATA="$metadata"`，只用原始精确路径。
+候选经私有隧道检查 API，复核实际前端与 serving、candidate 的兼容性及不可变镜像。
+
+灰度按 10%、50%、100% 顺序各至少 120 秒。各档期间执行代理按 runbook 15
+并行检查已有脱敏错误证据和影响范围。边界复查控制器身份、健康和计时后，执行代理
+按终端提示录入本档归因与脱敏依据，无需用户再次批准。不得预填或自动应答。
+存在候选特有回归、身份漂移或验收失败时停止推进并按手册执行官方回滚，
+归因不明时按手册保持并诊断。封装不盲目回滚。100% 通过后只发一次 handoff-ready
+和一次 promote，由官方控制器内部 finalize。立即及 300 秒后检查状态，
+等日志保护期满 60 秒再收集等长错误窗口并由执行代理复核。
+
+原始记录保存在 `.local-releases/backend-delivery/<version>/`。中断后先看
+`make backend-resume METADATA="$metadata"`。已授权远端核对时加 `LIVE=1`，
+调用原只读恢复脚本，使用首次记录的槽位和 rollout ID，不重放写操作。
+已返回的 candidate-status 以原回执为准，不因中断重复查询。已归档的 rollout、
+坐标不全、失败或结果不明按手册处理，不据此推断晋级失败或重试。
+
+`closeout-required` 只表示技术检查已通过。执行代理继续按手册核对实际路由、
+回退组合、清理告警及本地和线上保留集，完成受控清理和复查。以生成的
+`review.json` 为起点，另存同目录的复核索引并补齐 rollback 和 cleanup 证据，
+用 `make backend-report METADATA="$metadata" REVIEW="$review_index"` 汇总。
+未完成清理须单独报告，不能通过重复晋级消除告警。
+
 构建和 stage 入口现在自动在产物目录生成独立的私有 JSON 记录，通过 stderr 输出
 `RELEASE_RECORD=/absolute/path/...json`。不改变 artifact、metadata 或控制器协议。
 
