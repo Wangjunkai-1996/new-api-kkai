@@ -37,6 +37,37 @@ build, repackage or switch the frontend. Frontend prepare/activate runs outside
 backend candidate/rollout transactions. Local code does not prove installation.
 Routine external releases do not repeat the initial Edge/ACME adoption.
 
+**Default frontend release and one-time 4C verification**
+
+Treat an explicit “前端上线” request as authorization for the full frontend-only
+release and normal closeout. Respect narrower requests and any production freeze.
+Once scope, installed format 2 support and the current backend are confirmed,
+follow runbook 21 and `scripts/kkai/frontend-build-release.md`. Use
+`make frontend-release LIVE=1` with `WORKFLOW` naming the affected pages.
+Without `LIVE=1` this is an offline rehearsal. Reuse a verified existing artifact
+with `METADATA="$metadata"`. After interruption, first run
+`make frontend-resume LIVE=1 METADATA="$metadata"` and continue only from the
+verified phase with the original coordinates. Stop on drift, incompatibility
+or an ambiguous transaction. Never replay a switch to collect evidence.
+
+On the next authorized format 2 frontend-only release, automatically perform
+4C during that same run unless a verified pass is already recorded in
+`.local-releases/frontend/delivery/4c.md`. Before starting, arrange monotonic
+timing for the whole command and individual operations. Measure wrapper overhead
+as wall time minus non-overlapping time spent on required build, transfer,
+controller and acceptance work. Include startup and wrapper-only checks.
+Phase history alone misses startup and build time. Never rebuild, re-upload
+or activate again for timing.
+
+Confirm the exact release, current/previous pointers, public assets and cache
+headers, API compatibility, health and rollback plan. Complete the runbook
+error review and cleanup even after the wrapper reports `accepted`. Save a
+redacted local record with the release ID, source SHA, UTC window, phase times,
+overhead calculation, evidence references and outcome. Report 4C separately
+from release success. Mark 4C passed only with complete evidence and overhead
+below 2 seconds. Otherwise record the gap and retry 4C on the next eligible
+release. After a pass, skip only the extra 4C measurement.
+
 Select `--schema-contract` explicitly from the exact target commit's runtime
 contract and fresh read-only live-schema evidence. `bridge` and `feature` are
 profile names, not fixed schema versions. Check the live version, canonical
