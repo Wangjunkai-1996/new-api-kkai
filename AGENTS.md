@@ -21,9 +21,10 @@ blue-green slots, rollback, or `api.kkai.win`:
 3. From that confirmed checkout, run `make newapi-status` once before treating
    the production version, active slot, or basic health as current. Never reuse
    mutable production state from an old chat.
-4. Build with `scripts/kkai/build-manual-release.sh`, then stage the exact
-   generated metadata file with
-   `scripts/kkai/deploy-manual-release.sh --stage METADATA.json`.
+4. For an eligible backend-only release, use the default wrapper below.
+   It runs `scripts/kkai/build-manual-release.sh` and passes the exact metadata
+   to `scripts/kkai/deploy-manual-release.sh --stage METADATA.json`. Run these
+   scripts separately only when the applicable manual path calls for them.
 
 Select release scope before applying step 4. Documentation-only work needs no
 build or production access. A frontend-only change follows runbook 21 for
@@ -67,6 +68,49 @@ overhead calculation, evidence references and outcome. Report 4C separately
 from release success. Mark 4C passed only with complete evidence and overhead
 below 2 seconds. Otherwise record the gap and retry 4C on the next eligible
 release. After a pass, skip only the extra 4C measurement.
+
+**Default backend release and first live verification**
+
+Treat an explicit “后端上线” request as authorization for full backend-only
+delivery through normal closeout. Respect production freezes and narrower
+instructions. Follow infra runbook 15 and `scripts/kkai/release-record.md`.
+Use the wrapper for ordinary external releases with verified installed format 2
+support and a compatible, unchanged frontend. Follow the applicable manual
+path for legacy or combined releases, build-only or stage-only requests,
+agent-assigned business E2E, migrations and exceptional recovery.
+
+The executing agent identifies affected workflows, runs scoped checks and
+prepares the private, redacted schema evidence from the exact source and fresh
+read-only observations. Verify installed image and database checks before
+claiming `stage_verifies_image`. Stop on missing or conflicting evidence.
+Run `make backend-release LIVE=1 SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"`
+in an attended terminal on the operator Mac. Without `LIVE=1` this only rehearses.
+Reuse a verified, unstaged artifact with `METADATA="$metadata"`. After interruption
+inspect `make backend-resume METADATA="$metadata"` and follow the runbook for
+read-only reconciliation with the original coordinates. Never replay a write
+to determine its outcome.
+
+Review redacted errors during each canary window and after promotion. The
+executing agent answers each attribution prompt from evidence without another
+user approval. Never prefill responses. At `closeout-required`, verify routing
+and rollback, complete the runbook cleanup and summarize the completed index
+with `make backend-report METADATA="$metadata" REVIEW="$review_index"`.
+
+On the next eligible live release, automatically measure wrapper overhead
+unless `.local-releases/backend-delivery/first-live.md` records a verified pass.
+Start monotonic timing before Make. Subtract the union of measured intervals
+for required build, transfer, controller, acceptance, observation and operator
+review work from total command time. Include startup and wrapper-only work.
+Never repeat delivery or shorten a gate for measurement.
+
+Save the redacted result there with source SHA, version, target slot, rollout ID,
+UTC window, phase timings, calculation and evidence references. Verify candidate
+identity, all three canary windows, promotion and internal finalize, immediate
+and five-minute health checks, the 60-second log delay, error review, rollback
+readiness and cleanup. Report release and measurement outcomes separately.
+Mark verification passed only with complete evidence and overhead below 2 seconds.
+Otherwise record the gap and measure again on the next eligible release.
+After a pass skip only the extra measurement.
 
 Select `--schema-contract` explicitly from the exact target commit's runtime
 contract and fresh read-only live-schema evidence. `bridge` and `feature` are
