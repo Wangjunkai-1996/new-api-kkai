@@ -50,7 +50,11 @@ state, UTC history, digests, upload paths and private controller stdout/stderr
 per attempt, including partial output on failure. Keep diagnostics private.
 Only protocol results and verified identities belong in reports.
 Keep the original files through recovery. Report also accepts `REVIEW=<file>`
-for the existing evidence review. Technical acceptance leaves error review,
+for the existing evidence review. Reuse the verified controller entries in
+`state.json` under `evidence` relative to that directory. A lost response or
+an unbound prepare requires separate reconciliation. Never synthesize a receipt.
+For 4C, retain only the monotonic `RELEASE_INTERVAL` lines from stderr for
+timing and measure total elapsed time outside Make. Technical acceptance leaves error review,
 affected workflow checks and retention/cleanup outstanding. Follow the
 runbook for those steps, including warnings and interrupted uploads.
 The wrapper never prunes releases or rolls back automatically.

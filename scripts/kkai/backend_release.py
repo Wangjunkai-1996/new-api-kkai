@@ -16,7 +16,8 @@ import uuid
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from backend_review import RECORD, VERSION, validate
-from frontend_release import ROOT, INFRA, checksum, offline_guard, require, save
+from release_common import ROOT, INFRA, checkout, checksum, offline_guard, require, save
+sys.path.insert(1, str(INFRA / "scripts/production"))
 from release_review import (BACKEND_EVIDENCE, DIGEST, LABEL, SHA, contract, document,
                             protocol_fields, read_file, timestamp)
 from kkai_console_contract import parse, require_compatible
@@ -133,10 +134,12 @@ def check_unstaged(metadata, directory, m, pin):
                 and old["schema_contract"] == m["schema_contract"]
                 and old["phase"] in ("checking", "building", "staging")
                 and not old.get("rollout_id"), "inspect original attempt with backend-resume")
-        if old["phase"] == "staging":
+        if "metadata_sha256" in old or old["phase"] == "staging":
             require(old["metadata_sha256"] == checksum(read_file(metadata))
-                    and old["archive_sha256"] == m["archive_sha256"]
-                    and len(attempts - set(old["prior_stage_records"])) == 1,
+                    and old["archive_sha256"] == m["archive_sha256"], "original artifact changed")
+        if old["phase"] == "staging":
+            require(set(old["prior_stage_records"]) < attempts
+                    and len(attempts) == len(old["prior_stage_records"]) + 1,
                     "unknown stage outcome, use backend-resume")
         directory.rename(directory.with_name(directory.name + ".prior-" + uuid.uuid4().hex))
     return attempts
@@ -151,7 +154,7 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     require(version != proof["backend_version"], "target already active")
     prior = set()
     if reuse:
-        m = metadata_gate(metadata, head, version, proof["schema_contract"])
+        m = metadata_gate(metadata, head, version, profile)
         prior = check_unstaged(metadata, directory, m, pin)
     directory.mkdir(mode=0o700, exist_ok=False)
     state = dict(mode=ops.mode, source_sha=head, release_id=version, workflow=workflow,
@@ -167,14 +170,17 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
         print(f"BACKEND_PHASE={phase}", flush=True)
 
     def evidence(role, value, **extra):
-        path = directory / role
-        if isinstance(value, bytes):
+        if isinstance(value, Path):
+            path = value
+        elif isinstance(value, bytes):
+            path = directory / role
             with path.open("xb") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 stream.write(value)
         else:
+            path = directory / role
             save(path, value)
-        state["evidence"][role] = dict(path=role, observed_at=utc(ops.now()), **extra)
+        state["evidence"][role] = dict(path=path.name, observed_at=utc(ops.now()), **extra)
 
     def health(role, expected, slot):
         report = ops.status()
@@ -186,6 +192,8 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     active = proof["active_slot"]
     slot = "green" if active == "blue" else "blue"
     state.update(active_slot=active, target_slot=slot, schema_contract=profile, pin=pin)
+    if reuse:
+        state.update(archive_sha256=m["archive_sha256"], metadata_sha256=checksum(read_file(metadata)))
     checkpoint("checking")
     evidence("schema", proof)
     health("baseline", proof["backend_version"], active)
@@ -209,7 +217,10 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     m = metadata_gate(metadata, head, version, profile)
     archive = metadata.with_suffix(".tar")
     require(archive.is_file() and not archive.is_symlink(), "expected the original local archive")
-    state.update(archive_sha256=m["archive_sha256"], metadata_sha256=checksum(read_file(metadata)))
+    digest = checksum(read_file(metadata))
+    require(state.setdefault("metadata_sha256", digest) == digest and
+            state.setdefault("archive_sha256", m["archive_sha256"]) == m["archive_sha256"],
+            "original metadata changed during preparation")
     end = int(ops.now())
     state["windows"].update(baseline_start=utc(end - 300), baseline_end=utc(end))
     state["prior_stage_records"] = sorted(prior)
@@ -221,8 +232,8 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     require(fields.items() >= expected.items() and fields["KKAI_CANDIDATE_STAGE_RESULT"] == "staged",
             "stage preflight drift or invalid receipt")
     require(end <= stage_started <= ops.now(), "baseline overlaps stage")
-    evidence("preflight", raw)
     evidence("stage", raw, started_at=utc(stage_started))
+    evidence("preflight", directory / "stage")
     checkpoint("candidate")
     candidate = ops.candidate()
     current = protocol_fields(candidate)
@@ -279,7 +290,7 @@ def deliver(ops, directory, metadata, head, proof, pin, workflow, reuse=False):
     checkpoint("promoting")
     stdout, stderr = ops.promote(directory)
     verify_promotion(stdout, state)
-    evidence("promote", stdout)
+    evidence("promote", directory / "promote.stdout")
     if any(warning in stdout + stderr for warning in
            (b"release retention cleanup was incomplete", b"New API image cleanup was incomplete")):
         state["cleanup"] = "warning"
@@ -330,9 +341,13 @@ def resume(metadata, remote=None):
     require(not directory.is_symlink() and not directory.parent.is_symlink(), "unsafe evidence directory")
     state = document(directory / "state.json")
     require(state["mode"] == "live" and state["release_id"] == version and state["source_sha"] == m["source_sha"]
-            and state["archive_sha256"] == m["archive_sha256"]
-            and state["metadata_sha256"] == checksum(read_file(metadata))
             and state["pin"] == contract(CONTRACT), "original identity or pin differs")
+    if state["phase"] in ("checking", "building") and "metadata_sha256" not in state:
+        require(not stage_records(metadata), "unreconciled stage records")
+        print("Pre-stage interruption. Verify the original metadata and archive before explicit reuse.")
+        return
+    require(state["archive_sha256"] == m["archive_sha256"]
+            and state["metadata_sha256"] == checksum(read_file(metadata)), "original artifact differs")
     coordinates = []
     if state.get("rollout_id"):
         require(re.fullmatch("[a-f0-9]{32}", state["rollout_id"]) and state["target_slot"] in ("blue", "green"),
@@ -378,13 +393,13 @@ def main():
             state = deliver(ops, ops.directory, ops.metadata, ops.head, ops.proof, pin, "offline rehearsal")
             print("SIMULATION=passed VIRTUAL_WAIT_SECONDS=" + str(ops.waited))
         return
-    from backend_live import Production, checkout
+    from backend_live import Production
     workflow = os.getenv("WORKFLOW", "").strip()
     require(workflow and len(workflow) <= 500 and workflow.isprintable() and os.getenv("SCHEMA_EVIDENCE"),
             "live release requires WORKFLOW and fresh SCHEMA_EVIDENCE")
     require(sys.stdin.isatty(), "live release requires an attending operator for error attribution")
     proof = document(Path(os.environ["SCHEMA_EVIDENCE"]))
-    head = checkout(pin, reuse=bool(metadata))
+    head = checkout(ROOT, INFRA, pin, reuse=bool(metadata), backend=True)
     base = OUTPUT / "backend-delivery"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(not base.is_symlink() and not base.stat().st_mode & 0o077, "unsafe local delivery directory")

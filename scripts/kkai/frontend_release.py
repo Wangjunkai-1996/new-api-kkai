@@ -3,7 +3,6 @@
 import argparse
 import datetime as dt
 import fcntl
-import hashlib
 from html.parser import HTMLParser
 import json
 import os
@@ -15,26 +14,17 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-INFRA = ROOT.parent / "kkai-infra"
+sys.path.insert(0, str(HERE))
+from release_common import ROOT, INFRA, checksum, offline_guard, operation, require, save
 LIB = INFRA / "scripts/production"
 if not (LIB / "kkai_frontend_artifact.py").is_file():
     sys.exit("frontend-release requires the sibling ../kkai-infra checkout")
-sys.path[:0] = [str(HERE), str(LIB)]
+sys.path.insert(1, str(LIB))
 from release_review import contract, document, protocol_fields, release_report
 from kkai_console_contract import require_compatible
 from kkai_frontend_archive import extract
 from kkai_frontend_artifact import ArtifactError, RELEASE_ID_RE, read_metadata, validate_metadata
 from kkai_frontend_tree import verify, _manifest_entries
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def checksum(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 class Entry(HTMLParser):
@@ -62,7 +52,7 @@ def inspect_archive(metadata, live=False, *, historical=False):
         if live:
             def source(path):
                 if historical:
-                    from frontend_transport import command
+                    from release_common import command
                     return command(["git", "show", a.source_sha + ":" + path], cwd=ROOT)[0]
                 return (ROOT / path).read_bytes()
 
@@ -94,14 +84,6 @@ def inspect_archive(metadata, live=False, *, historical=False):
 def identity(a):
     return dict(release_id=a.release_id, source_sha=a.source_sha, archive_sha256=a.archive_sha256,
                 manifest_sha256=a.manifest_sha256, metadata_sha256=checksum(a.metadata_path.read_bytes()))
-
-
-def save(path, value):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-        json.dump(value, stream, ensure_ascii=False, indent=2)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(stream.name, path)
 
 
 def accept(remote, a, expected, backend):
@@ -176,6 +158,9 @@ def deliver(action, remote, a, expected, directory, workflow):
         else:
             require(fields.get("FRONTEND_RELEASE_ID", a.release_id) == a.release_id, "wrong prepared identity")
         state[phase] = value
+        if fields.get("FRONTEND_RELEASE_ID") == a.release_id and value != "already-prepared":
+            state.setdefault("evidence", {})["frontend-" + phase] = dict(
+                path=state["receipts"][phase], observed_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         if warning:
             state["cleanup"] = "warning"
 
@@ -253,11 +238,6 @@ def summary(state):
         print("Controller/technical evidence only. Review errors, retention and cleanup separately.")
 
 
-def offline_guard(event, args):
-    if event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn", "os.posix_spawn")) or event == "os.system":
-        raise RuntimeError("offline mode forbids process and network access")
-
-
 def main():
     start = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -301,7 +281,8 @@ def main():
         print(f"OFFLINE_SECONDS={time.perf_counter() - start:.4f}")
         return
 
-    from frontend_transport import Production, checkout, build_once
+    from frontend_transport import Production, build_once
+    from release_common import checkout
     pin = contract(HERE / "manual-deployment-contract.env")
     historical = action in ("resume", "accept")
     require(not historical or metadata, "original METADATA is required")
@@ -313,7 +294,8 @@ def main():
         remote.status()
         metadata = build_once(ROOT, output, head)
     os.umask(0o077)
-    a, expected = inspect_archive(metadata, live=True, historical=historical)
+    with operation("frontend-inspect"):
+        a, expected = inspect_archive(metadata, live=True, historical=historical)
     require(a.source_sha == head and metadata == output / (a.release_id + ".json"),
             "expected exact source artifact in the standard frontend output directory")
     directory = output / "delivery" / a.release_id

@@ -2,7 +2,8 @@
 
 from copy import deepcopy
 from pathlib import Path
-from frontend_release import ROOT, checksum, document, save
+from release_common import ROOT, checksum, save
+from release_review import document
 
 
 def fields(**values):
@@ -117,9 +118,11 @@ class Simulation:
     def promote(self, directory):
         self.calls.append("promote")
         self.promoted = True
-        return fields(KKAI_CANDIDATE_PROMOTE_RESULT="promoted", KKAI_CANDIDATE_VERSION=self.version,
+        output = fields(KKAI_CANDIDATE_PROMOTE_RESULT="promoted", KKAI_CANDIDATE_VERSION=self.version,
                       KKAI_ROLLOUT_ROLLOUT_ID=self.snapshot["rollout_id"], KKAI_ROLLOUT_TARGET_SLOT="green",
-                      KKAI_ROLLOUT_RESULT="finalized"), b""
+                      KKAI_ROLLOUT_RESULT="finalized")
+        (directory / "promote.stdout").write_bytes(output)
+        return output, b""
 
     def errors(self, windows):
         self.calls.append("errors")

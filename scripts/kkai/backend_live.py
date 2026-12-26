@@ -8,34 +8,22 @@ import re
 import secrets
 import shlex
 import subprocess
-import sys
 import tempfile
 import time
 
-from frontend_release import HERE, ROOT, INFRA, checksum, require
-from frontend_transport import OPTIONS, checkout as verify_checkout, command, controller_command
-from release_review import contract, document, timestamp
+from release_common import (HERE, ROOT, INFRA, OPTIONS, backend_status, checksum, command,
+                            controller_command, operation, require)
+from release_review import document, timestamp
 
 CONTROL = "/usr/local/sbin/kkai-newapi-manual-deploy"
 ROLLOUT = "/usr/local/sbin/kkai-newapi-rollout"
-
-
-def checkout(pin, reuse):
-    require(sys.platform == "darwin", "backend delivery requires the operator Mac")
-    head = verify_checkout(ROOT, INFRA, pin, reuse=reuse)
-    paths = ["Makefile", "scripts/production/newapi_error_window*.py", "scripts/production/newapi_status.py",
-             "scripts/production/kkai-newapi-rollout", "scripts/production/kkai-newapi-staged-candidate"]
-    require(not command(["git", "status", "--porcelain", "--", *paths], cwd=INFRA)[0],
-            "infra release inputs have local changes")
-    command(["git", "diff", "--quiet", pin["KKAI_INFRA_SHA"], "--", *paths[-2:]], cwd=INFRA)
-    return head
 
 
 def resume_status(metadata, coordinates):
     command([str(HERE / "release-resume-status.sh"), "--metadata", str(metadata), *coordinates],
             timeout=180, capture=False)
     if "--finalized" in coordinates:
-        status = Production(contract(HERE / "manual-deployment-contract.env")).status()
+        status = backend_status(INFRA)
         require(status["overall"] and status["health"] == "ok" and status["snapshot"] == "stable"
                 and status["rollback"] == "ready" and status["version"] == metadata.stem
                 and status["active_slot"] == coordinates[1], "finalized backend status differs")
@@ -96,18 +84,11 @@ class Production:
                        timeout=180, data=data)[0]
 
     def status(self):
-        raw, _ = command(["make", "-s", "newapi-status"], cwd=INFRA)
-        fields = {}
-        for line in raw.decode().splitlines():
-            key, sep, value = line.partition(": ")
-            if sep:
-                require(key not in fields, "ambiguous newapi-status")
-                fields[key] = value
-        self.serving = fields["Release"] + "/release-manifest.yml"
-        return dict(overall=fields["KKAI New API status"] == "HEALTHY", active_slot=fields["Active slot"],
-                    version=fields["Version"], health=fields["Health"], snapshot=fields["Snapshot"],
-                    rollback=fields["Rollback"], release=fields["Release"])
+        status = backend_status(INFRA)
+        self.serving = status["release"] + "/release-manifest.yml"
+        return status
 
+    @operation("source_contract")
     def source_contract(self, head, profile):
         # Match the external Dockerfile tags and linker mode. Never resolve modules online.
         tags = {"bridge": "kkai_bridge,external_frontend", "feature": "external_frontend"}[profile]
@@ -123,12 +104,14 @@ class Production:
                 "checkout changed during schema verification")
         return json.loads(result.stdout)
 
+    @operation("preflight")
     def preflight(self, profile):
         raw = self.ssh(CONTROL, "preflight", *self.flags, "--schema-contract", profile,
                        "--frontend-mode", "external")
         self.expected_preflight = checksum(raw)
         return raw
 
+    @operation("frontend")
     def frontend(self, version):
         sent = self.now()
         self.pair = json.loads(self.ssh("/usr/bin/python3", "-IB", "-", version, data=PAIR))
@@ -148,11 +131,13 @@ class Production:
                 == (version, slot, head, profile), "candidate manifest differs from metadata")
         return self.pair["image"]
 
+    @operation("build")
     def build(self, metadata, profile):
         command([str(HERE / "build-manual-release.sh"), "--version", metadata.stem,
                  "--builder", "kkai-mirror-builder", "--schema-contract", profile, "--frontend-mode", "external"],
                 timeout=3600, capture=False)
 
+    @operation("stage")
     def stage(self, metadata, prior):
         # The deployer validates the archive, preserves private receipts and handles an uncertain stage once.
         result = subprocess.run([str(HERE / "deploy-manual-release.sh"), "--stage", str(metadata)],
@@ -166,9 +151,11 @@ class Production:
         phase, = [p for p in row["phases"] if p["name"] == "load-stage"]
         return result.stdout, timestamp(phase["started_at"]).timestamp()
 
+    @operation("candidate")
     def candidate(self):
         return self.ssh(CONTROL, "candidate-status")
 
+    @operation("api")
     def api(self, target):
         address, port = target.split(":")
         ip = ipaddress.IPv4Address(address)
@@ -186,6 +173,7 @@ class Production:
             finally:
                 command([*tunnel, "-O", "exit", "sys1"])
 
+    @operation("rollout")
     def rollout(self, action, state, level):
         args = []
         if action != "status":
@@ -195,10 +183,12 @@ class Production:
                 args.extend(["--percent", str(level), "--observation-seconds", "120"])
         return json.loads(self.ssh(ROLLOUT, action, *args, "--json"))
 
+    @operation("wait_until")
     def wait_until(self, deadline, minimum):
         time.sleep(max(0, deadline - self.now(), minimum - self.monotonic()))
         require(self.monotonic() >= minimum, "monotonic observation incomplete")
 
+    @operation("review")
     def review(self, role):
         # An operator records attribution using approved evidence, never a blind yes/no.
         nonce = secrets.token_hex(4)
@@ -208,6 +198,7 @@ class Production:
                 and reason.isprintable(), "unresolved attribution, follow the official failure procedure")
         return dict(decision=decision, reason=reason)
 
+    @operation("promote")
     def promote(self, directory):
         args = ["ssh", *OPTIONS, "sys1", shlex.join(["sudo", "-n", CONTROL, "promote", *self.flags])]
         try:
@@ -216,6 +207,7 @@ class Production:
             (directory / "candidate-after-error").write_bytes(self.candidate())
             raise
 
+    @operation("errors")
     def errors(self, windows):
         result = subprocess.run(["make", "-s", "newapi-error-window"], cwd=INFRA,
                                 env=dict(os.environ, **{k.upper(): v for k, v in windows.items()}),

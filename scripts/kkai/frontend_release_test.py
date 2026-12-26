@@ -15,7 +15,8 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 from frontend_release import ArtifactError, INFRA, ROOT, checksum, deliver, document, inspect_archive
 from frontend_preview import Simulation, fixture
-from frontend_transport import Production, CONTROL, build_once, controller_command, checkout
+from frontend_transport import Production, CONTROL, build_once
+from release_common import controller_command, checkout
 from frontend_observe import observe
 
 sys.path.insert(0, str(INFRA / "scripts/tests"))
@@ -254,11 +255,29 @@ class DeliveryTests(unittest.TestCase):
                        "HEAD": b"b" * 40}
             return replies.get(argv[-1], replies.get(argv[1], b"")), False
 
-        with patch("frontend_transport.command", side_effect=git) as run:
+        with patch("release_common.command", side_effect=git) as run:
             pin = {"KKAI_INFRA_SHA": "1" * 40}
             self.assertEqual(checkout(ROOT, INFRA, pin, reuse=True, original=self.a.source_sha), self.a.source_sha)
             self.assertEqual(run.call_args.args[0][-1], self.a.source_sha)
             self.assertEqual(checkout(ROOT, INFRA, pin, reuse=True), "b" * 40)
+
+    def test_prepare_checks_metadata_before_controller_in_one_session(self):
+        live = Production(INFRA, {})
+        state = dict(upload="/tmp/kkai-frontend.123456789012", backend={"manifest": "example"},
+                     artifact={"metadata_sha256": checksum(self.path.read_bytes())})
+        with patch.object(live, "ssh") as ssh:
+            live.prepare(self.a, state, self.root / "prepare-1")
+            ssh.assert_called_once()
+        # Exercise the actual remote shell guard with local data and a harmless command.
+        argv = list(ssh.call_args.args)
+        self.assertEqual(argv[6:10], ["sudo", "-n", CONTROL, "prepare"])
+        argv[4] = str(self.path)
+        argv[6:] = ["printf", "invoked"]
+        for valid in (True, False):
+            result = subprocess.run(argv, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode == 0, valid)
+            self.assertEqual(result.stdout, b"invoked" if valid else b"")
+            self.path.write_bytes(b"changed")
 
     def test_ssh_adapter_uses_original_coordinates_and_controller(self):
         live = Production(INFRA, {"KKAI_INFRA_SHA": "1" * 40})
@@ -275,8 +294,8 @@ class DeliveryTests(unittest.TestCase):
         live = Production(INFRA, {"KKAI_INFRA_SHA": "1" * 40})
         version = "kkai-prod-20261001.1-123456789"
         release = "/srv/kkai/newapi-releases/" + version
-        status = f"KKAI New API status: HEALTHY\nVersion: {version}\nActive slot: green\nRelease: {release}\n"
-        with patch("frontend_transport.command", return_value=(status.encode(), False)):
+        status = f"KKAI New API status: HEALTHY\nVersion: {version}\nActive slot: green\nRelease: {release}\nHealth: ok\nSnapshot: stable\nRollback: ready\n"
+        with patch("release_common.command", return_value=(status.encode(), False)):
             live.status()
         snapshot = dict(backend=dict(version=version, slot="green", manifest=release + "/release-manifest.yml"),
                         controller=checksum((INFRA / "scripts/production/kkai-frontend-manual-deploy").read_bytes()),

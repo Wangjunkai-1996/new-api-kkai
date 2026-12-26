@@ -38,6 +38,12 @@ build, repackage or switch the frontend. Frontend prepare/activate runs outside
 backend candidate/rollout transactions. Local code does not prove installation.
 Routine external releases do not repeat the initial Edge/ACME adoption.
 
+For both first-live measurements, bracket Make with a monotonic clock and
+retain the wrapper's `RELEASE_INTERVAL=<operation> <start_ns> <end_ns>` lines
+from stderr. They contain no command arguments. Count wrapper-only checks,
+extra queries and startup as overhead. Deduct only required work, once per
+interval. Report source contract generation separately, including cold builds.
+
 **Default frontend release and one-time 4C verification**
 
 Treat an explicit “前端上线” request as authorization for the full frontend-only
@@ -87,8 +93,8 @@ Run `make backend-release-live SCHEMA_EVIDENCE="$proof" WORKFLOW="$affected"`
 in an attended terminal on the Mac. The unsuffixed target stays offline.
 Reuse a verified, unstaged artifact with `METADATA="$metadata"`. After interruption
 inspect `make backend-resume METADATA="$metadata"` locally. When authorized, use
-`make backend-resume-live METADATA="$metadata"` for read-only reconciliation. Never replay a write
-to determine its outcome.
+`make backend-resume-live METADATA="$metadata"` for read-only reconciliation.
+Never replay a write to determine its outcome.
 
 Review redacted errors during each canary window and after promotion. The
 executing agent answers each attribution prompt from evidence without another

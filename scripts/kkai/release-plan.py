@@ -217,7 +217,7 @@ def preflight(head, sides, pin):
         except (OSError, ValueError, subprocess.SubprocessError):
             problems.append("无法核对 Bun 版本和源码版本声明")
     if "backend" in sides:
-        tools.add("docker")
+        tools.update(("docker", "go"))
         inputs.update(("go.mod", "go.sum", "common/console_contract.json", "build/kkai-image/Dockerfile"))
         if os.path.lexists(tmp / "kkai-newapi-manual-build.lock"):
             problems.append("后端构建锁已存在")

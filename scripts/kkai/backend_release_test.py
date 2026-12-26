@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from backend_release import CONTRACT, ROOT, INFRA, contract, deliver, document, resume, save, utc
 from backend_preview import Simulation
-from backend_live import PAIR, Production
+from backend_live import PAIR, Production, resume_status
 from release_review import release_report
 
 sys.path.insert(0, str(INFRA / "scripts/tests"))
@@ -78,6 +78,8 @@ class BackendTests(unittest.TestCase):
         report = release_report(argparse.Namespace(metadata=self.ops.metadata, record=[],
                                                    review=self.ops.directory / "review.json"))
         self.assertEqual(report["missing"], ["rollback", "cleanup"])
+        self.assertEqual(report["evidence"]["preflight"]["path"], report["evidence"]["stage"]["path"])
+        self.assertEqual(report["evidence"]["promote"]["path"], "promote.stdout")
         self.assertEqual(report["issues"], ["cleanup disposition: unknown"])
         self.assertEqual(report["assessment"], "review_required")
         self.assertEqual((self.ops.directory / "state.json").stat().st_mode & 0o777, 0o600)
@@ -257,7 +259,7 @@ class BackendTests(unittest.TestCase):
         directory = self.ops.metadata.parent / "backend-delivery" / self.ops.version
         directory.mkdir(parents=True)
         save(directory / "state.json", dict(state, mode="live"))
-        receipt = (self.ops.directory / "promote").read_bytes()
+        receipt = (self.ops.directory / "promote.stdout").read_bytes()
         with patch("backend_live.resume_status") as reader:
             (directory / "promote.stdout").write_bytes(receipt.replace(state["rollout_id"].encode(), b"wrong"))
             with self.assertRaises(ValueError):
@@ -267,6 +269,24 @@ class BackendTests(unittest.TestCase):
             resume(self.ops.metadata, reader)
             reader.assert_called_once_with(self.ops.metadata,
                 ["--slot", "green", "--rollout-id", state["rollout_id"], "--finalized"])
+
+    def test_finalized_status_requires_healthy_original_target(self):
+        status = dict(overall=True, health="ok", snapshot="stable", rollback="ready",
+                      version=self.ops.version, active_slot="green")
+        coords = ["--slot", "green", "--rollout-id", "a" * 32, "--finalized"]
+        with patch("backend_live.command") as read, patch("backend_live.backend_status", return_value=status):
+            resume_status(self.ops.metadata, coords)
+            read.assert_called_once()
+            for key in ("version", "active_slot", "rollback"):
+                with patch.dict(status, {key: "different"}), self.assertRaises(ValueError):
+                    resume_status(self.ops.metadata, coords)
+
+    def test_timing_records_intervals_without_arguments_on_failure(self):
+        live = Production(self.pin)
+        with patch("release_common.time.monotonic_ns", side_effect=[100, 500]), \
+                contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(ValueError):
+            live.api("127.0.0.1:22")
+        self.assertEqual(err.getvalue(), "RELEASE_INTERVAL=api 100 500\n")
 
     def test_delayed_status_and_log_protection_cannot_be_skipped(self):
         for deadline in (660, 720):
