@@ -279,7 +279,7 @@ expect_bad_ffmpeg_source_rejected() {
     PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" \
       KKAI_TEST_ENDPOINT_MODE=direct-unix TMPDIR="${build_tmp}" \
       KKAI_FFMPEG_SOURCE_ARCHIVE="${source_fixture}/main.go" \
-      "${BUILD_SCRIPT}" --schema-contract feature --version "${version}" \
+      "${BUILD_SCRIPT}" --schema-contract feature --frontend-mode embedded --version "${version}" \
       --output-dir "${test_root}/out-bad-ffmpeg" 2>&1
   )"; then
     fail 'mismatched FFmpeg source unexpectedly reached the build'
@@ -313,7 +313,7 @@ expect_ffmpeg_source_cache() {
     PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" \
       KKAI_TEST_ENDPOINT_MODE=direct-unix TMPDIR="${build_tmp}" \
       KKAI_FFMPEG_SOURCE_ARCHIVE='' KKAI_TEST_CURL_SOURCE="${source_fixture}/main.go" \
-      "${BUILD_SCRIPT}" --schema-contract feature --version "${version}" \
+      "${BUILD_SCRIPT}" --schema-contract feature --frontend-mode embedded --version "${version}" \
       --output-dir "${test_root}/out-bad-download" 2>&1
   )"; then
     fail 'mismatched FFmpeg download unexpectedly reached the build'
@@ -332,7 +332,7 @@ expect_record_failure_stops_build() {
   if output="$(
     PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" \
       KKAI_TEST_RECORD_FAIL=true KKAI_TEST_ENDPOINT_MODE=direct-unix TMPDIR="${build_tmp}" \
-      "${BUILD_SCRIPT}" --schema-contract feature --version "${version}" \
+      "${BUILD_SCRIPT}" --schema-contract feature --frontend-mode embedded --version "${version}" \
       --output-dir "${test_root}/out-record-failure" 2>&1
   )"; then
     fail "build proceeded without its required release record\n${output}"
@@ -382,9 +382,9 @@ expect_build_defaults() {
   grep -F -- '--build-arg MEDIA_BUILD_PARALLELISM=2' "${call_log}" >/dev/null ||
     fail 'default media build parallelism was not forwarded'
   grep -F -- '--target runtime-embedded' "${call_log}" >/dev/null ||
-    fail 'default build did not select the embedded runtime target'
+    fail 'explicit embedded build did not select its runtime target'
   grep -F -- '--build-arg KKAI_FRONTEND_MODE=embedded' "${call_log}" >/dev/null ||
-    fail 'default embedded frontend mode was not forwarded'
+    fail 'explicit embedded frontend mode was not forwarded'
 }
 
 expect_external_frontend_mode() {
@@ -393,6 +393,18 @@ expect_external_frontend_mode() {
     fail 'external build did not select the external runtime target'
   grep -F -- '--build-arg KKAI_FRONTEND_MODE=external' "${call_log}" >/dev/null ||
     fail 'external frontend mode was not forwarded'
+}
+
+expect_missing_frontend_mode_rejected() {
+  local output
+  : >"${call_log}"
+  if output="$(PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" \
+      "${BUILD_SCRIPT}" --schema-contract feature 2>&1)"; then
+    fail 'omitted frontend mode unexpectedly reached the build'
+  fi
+  grep -F 'frontend mode must be selected explicitly' <<<"${output}" >/dev/null ||
+    fail 'missing frontend mode was not reported'
+  [[ ! -s "${call_log}" ]] || fail 'missing frontend mode reached an external command'
 }
 
 expect_invalid_frontend_mode_rejected() {
@@ -429,6 +441,7 @@ expect_no_resource_limits() {
       TMPDIR="${build_tmp}" \
       "${BUILD_SCRIPT}" \
         --schema-contract feature \
+        --frontend-mode embedded \
         --version "${version}" \
         --output-dir "${output_dir}" \
         --no-resource-limits --resource-profile balanced 2>&1
@@ -453,6 +466,7 @@ expect_invalid_parallelism_rejected() {
       TMPDIR="${build_tmp}" \
       "${BUILD_SCRIPT}" \
         --schema-contract feature \
+        --frontend-mode embedded \
         --version "${version}" \
         --output-dir "${test_root}/out-invalid" \
         --go-build-parallelism 0 2>&1
@@ -476,6 +490,7 @@ expect_build_lock_rejected() {
       TMPDIR="${build_tmp}" \
       "${BUILD_SCRIPT}" \
         --schema-contract feature \
+        --frontend-mode embedded \
         --version "${version}" \
         --output-dir "${test_root}/out-locked" 2>&1
   )"; then
@@ -498,6 +513,7 @@ expect_remote_rejected() {
       TMPDIR="${build_tmp}" \
       "${BUILD_SCRIPT}" \
         --schema-contract feature \
+        --frontend-mode embedded \
         --version "${version}" \
         --output-dir "${test_root}/out-remote" 2>&1
   )"; then
@@ -593,6 +609,7 @@ expect_failed_build_cleanup build
 expect_bad_ffmpeg_source_rejected
 expect_ffmpeg_source_cache
 expect_record_failure_stops_build
+expect_missing_frontend_mode_rejected
 expect_invalid_frontend_mode_rejected
 expect_no_resource_limits
 expect_invalid_parallelism_rejected

@@ -7,22 +7,19 @@ Production images are built manually from a clean `production/kkrich` checkout
 with `scripts/kkai/build-manual-release.sh`. The script emits one Linux AMD64
 Docker archive and a metadata file under `.local-releases/`.
 
-There is no production-safe profile default for every live schema. Production
-commands must pass `--schema-contract` explicitly after the live schema has
-been established:
+Select `--schema-contract` from the exact target commit and fresh read-only
+live schema, canonical digest and required expansion receipts. Profile names
+are not fixed schema versions; missing evidence is a blocker, never a reason
+to default to `bridge`. Generic deployment preflight is not schema evidence.
+The normal release entry is
+`/Users/tokk/Documents/Codex/runbooks/newapi-upgrade-and-deployment.md`.
+The local [release review tools](../../scripts/kkai/release-review.md) provide
+offline plans and evidence inventories without running production commands.
 
-- `bridge` is the current `(7,8,7)` profile. Use it for an application-only
-  release while the database remains at v7.
-- `feature` is the current `(8,8,8)` profile. Use it only after schema v8 has
-  been independently observed.
-
-Without exact v8 evidence, select `bridge`; do not omit the explicit profile or
-use generic deployment preflight to infer the live schema.
-
-Build the v7-to-v8 bridge profile with:
+After verifying the selected profile, build the normal external backend with:
 
 ```bash
-scripts/kkai/build-manual-release.sh --schema-contract bridge
+scripts/kkai/build-manual-release.sh --schema-contract "${verified_schema_profile}" --frontend-mode external
 ```
 
 The manual build selects and bootstraps the configured `kkai-mirror-builder`
@@ -71,8 +68,7 @@ Only one local New API build is allowed at a time. A stale lock is reported with
 its exact path instead of being removed implicitly, so verify the old process
 before clearing it.
 
-Use `--schema-contract feature` only after the v8 schema gate passes. The
-profile is recorded in release metadata and in the image's
+The selected profile is recorded in release metadata and in the image's
 `io.kkrich.schema-contract` label. The staging client validates the metadata
 value and forwards it to the production controller, which must match it against
 the loaded image before accepting the candidate. That generic preflight does
@@ -86,18 +82,19 @@ separate from ordinary application delivery.
 
 ## Frontend modes
 
-`build-manual-release.sh` defaults to `--frontend-mode embedded`. The mode is a
-release property and must be selected explicitly for an external split:
+`build-manual-release.sh` requires an explicit `--frontend-mode`; there is no
+default. Normal backend releases select external. Embedded is retained only
+for an explicitly selected compatible legacy path:
 
 ```bash
 # Self-contained image; embeds web/default only.
 scripts/kkai/build-manual-release.sh \
-  --schema-contract bridge \
+  --schema-contract "${verified_schema_profile}" \
   --frontend-mode embedded
 
 # Backend-only image; the edge serves the separately published frontend.
 scripts/kkai/build-manual-release.sh \
-  --schema-contract bridge \
+  --schema-contract "${verified_schema_profile}" \
   --frontend-mode external
 ```
 
@@ -208,7 +205,7 @@ current local `kkai-mirror-builder` setting; verify it with
 BUILD_HTTP_PROXY=http://host.docker.internal:7897 \
 BUILD_HTTPS_PROXY=http://host.docker.internal:7897 \
 BUILDX_BUILDER=kkai-mirror-builder \
-scripts/kkai/build-manual-release.sh --schema-contract bridge
+scripts/kkai/build-manual-release.sh --schema-contract "${verified_schema_profile}" --frontend-mode external
 ```
 
 The normal invocation keeps progress output in Docker's TTY-friendly default.
@@ -219,7 +216,7 @@ the resource limits enabled:
 BUILDX_BUILDER=kkai-mirror-builder \
 KKAI_GO_BUILD_PARALLELISM=4 \
 KKAI_MEDIA_BUILD_PARALLELISM=2 \
-scripts/kkai/build-manual-release.sh --schema-contract bridge
+scripts/kkai/build-manual-release.sh --schema-contract "${verified_schema_profile}" --frontend-mode external
 ```
 
 Set `BUILDKIT_PROGRESS=plain` only while diagnosing a failed build; it prints

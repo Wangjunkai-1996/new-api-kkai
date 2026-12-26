@@ -20,7 +20,7 @@ IDENTITY_KEYS = {
     "media_parallelism", "frontend_mode", "schema_contract", "archive_sha256",
     "archive_bytes", "bun_version", "lockfile_sha256", "theme", "frontend_format",
     "infra_sha", "deployment_protocol", "target_slot", "rollout_id", "compression",
-    "ssh_multiplex",
+    "ssh_multiplex", "evidence_directory",
 }
 LABEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\Z")
 VALUE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.:_+/-]{0,191}\Z")
@@ -105,6 +105,10 @@ def finish_record(record, exit_code):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    # The review commands only read explicit local files; they cannot invoke run.
+    sys.dont_write_bytecode = True
+    from release_review import add_commands, release_plan, release_report, render
+    add_commands(commands)
     init = commands.add_parser("init")
     for name in ("directory", "kind", "release-id", "source-sha"):
         init.add_argument(f"--{name}", required=True)
@@ -129,6 +133,10 @@ def main():
     ))
     run.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.action in ("plan", "report"):
+        result = release_plan(args) if args.action == "plan" else release_report(args)
+        print(render(result, args.format))
+        return 0
     if args.action == "init":
         path, _ = create_record(args.directory, args.kind, args.release_id, args.source_sha)
         print(path)
@@ -203,7 +211,7 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         # Never echo malformed content, filesystem paths or command arguments.
         print("release-record: cannot write/read valid local evidence", file=sys.stderr)
         sys.exit(1)

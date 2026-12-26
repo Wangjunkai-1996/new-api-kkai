@@ -1,5 +1,10 @@
 # KKAI Schema Migrations
 
+This document records the historical v1–v8 migration protocols. Its profile
+tables and embedded build examples are not current production-selection rules.
+For a new release, use the exact target commit's runtime contract and fresh
+live-schema evidence through the maintained global NewAPI release entry.
+
 KKAI-owned database objects are managed only by `cmd/kkai-migrate`. NewAPI
 startup verifies the required version but never creates or changes these
 tables.
@@ -136,7 +141,7 @@ is written to the local release metadata and the image's
 profile and passes it to the production controller for image verification:
 
 ```bash
-scripts/kkai/build-manual-release.sh --schema-contract bridge
+scripts/kkai/build-manual-release.sh --schema-contract bridge --frontend-mode embedded
 ```
 
 Ship the bridge through both the current and rollback slots before changing the
@@ -203,7 +208,7 @@ Only after both current and rollback slots are v7-compatible, v4 through v7 pass
 release be built and staged:
 
 ```bash
-scripts/kkai/build-manual-release.sh --schema-contract feature
+scripts/kkai/build-manual-release.sh --schema-contract feature --frontend-mode embedded
 ```
 
 That historical feature contract was `(7,7,7)` and failed closed on pre-v7
@@ -216,7 +221,7 @@ prefixes. For an ordinary application release on live schema v7, build this
 profile and leave the database unchanged:
 
 ```bash
-scripts/kkai/build-manual-release.sh --schema-contract bridge
+scripts/kkai/build-manual-release.sh --schema-contract bridge --frontend-mode embedded
 ```
 
 The current feature contract is `(8,8,8)` with only the canonical v8 prefix.
@@ -224,7 +229,7 @@ It cannot start on v7. Use it only after the separately authorized v8 procedure
 has completed and `current_version: 8` has been independently observed:
 
 ```bash
-scripts/kkai/build-manual-release.sh --schema-contract feature
+scripts/kkai/build-manual-release.sh --schema-contract feature --frontend-mode embedded
 ```
 
 The v8 migration requires the reviewed bridge in both effective slots, a safe

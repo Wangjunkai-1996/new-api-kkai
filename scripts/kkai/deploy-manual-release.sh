@@ -223,13 +223,12 @@ ssh_compression="${KKAI_RELEASE_SSH_COMPRESSION:-0}"
 source "${ROOT}/scripts/kkai/release-record.sh"
 stage_stdout=''
 stage_stderr=''
+evidence_dir=''
 ssh_control_dir=''
 cleanup_deploy() {
   local status=$?
   trap - EXIT
   kkai_record_finish "${status}"
-  [[ -z ${stage_stdout} ]] || rm -f -- "${stage_stdout}" || true
-  [[ -z ${stage_stderr} ]] || rm -f -- "${stage_stderr}" || true
   if [[ -n ${ssh_control_dir} ]]; then
     if [[ -S ${ssh_control_dir}/control ]]; then
       ssh "${SSH_OPTIONS[@]}" -O exit "${HOST}" >/dev/null 2>&1 || true
@@ -240,6 +239,21 @@ cleanup_deploy() {
 }
 trap cleanup_deploy EXIT
 kkai_record_init stage "${version}" "${source_sha}" "$(dirname -- "${METADATA}")"
+# Keep reviewed controller output outside the immutable artifact. Each attempt
+# owns a private directory, including failures and uncertain remote outcomes.
+evidence_dir="$(mktemp -d "$(dirname -- "${METADATA}")/${version}.evidence.XXXXXX")" ||
+  die "unable to create private controller evidence directory"
+(
+  umask 077
+  for evidence_phase in preflight stage candidate-status; do
+    : > "${evidence_dir}/${evidence_phase}.stdout"
+    : > "${evidence_dir}/${evidence_phase}.stderr"
+  done
+) || die "unable to initialize controller evidence files"
+stage_stdout="${evidence_dir}/stage.stdout"
+stage_stderr="${evidence_dir}/stage.stderr"
+printf 'RELEASE_EVIDENCE=%s\n' "${evidence_dir}" >&2
+kkai_record_identity evidence_directory "$(basename -- "${evidence_dir}")"
 kkai_record_identity archive_sha256 "${archive_sha256}"
 kkai_record_identity archive_bytes "$(wc -c <"${archive}" | tr -d '[:space:]')"
 kkai_record_identity infra_sha "${KKAI_INFRA_SHA}"
@@ -288,18 +302,17 @@ fi
 readonly -a SSH_OPTIONS
 
 query_candidate_status_once() {
-  local status_output='' status_rc=1
+  local status_rc=0
 
-  if status_output="$(
-    ssh "${SSH_OPTIONS[@]}" "${HOST}" \
-      sudo -n /usr/local/sbin/kkai-newapi-manual-deploy candidate-status 2>&1
-  )"; then
-    printf '%s\n' "${status_output}" >&2
-    return 0
+  if ssh "${SSH_OPTIONS[@]}" "${HOST}" \
+      sudo -n /usr/local/sbin/kkai-newapi-manual-deploy candidate-status \
+      > "${evidence_dir}/candidate-status.stdout" 2> "${evidence_dir}/candidate-status.stderr"; then
+    status_rc=0
   else
     status_rc=$?
   fi
-  [[ -z "${status_output}" ]] || printf '%s\n' "${status_output}" >&2
+  cat -- "${evidence_dir}/candidate-status.stdout" "${evidence_dir}/candidate-status.stderr" >&2
+  [[ ${status_rc} == 0 ]] && return 0
   printf 'candidate-status failed (exit %s); preserve the stage evidence and stop.\n' \
     "${status_rc}" >&2
   return "${status_rc}"
@@ -331,13 +344,15 @@ preflight_arguments=(
   preflight_arguments+=(--defer-frontend-mode-gate)
 [[ -z ${membership_billing_recovery_mode} ]] ||
   preflight_arguments+=(--membership-billing-recovery-mode "${membership_billing_recovery_mode}")
-if ! preflight_output="$(
-  ssh "${SSH_OPTIONS[@]}" "${HOST}" \
+if ! ssh "${SSH_OPTIONS[@]}" "${HOST}" \
     sudo -n /usr/local/sbin/kkai-newapi-manual-deploy preflight \
-      "${preflight_arguments[@]}"
-)"; then
+      "${preflight_arguments[@]}" \
+      > "${evidence_dir}/preflight.stdout" 2> "${evidence_dir}/preflight.stderr"; then
+  cat -- "${evidence_dir}/preflight.stdout" "${evidence_dir}/preflight.stderr" >&2
   die "production preflight failed; archive was not uploaded"
 fi
+cat -- "${evidence_dir}/preflight.stderr" >&2
+preflight_output="$(<"${evidence_dir}/preflight.stdout")"
 require_single_exact_line \
   "${preflight_output}" \
   KKAI_PREFLIGHT_RESULT \
@@ -372,12 +387,6 @@ if [[ -n ${membership_billing_recovery_mode} ]]; then
 fi
 printf '%s\n' "${preflight_output}"
 
-stage_stdout="$(mktemp "${TMPDIR:-/tmp}/kkai-newapi-stage-stdout.XXXXXX")" ||
-  die "unable to create temporary stage output file"
-stage_stderr="$(mktemp "${TMPDIR:-/tmp}/kkai-newapi-stage-stderr.XXXXXX")" || {
-  rm -f -- "${stage_stdout}"
-  die "unable to create temporary stage diagnostics file"
-}
 kkai_record_phase upload
 scp "${SSH_OPTIONS[@]}" -- "${archive}" "${HOST}:${REMOTE_ARCHIVE}"
 stage_arguments=(

@@ -1,5 +1,8 @@
 # 发布计时与安全恢复
 
+日常只读计划、证据汇总及输入格式见 [release-review.md](release-review.md)。
+`plan` / `report` 不调用 Git、SSH、构建或生产命令，不写文件；结果不是上线授权。
+
 构建和 stage 入口现在自动在产物目录生成独立的私有 JSON 记录，通过 stderr 输出
 `RELEASE_RECORD=/absolute/path/...json`。不改变 artifact、metadata 或控制器协议。
 
@@ -11,6 +14,14 @@
 记录初始化失败会在构建/上传前停止；初始化后的计时写入故障只告警，不改写真实命令结果。
 `running`、未结束阶段或缺少记录都表示证据不完整，不代表远端操作未发生。
 记录的 `passed` 只表示被调用命令退出 0，不等于业务验收或整次上线完成。
+
+stage 另输出 `RELEASE_EVIDENCE=/absolute/path/...evidence.XXXXXX`。每次调用独立保存
+preflight、stage、candidate-status 的 stdout/stderr；目录 0700、文件 0600，成功和失败
+均保留，未执行阶段的文件为空。sidecar 的 `identity.evidence_directory` 引用同目录下的
+证据目录。只保存这些经审查的控制命令输出，不启用 shell trace，不收集原始业务日志或
+请求正文。证据创建失败会在远程操作前停止；结果不明仍只查询一次 candidate-status。
+不要把证据目录打入产物或作为上传 archive 清理；按发布记录保留。`run` 包装器仍不自动
+捕获任意命令输出，promote stdout/stderr 按正式手册另行保存。
 
 ## 构建资源
 

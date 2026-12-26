@@ -114,6 +114,7 @@ case "$*" in
         exit 0
         ;;
       fail)
+        printf 'controller preflight blocked\n' >&2
         exit 42
         ;;
       *)
@@ -361,7 +362,7 @@ test_requires_explicit_stage_action() {
 }
 
 test_preflight_failure_prevents_upload() {
-  local output record_path status
+  local output record_path status evidence_dir
 
   if output="$(run_stage fail 2>&1)"; then
     fail "failed preflight unexpectedly allowed staging"
@@ -377,6 +378,9 @@ test_preflight_failure_prevents_upload() {
   jq -e --argjson status "${status}" \
     '.result == "failed" and .exit_code == $status and .phases[-1].name == "preflight" and .phases[-1].result == "failed"' \
     "${record_path}" >/dev/null || fail 'failed preflight was not recorded accurately'
+  evidence_dir="$(sed -n 's/^RELEASE_EVIDENCE=//p' <<<"${output}")"
+  grep -Fx 'controller preflight blocked' "${evidence_dir}/preflight.stderr" >/dev/null ||
+    fail 'failed preflight diagnostics were not retained'
 }
 
 test_record_initialization_failure_prevents_remote_calls() {
@@ -784,7 +788,7 @@ test_stage_output_rejects_invalid_tunnel_target() {
 }
 
 test_stage_command_failure_preserves_diagnostics() {
-  local output status record_path
+  local output status record_path evidence_dir
 
   if output="$(run_stage ready "${metadata}" command-fail 2>&1)"; then
     fail "failed candidate stage command unexpectedly succeeded"
@@ -804,6 +808,19 @@ test_stage_command_failure_preserves_diagnostics() {
   record_path="$(sed -n 's/^RELEASE_RECORD=//p' <<<"${output}")"
   jq -e '.result == "failed" and .exit_code == 1 and .phases[-1].name == "load-stage" and .phases[-1].result == "failed" and (.identity | has("target_slot") | not)' \
     "${record_path}" >/dev/null || fail 'uncertain stage record claimed success or a verified slot'
+  evidence_dir="$(sed -n 's/^RELEASE_EVIDENCE=//p' <<<"${output}")"
+  grep -Fx 'controller stage failed: candidate image rejected' "${evidence_dir}/stage.stderr" >/dev/null ||
+    fail 'stage diagnostics disappeared after exit'
+  grep -Fx 'KKAI_CANDIDATE_STATUS=ready' "${evidence_dir}/candidate-status.stdout" >/dev/null ||
+    fail 'uncertain outcome lost the read-only recovery observation'
+  "${KKAI_TEST_REAL_PYTHON}" - "${record_path}" "${evidence_dir}" <<'PY'
+import json, pathlib, stat, sys
+record = json.loads(pathlib.Path(sys.argv[1]).read_text())
+directory = pathlib.Path(sys.argv[2])
+assert record['identity']['evidence_directory'] == directory.name
+assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in directory.iterdir())
+PY
 }
 
 test_candidate_status_failure_stops_without_retry() {
@@ -834,7 +851,7 @@ test_candidate_status_failure_stops_without_retry() {
 }
 
 test_stage_stderr_is_not_parsed_as_result() {
-  local output
+  local output evidence_dir
 
   if ! output="$(run_stage ready "${metadata}" stderr-forged 2>&1)"; then
     fail "valid candidate stdout was rejected because stderr contained forged fields"
@@ -845,6 +862,11 @@ test_stage_stderr_is_not_parsed_as_result() {
     fail "valid candidate version was not preserved"
   grep -Fx 'KKAI_CANDIDATE_STAGE_RESULT=failed' <<< "${output}" >/dev/null ||
     fail "stage stderr diagnostics were not preserved"
+  evidence_dir="$(sed -n 's/^RELEASE_EVIDENCE=//p' <<<"${output}")"
+  grep -Fx 'KKAI_CANDIDATE_STAGE_RESULT=staged' "${evidence_dir}/stage.stdout" >/dev/null ||
+    fail 'successful stdout was not retained separately'
+  grep -Fx 'KKAI_CANDIDATE_STAGE_RESULT=failed' "${evidence_dir}/stage.stderr" >/dev/null ||
+    fail 'stderr was not retained separately'
 }
 
 test_stage_stdout_is_required() {

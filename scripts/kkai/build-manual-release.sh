@@ -22,7 +22,7 @@ sha256_file() {
 output_dir="${ROOT}/.local-releases"
 version=''
 schema_contract=''
-frontend_mode='embedded'
+frontend_mode=''
 prepare_maintenance=false
 prepare_online=false
 online_release_purpose=''
@@ -177,6 +177,8 @@ case "${schema_contract}" in
   feature | bridge) ;;
   *) die "schema contract must be feature or bridge" ;;
 esac
+[[ -n "${frontend_mode}" ]] ||
+  die "frontend mode must be selected explicitly with --frontend-mode embedded|external"
 case "${frontend_mode}" in
   embedded | external) ;;
   *) die "frontend mode must be embedded or external" ;;

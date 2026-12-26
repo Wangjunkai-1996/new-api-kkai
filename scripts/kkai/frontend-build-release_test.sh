@@ -324,7 +324,7 @@ cp "${ROOT}/LICENSE" "${ROOT}/NOTICE" "${ROOT}/THIRD-PARTY-LICENSES.md" "${fixtu
 cp "${ROOT}/web/default/console-contract.json" "${fixture}/web/default/"
 cp "${ROOT}/docs/kkai/upstream-baseline.env" "${fixture}/docs/kkai/"
 cp "${ROOT}/scripts/kkai/frontend-build-release-package.sh" "${fixture}/scripts/kkai/"
-cp "${ROOT}/scripts/kkai/release-record.sh" "${ROOT}/scripts/kkai/release-record.py" "${fixture}/scripts/kkai/"
+cp "${ROOT}/scripts/kkai/release-record.sh" "${ROOT}/scripts/kkai/release-record.py" "${ROOT}/scripts/kkai/release_review.py" "${fixture}/scripts/kkai/"
 printf 'committed-input\n' >"${fixture}/web/default/input.txt"
 printf 'test-lock\n' >"${fixture}/web/bun.lock"
 printf '.env\nnode_modules/\n' >"${fixture}/.gitignore"
