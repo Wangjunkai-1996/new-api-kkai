@@ -1,0 +1,456 @@
+package router
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Optional desktop client + SDK media test. Both peers are restricted to 127.0.0.1.
+func TestSkydiveMediaLoop(t *testing.T) { runMedia(t, "accept", "") }
+func TestSkydiveAutoStop(t *testing.T)  { runMedia(t, "limit", "") }
+func runMedia(t *testing.T, scenario, bridge string) {
+	long, reject := scenario == "limit", scenario == "reject"
+	clientBin := os.Getenv("SKY_WINDOWS_CLIENT")
+	voice := scenario == "voice" || (scenario == "postgres" && clientBin != "")
+	if voice && clientBin == "" {
+		t.Skip("the voice fixture requires the desktop Go client test binary")
+	}
+	root, python := os.Getenv("SKY_TEST_ROOT"), os.Getenv("SKY_TEST_PYTHON")
+	if root == "" || python == "" {
+		t.Skip("set SKY_TEST_ROOT and SKY_TEST_PYTHON to run a desktop loop")
+	}
+	require.True(t, filepath.IsAbs(root) && filepath.IsAbs(python))
+	require.NoError(t, i18n.Init())
+	budget := 1500
+	if long {
+		budget = 600
+	}
+	u := model.User{Username: "skyLoop", Status: common.UserStatusEnabled, Group: "default", Quota: 2000}
+	token := model.Token{Key: "skyLoopback", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: budget}
+	if scenario == "postgres" {
+		useSkyMigratedDB(t)
+		require.NoError(t, model.DB.First(&u, 101).Error)
+		require.NoError(t, model.DB.First(&token, 303).Error)
+		require.EqualValues(t, 2000, u.Quota)
+		require.Equal(t, budget, token.RemainQuota)
+	} else {
+		// The shared in-memory SQLite fixture disappears on the last connection close.
+		t.Setenv("SQL_MAX_LIFETIME", "180")
+		setupRelayRouterTestDB(t)
+		require.NoError(t, model.DB.AutoMigrate(&model.SkydiveSession{}, &model.Log{}, &model.QuotaData{}))
+		require.NoError(t, model.DB.Create(&u).Error)
+		token.UserId = u.Id
+		require.NoError(t, model.DB.Create(&token).Error)
+	}
+	timeout := 35 * time.Second
+	if long {
+		timeout = 74 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	done := make(chan map[string]int, 1)
+	finished := make(chan struct{})
+	lease := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 300<<10))
+		if !assert.NoError(t, err) {
+			return
+		}
+		if bridge != "" {
+			if !assert.Equal(t, "/v1/realtime/sd", r.URL.Path) || !assert.Equal(t, "POST", r.Method) || !assert.Equal(t, "Bearer fixture-upstream", r.Header.Get("Authorization")) {
+				return
+			}
+			raw = append(append([]byte(`{"model":"skydive","offer":`), raw...), '}')
+		} else if !assert.Equal(t, "/backend-api/codex/skydive/lease", r.URL.Path) || !assert.Equal(t, "Bearer fake-internal", r.Header.Get("Authorization")) {
+			return
+		}
+		if bridge == "" && string(raw) == `{"model":"skydive","probe":true}` {
+			w.Header().Set("X-KKAI-Skydive", "lease-v1")
+			w.WriteHeader(204)
+			return
+		}
+		var body struct {
+			Model string
+			Offer struct {
+				Session   struct{ Type string }
+				Transport struct{ Type string }
+			}
+		}
+		if !assert.NoError(t, common.Unmarshal(raw, &body)) || !assert.Equal(t, "skydive", body.Model) || !assert.Equal(t, "skydive", body.Offer.Session.Type) || !assert.Equal(t, "webrtc", body.Offer.Transport.Type) {
+			return
+		}
+		if reject {
+			w.WriteHeader(503)
+			done <- map[string]int{"rejected": 1}
+			return
+		}
+		p := exec.CommandContext(ctx, python, "-IBu", filepath.Join(root, "Worker", "peer.py"))
+		p.Env = []string{"LANG=C.UTF-8", "PATH=/usr/bin:/bin"}
+		if clientBin != "" {
+			p.Env = append(p.Env, "SKY_EXPECT_WINDOWS=1")
+			if voice {
+				p.Env = append(p.Env, "SKY_EXPECT_VOICE=1")
+			}
+		}
+		p.Stderr = os.Stderr
+		in, e := p.StdinPipe()
+		if !assert.NoError(t, e) {
+			return
+		}
+		out, e := p.StdoutPipe()
+		if !assert.NoError(t, e) {
+			return
+		}
+		if !assert.NoError(t, p.Start()) {
+			return
+		}
+		defer func() { in.Close(); assert.NoError(t, p.Wait()) }()
+		if _, e = in.Write(append(raw, '\n')); !assert.NoError(t, e) {
+			return
+		}
+		scanner := bufio.NewScanner(out)
+		scanner.Buffer(nil, 300<<10)
+		if !assert.True(t, scanner.Scan(), "no peer answer") {
+			return
+		}
+		if bridge != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", strconv.Itoa(len(scanner.Bytes())))
+			w.WriteHeader(201)
+			w.Write(scanner.Bytes())
+			w.(http.Flusher).Flush()
+			select {
+			case <-ctx.Done():
+				return
+			case <-finished:
+			}
+		} else {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.Write(append(scanner.Bytes(), '\n'))
+			w.(http.Flusher).Flush()
+			pulse := time.NewTicker(2 * time.Second)
+			defer pulse.Stop()
+			for r.Context().Err() == nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-r.Context().Done():
+				case <-pulse.C:
+					_, _ = io.WriteString(w, "{}\n")
+					w.(http.Flusher).Flush()
+				}
+			}
+		}
+		in.Close()
+		if !assert.True(t, scanner.Scan(), "missing frame counts") {
+			return
+		}
+		var counts map[string]int
+		if assert.NoError(t, common.Unmarshal(scanner.Bytes(), &counts)) {
+			done <- counts
+		}
+	}))
+	defer lease.Close()
+	closeMedia := sync.OnceFunc(func() { close(finished) })
+	defer closeMedia()
+	address := lease.URL
+	drain := func() {}
+	if bridge != "" {
+		address, drain = startSkyBridge(t, ctx, bridge, lease.URL)
+		defer drain()
+	}
+	saved := http.DefaultTransport
+	http.DefaultTransport = lease.Client().Transport
+	defer func() { http.DefaultTransport = saved }()
+	if scenario == "linkLoss" || scenario == "heartbeat" {
+		http.DefaultTransport = skyTestLease{lease.Client().Transport, scenario}
+	}
+	entry := "loop_worker.py"
+	if scenario == "workerExit" {
+		entry = "exit_worker.py"
+	}
+	for k, v := range map[string]string{"GROUP": "default", "RECOVERY": "1", "QUOTA_PER_MINUTE": "600", "WORKER": filepath.Join(root, "Worker", entry), "PYTHON": python, "SERVICE_KEY": "fake-internal", "LEASE_URL": address + "/backend-api/codex/skydive/lease"} {
+		t.Setenv("KKAI_SKYDIVE_"+k, v)
+	}
+	engine := gin.New()
+	SetRelayRouter(engine)
+	var connects, lookups, quotes atomic.Int32
+	settled := make(chan struct{}, 1)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if clientBin != "" && !assert.Equal(t, "Bearer sk-skyLoopback", r.Header.Get("Authorization")) {
+			w.WriteHeader(401)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/skydive/connect":
+			if clientBin != "" {
+				assert.Equal(t, []string{"windows-form-v1"}, r.Header.Values("X-KKAI-Client"))
+			}
+			if connects.Add(1) != 1 {
+				w.WriteHeader(409)
+				return
+			}
+			defer func() { settled <- struct{}{} }()
+		case "/v1/skydive/config":
+			quotes.Add(1)
+		default:
+			prefix := "/v1/skydive/sessions/"
+			if !assert.True(t, strings.HasPrefix(r.URL.Path, prefix)) || !assert.Equal(t, http.MethodGet, r.Method) {
+				w.WriteHeader(404)
+				return
+			}
+			n := lookups.Add(1)
+			if scenario == "billRetry" {
+				if n <= 2 {
+					w.WriteHeader(503)
+					return
+				}
+				if n == 3 {
+					// Structurally valid, but not consistent with the accepted quote.
+					invalid, _ := common.Marshal(gin.H{"id": strings.TrimPrefix(r.URL.Path, prefix), "quota_per_minute": 600, "used_ms": 1000, "charged_quota": 9999, "closed": true})
+					w.Header().Set("Content-Type", "application/json")
+					w.Write(invalid)
+					return
+				}
+			}
+		}
+		engine.ServeHTTP(w, r)
+	}))
+	defer api.Close()
+	destination := api.URL
+	var missingPong atomic.Int32
+	if scenario == "noPong" {
+		proxy := skySilentProxy(t, api, &missingPong)
+		defer proxy.Close()
+		destination = proxy.URL
+	}
+	uapi, e := url.Parse(destination)
+	require.NoError(t, e)
+	client := func(mode string) error {
+		bin := filepath.Join(root, "Mac", "loop-check")
+		var args []string
+		if clientBin != "" {
+			require.True(t, filepath.IsAbs(clientBin))
+			bin = clientBin
+			args = []string{"-test.run=^TestKKAIChain$", "-test.v", "-test.timeout=78s"}
+		}
+		process := exec.CommandContext(ctx, bin, args...)
+		process.Env = []string{"SKY_LOOPBACK_PORT=" + uapi.Port(), "PATH=/usr/bin:/bin", "SKY_SCENARIO=" + mode, "SKY_LOOP_DIR=" + root}
+		out, err := process.CombinedOutput()
+		t.Log(string(out))
+		return err
+	}
+	if voice {
+		e = client("voice")
+	} else {
+		e = client(scenario)
+	}
+	if scenario == "clientExit" {
+		var abrupt *exec.ExitError
+		require.ErrorAs(t, e, &abrupt)
+		require.Equal(t, 73, abrupt.ExitCode())
+	} else {
+		require.NoError(t, e)
+	}
+	select {
+	case <-settled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("relay did not return after client exit")
+	}
+	drain()
+	closeMedia()
+	if scenario == "clientExit" {
+		require.Zero(t, lookups.Load())
+		require.NoError(t, client("resume"))
+		require.EqualValues(t, 1, lookups.Load())
+	}
+	if scenario == "billRetry" {
+		require.EqualValues(t, 4, lookups.Load())
+	}
+	require.EqualValues(t, 1, quotes.Load())
+	require.EqualValues(t, 1, connects.Load())
+	require.Positive(t, lookups.Load())
+	select {
+	case counts := <-done:
+		t.Logf("synthetic media %v", counts)
+		if reject {
+			require.Equal(t, 1, counts["rejected"])
+			break
+		}
+		if clientBin != "" {
+			assert.Equal(t, 1, counts["failed"])
+			assert.Equal(t, 1, counts["proposals"])
+			assert.Equal(t, 1, counts["windows"])
+			assert.Positive(t, counts["stamped"])
+		}
+		assert.Positive(t, counts["audible"])
+		if voice {
+			assert.Zero(t, counts["text"])
+			assert.GreaterOrEqual(t, counts["audible"], 15)
+			assert.GreaterOrEqual(t, counts["silence"], 30)
+		} else {
+			assert.Equal(t, 1, counts["text"])
+		}
+		assert.Positive(t, counts["video"])
+		assert.Positive(t, counts["audio"])
+	case <-time.After(3 * time.Second):
+		t.Fatal("peer failed to disconnect")
+	}
+	var bill model.SkydiveSession
+	require.NoError(t, model.DB.Where("token_id = ?", token.Id).First(&bill).Error)
+	require.True(t, bill.Closed)
+	if reject {
+		require.Zero(t, bill.UsedMS)
+		require.Zero(t, bill.Charged)
+	} else {
+		require.Positive(t, bill.UsedMS)
+	}
+	if long {
+		require.InDelta(t, 60000, bill.UsedMS, 150)
+		require.Equal(t, 600, bill.Charged)
+	}
+	require.Equal(t, int((bill.UsedMS+999)/1000)*10, bill.Charged)
+	require.NoError(t, model.DB.First(&u, u.Id).Error)
+	require.NoError(t, model.DB.First(&token, token.Id).Error)
+	require.EqualValues(t, 2000-bill.Charged, u.Quota)
+	require.Equal(t, budget-bill.Charged, token.RemainQuota)
+	require.Equal(t, bill.Charged, token.UsedQuota)
+	var total int64
+	require.NoError(t, model.DB.Model(&model.SkydiveSession{}).Count(&total).Error)
+	require.EqualValues(t, 1, total)
+
+	require.False(t, bill.LogPending)
+	require.Positive(t, bill.SettledAt)
+	var logs []model.Log
+	require.NoError(t, model.LOG_DB.Where("model_name = ?", "skydive").Find(&logs).Error)
+	if reject {
+		require.Empty(t, logs)
+		require.Zero(t, u.RequestCount)
+	} else {
+		require.Len(t, logs, 1)
+		require.Equal(t, "skydive:"+bill.ID, logs[0].RequestId)
+		require.Equal(t, token.Id, logs[0].TokenId)
+		require.Equal(t, u.Id, logs[0].UserId)
+		require.Equal(t, "default", logs[0].Group)
+		require.Equal(t, bill.Charged, logs[0].Quota)
+		require.EqualValues(t, (bill.UsedMS+999)/1000, logs[0].UseTime)
+		require.EqualValues(t, bill.Charged, u.UsedQuota)
+		require.Equal(t, 1, u.RequestCount)
+		if !long {
+			require.Less(t, bill.UsedMS, int64(10000))
+		}
+	}
+	switch scenario {
+	case "workerExit":
+		require.InDelta(t, 2000, bill.UsedMS, 750)
+	case "linkLoss":
+		require.InDelta(t, 3500, bill.UsedMS, 1000)
+	case "noPong":
+		require.EqualValues(t, 1, missingPong.Load())
+		require.InDelta(t, 6000, bill.UsedMS, 1000)
+	case "heartbeat":
+		require.InDelta(t, 6000, bill.UsedMS, 1000)
+	}
+	t.Logf("1 connect, %d receipt GETs, %d ms, charge %d, logs %d, wallet %d, key %d", lookups.Load(), bill.UsedMS, bill.Charged, len(logs), u.Quota, token.RemainQuota)
+}
+
+// Forward the real TLS handshake and SDP, then interrupt just the lease.
+type skyTestLease struct {
+	http.RoundTripper
+	scenario string
+}
+type skyStall struct{ ctx context.Context }
+
+func (s skyStall) Read([]byte) (int, error) { <-s.ctx.Done(); return 0, s.ctx.Err() }
+
+type skyStream struct {
+	io.Reader
+	io.Closer
+}
+
+func (f skyTestLease) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, e := f.RoundTripper.RoundTrip(r)
+	if e != nil || res.StatusCode != 200 {
+		return res, e
+	}
+	body := res.Body
+	if f.scenario == "linkLoss" {
+		time.AfterFunc(3500*time.Millisecond, func() { _ = body.Close() })
+	} else {
+		line, e := bufio.NewReader(body).ReadBytes('\n')
+		if e != nil {
+			body.Close()
+			return nil, e
+		}
+		res.Body = skyStream{io.MultiReader(bytes.NewReader(line), skyStall{r.Context()}), body}
+	}
+	return res, nil
+}
+
+// A local intermediary forwards text in both directions but withholds the
+// client's ping reply. This exercises the Mac watchdog independently of
+// the server's separate Sub2API lease and frame timers.
+func skySilentProxy(t *testing.T, api *httptest.Server, pings *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/skydive/connect" {
+			api.Config.Handler.ServeHTTP(w, r)
+			return
+		}
+		h := http.Header{}
+		for _, key := range []string{"Authorization", "Idempotency-Key", "X-KKAI-Quota-Per-Minute", "X-KKAI-Client"} {
+			h.Set(key, r.Header.Get(key))
+		}
+		dst, res, err := websocket.DefaultDialer.DialContext(r.Context(), "ws"+strings.TrimPrefix(api.URL, "http")+r.URL.Path, h)
+		if !assert.NoError(t, err) {
+			if res != nil {
+				res.Body.Close()
+			}
+			w.WriteHeader(503)
+			return
+		}
+		defer dst.Close()
+		upgrade := websocket.Upgrader{HandshakeTimeout: 2 * time.Second}
+		src, err := upgrade.Upgrade(w, r, nil)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer src.Close()
+		src.SetPingHandler(func(string) error { pings.Add(1); return nil })
+		forward := func(from, to *websocket.Conn) {
+			defer to.Close()
+			for {
+				kind, data, e := from.ReadMessage()
+				if e != nil || kind != websocket.TextMessage {
+					return
+				}
+				if to.WriteMessage(kind, data) != nil {
+					return
+				}
+			}
+		}
+		go forward(dst, src)
+		forward(src, dst)
+	}))
+}

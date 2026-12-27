@@ -61,12 +61,14 @@ MAINTENANCE_PROFILES = {
         Path(__file__).with_name("rc49-expansion-contract.json").read_text())),
     "video-media-metadata-v1": ("video-media-metadata-preparation", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
+    "skydive-v1": ("application", json.loads(
+        Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
     "academy-v1": ("application", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
     "wallet-refund-v1": ("application", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
 }
-ONLINE_PROTOCOLS = {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1", "wallet-refund-v1", "academy-v1"}
+ONLINE_PROTOCOLS = {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1", "wallet-refund-v1", "academy-v1", "skydive-v1"}
 REQUIRED_CAPABILITIES = {
     "dashboard_jwt", "scoped_access_tokens", "task_plugins", "studio_media_urls",
 }
@@ -153,6 +155,7 @@ def release_plan(metadata_path, planned_infra_sha, planned_protocol):
         "rc49-expansion-v1": [2, 3],
         "video-media-metadata-v1": [3, 4],
         "wallet-refund-v1": [3, 4],
+        "skydive-v1": [3, 4],
         "academy-v1": [3, 4],
     }.get(planned_protocol, [2])
     if (console != metadata.get("console_contract") or console.get("format_version") != 1
@@ -244,6 +247,7 @@ def main():
         "tenant-online-v1": "TENANT_ONLINE",
         "video-media-metadata-v1": "VIDEO_MEDIA_METADATA",
         "wallet-refund-v1": "WALLET_REFUND",
+        "skydive-v1": "SKYDIVE",
         "academy-v1": "ACADEMY",
     }.get(args.planned_deployment_protocol, "MAINTENANCE")
     print(f"{prefix}_RELEASE_PLAN={plan_path}")

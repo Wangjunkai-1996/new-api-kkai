@@ -369,6 +369,15 @@ func InitResources() error {
 			return fmt.Errorf("membership enabled without its verified schema: %w", err)
 		}
 	}
+	if os.Getenv("KKAI_SKYDIVE_RECOVERY") == "1" || os.Getenv("KKAI_SKYDIVE_GROUP") != "" {
+		state, err := kkaimigrate.PlanSkydiveExpansion(model.DB)
+		if err != nil {
+			return fmt.Errorf("Skydive schema verification failed: %w", err)
+		}
+		if state != "ready" {
+			return fmt.Errorf("Skydive requires the verified session and billing schema")
+		}
+	}
 	if model.WalletRefundTrackingEnabled() || common.GetEnvOrDefaultBool("WALLET_REFUND_NEW_ENABLED", false) {
 		if err = kkaimigrate.CheckWalletRefundSchema(context.Background(), model.DB); err != nil {
 			return fmt.Errorf("wallet refund enabled without its verified schema: %w", err)

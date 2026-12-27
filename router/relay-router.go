@@ -95,6 +95,11 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.Use(middleware.KKAIPolicyKeyCooldown())
 	relayV1Router.GET("/responses", controller.ResponsesWebSocket)
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
+	relayV1Router.GET("/skydive/config", controller.SkydiveConfig)
+	relayV1Router.GET("/skydive/connect", controller.SkydiveConnect)
+	router.GET("/v1/skydive/sessions/:id", middleware.RouteTag("relay"), middleware.SystemPerformanceCheck(),
+		middleware.TokenAuthReadOnly(), middleware.SkydiveReceiptScope, middleware.KKAIPolicyKeyCooldown(),
+		middleware.ModelRequestRateLimit(), controller.SkydiveReceipt)
 	{
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")

@@ -138,6 +138,9 @@ class MaintenanceReleaseTests(unittest.TestCase):
             "video-media-metadata-v1", "video-media-metadata-preparation", [3, 4],
         )
 
+    def test_skydive_binds_the_application_archive_to_its_own_plan(self):
+        self.assert_expansion_preparation("skydive-v1", "application", [3, 4])
+
     def test_academy_binds_the_application_archive_to_its_own_plan(self):
         self.assert_expansion_preparation("academy-v1", "application", [3, 4])
 

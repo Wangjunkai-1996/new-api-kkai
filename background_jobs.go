@@ -53,6 +53,19 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 
 	writeJobs := []service.BackgroundJob{
 		{
+			Name:                "skydive-recovery",
+			Interval:            time.Minute,
+			RunOnStart:          true,
+			WritesData:          true,
+			RequiresLeaderLease: true,
+			Run: func(ctx context.Context) error {
+				if os.Getenv("KKAI_SKYDIVE_RECOVERY") != "1" {
+					return nil
+				}
+				return model.ReapSkydive(ctx, 0)
+			},
+		},
+		{
 			Name:                "plugin-credential-refresh",
 			Interval:            time.Minute,
 			RunOnStart:          true,

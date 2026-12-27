@@ -53,6 +53,7 @@ func main() {
 		membershipBillingRecoveryControllerProof string
 		rc49Expand                               string
 		rc49ControllerProof                      string
+		skydiveExpand, skydiveProof              string
 		academyExpand                            string
 		academyProof                             string
 		walletRefundExpand                       string
@@ -97,11 +98,35 @@ func main() {
 	flag.StringVar(&videoMediaMetadataControllerProof, "video-media-metadata-controller-proof", "", "fixed root media metadata controller proof mount for apply")
 	flag.StringVar(&videoWebhookExpand, "video-webhook-expand", "", "optional video webhook schema: plan/check, or root-proof apply")
 	flag.StringVar(&videoWebhookControllerProof, "video-webhook-controller-proof", "", "fixed root video webhook controller proof mount for apply")
+	flag.StringVar(&skydiveExpand, "skydive-expand", "", "optional skydive schema: plan, check, or root-proof apply")
+	flag.StringVar(&skydiveProof, "skydive-controller-proof", "", "fixed skydive proof mount for apply")
 	flag.StringVar(&academyExpand, "academy-expand", "", "optional academy schema: plan, check, or root-proof apply")
 	flag.StringVar(&academyProof, "academy-controller-proof", "", "fixed academy proof mount for apply")
 	flag.StringVar(&walletRefundExpand, "wallet-refund-expand", "", "optional wallet refund schema: plan, check, or root-proof apply")
 	flag.StringVar(&walletRefundProof, "wallet-refund-controller-proof", "", "fixed wallet refund proof mount for apply")
 	flag.Parse()
+	if skydiveExpand != "" || skydiveProof != "" {
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "skydive-expand", "skydive-controller-proof", "dsn", "dsn-stdin", "timeout", "json":
+			default:
+				log.Fatalf("--skydive-expand cannot be combined with --%s", f.Name)
+			}
+		})
+		if !jsonOutput || flag.NArg() != 0 {
+			log.Fatal("--skydive-expand requires --json")
+		}
+		dsn, err := resolveMigrationDSN(dsn, dsnFromStdin, os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if err := runOptionalExpansion(ctx, dsn, skydiveExpand, skydiveProof, os.Stdout, "/run/skydive-expansion/proof.json", kkaimigrate.SkydiveExpansion, "kkai_skydive_expansion_proof_v1", kkaimigrate.PlanSkydiveExpansion, kkaimigrate.SkydivePlanChecksum, kkaimigrate.ApplySkydiveExpansion); err != nil {
+			log.Fatalf("KKAI skydive expansion: %v", err)
+		}
+		return
+	}
 	if academyExpand != "" || academyProof != "" {
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
