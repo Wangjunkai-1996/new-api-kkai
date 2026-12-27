@@ -261,6 +261,17 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][-1], self.a.source_sha)
             self.assertEqual(checkout(ROOT, INFRA, pin, reuse=True), "b" * 40)
 
+    def test_public_html_preserves_bytes_and_all_cache_headers(self):
+        live = Production(INFRA, {})
+        body = b"<html>original</html>\n"
+        headers = b'{"cache-control":["no-cache","No-Store, must-revalidate"]}'
+        with patch("frontend_transport.command", return_value=(body + b"\nKKAI_HEADERS=200 " + headers, False)):
+            for url in ("/", "/assets/kikai-home.html"):
+                self.assertEqual(live.get(url), (body, {"no-cache", "no-store", "must-revalidate"}))
+        with patch("frontend_transport.command", return_value=(body + b"\nKKAI_HEADERS=302 " + headers, False)):
+            with self.assertRaisesRegex(ValueError, "public check failed"):
+                live.get("/")
+
     def test_prepare_checks_metadata_before_controller_in_one_session(self):
         live = Production(INFRA, {})
         state = dict(upload="/tmp/kkai-frontend.123456789012", backend={"manifest": "example"},
