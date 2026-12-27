@@ -131,10 +131,10 @@ class Production:
 
     @operation("frontend-get")
     def get(self, url):
-        if url in ("/", "/assets/kikai-home.html"):
+        if url in ("/", "/assets/kikai-home.html") or url.startswith("/frontend-releases/"):
             # Cloudflare can inject analytics into HTML for a client without a User-Agent.
             # Fetch the unmodified representation with curl and compare every byte.
-            raw, _ = command(["curl", "-q", "--fail", "--silent", "--max-time", "30",
+            raw, _ = command(["curl", "-q", "--fail", "--silent", "--compressed", "--max-time", "45",
                               "--max-filesize", str(32 * 1024 * 1024), "--write-out",
                               r"\nKKAI_HEADERS=%{http_code} %{header_json}", "https://api.kkrich.ltd" + url])
             body, marker, headers = raw.rpartition(b"\nKKAI_HEADERS=")
