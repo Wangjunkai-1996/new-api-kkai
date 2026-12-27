@@ -322,6 +322,29 @@ class BackendTests(unittest.TestCase):
                 ops.review("canary-10")
             self.assertEqual(ops.review("canary-50")["reason"], "confirmed")
 
+    def test_candidate_probe_uses_managed_host_over_loopback(self):
+        ops = Production(self.pin)
+        with patch.object(ops, "ssh", return_value=b"api-origin.example.org\n") as read, \
+                patch("backend_live.command", return_value=(b'{"success":true}', False)) as run:
+            self.assertEqual(ops.api("172.18.0.2:3000"), {"success": True})
+        read.assert_called_once_with("/usr/bin/python3", "-IB", "/opt/kkai-newapi-manual/bin/newapi_health.py",
+                                     "kkai-newapi-candidate-router")
+        start, probe, close = (call.args[0] for call in run.call_args_list)
+        self.assertIn("127.0.0.1:4322:172.18.0.2:3000", start)
+        self.assertEqual(probe[probe.index("--noproxy") + 1], "*")
+        self.assertEqual(probe[probe.index("--header") + 1], "Host: api-origin.example.org")
+        self.assertEqual(probe[-1], "http://127.0.0.1:4322/api/status")
+        self.assertEqual(close[-3:], ["-O", "exit", "sys1"])
+
+    def test_invalid_candidate_host_stops_before_tunnel(self):
+        ops = Production(self.pin)
+        for host in (b"", b"127.0.0.1", b"api..example.org", b"api.example.org:80", b"api.example.org\r\nX: bad\n"):
+            with self.subTest(host=host), patch.object(ops, "ssh", return_value=host), \
+                    patch("backend_live.command") as run:
+                with self.assertRaisesRegex(ValueError, "Host"):
+                    ops.api("172.18.0.2:3000")
+                run.assert_not_called()
+
     def test_real_adapter_only_uses_official_commands_with_exact_id(self):
         ops = Production(self.pin)
         state = self.run_release()

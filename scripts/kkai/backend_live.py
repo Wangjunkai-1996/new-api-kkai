@@ -167,13 +167,20 @@ class Production:
         require(any(ip in ipaddress.ip_network(net) for net in ("172.16.0.0/12", "10.0.0.0/8", "192.168.0.0/16"))
                 and port.isdecimal() and 0 < int(port) <= 65535,
                 "invalid private candidate tunnel target")
+        # Match the controller's candidate-router probe. Loopback alone is not a tenant Host.
+        raw_host = self.ssh("/usr/bin/python3", "-IB", "/opt/kkai-newapi-manual/bin/newapi_health.py",
+                            "kkai-newapi-candidate-router")
+        host = raw_host.decode("ascii").removesuffix("\n")
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        require(len(host) <= 253 and re.fullmatch(rf"{label}(?:\.{label})*", host) and re.search("[a-z]", host),
+                "invalid candidate health Host")
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="kkai-") as tmp:
             tunnel = ["ssh", *OPTIONS, "-S", tmp + "/socket"]
             command([*tunnel, "-o", "ExitOnForwardFailure=yes", "-M", "-fN", "-L",
                      "127.0.0.1:4322:" + target, "sys1"], capture=False)
             try:
                 raw, _ = command(["curl", "-q", "--noproxy", "*", "--fail", "--silent", "--max-time", "15",
-                                  "http://127.0.0.1:4322/api/status"])
+                                  "--header", "Host: " + host, "http://127.0.0.1:4322/api/status"])
                 return json.loads(raw)
             finally:
                 command([*tunnel, "-O", "exit", "sys1"])
