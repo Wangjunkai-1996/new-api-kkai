@@ -40,6 +40,14 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { getAvailableRebates, requestRebateTransfer } from '../../api'
 import { requireInvitationData } from '../../api/result'
+import type { CashoutCapabilities } from '../../cashout/api'
+import { formatCashoutAmount } from '../../cashout/status'
+import { useCashoutPreview } from '../../cashout/use-capabilities'
+import { useCashoutActor } from '../../cashout/use-command'
+import {
+  CashoutApplication,
+  CashoutUnavailable,
+} from '../../cashout/user-application'
 import {
   formatRebateAmount,
   formatSalesAmount,
@@ -49,11 +57,47 @@ import {
 export const RebateTransfer = (props: {
   sales?: boolean
   disabled?: boolean
+  balanceEnabled?: boolean
+  cashEnabled?: boolean
+  hasCashHistory?: boolean
+  capabilityError?: boolean
+  capabilities?: CashoutCapabilities
 }) => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const userId = useAuthStore((state) => state.auth.user?.id)
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmation, setConfirmation] = useState<{
+    amount: number
+    recordIds: number[]
+    display: string
+    cashDisplay?: string
+  }>()
+  const actor = useCashoutActor()
+  const [applying, setApplying] = useState('')
+  const balanceEnabled = props.balanceEnabled !== false
+  const caps = props.capabilities
+  const cashEnabled = props.cashEnabled && !props.sales
+  const eligible = Boolean(
+    cashEnabled &&
+    caps?.canApply &&
+    caps.channels.length &&
+    caps.notice &&
+    caps.noticeVersion
+  )
+  const preview = useCashoutPreview(eligible)
+  const cash = eligible && preview.isSuccess ? preview.data : undefined
+  const canApply =
+    eligible &&
+    Boolean(
+      cash && cash.recordCount > 0 && cash.cashMinor > 0 && !cash.reasonCode
+    )
+  const cashDisplay =
+    canApply && cash
+      ? formatCashoutAmount(cash.cashMinor, i18n.language)
+      : undefined
+  const title = props.sales
+    ? t('Request Rebate Review')
+    : t('Transfer to Balance')
   const availableRebatesKey = [
     'kkai',
     'invitations',
@@ -63,15 +107,29 @@ export const RebateTransfer = (props: {
   const availableQuery = useQuery({
     refetchInterval: 30_000,
     queryKey: availableRebatesKey,
-    enabled: Boolean(userId) && !props.disabled,
+    enabled: balanceEnabled && Boolean(userId) && !props.disabled,
     queryFn: async ({ signal }) =>
       requireInvitationData(
         await getAvailableRebates(signal),
         'Failed to load available rebates'
       ),
   })
-  if (confirmOpen && (!availableQuery.isSuccess || props.disabled)) {
-    setConfirmOpen(false)
+  const sameBatch =
+    confirmation &&
+    availableQuery.data &&
+    confirmation.recordIds.every((id) =>
+      availableQuery.data.recordIds.includes(id)
+    ) &&
+    (confirmation.recordIds.length !== availableQuery.data.recordIds.length ||
+      confirmation.amount === availableQuery.data.amount)
+  if (
+    confirmation &&
+    (!availableQuery.isSuccess ||
+      props.disabled ||
+      !balanceEnabled ||
+      !sameBatch)
+  ) {
+    setConfirmation(undefined)
   }
   const transferMutation = useMutation({
     mutationFn: async () => {
@@ -79,21 +137,22 @@ export const RebateTransfer = (props: {
         props.disabled ||
         !userId ||
         queryClient.getQueryState(availableRebatesKey)?.status !== 'success' ||
-        !availableQuery.data?.recordIds.length ||
-        availableQuery.data.amount <= 0
+        !confirmation ||
+        !sameBatch ||
+        confirmation.amount <= 0
       ) {
         throw new Error(t('Failed to load available rebates'))
       }
       return requireInvitationData(
         await requestRebateTransfer({
-          amount: availableQuery.data.amount,
-          rebateRecordIds: availableQuery.data.recordIds,
+          amount: confirmation.amount,
+          rebateRecordIds: confirmation.recordIds,
         }),
         'Failed to submit rebate request'
       )
     },
     onSuccess: async () => {
-      setConfirmOpen(false)
+      setConfirmation(undefined)
       toast.success(t('Rebate request submitted'))
       await queryClient.invalidateQueries({
         queryKey: ['kkai', 'invitations'],
@@ -117,7 +176,7 @@ export const RebateTransfer = (props: {
     Boolean(available && available.amount > 0 && available.recordIds.length) &&
     !props.disabled &&
     !transferMutation.isPending
-  let content = <Skeleton className='h-24 w-full' />
+  let content: React.ReactNode = <Skeleton className='h-24 w-full' />
 
   if (props.disabled) {
     content = (
@@ -125,6 +184,8 @@ export const RebateTransfer = (props: {
         {t('Sales access is inactive. Existing requests remain available.')}
       </p>
     )
+  } else if (!balanceEnabled) {
+    content = null
   } else if (availableQuery.isError) {
     content = (
       <ErrorState
@@ -149,11 +210,32 @@ export const RebateTransfer = (props: {
             })}
           </div>
         </div>
-        <Button disabled={!canTransfer} onClick={() => setConfirmOpen(true)}>
-          <ArrowRightLeft aria-hidden='true' />
-          {props.sales ? t('Request Rebate Review') : t('Transfer to Balance')}
-        </Button>
       </div>
+    )
+  }
+
+  let cashInfo
+  if (props.capabilityError || (eligible && preview.isError)) {
+    cashInfo = (
+      <p role='alert'>{t('Cashout information is temporarily unavailable.')}</p>
+    )
+  } else if (!caps || (eligible && preview.isPending)) {
+    cashInfo = <Skeleton className='h-5 w-48' />
+  } else if (cashDisplay && cash) {
+    cashInfo = (
+      <p className='font-medium tabular-nums'>
+        {t('{{records}} eligible for cashout · {{amount}}', {
+          records: cash.recordCount,
+          amount: cashDisplay,
+        })}
+      </p>
+    )
+  } else {
+    cashInfo = (
+      <CashoutUnavailable
+        reason={cash?.reasonCode || caps.reasonCode}
+        retryAt={cash?.retryAt || caps.retryAt}
+      />
     )
   }
 
@@ -161,13 +243,71 @@ export const RebateTransfer = (props: {
     <Card>
       <CardHeader>
         <CardTitle>
-          {props.sales ? t('Request Rebate Review') : t('Transfer to Balance')}
+          {!props.sales && (cashEnabled || props.hasCashHistory)
+            ? t('Claim rebates')
+            : title}
         </CardTitle>
       </CardHeader>
-      <CardContent>{content}</CardContent>
+      <CardContent className='flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between'>
+        <div className='min-w-0 space-y-2'>
+          {content}
+          {cashEnabled && (
+            <div className='space-y-1 text-sm'>
+              {cashInfo}
+              {balanceEnabled && (
+                <p className='text-muted-foreground'>
+                  {t(
+                    'Each rebate can be claimed only once, as balance or cash.'
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        <div className='flex flex-wrap gap-2'>
+          {cashEnabled && (
+            <Button
+              variant='outline'
+              disabled={!canApply || transferMutation.isPending}
+              onClick={() => setApplying(actor)}
+            >
+              {t('Apply for cashout')}
+            </Button>
+          )}
+          {balanceEnabled && !props.disabled && availableQuery.isSuccess && (
+            <Button
+              disabled={!canTransfer}
+              onClick={() => {
+                if (available && canTransfer) {
+                  setConfirmation({
+                    amount: available.amount,
+                    recordIds: [...available.recordIds],
+                    display: availableAmount,
+                    cashDisplay,
+                  })
+                }
+              }}
+            >
+              <ArrowRightLeft aria-hidden='true' />
+              {title}
+            </Button>
+          )}
+        </div>
+      </CardContent>
+      {applying === actor && cashEnabled && caps && (
+        <CashoutApplication
+          key={`${actor}:${caps.policyVersion}:${caps.noticeVersion}`}
+          capabilities={caps}
+          onClose={() => setApplying('')}
+        />
+      )}
       <AlertDialog
-        open={confirmOpen && availableQuery.isSuccess && !props.disabled}
-        onOpenChange={setConfirmOpen}
+        open={Boolean(
+          confirmation && availableQuery.isSuccess && !props.disabled
+        )}
+        onOpenChange={(open) => {
+          if (!open) setConfirmation(undefined)
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -178,8 +318,20 @@ export const RebateTransfer = (props: {
                   ? 'Submit {{amount}} for manual review?'
                   : 'Submit {{amount}} to your account balance?',
                 {
-                  amount: availableAmount,
+                  amount: confirmation?.display ?? availableAmount,
                 }
+              )}
+              {cashEnabled && (
+                <span className='mt-2 block'>
+                  {confirmation?.cashDisplay
+                    ? t(
+                        'Transferring these rebates forfeits the {{amount}} cashout option.',
+                        { amount: confirmation.cashDisplay }
+                      )
+                    : t(
+                        'Rebates transferred to your balance cannot be cashed out later.'
+                      )}
+                </span>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>

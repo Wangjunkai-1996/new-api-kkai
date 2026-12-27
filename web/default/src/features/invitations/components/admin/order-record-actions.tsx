@@ -38,7 +38,12 @@ export const OrderRecordActions = (props: {
   const select = (action: OrderRecordActionInput['action']) =>
     props.onAction({ record: props.record, action })
 
-  if (!props.record.localRebateRecordId) return null
+  if (
+    props.record.settlementMethod === 'cash' ||
+    !props.record.localRebateRecordId
+  ) {
+    return null
+  }
 
   return (
     <DropdownMenu>

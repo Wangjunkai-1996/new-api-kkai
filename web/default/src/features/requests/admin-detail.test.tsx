@@ -224,3 +224,42 @@ test.each(['completed', 'rejected'] as const)(
     expect(screen.queryByLabelText('Next status')).not.toBeInTheDocument()
   }
 )
+
+test('cashout feedback proceeds directly from payment checking to a documented resolution', async () => {
+  const ticket = {
+    ...detail.ticket,
+    is_cashout_feedback: true,
+    status: 'accepted' as const,
+  }
+  vi.mocked(requestsApi.getAdminRequest).mockResolvedValueOnce({
+    ...detail,
+    ticket,
+  })
+  const transition = vi
+    .spyOn(requestsApi, 'transitionRequest')
+    .mockResolvedValue({
+      ...detail,
+      ticket: { ...ticket, status: 'completed', version: 4 },
+    })
+  renderDetail()
+  const user = userEvent.setup()
+  const select = await screen.findByLabelText('Next status')
+  expect(within(select).getAllByRole('option')).toHaveLength(1)
+  expect(select).toHaveValue('completed')
+  expect(screen.getByText('Checking cashout payment')).toBeVisible()
+  expect(screen.queryByText(/scheduling|development/i)).not.toBeInTheDocument()
+  await user.type(
+    screen.getByLabelText('Feedback to customer'),
+    'The original payment was verified.'
+  )
+  await user.click(
+    screen.getByRole('button', { name: 'Send feedback and update status' })
+  )
+  await waitFor(() =>
+    expect(transition).toHaveBeenCalledExactlyOnceWith(17, {
+      status: 'completed',
+      version: 3,
+      feedback: 'The original payment was verified.',
+    })
+  )
+})

@@ -216,7 +216,10 @@ export function RequestsPage() {
                       </div>
                     </div>
                     <div className='flex flex-wrap items-center justify-between gap-2 pl-3.5 sm:max-w-64 sm:flex-col sm:items-end sm:gap-2.5 sm:pl-0'>
-                      <RequestStatusBadge status={ticket.status} />
+                      <RequestStatusBadge
+                        status={ticket.status}
+                        cashoutFeedback={ticket.is_cashout_feedback}
+                      />
                       <time
                         className='text-muted-foreground text-xs'
                         dateTime={new Date(

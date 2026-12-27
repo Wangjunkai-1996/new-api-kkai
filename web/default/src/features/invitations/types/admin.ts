@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { SettlementMethod } from '../cashout/api'
 import type { RebateRequest } from './user'
 
 export const ALL_USER_GROUP = '__all__'
@@ -73,6 +74,7 @@ export type RebateStats = {
 }
 
 export type AdminRebateOrderRecord = {
+  settlementMethod?: SettlementMethod
   orderType: 'topup' | 'subscription'
   orderId: number
   inviterId: number

@@ -134,7 +134,7 @@ export function RequestDetailPage(props: {
         )}
         {query.data && !query.isError && (
           <>
-            {props.submitted && (
+            {props.submitted && !query.data.ticket.is_cashout_feedback && (
               <div
                 className='request-success bg-primary/5 border-primary/15 flex items-center gap-4 rounded-[10px] border p-4 sm:p-5'
                 role='status'
@@ -163,7 +163,10 @@ export function RequestDetailPage(props: {
                 <span className='text-muted-foreground font-mono text-xs'>
                   REQ-{query.data.ticket.id}
                 </span>
-                <RequestStatusBadge status={query.data.ticket.status} />
+                <RequestStatusBadge
+                  status={query.data.ticket.status}
+                  cashoutFeedback={query.data.ticket.is_cashout_feedback}
+                />
               </div>
               <h1 className='text-xl leading-normal font-medium tracking-tight [overflow-wrap:anywhere] sm:text-[22px]'>
                 {query.data.ticket.title}
@@ -188,7 +191,13 @@ export function RequestDetailPage(props: {
                   aria-hidden='true'
                   className='mt-0.5 size-4 shrink-0'
                 />
-                <p>{requestStatusDescription(query.data.ticket.status, t)}</p>
+                <p>
+                  {requestStatusDescription(
+                    query.data.ticket.status,
+                    t,
+                    query.data.ticket.is_cashout_feedback
+                  )}
+                </p>
               </div>
             </header>
             <section aria-labelledby='request-timeline-heading'>
@@ -205,6 +214,7 @@ export function RequestDetailPage(props: {
               </div>
               <RequestTimeline
                 events={query.data.events}
+                cashoutFeedback={query.data.ticket.is_cashout_feedback}
                 highlightedEventId={props.eventId}
               />
             </section>

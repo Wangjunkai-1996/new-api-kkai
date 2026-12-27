@@ -50,7 +50,7 @@ export const Invitations = () => {
   const status = useQuery(statusQueryOptions)
   const invitationQuery = useQuery({
     queryKey: ['kkai', 'invitations', 'my-code', feature.userId],
-    enabled: feature.userVisible,
+    enabled: feature.userVisible && !feature.historyOnly,
     queryFn: async ({ signal }) => {
       const stats = requireInvitationData(
         await getMyInvitationCode({ signal, disableDuplicate: true }),
@@ -103,6 +103,20 @@ export const Invitations = () => {
   }
 
   if (!feature.userVisible) return null
+  if (feature.historyOnly) {
+    return (
+      <SectionPageLayout>
+        <SectionPageLayout.Title>{t('Claim rebates')}</SectionPageLayout.Title>
+        <SectionPageLayout.Content>
+          <RebateRequests includeCash key={feature.userId} />
+        </SectionPageLayout.Content>
+      </SectionPageLayout>
+    )
+  }
+  const claimLabel =
+    feature.cashEnabled || feature.hasCashHistory
+      ? t('Claim rebates')
+      : t('Transfer to Balance')
 
   return (
     <SectionPageLayout>
@@ -135,6 +149,7 @@ export const Invitations = () => {
           walletRefundEnabled={
             status.isSuccess && status.data?.wallet_refund_new_enabled === true
           }
+          cashEnabled={feature.cashEnabled}
           signupRewardEnabled={feature.status.invitationSignupRewardEnabled}
         />
         <Tabs
@@ -164,9 +179,7 @@ export const Invitations = () => {
             {feature.rebateManagementVisible && (
               <TabsTrigger value='rebate'>
                 <WalletCards aria-hidden='true' />
-                {feature.salesVisible
-                  ? t('Rebate Requests')
-                  : t('Transfer to Balance')}
+                {feature.salesVisible ? t('Rebate Requests') : claimLabel}
               </TabsTrigger>
             )}
           </TabsList>
@@ -193,11 +206,25 @@ export const Invitations = () => {
               value='rebate'
               className='space-y-4'
             >
-              <RebateTransfer
-                sales={feature.salesVisible}
-                disabled={feature.salesVisible && !feature.salesActive}
+              {(feature.salesVisible ||
+                feature.status.rebateToBalanceEnabled ||
+                feature.cashEnabled) && (
+                <RebateTransfer
+                  cashEnabled={feature.cashEnabled}
+                  hasCashHistory={feature.hasCashHistory}
+                  capabilities={feature.cashouts}
+                  capabilityError={feature.cashoutQuery.isError}
+                  balanceEnabled={
+                    feature.status.rebateToBalanceEnabled ||
+                    feature.salesVisible
+                  }
+                  sales={feature.salesVisible}
+                  disabled={feature.salesVisible && !feature.salesActive}
+                />
+              )}
+              <RebateRequests
+                includeCash={feature.cashEnabled || feature.hasCashHistory}
               />
-              <RebateRequests />
             </TabsContent>
           )}
         </Tabs>

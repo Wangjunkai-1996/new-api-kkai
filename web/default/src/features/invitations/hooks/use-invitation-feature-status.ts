@@ -23,6 +23,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { requireInvitationData } from '../api/result'
 import { getSalesProfile } from '../api/sales'
 import { getInvitationFeatureStatus } from '../api/status'
+import { useCashoutCapabilities } from '../cashout/use-capabilities'
 import {
   deriveInvitationAccess,
   DISABLED_INVITATION_STATUS,
@@ -72,12 +73,22 @@ export const useInvitationFeatureStatus = (enabled = true) => {
     retry: false,
     staleTime: 60_000,
   })
+  const cashoutQuery = useCashoutCapabilities(enabled && hasUser)
+  const cashouts = cashoutQuery.isSuccess ? cashoutQuery.data : undefined
+  const hasCashHistory = cashouts?.hasCashHistory === true
   const access = deriveInvitationAccess(status, profileQuery.data)
   const accessError = enabled
     ? query.error || (profileEnabled ? profileQuery.error : null)
     : null
   const isPending =
-    query.isPending || (profileEnabled && profileQuery.isPending)
+    query.isPending ||
+    (profileEnabled && profileQuery.isPending) ||
+    (!access.userVisible && hasUser && cashoutQuery.isPending)
+  const cashEnabled =
+    !access.salesVisible &&
+    status.rebateCashoutEnabled === true &&
+    access.userVisible
+  const historyOnly = !access.userVisible && hasCashHistory
 
   return {
     userId: hasUser ? userId : undefined,
@@ -92,9 +103,21 @@ export const useInvitationFeatureStatus = (enabled = true) => {
     isPending,
     status,
     ...access,
-    userVisible: hasUser && access.userVisible && !isPending && !accessError,
+    cashouts,
+    cashEnabled,
+    cashoutQuery,
+    hasCashHistory,
+    historyOnly,
+    rebateManagementVisible:
+      access.rebateManagementVisible || cashEnabled || hasCashHistory,
+    userVisible:
+      hasUser &&
+      (access.userVisible || hasCashHistory) &&
+      !isPending &&
+      !accessError,
     userNavigationVisible:
       access.userVisible ||
+      hasCashHistory ||
       (enabled &&
         hasUser &&
         (query.isError || (profileEnabled && !profileQuery.isSuccess))),

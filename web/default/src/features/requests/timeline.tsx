@@ -10,6 +10,7 @@ import { RequestStatusBadge } from './status-badge'
 
 export function RequestTimeline(props: {
   events: RequestEvent[]
+  cashoutFeedback?: boolean
   highlightedEventId?: number
 }) {
   const { t, i18n } = useTranslation()
@@ -57,7 +58,10 @@ export function RequestTimeline(props: {
               </span>
               <div className='min-w-0'>
                 <div className='mb-2.5 flex min-h-6 flex-wrap items-center gap-x-2.5 gap-y-1'>
-                  <RequestStatusBadge status={event.status} />
+                  <RequestStatusBadge
+                    status={event.status}
+                    cashoutFeedback={props.cashoutFeedback}
+                  />
                   {index === 0 && event.feedback && (
                     <span
                       data-status={event.status}

@@ -36,6 +36,7 @@ func SetApiRouter(router *gin.Engine) {
 	registerResellerRoutes(apiRouter, anonymousRequestBodyLimit)
 	registerRequestTicketRoutes(apiRouter)
 	registerInvoiceRoutes(apiRouter)
+	registerInvitationCashoutRoutes(apiRouter)
 	registerWalletPaymentRoutes(apiRouter)
 	registerShopRoutes(apiRouter)
 	registerAcademyRoutes(apiRouter)

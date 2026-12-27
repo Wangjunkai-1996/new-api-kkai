@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +24,7 @@ var shopReadSchema runtimeSchemaSnapshot
 var invoiceReadSchema runtimeSchemaSnapshot
 var imageAsyncReadSchema runtimeSchemaSnapshot
 var requestTicketReadSchema runtimeSchemaSnapshot
+var cashoutReadSchema runtimeSchemaSnapshot
 
 func (snapshot *runtimeSchemaSnapshot) ready(ctx context.Context, db *gorm.DB) bool {
 	if ctx == nil || ctx.Err() != nil || db == nil {
@@ -53,6 +55,18 @@ func RefreshRuntimeReadSchemas(ctx context.Context, db *gorm.DB) {
 	invoiceReadSchema.refresh(ctx, db, kkaimigrate.CheckInvoiceRuntimeSchema)
 	imageAsyncReadSchema.refresh(ctx, db, kkaimigrate.CheckImageAsyncRuntimeSchema)
 	requestTicketReadSchema.refresh(ctx, db, kkaimigrate.CheckRequestTicketRuntimeSchema)
+	if os.Getenv("INVITATION_CASHOUT_URL") != "" {
+		cashoutReadSchema.refresh(ctx, db, func(_ context.Context, db *gorm.DB) error {
+			state, err := kkaimigrate.PlanCashoutExpansion(db)
+			if err != nil {
+				return err
+			}
+			if state != "ready" {
+				return kkaimigrate.ErrSchemaNotReady
+			}
+			return nil
+		})
+	}
 }
 
 func ShopReadSchemaReady(ctx context.Context, db *gorm.DB) bool {
@@ -65,4 +79,8 @@ func InvoiceReadSchemaReady(ctx context.Context, db *gorm.DB) bool {
 
 func RequestTicketReadSchemaReady(ctx context.Context, db *gorm.DB) bool {
 	return requestTicketReadSchema.ready(ctx, db)
+}
+
+func CashoutReadSchemaReady(ctx context.Context, db *gorm.DB) bool {
+	return cashoutReadSchema.ready(ctx, db) && RequestTicketReadSchemaReady(ctx, db)
 }

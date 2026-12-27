@@ -45,6 +45,7 @@ export type SecurityProofScope =
   | 'admin.user.delete'
   | 'admin.user.manage'
   | 'admin.user.refund'
+  | 'admin.invitation.cashout'
   | 'admin.user.passkey.reset'
   | 'admin.user.2fa.disable'
   | 'admin.user.binding.clear'
@@ -94,6 +95,13 @@ export interface ShopVerificationContext {
 }
 
 export type VerificationOperation =
+  | {
+      scope: 'admin.invitation.cashout'
+      context: {
+        action: 'claim' | 'settle' | 'close-unpaid' | 'republish'
+        digest: string
+      }
+    }
   | { scope: ShopSecurityProofScope; context: ShopVerificationContext }
   | { scope: 'channel.key.read'; context: { channel_id: number } }
   | {
@@ -146,6 +154,7 @@ export type VerificationOperation =
         | 'access_token.update'
         | 'access_token.revoke'
         | `admin.user.${string}`
+        | 'admin.invitation.cashout'
         | ShopSecurityProofScope
       >
       context?: Record<string, never>

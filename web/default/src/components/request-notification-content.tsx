@@ -117,7 +117,10 @@ export function RequestNotificationContent(
                     />
                     <div className='min-w-0 flex-1 space-y-1.5'>
                       <div className='flex flex-wrap items-center gap-2'>
-                        <RequestStatusBadge status={item.status} />
+                        <RequestStatusBadge
+                          status={item.status}
+                          cashoutFeedback={item.is_cashout_feedback}
+                        />
                         {!item.read_at ? (
                           <span className='sr-only'>{t('Unread')}</span>
                         ) : null}

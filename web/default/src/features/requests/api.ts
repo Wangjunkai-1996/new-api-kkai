@@ -15,6 +15,7 @@ export type RequestStatus =
 
 export interface RequestTicket {
   id: number
+  is_cashout_feedback?: boolean
   tenant_id: number
   user_id: number
   title: string
@@ -52,6 +53,7 @@ export interface RequestPage {
 
 export interface RequestNotification {
   id: number
+  is_cashout_feedback?: boolean
   ticket_id: number
   event_id: number
   title: string

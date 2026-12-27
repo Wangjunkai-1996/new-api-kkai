@@ -53,6 +53,13 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 
 	writeJobs := []service.BackgroundJob{
 		{
+			Name:                "invitation-cashout-draft-cleanup",
+			Interval:            15 * time.Minute,
+			WritesData:          true,
+			RequiresLeaderLease: true,
+			Run:                 service.RunCashoutAssetCleanup,
+		},
+		{
 			Name:                "skydive-recovery",
 			Interval:            time.Minute,
 			RunOnStart:          true,

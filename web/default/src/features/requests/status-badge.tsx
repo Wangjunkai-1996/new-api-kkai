@@ -7,7 +7,10 @@ import { requestStatusLabel } from './status'
 
 import '@/styles/requests.css'
 
-export function RequestStatusBadge(props: { status: RequestStatus }) {
+export function RequestStatusBadge(props: {
+  status: RequestStatus
+  cashoutFeedback?: boolean
+}) {
   const { t } = useTranslation()
   return (
     <Badge
@@ -19,7 +22,7 @@ export function RequestStatusBadge(props: { status: RequestStatus }) {
         aria-hidden='true'
         className='size-[5px] shrink-0 rounded-full bg-current'
       />
-      {requestStatusLabel(props.status, t)}
+      {requestStatusLabel(props.status, t, props.cashoutFeedback)}
     </Badge>
   )
 }

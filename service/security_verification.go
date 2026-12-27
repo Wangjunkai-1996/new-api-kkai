@@ -39,15 +39,16 @@ const (
 	VerificationScopeAccountDelete       = "account.delete"
 	// Administrative step-up scopes bind the managed user into the proof so a
 	// proof issued for one account cannot be replayed against another.
-	VerificationScopeAdminUserCreate       = "admin.user.create"
-	VerificationScopeAdminUserUpdate       = "admin.user.update"
-	VerificationScopeAdminUserDelete       = "admin.user.delete"
-	VerificationScopeAdminUserRefund       = "admin.user.refund"
-	VerificationScopeAdminUserManage       = "admin.user.manage"
-	VerificationScopeAdminUserPasskeyReset = "admin.user.passkey.reset"
-	VerificationScopeAdminUserTwoFADisable = "admin.user.2fa.disable"
-	VerificationScopeAdminUserBindingClear = "admin.user.binding.clear"
-	verificationScopeAdminUserPrefix       = "admin.user."
+	VerificationScopeAdminUserCreate        = "admin.user.create"
+	VerificationScopeAdminUserUpdate        = "admin.user.update"
+	VerificationScopeAdminUserDelete        = "admin.user.delete"
+	VerificationScopeAdminInvitationCashout = "admin.invitation.cashout"
+	VerificationScopeAdminUserRefund        = "admin.user.refund"
+	VerificationScopeAdminUserManage        = "admin.user.manage"
+	VerificationScopeAdminUserPasskeyReset  = "admin.user.passkey.reset"
+	VerificationScopeAdminUserTwoFADisable  = "admin.user.2fa.disable"
+	VerificationScopeAdminUserBindingClear  = "admin.user.binding.clear"
+	verificationScopeAdminUserPrefix        = "admin.user."
 )
 
 // adminUserManageActions are the ManageUser actions that change a user's
@@ -82,6 +83,11 @@ type AccountBindingContext struct {
 
 type AccountUnbindingContext struct {
 	ProviderID int `json:"provider_id"`
+}
+
+type CashoutVerificationContext struct {
+	Action string `json:"action"`
+	Digest string `json:"digest"`
 }
 
 type AdminUserRefundContext struct {
@@ -219,6 +225,20 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 			return VerificationBinding{}, ErrVerificationContextInvalid
 		}
 		normalized = context
+	case VerificationScopeAdminInvitationCashout:
+		var context CashoutVerificationContext
+		if len(fields) != 2 || common.Unmarshal(operation.Context, &context) != nil || len(context.Digest) != 64 || strings.ToLower(context.Digest) != context.Digest {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		if _, err := hex.DecodeString(context.Digest); err != nil {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
+		switch context.Action {
+		case "claim", "settle", "republish", "close-unpaid":
+			normalized = context
+		default:
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
 	case VerificationScopeAdminUserRefund:
 		var context AdminUserRefundContext
 		if len(fields) != 3 || common.Unmarshal(operation.Context, &context) != nil || context.UserID <= 0 {
@@ -360,7 +380,7 @@ func securityVerificationPolicy(scope string, state model.UserVerificationState)
 		VerificationScopeAccountBind, VerificationScopeAccountUnbind,
 		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
 		VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
-		VerificationScopeAdminUserManage, VerificationScopeAdminUserRefund, VerificationScopeAdminUserPasskeyReset,
+		VerificationScopeAdminUserManage, VerificationScopeAdminInvitationCashout, VerificationScopeAdminUserRefund, VerificationScopeAdminUserPasskeyReset,
 		VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
 		if scope == VerificationScopeAccountDelete && state.Role == common.RoleRootUser {
 			return nil, ErrVerificationForbidden
@@ -412,7 +432,7 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 	if strings.HasPrefix(scope, verificationScopeAdminUserPrefix) && state.Role < common.RoleAdminUser {
 		return nil, ErrVerificationForbidden
 	}
-	if isShopVerificationScope(scope) || scope == VerificationScopeAdminUserRefund {
+	if isShopVerificationScope(scope) || scope == VerificationScopeAdminUserRefund || scope == VerificationScopeAdminInvitationCashout {
 		if state.Role < common.RoleAdminUser {
 			return nil, ErrVerificationForbidden
 		}
@@ -442,7 +462,7 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 				VerificationScopeShopInventoryReveal, VerificationScopeShopDeliveryCreate, VerificationScopeShopDeliveryReveal,
 				VerificationScopeShopRiskRelease, VerificationScopeShopRefundManage, VerificationScopeShopAdjustmentManage, VerificationScopeShopEvidenceCreate,
 				VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
-				VerificationScopeAdminUserManage, VerificationScopeAdminUserRefund, VerificationScopeAdminUserPasskeyReset,
+				VerificationScopeAdminUserManage, VerificationScopeAdminInvitationCashout, VerificationScopeAdminUserRefund, VerificationScopeAdminUserPasskeyReset,
 				VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
 				methods[i].Available, methods[i].Reason = false, "Password authentication is disabled."
 			}

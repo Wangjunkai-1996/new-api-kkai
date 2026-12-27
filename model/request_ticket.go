@@ -51,6 +51,7 @@ type RequestTicketEvent struct {
 }
 
 type RequestTicketSummary struct {
+	IsCashoutFeedback bool `json:"is_cashout_feedback,omitempty" gorm:"-:migration"`
 	RequestTicket
 	LatestFeedback string `json:"latest_feedback"`
 	UnreadCount    int64  `json:"unread_count"`
@@ -63,6 +64,7 @@ type RequestTicketDetail struct {
 }
 
 type RequestTicketNotification struct {
+	IsCashoutFeedback bool `json:"is_cashout_feedback,omitempty" gorm:"-:migration"`
 	RequestTicketEvent
 	EventID int64  `json:"event_id"`
 	Title   string `json:"title"`
@@ -101,6 +103,13 @@ func TransitionRequestTicket(db *gorm.DB, tenantID, ticketID int64, actorID int,
 			(ticket.Status == RequestTicketAccepted && (status == RequestTicketScheduling || status == RequestTicketDeveloping || status == RequestTicketCompleted)) ||
 			(ticket.Status == RequestTicketScheduling && (status == RequestTicketDeveloping || status == RequestTicketCompleted)) ||
 			(ticket.Status == RequestTicketDeveloping && status == RequestTicketCompleted)
+		if valid && tenantID == PlatformTenantID && (status == RequestTicketScheduling || status == RequestTicketDeveloping) && tx.Migrator().HasTable(&CashoutFeedback{}) {
+			var count int64
+			if err := tx.Model(&CashoutFeedback{}).Where("ticket_id = ?", ticket.ID).Count(&count).Error; err != nil {
+				return err
+			}
+			valid = count == 0
+		}
 		if !valid {
 			return ErrRequestTicketTransition
 		}
@@ -119,13 +128,22 @@ func TransitionRequestTicket(db *gorm.DB, tenantID, ticketID int64, actorID int,
 	return &ticket, err
 }
 
+// Cashout storage is an optional expansion. Never join a missing table on a
+// legacy installation. The public projection contains only a classification.
+func cashoutTicketProjection(db *gorm.DB, tenantID int64) string {
+	if tenantID != PlatformTenantID || !db.Migrator().HasTable(&CashoutFeedback{}) {
+		return ""
+	}
+	return ", EXISTS(SELECT 1 FROM invitation_cashout_feedback f WHERE f.ticket_id = request_tickets.id AND f.user_id = request_tickets.user_id) AS is_cashout_feedback"
+}
+
 // The correlated subqueries use the owner/timeline indexes and keep a list page
 // to a fixed number of queries, without fetching each ticket's whole timeline.
 func requestTicketSummaryQuery(db *gorm.DB, tenantID int64, userID int) *gorm.DB {
 	query := db.Model(&RequestTicket{}).Where("request_tickets.tenant_id = ?", tenantID).Select(`request_tickets.*,
 		COALESCE((SELECT feedback FROM request_ticket_events e WHERE e.tenant_id = request_tickets.tenant_id AND e.ticket_id = request_tickets.id AND e.status <> 'pending' ORDER BY e.id DESC LIMIT 1), '') AS latest_feedback,
 		(SELECT COUNT(*) FROM request_ticket_events e WHERE e.tenant_id = request_tickets.tenant_id AND e.ticket_id = request_tickets.id AND e.read_at = 0 AND e.status <> 'pending') AS unread_count,
-		COALESCE((SELECT username FROM users u WHERE u.id = request_tickets.user_id AND u.tenant_id = request_tickets.tenant_id AND u.deleted_at IS NULL), '') AS username`)
+		COALESCE((SELECT username FROM users u WHERE u.id = request_tickets.user_id AND u.tenant_id = request_tickets.tenant_id AND u.deleted_at IS NULL), '') AS username` + cashoutTicketProjection(db, tenantID))
 	if userID > 0 {
 		query = query.Where("request_tickets.user_id = ?", userID)
 	}
@@ -184,7 +202,7 @@ func ListRequestTicketNotifications(db *gorm.DB, tenantID int64, userID, offset,
 		return nil, 0, 0, err
 	}
 	items := make([]RequestTicketNotification, 0)
-	err := query.Select("request_ticket_events.*, request_ticket_events.id AS event_id, request_tickets.title").
+	err := query.Select("request_ticket_events.*, request_ticket_events.id AS event_id, request_tickets.title" + cashoutTicketProjection(db, tenantID)).
 		Joins("JOIN request_tickets ON request_tickets.id = request_ticket_events.ticket_id AND request_tickets.tenant_id = request_ticket_events.tenant_id AND request_tickets.user_id = request_ticket_events.user_id").
 		Order("request_ticket_events.id DESC").Offset(offset).Limit(limit).Find(&items).Error
 	return items, total, unread, err

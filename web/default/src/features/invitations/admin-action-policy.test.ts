@@ -83,3 +83,18 @@ test('sales requests cannot enter balance payout regardless of review state', ()
   expect(isApproveAndPayEligible('approved', 'sales')).toBe(false)
   expect(isApproveAndPayEligible('approved', 'ordinary')).toBe(true)
 })
+
+test('cash cannot enter single or batch balance payout, including stale eligible flags', () => {
+  expect(isApproveAndPayEligible('approved', 'ordinary', 'cash')).toBe(false)
+  expect(
+    derivePayoutActions(
+      {
+        ...record('approved'),
+        settlementMethod: 'cash',
+        canPay: true,
+        canReverse: true,
+      },
+      'order'
+    )
+  ).toEqual({ pay: false, reverse: false, revokeSignup: false })
+})

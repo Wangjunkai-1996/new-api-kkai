@@ -221,3 +221,28 @@ test('partial acknowledgment preserves failed updates and refreshes notification
       .mock.calls.map((call) => call[0])
   ).toEqual([2, 3])
 })
+
+test('a cashout feedback ticket describes payment verification in the header and timeline', async () => {
+  vi.mocked(requestsApi.getRequest).mockResolvedValueOnce({
+    ticket: { ...detail.ticket, status: 'accepted', is_cashout_feedback: true },
+    events: [
+      {
+        id: 2,
+        ticket_id: 17,
+        actor_id: 1,
+        status: 'accepted',
+        created_at: 2000,
+        feedback: 'Checking against the payment statement.',
+        read_at: 1,
+      },
+    ],
+  })
+  renderDetail()
+  expect(
+    await screen.findByText(
+      'A reviewer is checking the original cashout payment. Updates will appear here.'
+    )
+  ).toBeVisible()
+  expect(screen.getAllByText('Checking cashout payment')).toHaveLength(2)
+  expect(screen.queryByText(/scheduling|development/i)).not.toBeInTheDocument()
+})

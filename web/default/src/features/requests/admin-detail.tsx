@@ -57,7 +57,10 @@ function AdminReviewForm(props: {
   const { t } = useTranslation()
   const client = useQueryClient()
   const userId = useAuthStore((state) => state.auth.user?.id)
-  const nextStatuses = requestStatusActions(props.ticket.status)
+  const nextStatuses = requestStatusActions(
+    props.ticket.status,
+    props.ticket.is_cashout_feedback
+  )
   const [selection, setSelection] = useState<RequestStatus>('accepted')
   const [conflict, setConflict] = useState(false)
   const targetStatus = nextStatuses.includes(selection)
@@ -121,7 +124,11 @@ function AdminReviewForm(props: {
           >
             {nextStatuses.map((status) => (
               <NativeSelectOption key={status} value={status}>
-                {requestStatusLabel(status, t)}
+                {requestStatusLabel(
+                  status,
+                  t,
+                  props.ticket.is_cashout_feedback
+                )}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -244,7 +251,10 @@ export function AdminRequestDetail(props: {
           <div className='flex min-w-0 flex-col gap-6'>
             <div className='flex flex-col gap-2'>
               <div className='flex flex-wrap items-center gap-3'>
-                <RequestStatusBadge status={query.data.ticket.status} />
+                <RequestStatusBadge
+                  status={query.data.ticket.status}
+                  cashoutFeedback={query.data.ticket.is_cashout_feedback}
+                />
                 <span className='text-muted-foreground text-xs'>
                   {t('User')} #{query.data.ticket.user_id}
                   {query.data.ticket.username
@@ -253,7 +263,11 @@ export function AdminRequestDetail(props: {
                 </span>
               </div>
               <p className='text-muted-foreground text-sm'>
-                {requestStatusDescription(query.data.ticket.status, t)}
+                {requestStatusDescription(
+                  query.data.ticket.status,
+                  t,
+                  query.data.ticket.is_cashout_feedback
+                )}
               </p>
             </div>
             <section className='flex flex-col gap-3'>
@@ -269,7 +283,10 @@ export function AdminRequestDetail(props: {
             />
             <section className='flex flex-col gap-4'>
               <h3 className='font-medium'>{t('Request timeline')}</h3>
-              <RequestTimeline events={query.data.events} />
+              <RequestTimeline
+                events={query.data.events}
+                cashoutFeedback={query.data.ticket.is_cashout_feedback}
+              />
             </section>
           </div>
         )}

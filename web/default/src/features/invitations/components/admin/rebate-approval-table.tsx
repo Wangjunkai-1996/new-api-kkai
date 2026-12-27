@@ -53,7 +53,11 @@ export const RebateApprovalTable = (props: {
 }) => {
   const { t } = useTranslation()
   const payoutEligibleRequests = props.requests.filter((request) =>
-    isApproveAndPayEligible(request.status, request.requestKind)
+    isApproveAndPayEligible(
+      request.status,
+      request.requestKind,
+      request.settlementMethod
+    )
   )
   const allEligibleSelected =
     payoutEligibleRequests.length > 0 &&
@@ -103,7 +107,8 @@ export const RebateApprovalTable = (props: {
                     disabled={
                       !isApproveAndPayEligible(
                         request.status,
-                        request.requestKind
+                        request.requestKind,
+                        request.settlementMethod
                       )
                     }
                     aria-label={t('Select request {{id}}', { id: request.id })}

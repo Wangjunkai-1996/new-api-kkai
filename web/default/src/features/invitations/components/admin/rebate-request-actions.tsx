@@ -39,6 +39,13 @@ export const RebateRequestActions = (props: {
 }) => {
   const { t } = useTranslation()
   const request = props.request
+  if (
+    request.settlementMethod &&
+    request.settlementMethod !==
+      (request.requestKind === 'sales' ? 'sales_external' : 'balance')
+  ) {
+    return null
+  }
   if (request.requestKind === 'sales' && request.issuedAt) return null
 
   return (
@@ -80,7 +87,11 @@ export const RebateRequestActions = (props: {
             </DropdownMenuItem>
           </>
         )}
-        {isApproveAndPayEligible(request.status, request.requestKind) && (
+        {isApproveAndPayEligible(
+          request.status,
+          request.requestKind,
+          request.settlementMethod
+        ) && (
           <DropdownMenuItem
             onSelect={() =>
               props.onAction({

@@ -9,6 +9,7 @@ import type { InvitationStats } from '../../types'
 export const TopupRebatePolicySummary = (props: {
   query: UseQueryResult<InvitationStats, Error>
   orderRebateEnabled: boolean | undefined
+  cashEnabled?: boolean
   walletRefundEnabled: boolean
   signupRewardEnabled: boolean
 }) => {
@@ -78,13 +79,22 @@ export const TopupRebatePolicySummary = (props: {
               )}
             </p>
           )}
-          {showOrderRules && props.walletRefundEnabled && (
+          {showOrderRules && props.cashEnabled && (
             <p>
               {t(
-                'When a referred payment is refunded, its rebate is reversed up to the available wallet balance. Any shortfall is waived permanently.'
+                'Cashouts use verified payments and the original rebate rate. Refunded payments may pause or cancel a cashout.'
               )}
             </p>
           )}
+          {showOrderRules &&
+            props.walletRefundEnabled &&
+            !props.cashEnabled && (
+              <p>
+                {t(
+                  'When a referred payment is refunded, its rebate is reversed up to the available wallet balance. Any shortfall is waived permanently.'
+                )}
+              </p>
+            )}
           {props.signupRewardEnabled && (
             <p className='mt-1'>
               {t(

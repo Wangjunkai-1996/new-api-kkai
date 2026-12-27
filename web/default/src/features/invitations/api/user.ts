@@ -75,9 +75,11 @@ export const requestRebateTransfer = async (
 }
 
 export const getMyRebateRequests = async (
-  params?: PaginationParams,
+  params?: PaginationParams & { includeCash?: boolean },
   signal?: AbortSignal
-): Promise<ApiResponse<PaginatedResponse<RebateRequest>>> => {
+): Promise<
+  ApiResponse<PaginatedResponse<RebateRequest> & { historyVersion?: number }>
+> => {
   const response = await api.get(`${INVITATIONS_PATH}/rebate-requests`, {
     params,
     signal,

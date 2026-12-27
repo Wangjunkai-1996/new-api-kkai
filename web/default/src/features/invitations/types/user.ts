@@ -16,7 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type {
+  SettlementMethod,
+  CashoutStatus,
+  CashoutChannel,
+} from '../cashout/api'
+
 export type InvitationFeatureStatus = {
+  rebateCashoutEnabled?: boolean
   available: boolean
   settlementEnabled?: boolean
   userInvitationRebateEnabled: boolean
@@ -55,6 +62,7 @@ export type RebateRequestStatus =
   | 'completed'
 
 export type RebateRecord = {
+  settlementMethod?: SettlementMethod
   id: number
   inviterId: number
   inviterName?: string | null
@@ -99,6 +107,14 @@ export type RebatePayoutStatus = {
 }
 
 export type RebateRequest = {
+  settlementMethod?: SettlementMethod
+  cashoutId?: string
+  cashStatus?: CashoutStatus
+  channel?: CashoutChannel
+  cashMinor?: number
+  refundPaused?: boolean
+  publicReason?: string | null
+  settledAt?: string | null
   id: number
   userId: number
   amount: number

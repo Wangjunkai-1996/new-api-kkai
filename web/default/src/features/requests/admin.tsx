@@ -130,7 +130,10 @@ export function RequestAdmin() {
                         {ticket.username ?? `#${ticket.user_id}`}
                       </TableCell>
                       <TableCell>
-                        <RequestStatusBadge status={ticket.status} />
+                        <RequestStatusBadge
+                          status={ticket.status}
+                          cashoutFeedback={ticket.is_cashout_feedback}
+                        />
                       </TableCell>
                       <TableCell className='text-muted-foreground text-xs'>
                         {new Date(ticket.updated_at * 1000).toLocaleString(

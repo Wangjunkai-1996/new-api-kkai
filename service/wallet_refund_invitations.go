@@ -161,6 +161,13 @@ func WalletRefundInvitation(ctx context.Context, action, operationID string, inp
 	}
 	switch result.Kind {
 	case "none", "unpaid", "sales", "review":
+	case "cash":
+		// An external payout has no reversible wallet credit. Never treat missing
+		// cashout evidence as a zero-reward reply.
+		if input.TopUpID <= 0 || input.EligibleQuota != 0 || input.HeldQuota != 0 ||
+			result.RewardID <= 0 || result.BeneficiaryID <= 0 || result.OriginalOperationID != "" || result.EligibleQuota != 0 {
+			return nil, errors.New("invalid invitation cashout refund evidence")
+		}
 	case "wallet":
 		if result.OriginalOperationID == "" || result.RewardID <= 0 || result.BeneficiaryID <= 0 || result.EligibleQuota <= 0 {
 			return nil, errors.New("missing invitation payout evidence")

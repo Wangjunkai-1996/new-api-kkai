@@ -98,8 +98,10 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 	assert.True(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
 	assert.False(t, Can(42, common.RoleAdminUser, ChannelWrite))
 	assert.Equal(t, PermissionsMap{
-		ResourceAudit:      {ActionRead: false},
-		ResourceTaskPlugin: {ActionBind: false},
+		ResourceAudit:             {ActionRead: false},
+		ResourceWalletRefund:      {ActionRead: false, "manage": false, "settle": false},
+		ResourceInvitationCashout: {ActionRead: false, "review": false, "pay": false, "reconcile": false, "audit": false, "configure": false},
+		ResourceTaskPlugin:        {ActionBind: false},
 		ResourceChannel: {
 			ActionRead:           true,
 			ActionOperate:        true,
@@ -128,8 +130,10 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 	}}))
 	assert.False(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
 	assert.Equal(t, PermissionsMap{
-		ResourceAudit:      {ActionRead: false},
-		ResourceTaskPlugin: {ActionBind: false},
+		ResourceAudit:             {ActionRead: false},
+		ResourceWalletRefund:      {ActionRead: false, "manage": false, "settle": false},
+		ResourceInvitationCashout: {ActionRead: false, "review": false, "pay": false, "reconcile": false, "audit": false, "configure": false},
+		ResourceTaskPlugin:        {ActionBind: false},
 		ResourceChannel: {
 			ActionRead:           true,
 			ActionOperate:        true,
@@ -230,4 +234,20 @@ func TestCapabilitiesUseCatalogShape(t *testing.T) {
 	assert.True(t, capabilities[ResourceChannel][ActionWrite])
 	assert.False(t, capabilities[ResourceChannel][ActionSensitiveWrite])
 	assert.False(t, capabilities[ResourceChannel][ActionSecretView])
+}
+
+func TestCashoutPermissionsRequireExplicitAssignment(t *testing.T) {
+	db := newAuthzTestDB(t)
+	require.NoError(t, Init(db))
+	const admin = 42
+	for _, p := range []Permission{CashoutRead, CashoutReview, CashoutPay, CashoutAudit, CashoutReconcile, CashoutConfigure} {
+		assert.False(t, Can(admin, common.RoleAdminUser, p))
+		assert.True(t, Can(admin, common.RoleRootUser, p))
+	}
+	require.NoError(t, SetUserPermissions(admin, PermissionsMap{ResourceInvitationCashout: {ActionRead: true, "review": true}}))
+	assert.True(t, Can(admin, common.RoleAdminUser, CashoutReview))
+	assert.False(t, Can(admin, common.RoleAdminUser, CashoutPay))
+	assert.False(t, Can(admin, common.RoleCommonUser, CashoutRead))
+	require.NoError(t, ClearUserAuthorization(admin))
+	assert.False(t, Can(admin, common.RoleAdminUser, CashoutReview))
 }

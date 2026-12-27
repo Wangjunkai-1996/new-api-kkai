@@ -31,6 +31,9 @@ export const derivePayoutActions = (
   record: RebateRecord,
   mode: PayoutRecordMode
 ) => {
+  if (record.settlementMethod && record.settlementMethod !== 'balance') {
+    return { pay: false, reverse: false, revokeSignup: false }
+  }
   const status = payoutStatus(record)
   const serviceCanPay = record.payout?.canPay ?? record.canPay
   const serviceCanReverse = record.payout?.canReverse ?? record.canReverse
@@ -60,6 +63,9 @@ export const registrationRewardAction = (
 
 export const isApproveAndPayEligible = (
   status: RebateRequestStatus,
-  requestKind: RebateRequestKind = 'ordinary'
+  requestKind: RebateRequestKind = 'ordinary',
+  method: RebateRecord['settlementMethod'] = 'balance'
 ): boolean =>
-  requestKind === 'ordinary' && (status === 'pending' || status === 'approved')
+  method === 'balance' &&
+  requestKind === 'ordinary' &&
+  (status === 'pending' || status === 'approved')

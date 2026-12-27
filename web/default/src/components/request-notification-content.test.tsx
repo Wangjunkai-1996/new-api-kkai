@@ -78,6 +78,17 @@ function notificationRouter(updates: RequestUpdates, onNavigate = vi.fn()) {
 }
 
 describe('request notification actions', () => {
+  it('uses the payment check label for an accepted cashout ticket', async () => {
+    const updates = requestUpdates()
+    updates.items = updates.items.map((item) => ({
+      ...item,
+      is_cashout_feedback: true,
+    }))
+    notificationRouter(updates)
+    expect(await screen.findByText('Checking cashout payment')).toBeVisible()
+    expect(screen.queryByText(/scheduling/i)).not.toBeInTheDocument()
+  })
+
   it('marks only the clicked update read and opens its exact timeline event', async () => {
     const updates = requestUpdates()
     const onNavigate = vi.fn()

@@ -30,13 +30,16 @@ export const requestStatusIcons = {
 
 export function requestStatusLabel(
   status: RequestStatus,
-  t: TFunction
+  t: TFunction,
+  cashoutFeedback = false
 ): string {
   switch (status) {
     case 'pending':
       return t('Awaiting review')
     case 'accepted':
-      return t('Accepted · awaiting scheduling')
+      return cashoutFeedback
+        ? t('Checking cashout payment')
+        : t('Accepted · awaiting scheduling')
     case 'scheduling':
       return t('Scheduling')
     case 'developing':
@@ -50,8 +53,14 @@ export function requestStatusLabel(
 
 export function requestStatusDescription(
   status: RequestStatus,
-  t: TFunction
+  t: TFunction,
+  cashoutFeedback = false
 ): string {
+  if (cashoutFeedback && status === 'accepted') {
+    return t(
+      'A reviewer is checking the original cashout payment. Updates will appear here.'
+    )
+  }
   switch (status) {
     case 'pending':
       return t('Your request has arrived and is awaiting review.')
@@ -72,12 +81,17 @@ export function requestStatusDescription(
   }
 }
 
-export function requestStatusActions(status: RequestStatus): RequestStatus[] {
+export function requestStatusActions(
+  status: RequestStatus,
+  cashoutFeedback = false
+): RequestStatus[] {
   switch (status) {
     case 'pending':
       return ['accepted', 'rejected']
     case 'accepted':
-      return ['scheduling', 'developing', 'completed']
+      return cashoutFeedback
+        ? ['completed']
+        : ['scheduling', 'developing', 'completed']
     case 'scheduling':
       return ['developing', 'completed']
     case 'developing':

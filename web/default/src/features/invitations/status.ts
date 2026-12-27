@@ -25,6 +25,7 @@ export const DISABLED_INVITATION_STATUS: InvitationFeatureStatus = {
   orderRebateEnabled: false,
   invitationSignupRewardEnabled: false,
   rebateToBalanceEnabled: false,
+  rebateCashoutEnabled: false,
 }
 
 export const normalizeInvitationStatus = (
@@ -42,6 +43,7 @@ export const normalizeInvitationStatus = (
     orderRebateEnabled: response.data.orderRebateEnabled === true,
     invitationSignupRewardEnabled:
       response.data.invitationSignupRewardEnabled === true,
+    rebateCashoutEnabled: response.data.rebateCashoutEnabled === true,
     rebateToBalanceEnabled: response.data.rebateToBalanceEnabled === true,
   }
 }
