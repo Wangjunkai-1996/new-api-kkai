@@ -312,6 +312,23 @@ func TestInsertKeepsBlankPasswordForPasswordlessUser(t *testing.T) {
 	var stored User
 	require.NoError(t, DB.Where("username = ?", user.Username).First(&stored).Error)
 	assert.Empty(t, stored.Password)
+	assert.NotEmpty(t, stored.GetSetting().SidebarModules)
+}
+
+func TestAnnouncementReadSurvivesAStaleProfileUpdate(t *testing.T) {
+	setupUserUpdateTestState(t)
+	user := createUserBindTestUser(t)
+	user.SetSetting(dto.UserSetting{Language: "en"})
+	require.NoError(t, UpdateUserSetting(user.Id, user.GetSetting()))
+	receipts := AnnouncementReceipts{"notice:abc": {Read: true}}
+	_, err := UpdateAnnouncementReceipts(DB, user.Id, map[string]bool{"notice:abc": true}, receipts)
+	require.NoError(t, err)
+	user.DisplayName = "reader"
+	require.NoError(t, user.Update(false))
+	stored, err := GetAnnouncementReceipts(DB, user.Id)
+	require.NoError(t, err)
+	assert.Equal(t, receipts, stored)
+	assert.Equal(t, "en", user.GetSetting().Language)
 }
 
 func TestUpdateUserBindColumnOnlyTouchesTheBindingColumn(t *testing.T) {

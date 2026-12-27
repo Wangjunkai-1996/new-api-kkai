@@ -21,7 +21,9 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@/features/site-config', () => ({
-  useSiteConfig: () => ({ data: { tenant_id: state.tenantId } }),
+  useSiteConfig: () => ({
+    data: { tenant_id: state.tenantId, status: 'active' },
+  }),
 }))
 vi.mock('@/hooks/use-status', () => ({
   useStatus: () => ({
@@ -221,7 +223,7 @@ describe('personal request notifications', () => {
   })
 })
 
-it('opens the unread timeline and clears only the tab being read', async () => {
+it('keeps individual announcements unread until explicitly read', async () => {
   state.announcements = [{ id: 42 }]
   vi.mocked(getNotice).mockResolvedValueOnce({
     success: true,
@@ -230,7 +232,11 @@ it('opens the unread timeline and clears only the tab being read', async () => {
   const { result, client, rerender } = notifications()
   await waitFor(() => expect(result.current.unreadCount).toBe(2))
   act(() => result.current.openPopover('announcements'))
-  expect(result.current.unreadCount).toBe(1)
+  expect(result.current.unreadCount).toBe(2)
+  act(() =>
+    result.current.markAnnouncementRead(result.current.announcements[0])
+  )
+  await waitFor(() => expect(result.current.unreadCount).toBe(1))
   expect(result.current.unreadNoticeCount).toBe(1)
   act(() => result.current.setActiveTab('notice'))
   expect(result.current.unreadCount).toBe(0)
@@ -240,6 +246,7 @@ it('opens the unread timeline and clears only the tab being read', async () => {
   await waitFor(() => expect(result.current.unreadAnnouncementsCount).toBe(1))
   act(() => result.current.setPopoverOpen(true))
   expect(result.current.activeTab).toBe('announcements')
-  expect(result.current.unreadCount).toBe(0)
+  expect(result.current.unreadCount).toBe(1)
+  expect(result.current.unreadAnnouncements).toEqual([{ id: 43 }])
   client.clear()
 })

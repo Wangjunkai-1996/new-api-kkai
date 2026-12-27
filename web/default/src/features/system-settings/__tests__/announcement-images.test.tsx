@@ -110,3 +110,91 @@ it('preserves the full text and previous images on failed upload, then saves edi
     { ...item, extra: '', images: [second] },
   ])
 })
+
+it('previews a new announcement without publishing and saves a seven-day reminder by default', async () => {
+  const user = userEvent.setup()
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AnnouncementsSection enabled data='[]' />
+    </QueryClientProvider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Add Announcement' }))
+  await user.type(
+    await screen.findByLabelText('Announcement title (optional)'),
+    'Spring update'
+  )
+  await user.type(
+    screen.getByPlaceholderText(
+      'Enter announcement content (supports Markdown/HTML)'
+    ),
+    'New filters'
+  )
+  await user.click(screen.getByRole('button', { name: 'Preview popup' }))
+  expect(
+    await screen.findByRole('heading', { name: 'Spring update' })
+  ).toBeVisible()
+  expect(screen.getByText('New filters', { selector: 'p' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Got it!' }))
+  expect(put).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('button', { name: 'Add' }))
+  await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+  const request = put.mock.calls[0][1] as { value: string }
+  expect(JSON.parse(request.value)).toEqual([
+    expect.objectContaining({
+      title: 'Spring update',
+      content: 'New filters',
+      popupDays: 7,
+      notificationId: expect.any(String),
+    }),
+  ])
+})
+
+it.each([false, true])(
+  'changes the read key and past publication time only on explicit republication (%s)',
+  async (resend) => {
+    const user = userEvent.setup()
+    const item = {
+      id: 7,
+      notificationId: 'original-notification',
+      content: 'Announcement body',
+      publishDate: '2020-06-07T04:30:00Z',
+      popupDays: 3,
+      type: 'default',
+    }
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AnnouncementsSection enabled data={JSON.stringify([item])} />
+      </QueryClientProvider>
+    )
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.type(
+      await screen.findByLabelText('Announcement title (optional)'),
+      'New title'
+    )
+    if (resend) {
+      await user.click(
+        screen.getByRole('switch', { name: 'Remind readers again' })
+      )
+    }
+    const start = Date.now()
+    await user.click(screen.getByRole('button', { name: 'Update' }))
+    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    const request = put.mock.calls[0][1] as { value: string }
+    const [saved] = JSON.parse(request.value)
+    expect(saved).toMatchObject({ title: 'New title', popupDays: 3, id: 7 })
+    if (resend) {
+      expect(saved.notificationId).not.toBe(item.notificationId)
+      expect(Date.parse(saved.publishDate)).toBeGreaterThanOrEqual(start)
+    } else {
+      expect(saved).toMatchObject(item)
+    }
+  }
+)

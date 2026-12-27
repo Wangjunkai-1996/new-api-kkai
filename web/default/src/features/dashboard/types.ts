@@ -255,19 +255,6 @@ export interface ProcessedUserChartData {
 }
 
 // ============================================================================
-// Announcement Types
-// ============================================================================
-
-export interface AnnouncementItem {
-  images?: string[]
-  id?: number
-  content: string
-  publishDate?: string
-  type?: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
-  extra?: string
-}
-
-// ============================================================================
 // FAQ Types
 // ============================================================================
 

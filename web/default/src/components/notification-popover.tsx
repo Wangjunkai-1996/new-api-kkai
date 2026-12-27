@@ -50,6 +50,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { NotificationTab } from '@/hooks/use-notifications'
 import { splitNotice } from '@/lib/announcement-images'
+import { announcementKey } from '@/lib/announcements'
 import { cn } from '@/lib/utils'
 
 interface NotificationPopoverProps {
@@ -62,23 +63,11 @@ interface NotificationPopoverProps {
   onTabChange: (tab: NotificationTab) => void
   notice: string
   announcements: AnnouncementItem[]
+  unreadAnnouncements: AnnouncementItem[]
+  onReadAnnouncement: (item: AnnouncementItem) => void
   loading: boolean
   requestUpdates: RequestUpdates
   className?: string
-}
-
-function getAnnouncementRenderKey(announcement: AnnouncementItem): string {
-  if (announcement.id !== undefined && announcement.id !== null) {
-    return `id:${announcement.id}`
-  }
-
-  return JSON.stringify({
-    content: announcement.content ?? '',
-    extra: announcement.extra ?? '',
-    images: announcement.images,
-    publishDate: announcement.publishDate ?? '',
-    type: announcement.type ?? '',
-  })
 }
 
 /**
@@ -150,9 +139,13 @@ function NoticeContent({
  */
 function AnnouncementsContent({
   announcements,
+  unreadAnnouncements,
+  onReadAnnouncement,
   loading,
 }: {
   announcements: AnnouncementItem[]
+  unreadAnnouncements: AnnouncementItem[]
+  onReadAnnouncement: (item: AnnouncementItem) => void
   loading: boolean
 }) {
   const { t } = useTranslation()
@@ -177,10 +170,21 @@ function AnnouncementsContent({
       <ol className='px-4 pt-4 pb-5 sm:px-5'>
         {announcements.map((item) => (
           <li
-            key={getAnnouncementRenderKey(item)}
+            key={announcementKey(item)}
             className='after:bg-border relative pb-7 after:absolute after:top-9 after:bottom-1 after:left-4 after:w-px last:pb-0 last:after:hidden'
           >
             <AnnouncementEntry item={item} />
+            {unreadAnnouncements.includes(item) && (
+              <Button
+                type='button'
+                size='sm'
+                variant='link'
+                className='ml-10'
+                onClick={() => onReadAnnouncement(item)}
+              >
+                {t('Mark as read')}
+              </Button>
+            )}
           </li>
         ))}
       </ol>
@@ -201,6 +205,8 @@ export function NotificationPopover({
   onTabChange,
   notice,
   announcements,
+  unreadAnnouncements,
+  onReadAnnouncement,
   loading,
   requestUpdates,
   className,
@@ -321,6 +327,8 @@ export function NotificationPopover({
           <TabsContent value='announcements'>
             <AnnouncementsContent
               announcements={announcements}
+              unreadAnnouncements={unreadAnnouncements}
+              onReadAnnouncement={onReadAnnouncement}
               loading={loading}
             />
           </TabsContent>

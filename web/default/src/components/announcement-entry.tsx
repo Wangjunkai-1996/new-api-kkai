@@ -21,6 +21,10 @@ import { cn } from '@/lib/utils'
 
 export interface AnnouncementItem {
   id?: number | string
+  readKey?: string
+  popupUntil?: number
+  title?: string
+  link?: string
   type?: string
   content?: string
   extra?: string
@@ -117,6 +121,9 @@ export function AnnouncementEntry({ item }: { item: AnnouncementItem }) {
                   )}
             </span>
           </time>
+        )}
+        {item.title && (
+          <h4 className='text-sm font-semibold wrap-anywhere'>{item.title}</h4>
         )}
         <div>
           <div

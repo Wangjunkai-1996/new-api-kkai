@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useStatus } from '@/hooks/use-status'
 import { publicApiAddress } from '@/lib/host-scope'
 
-import type { AnnouncementItem, ApiInfoItem, FAQItem } from '../types'
+import type { ApiInfoItem, FAQItem } from '../types'
 
 /**
  * Get specific list from status data
@@ -49,16 +49,6 @@ export function useApiInfo() {
       .map((item) => ({ ...item, url: publicApiAddress(item.url) })),
     loading,
   }
-}
-
-/**
- * Get announcements list
- */
-export function useAnnouncements() {
-  return useStatusData<AnnouncementItem>(
-    'announcements_enabled',
-    'announcements'
-  )
 }
 
 /**

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 
 import {
   markAllRequestNotificationsRead,
@@ -26,7 +26,8 @@ import {
 } from '@/features/requests/api'
 import { useRequestAvailability } from '@/features/requests/use-request-availability'
 import { useSiteConfig } from '@/features/site-config'
-import { useStatus } from '@/hooks/use-status'
+import { useAnnouncementFeed } from '@/hooks/use-announcement-feed'
+import { announcementKey } from '@/lib/announcements'
 import { getNotice } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getCurrentHost } from '@/lib/host-scope'
@@ -35,45 +36,6 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
 
 export type NotificationTab = 'notice' | 'announcements' | 'requests'
-
-function hashString(input: string): string {
-  let hash = 0
-  if (!input) return '0'
-
-  for (let i = 0; i < input.length; i += 1) {
-    const chr = input.charCodeAt(i)
-    hash = (hash << 5) - hash + chr
-    hash |= 0
-  }
-
-  return hash.toString(36)
-}
-
-/**
- * Generate a unique key for an announcement
- * Prefer backend id, fall back to a content hash so edits register
- */
-function getAnnouncementKey(item: Record<string, unknown>): string {
-  if (!item) return ''
-
-  if (item.id !== undefined && item.id !== null) {
-    return `id:${item.id}`
-  }
-
-  const fingerprint = JSON.stringify({
-    publishDate: (item?.publishDate as string) || '',
-    content: ((item?.content as string) || '').trim(),
-    extra: ((item?.extra as string) || '').trim(),
-    type: (item?.type as string) || '',
-    title: ((item?.title as string) || '').trim(),
-    link: ((item?.link as string) || '').trim(),
-    images:
-      Array.isArray(item.images) && item.images.length
-        ? item.images
-        : undefined,
-  })
-  return `hash:${hashString(fingerprint)}`
-}
 
 /**
  * Hook to manage notifications (Notice + Announcements)
@@ -128,25 +90,9 @@ export function useNotifications() {
     enabled: Boolean(site) && !isTenant,
   })
 
-  // Fetch Announcements from status
-  const { status, loading: statusLoading } = useStatus()
-  const announcementsEnabled =
-    !isTenant && (status?.announcements_enabled ?? false)
-  const announcements = useMemo<Record<string, unknown>[]>(() => {
-    if (!announcementsEnabled) return []
-    return ((status?.announcements || []) as Record<string, unknown>[]).slice(
-      0,
-      20
-    )
-  }, [announcementsEnabled, status?.announcements])
-
-  // Notification store
-  const {
-    lastReadNotice,
-    markNoticeRead,
-    markAnnouncementsRead,
-    readAnnouncementKeys,
-  } = useNotificationStore()
+  const feed = useAnnouncementFeed()
+  const announcements = feed.items
+  const { lastReadNotice, markNoticeRead } = useNotificationStore()
 
   // Extract notice content
   const noticeContent = isTenant
@@ -156,38 +102,33 @@ export function useNotifications() {
   const noticeUnread = Boolean(
     noticeContent && noticeContent !== lastReadNotice
   )
-  const unreadKeys = useMemo(
-    () =>
-      announcements
-        .map(getAnnouncementKey)
-        .filter((key) => !readAnnouncementKeys.includes(key)),
-    [announcements, readAnnouncementKeys]
+  const unreadAnnouncements = announcements.filter(
+    (item) => !feed.receipts[announcementKey(item)]?.read
   )
-  const loading = noticeLoading || statusLoading
+  const loading = noticeLoading || feed.loading
 
-  // Only clear a tab once its content is visible, including slow first loads.
+  // The timeline is a list. Only a deliberate action on an entry reads it.
   useEffect(() => {
-    if (!popoverOpen || loading) return
-    if (activeTab === 'notice' && noticeUnread) markNoticeRead(noticeContent)
-    if (activeTab === 'announcements' && unreadKeys.length) {
-      markAnnouncementsRead(unreadKeys)
+    if (popoverOpen && !loading && activeTab === 'notice' && noticeUnread) {
+      markNoticeRead(noticeContent)
     }
   }, [
     activeTab,
     loading,
-    markAnnouncementsRead,
     markNoticeRead,
     noticeContent,
     noticeUnread,
     popoverOpen,
-    unreadKeys,
   ])
 
   const handleOpenPopover = (tab?: NotificationTab) => {
     let next = activeTab
-    if (noticeUnread && !(activeTab === 'announcements' && unreadKeys.length)) {
+    if (
+      noticeUnread &&
+      !(activeTab === 'announcements' && unreadAnnouncements.length)
+    ) {
       next = 'notice'
-    } else if (unreadKeys.length) {
+    } else if (unreadAnnouncements.length) {
       next = 'announcements'
     } else if (unreadRequestCount) {
       next = 'requests'
@@ -207,12 +148,16 @@ export function useNotifications() {
     // Data
     notice: noticeContent,
     announcements,
+    unreadAnnouncements,
+    markAnnouncementRead: (item: (typeof announcements)[number]) =>
+      feed.record([item], { read: true }),
     loading,
 
     // Unread counts
-    unreadCount: Number(noticeUnread) + unreadKeys.length + unreadRequestCount,
+    unreadCount:
+      Number(noticeUnread) + unreadAnnouncements.length + unreadRequestCount,
     unreadNoticeCount: Number(noticeUnread),
-    unreadAnnouncementsCount: unreadKeys.length,
+    unreadAnnouncementsCount: unreadAnnouncements.length,
 
     // Popover state
     popoverOpen,

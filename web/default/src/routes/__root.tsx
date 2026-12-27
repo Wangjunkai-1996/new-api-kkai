@@ -28,6 +28,7 @@ import {
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { useEffect } from 'react'
 
+import { AnnouncementHost } from '@/components/announcement-host'
 import { ConsoleCompatibilityBoundary } from '@/components/console-compatibility-boundary'
 import { NavigationProgress } from '@/components/navigation-progress'
 import { Toaster } from '@/components/ui/sonner'
@@ -90,7 +91,7 @@ function RootComponent() {
   return (
     <ThemeCustomizationProvider>
       <NavigationProgress />
-      <ConsoleCompatibilityBoundary>
+      <ConsoleCompatibilityBoundary whenCompatible={<AnnouncementHost />}>
         <Outlet />
       </ConsoleCompatibilityBoundary>
       <Toaster closeButton duration={5000} position='top-center' richColors />

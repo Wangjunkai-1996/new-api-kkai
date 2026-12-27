@@ -1,0 +1,161 @@
+.announcement-popup[data-slot='dialog-content'] {
+  --popover: #fff;
+  --popover-foreground: #14171c;
+  --muted: #fafbfc;
+  --muted-foreground: #646e79;
+  --border: #e8ebee;
+  --primary: #0876cd;
+  --announcement-subtle: #555e69;
+  --announcement-action: #096ebf;
+  --page-time: 240ms;
+  --page-shift: 18px;
+  --cover-scale: 1.075;
+  --cover-shift: 9px;
+  --enter-offset: 12px;
+  --enter-scale: 0.978;
+  --exit-offset: 4px;
+  --exit-scale: 0.985;
+  --enter-time: 280ms;
+  --exit-time: 160ms;
+  box-shadow:
+    0 16px 38px -12px rgb(17 41 80 / 22%),
+    0 3px 9px -4px rgb(14 35 58 / 15%);
+  animation: announcement-enter var(--enter-time)
+    cubic-bezier(0.16, 0.84, 0.22, 1);
+}
+
+.announcement-popup[data-ending-style] {
+  animation: announcement-exit var(--exit-time) ease-in forwards;
+}
+
+.dark .announcement-popup[data-slot='dialog-content'] {
+  --popover: #212329;
+  --popover-foreground: #f6f7fa;
+  --muted: #1c1e24;
+  --muted-foreground: #afb7c4;
+  --border: #393d46;
+  --primary: #71baff;
+  --announcement-subtle: #c7cbd4;
+  --announcement-action: #1670c3;
+}
+
+.announcement-copy > div > ol {
+  margin-top: 21px;
+  padding: 17px 12px 0 21px;
+  border-top: 1px solid var(--border);
+}
+.announcement-copy > div > ol > li {
+  line-height: 1.85;
+  margin-bottom: 11px;
+  color: var(--popover-foreground);
+}
+.announcement-copy > div > ol > li::marker {
+  font-weight: 600;
+  color: var(--primary);
+  content: counter(list-item) '   ';
+}
+
+.announcement-advance {
+  background: var(--announcement-action);
+  color: white;
+}
+.announcement-advance:hover {
+  filter: brightness(0.94);
+}
+
+.announcement-pages .leaving {
+  animation: announcement-leave var(--page-time);
+}
+.announcement-pages .entering {
+  z-index: 1;
+}
+
+/* Cover the previous image throughout the blend. Body copy never overlaps. */
+.announcement-pages.with-gallery .entering .announcement-cover {
+  animation: announcement-cover var(--page-time) ease-out;
+}
+.announcement-pages.with-gallery
+  .leaving
+  .announcement-cover
+  button
+  > span:has(svg) {
+  visibility: hidden;
+}
+.announcement-pages.with-gallery .entering .announcement-cover img {
+  animation: announcement-photo var(--page-time) ease-out;
+}
+.announcement-pages.with-gallery .leaving .announcement-copy,
+.announcement-pages:not(.with-gallery) .leaving > * {
+  animation: announcement-copy-out var(--page-time) linear;
+}
+.announcement-pages.with-gallery .entering .announcement-copy,
+.announcement-pages:not(.with-gallery) .entering > * {
+  animation: announcement-copy-in var(--page-time) linear;
+}
+
+@keyframes announcement-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-offset)) scale(var(--enter-scale));
+  }
+}
+@keyframes announcement-exit {
+  to {
+    opacity: 0;
+    transform: translateY(var(--exit-offset)) scale(var(--exit-scale));
+  }
+}
+@keyframes announcement-leave {
+  from,
+  to {
+    visibility: visible;
+  }
+}
+@keyframes announcement-cover {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes announcement-photo {
+  from {
+    transform: translateX(var(--cover-shift)) scale(var(--cover-scale));
+  }
+}
+@keyframes announcement-copy-out {
+  from {
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  36%,
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--page-shift) * -0.65));
+  }
+}
+@keyframes announcement-copy-in {
+  from,
+  36% {
+    opacity: 0;
+    transform: translateX(var(--page-shift));
+    animation-timing-function: cubic-bezier(0.15, 0.72, 0.28, 1);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-popup[data-slot='dialog-content'] {
+    --page-time: 110ms;
+    --enter-time: 110ms;
+    --exit-time: 110ms;
+    --page-shift: 0px;
+    --cover-scale: 1;
+    --cover-shift: 0px;
+    --enter-offset: 0px;
+    --exit-offset: 0px;
+    --enter-scale: 1;
+    --exit-scale: 1;
+  }
+}

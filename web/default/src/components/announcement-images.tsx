@@ -44,6 +44,7 @@ function AnnouncementPhoto(props: {
 
 export function AnnouncementImages(props: {
   images?: string[]
+  cover?: boolean
   onRemove?: (index: number) => void
   disabled?: boolean
 }) {
@@ -78,11 +79,17 @@ export function AnnouncementImages(props: {
       ]
     })
   if (!images.length) return null
-  const single = images.length === 1 && !editing
+  const single = images.length === 1 && !editing && !props.cover
 
   return (
     <Dialog>
-      <div className={cn('flex gap-2', editing && 'flex-wrap')}>
+      <div
+        className={cn(
+          'flex gap-2',
+          editing && 'flex-wrap',
+          props.cover && 'announcement-cover'
+        )}
+      >
         {images.map((image, position) => (
           <div
             key={image.key}
@@ -108,6 +115,7 @@ export function AnnouncementImages(props: {
                 className={cn(
                   'motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover/photo:scale-[1.03]',
                   single ? 'max-h-48' : 'aspect-[4/3] w-full object-cover',
+                  props.cover && 'h-[clamp(7rem,32vw,10.375rem)] aspect-auto',
                   editing && 'aspect-square'
                 )}
               />
@@ -115,7 +123,9 @@ export function AnnouncementImages(props: {
                 <span
                   className={cn(
                     'absolute right-2 bottom-2 rounded-full bg-black/60 p-1.5 text-white opacity-0 motion-safe:transition-opacity group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100',
-                    single && '[@media(hover:none)]:opacity-100'
+                    single && '[@media(hover:none)]:opacity-100',
+                    props.cover &&
+                      'right-2.5 bottom-2.5 bg-slate-950/50 p-2 opacity-100'
                   )}
                 >
                   <Maximize2 aria-hidden className='size-3.5' />

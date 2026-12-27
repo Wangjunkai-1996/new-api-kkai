@@ -2,6 +2,7 @@ package model
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -213,18 +214,13 @@ func (user *User) SetSetting(setting dto.UserSetting) {
 }
 
 func UpdateUserSetting(userId int, setting dto.UserSetting) error {
-	if userId == 0 {
-		return common.NewMessage("ID is empty!")
-	}
-	settingBytes, err := common.Marshal(setting)
-	if err != nil {
-		return err
-	}
-	settingValue := string(settingBytes)
-	if err = DB.Model(&User{}).Where("id = ?", userId).Update("setting", settingValue).Error; err != nil {
-		return err
-	}
-	return PublishUserAuthCache(userId)
+	return updateAccountSettings(DB, userId, func(fields map[string]json.RawMessage) (string, error) {
+		value, err := common.Marshal(struct {
+			dto.UserSetting
+			Receipts json.RawMessage `json:"announcement_receipts,omitempty"`
+		}{setting, fields[announcementReceiptsKey]})
+		return string(value), err
+	})
 }
 
 // userBindColumns 允许通过 UpdateUserBindColumn 更新的第三方账号绑定列白名单。
@@ -729,20 +725,7 @@ func (user *User) Insert(inviterId int) error {
 }
 
 func (user *User) finishInsert(inviterId int) {
-	// 用户创建成功后，根据角色初始化边栏配置
-	// 需要重新获取用户以确保有正确的ID和Role
-	var createdUser User
-	if err := DB.First(&createdUser, user.Id).Error; err == nil {
-		// 生成基于角色的默认边栏配置
-		defaultSidebarConfig := generateDefaultSidebarConfigForRole(createdUser.Role)
-		if defaultSidebarConfig != "" {
-			currentSetting := createdUser.GetSetting()
-			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
-			common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
-		}
-	}
+	initializeUserSidebar(user.Id)
 	if user.TenantID != PlatformTenantID {
 		return // Reseller customers receive only paid quota; no gifts or rewards.
 	}
@@ -795,21 +778,30 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 	})
 }
 
+// Save defaults through the settings writer. A profile loaded before an
+// announcement was read must never overwrite that newer receipt.
+func initializeUserSidebar(userID int) {
+	var user User
+	if err := DB.First(&user, userID).Error; err != nil {
+		return
+	}
+	sidebar := generateDefaultSidebarConfigForRole(user.Role)
+	if sidebar == "" {
+		return
+	}
+	setting := user.GetSetting()
+	setting.SidebarModules = sidebar
+	if err := UpdateUserSetting(userID, setting); err != nil {
+		common.SysError(common.LogText("failed to initialize sidebar for user %d: %s", userID, err.Error()))
+		return
+	}
+	common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", user.Username, user.Role))
+}
+
 // FinalizeOAuthUserCreation performs post-transaction tasks for OAuth user creation.
 // This should be called after the transaction commits successfully.
 func (user *User) FinalizeOAuthUserCreation(inviterId int) {
-	// 用户创建成功后，根据角色初始化边栏配置
-	var createdUser User
-	if err := DB.Where("id = ?", user.Id).First(&createdUser).Error; err == nil {
-		defaultSidebarConfig := generateDefaultSidebarConfigForRole(createdUser.Role)
-		if defaultSidebarConfig != "" {
-			currentSetting := createdUser.GetSetting()
-			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
-			common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
-		}
-	}
+	initializeUserSidebar(user.Id)
 
 	if common.QuotaForNewUser > 0 {
 		RecordLog(user.Id, LogTypeSystem, common.NewMessage("New user sign-up bonus {{quota}}", map[string]any{"quota": logger.FormatQuota(common.QuotaForNewUser)}))
@@ -899,6 +891,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		}
 	}
 	if err = tx.Model(&current).Omit(
+		"setting", // Written independently by UpdateUserSetting and UpdateAnnouncementReceipts.
 		"access_token",
 		"quota",
 		"used_quota",

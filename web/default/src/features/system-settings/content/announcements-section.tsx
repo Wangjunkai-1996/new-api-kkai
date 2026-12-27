@@ -18,8 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AlertCircle, Plus, Trash2, Save } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -67,12 +67,18 @@ import dayjs from '@/lib/dayjs'
 import { formatTimestampRelative } from '@/lib/format'
 
 import { AnnouncementComposer } from '../components/announcement-composer'
-import { SettingsSwitchField } from '../components/settings-form-layout'
+import {
+  SettingsControlGroup,
+  SettingsSwitchField,
+} from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 
 type Announcement = {
   id: number
+  notificationId?: string
+  title?: string
+  popupDays?: number
   content: string
   publishDate: string
   type: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
@@ -86,8 +92,13 @@ type AnnouncementsSectionProps = {
 }
 
 const announcementSchema = z.object({
+  title: z.string().trim().max(80),
+  showPopup: z.boolean(),
+  popupDays: z.number(),
+  notifyAgain: z.boolean(),
   content: z
     .string()
+    .refine((text) => text.trim().length > 0, 'Content is required')
     .min(1, 'Content is required')
     .max(500, 'Content must be less than 500 characters'),
   publishDate: z.string().min(1, 'Publish date is required'),
@@ -104,6 +115,8 @@ const announcementSchema = z.object({
 type AnnouncementFormValues = z.infer<typeof announcementSchema>
 
 const ANNOUNCEMENT_FORM_ID = 'announcement-form'
+const AnnouncementPopup = lazy(() => import('@/components/announcement-popup'))
+const popupDurations = [1, 3, 7, 14, 30, 0]
 
 const typeOptions = [
   {
@@ -161,6 +174,7 @@ export function AnnouncementsSection({
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [uploading, setUploading] = useState(false)
   const [showDialog, setShowDialog] = useState(false)
+  const [preview, setPreview] = useState<AnnouncementFormValues | null>(null)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [editingAnnouncement, setEditingAnnouncement] =
     useState<Announcement | null>(null)
@@ -169,12 +183,26 @@ export function AnnouncementsSection({
   const form = useForm<AnnouncementFormValues>({
     resolver: zodResolver(announcementSchema),
     defaultValues: {
+      title: '',
+      showPopup: true,
+      popupDays: 7,
+      notifyAgain: false,
       content: '',
       publishDate: new Date().toISOString(),
       type: 'default',
       extra: '',
       images: [],
     },
+  })
+  const [showPopup, notifyAgain] = useWatch({
+    control: form.control,
+    name: ['showPopup', 'notifyAgain'],
+  })
+  const durations = popupDurations.map((value) => {
+    let label = t('{{days}} days after publication', { days: value })
+    if (value === 1) label = t('1 day after publication')
+    if (value === 0) label = t('Never expires')
+    return { value, label }
   })
 
   const [previousData, setPreviousData] = useState(data)
@@ -201,6 +229,10 @@ export function AnnouncementsSection({
   const handleAdd = () => {
     setEditingAnnouncement(null)
     form.reset({
+      title: '',
+      showPopup: true,
+      popupDays: 7,
+      notifyAgain: false,
       content: '',
       publishDate: new Date().toISOString(),
       type: 'default',
@@ -213,6 +245,10 @@ export function AnnouncementsSection({
   const handleEdit = (announcement: Announcement) => {
     setEditingAnnouncement(announcement)
     form.reset({
+      title: announcement.title ?? '',
+      showPopup: announcement.popupDays != null,
+      popupDays: announcement.popupDays ?? 7,
+      notifyAgain: false,
       content: announcement.content,
       publishDate: announcement.publishDate,
       type: announcement.type ?? 'default',
@@ -262,16 +298,40 @@ export function AnnouncementsSection({
 
   const handleSubmitForm = (values: AnnouncementFormValues) => {
     if (uploading) return
+    const {
+      title,
+      showPopup: enabled,
+      popupDays,
+      notifyAgain: repeat,
+      ...draft
+    } = values
+    const resend = enabled && repeat
+    const now = new Date()
+    const changes = {
+      ...draft,
+      title: title || undefined,
+      popupDays: enabled ? popupDays : undefined,
+      notificationId:
+        !editingAnnouncement ||
+        resend ||
+        (enabled && !editingAnnouncement.notificationId)
+          ? crypto.randomUUID()
+          : editingAnnouncement.notificationId,
+      publishDate:
+        resend && Date.parse(draft.publishDate) < now.getTime()
+          ? now.toISOString()
+          : draft.publishDate,
+    }
     if (editingAnnouncement) {
       setAnnouncements((prev) =>
         prev.map((item) =>
-          item.id === editingAnnouncement.id ? { ...item, ...values } : item
+          item.id === editingAnnouncement.id ? { ...item, ...changes } : item
         )
       )
       toast.success(t('Announcement updated. Click "Save Settings" to apply.'))
     } else {
       const newId = Math.max(...announcements.map((item) => item.id), 0) + 1
-      setAnnouncements((prev) => [...prev, { id: newId, ...values }])
+      setAnnouncements((prev) => [...prev, { id: newId, ...changes }])
       toast.success(t('Announcement added. Click "Save Settings" to apply.'))
     }
     setHasChanges(true)
@@ -400,7 +460,9 @@ export function AnnouncementsSection({
                         className='size-9 shrink-0 rounded-md object-cover'
                       />
                     )}
-                  <span className='truncate'>{announcement.content}</span>
+                  <span className='truncate'>
+                    {announcement.title || announcement.content}
+                  </span>
                 </div>
               ),
             },
@@ -440,6 +502,14 @@ export function AnnouncementsSection({
                   copyable={false}
                 />
               ),
+            },
+            {
+              id: 'popup',
+              header: t('Popup reminder'),
+              cell: (announcement) =>
+                durations.find(
+                  (option) => option.value === announcement.popupDays
+                )?.label ?? t('Off'),
             },
             {
               id: 'extra',
@@ -501,6 +571,25 @@ export function AnnouncementsSection({
             onSubmit={form.handleSubmit(handleSubmitForm)}
             className='space-y-4'
           >
+            <FormField
+              control={form.control}
+              name='title'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Announcement title (optional)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      maxLength={80}
+                      placeholder={t(
+                        'Defaults to the first line of the announcement'
+                      )}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             {showDialog && (
               <AnnouncementComposer timeline onBusy={setUploading} />
             )}
@@ -594,7 +683,87 @@ export function AnnouncementsSection({
                 </FormItem>
               )}
             />
+            <SettingsControlGroup>
+              <SettingsSwitchField
+                controlId='announcement-popup-enabled'
+                label={t('Show a popup when visitors open the site')}
+                checked={showPopup}
+                onCheckedChange={(checked) =>
+                  form.setValue('showPopup', checked)
+                }
+              />
+              {showPopup && (
+                <>
+                  <div className='flex flex-wrap items-end gap-3'>
+                    <FormField
+                      control={form.control}
+                      name='popupDays'
+                      render={({ field }) => (
+                        <FormItem className='min-w-0 flex-1'>
+                          <FormLabel>{t('Popup duration')}</FormLabel>
+                          <Select
+                            items={durations}
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          >
+                            <FormControl>
+                              <SelectTrigger className='w-full'>
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent alignItemWithTrigger={false}>
+                              {durations.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                    <Button
+                      type='button'
+                      variant='outline'
+                      disabled={uploading}
+                      onClick={form.handleSubmit((values) =>
+                        setPreview(values)
+                      )}
+                    >
+                      {t('Preview popup')}
+                    </Button>
+                  </div>
+                  {editingAnnouncement && (
+                    <SettingsSwitchField
+                      controlId='announcement-notify-again'
+                      label={t('Remind readers again')}
+                      description={t(
+                        'This resets read status and republishes past announcements now.'
+                      )}
+                      checked={notifyAgain}
+                      onCheckedChange={(checked) =>
+                        form.setValue('notifyAgain', checked)
+                      }
+                    />
+                  )}
+                </>
+              )}
+            </SettingsControlGroup>
           </form>
+          {preview && (
+            <Suspense fallback={null}>
+              <AnnouncementPopup
+                queue={[preview]}
+                items={[preview]}
+                receipts={{}}
+                record={() => {}}
+                onDone={() => setPreview(null)}
+              />
+            </Suspense>
+          )}
         </Form>
       </Dialog>
 

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import type { AnnouncementItem } from '@/components/announcement-entry'
 import { AnnouncementImages } from '@/components/announcement-images'
 import { Dialog } from '@/components/dialog'
 import { RichContent } from '@/components/rich-content'
@@ -27,14 +28,7 @@ import { formatDateTimeObject } from '@/lib/time'
 interface AnnouncementDetailModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  announcement: {
-    title?: string
-    content?: string
-    tag?: string
-    publishDate?: string
-    extra?: string
-    images?: string[]
-  } | null
+  announcement: AnnouncementItem | null
 }
 
 export function AnnouncementDetailModal({
@@ -47,7 +41,7 @@ export function AnnouncementDetailModal({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t('Announcement Details')}
+      title={announcement?.title || t('Announcement Details')}
       description={
         announcement?.publishDate
           ? `${t('Published:')} ${formatDateTimeObject(new Date(announcement.publishDate))}`

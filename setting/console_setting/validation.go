@@ -1,6 +1,8 @@
 package console_setting
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/url"
 	"sort"
 	"strings"
@@ -176,7 +178,23 @@ func validateAnnouncements(announcementsStr string) error {
 	validTypes := map[string]bool{
 		"default": true, "ongoing": true, "success": true, "warning": true, "error": true,
 	}
+	seen := make(map[string]bool)
 	for i, ann := range list {
+		if title, exists := ann["title"]; exists {
+			if text, ok := title.(string); !ok || exceedsMaxCharacters(text, 80) {
+				return common.NewMessage("Announcement #{{index}} has an invalid title", map[string]any{"index": i + 1})
+			}
+		}
+		id, _ := ann["notificationId"].(string)
+		if _, exists := ann["notificationId"]; exists {
+			if len(id) < 16 || len(id) > 64 || !slugRegex.MatchString(id) || seen[id] {
+				return common.NewMessage("Announcement #{{index}} has an invalid notification ID", map[string]any{"index": i + 1})
+			}
+			seen[id] = true
+		}
+		if days, exists := ann["popupDays"]; exists && (id == "" || !validPopupDays(days)) {
+			return common.NewMessage("Announcement #{{index}} has invalid popup settings", map[string]any{"index": i + 1})
+		}
 		content, ok := ann["content"].(string)
 		if !ok || content == "" {
 			return common.NewMessage("Announcement #{{index}} is missing the content field", map[string]any{"index": i + 1})
@@ -261,8 +279,54 @@ func getPublishTime(item map[string]any) time.Time {
 	return time.Time{}
 }
 
+func validPopupDays(value any) bool {
+	days, ok := value.(float64)
+	if !ok {
+		return false
+	}
+	switch days {
+	case 0, 1, 3, 7, 14, 30:
+		return true
+	}
+	return false
+}
+
 func GetAnnouncements() []map[string]any {
-	list := getJSONList(GetConsoleSetting().Announcements)
+	return publishedAnnouncements(GetConsoleSetting().Announcements, time.Now())
+}
+
+func publishedAnnouncements(raw string, now time.Time) []map[string]any {
+	list := getJSONList(raw)
+	published := list[:0]
+	for _, item := range list {
+		date := getPublishTime(item)
+		if date.IsZero() || date.After(now) {
+			continue
+		}
+		// Derived response fields must never be accepted from the stored option.
+		delete(item, "popupUntil")
+		delete(item, "readKey")
+		id, _ := item["notificationId"].(string)
+		switch {
+		case id != "":
+			item["readKey"] = "notice:" + id
+			// A missing duration is opt-out, including all pre-popup announcements.
+			if days, ok := item["popupDays"].(float64); ok && validPopupDays(days) {
+				if days == 0 {
+					item["popupUntil"] = 0
+				} else if until := date.AddDate(0, 0, int(days)); until.After(now) {
+					item["popupUntil"] = until.UnixMilli()
+				}
+			}
+		case item["id"] != nil:
+			item["readKey"] = fmt.Sprint("id:", item["id"])
+		default:
+			// Older imports may not have a numeric ID.
+			item["readKey"] = fmt.Sprintf("legacy:%x", sha256.Sum256([]byte(fmt.Sprint(item["publishDate"], "|", item["content"]))))
+		}
+		published = append(published, item)
+	}
+	list = published
 	sort.SliceStable(list, func(i, j int) bool {
 		return getPublishTime(list[i]).After(getPublishTime(list[j]))
 	})
