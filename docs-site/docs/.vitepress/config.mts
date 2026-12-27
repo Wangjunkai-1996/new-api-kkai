@@ -101,6 +101,7 @@ export default defineConfig({
             { text: 'CCR', link: '/apps/ccr' },
             { text: 'Factory Droid CLI', link: '/apps/factory-droid-cli' },
             { text: 'Cursor', link: '/apps/cursor' },
+            { text: 'Orca 接入 Gemini', link: '/apps/orca' },
             { text: 'JetBrains', link: '/apps/jetbrains' }
           ]
         },

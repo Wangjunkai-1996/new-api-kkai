@@ -3,6 +3,8 @@ title: "AI 应用"
 description: "将 KKRICH 配置到常见 AI 客户端、IDE、API 工具和 OpenAI 兼容应用。"
 outline: [2, 3]
 ---
+在 Windows 或 macOS 上用 Orca 聊天，请看 [Orca 接入 Gemini](/apps/orca)。Antigravity 使用原生 Gemini 接口，地址填 `https://api.kkai.win`，不加 `/v1`。
+
 图片生成可按工具选择：[用 Codex 生图](/apps/codex-image) · [Cherry Studio 生图](/apps/image2) · [图片生成 API](/api/image-generation)。
 
 <!-- Recovered from the public production rendering on 2026-08-25. -->

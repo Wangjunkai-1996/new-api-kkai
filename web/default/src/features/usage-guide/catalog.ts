@@ -37,6 +37,10 @@ export type UsageTool = {
   notesKey?: string
 }
 
+export const ORCA_DOWNLOAD_URL = 'https://orca.dev/download'
+export const ANTIGRAVITY_INSTALL_URL =
+  'https://antigravity.google/docs/getting-started?tab=cli'
+
 const CC_SWITCH_URL = 'https://github.com/farion1231/cc-switch/releases/latest'
 
 export const USAGE_TOOLS: UsageTool[] = [
@@ -102,6 +106,30 @@ export const USAGE_TOOLS: UsageTool[] = [
     checkedAt: '2026-11-03',
     notesKey:
       'No CC Switch import is required for the manual Cherry Studio flow.',
+  },
+  {
+    id: 'orca',
+    nameKey: 'Orca',
+    kindKey: 'Desktop assistant',
+    descriptionKey:
+      'Use Gemini in Orca with Antigravity CLI (agy). No CC Switch required.',
+    platforms: ['windows', 'macos'],
+    downloads: [
+      {
+        platform: 'windows',
+        labelKey: 'Windows download page',
+        url: ORCA_DOWNLOAD_URL,
+        action: 'official-page',
+      },
+      {
+        platform: 'macos',
+        labelKey: 'macOS download page',
+        url: ORCA_DOWNLOAD_URL,
+        action: 'official-page',
+      },
+    ],
+    officialUrl: ORCA_DOWNLOAD_URL,
+    checkedAt: '2026-12-27',
   },
   {
     id: 'codex-cli',

@@ -173,6 +173,8 @@ export const STATIC_I18N_KEYS = [
   'No. Open API Keys and choose an existing key for manual setup. This guide does not rename, change, or claim an existing key.',
   'No. They are separate clients. The Claude quick setup is for Claude Code; Claude Desktop has its own download and manual connection instructions.',
   'Official entry points, filtered by operating system.',
+  'Orca',
+  'Use Gemini in Orca with Antigravity CLI (agy). No CC Switch required.',
   'Open Cherry Studio download page',
   'Open API Keys',
   'Open CC Switch again',

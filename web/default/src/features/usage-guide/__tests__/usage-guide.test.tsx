@@ -86,6 +86,35 @@ describe('usage guide', () => {
     expect(screen.getByText('Start using AI from here')).toBeInTheDocument()
   })
 
+  it('copies only the native Gemini endpoint and an empty key prefix for Orca', async () => {
+    const user = userEvent.setup()
+    render(<UsageGuidePage />)
+    await user.click(
+      screen.getByText('Set up Gemini in Orca on Windows or macOS')
+    )
+    expect(
+      screen.getByRole('link', { name: 'Antigravity CLI (agy)' })
+    ).toHaveAttribute(
+      'href',
+      'https://antigravity.google/docs/getting-started?tab=cli'
+    )
+    expect(screen.getByRole('link', { name: 'Download Orca' })).toHaveAttribute(
+      'href',
+      'https://orca.dev/download'
+    )
+    expect(screen.getByRole('link', { name: /Setup guide/ })).toHaveAttribute(
+      'href',
+      'https://api.kkai.win/docs/apps/orca'
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Copy configuration prefix' })
+    )
+    expect(await navigator.clipboard.readText()).toBe(
+      `GOOGLE_GEMINI_BASE_URL=${window.location.origin} GEMINI_API_KEY=`
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('filters tools by platform', async () => {
     const user = userEvent.setup()
     render(<UsageGuidePage />)
@@ -96,6 +125,7 @@ describe('usage guide', () => {
     await user.click(trigger)
     await user.click(screen.getByRole('option', { name: 'Windows' }))
 
+    expect(screen.getByText('Orca')).toBeInTheDocument()
     expect(screen.getByText('Claude Desktop')).toBeInTheDocument()
     expect(screen.getByText('Codex CLI')).toBeInTheDocument()
     expect(

@@ -30,6 +30,7 @@ assets from the live site. It deliberately skips these maintained pages:
 - `docs/apps/index.md`
 - `docs/apps/image2.md`
 - `docs/apps/codex-image.md`
+- `docs/apps/orca.md`
 - `docs/api/index.md`
 - `docs/api/image-generation.md`
 - `docs/apps/seedance.md`

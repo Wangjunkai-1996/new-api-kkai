@@ -19,6 +19,7 @@ CURATED_PATHS = {
     "apps/index.md",
     "apps/image2.md",
     "apps/codex-image.md",
+    "apps/orca.md",
     "api/index.md",
     "api/image-generation.md",
     "apps/seedance.md",

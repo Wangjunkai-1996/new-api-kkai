@@ -34,6 +34,7 @@ import {
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { SectionPageLayout } from '@/components/layout'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -55,8 +56,17 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
-import { getCCSwitchEndpoint } from '../keys/lib/cc-switch-url'
-import { USAGE_TOOLS, type UsagePlatform, type UsageTool } from './catalog'
+import {
+  getCCSwitchEndpoint,
+  getCCSwitchServerAddress,
+} from '../keys/lib/cc-switch-url'
+import {
+  ANTIGRAVITY_INSTALL_URL,
+  ORCA_DOWNLOAD_URL,
+  USAGE_TOOLS,
+  type UsagePlatform,
+  type UsageTool,
+} from './catalog'
 import { QuickSetupDialog } from './components/quick-setup-dialog'
 
 type SetupPreset = 'gpt' | 'claude-code'
@@ -65,6 +75,7 @@ type PlatformFilter = 'all' | UsagePlatform
 const TOOL_ICONS: Record<string, typeof Terminal> = {
   'cc-switch': Shuffle,
   'cherry-studio': MessageCircle,
+  orca: Laptop,
   'codex-cli': Terminal,
   'codex-app': Laptop,
   'claude-code': Terminal,
@@ -201,6 +212,8 @@ export function UsageGuidePage() {
                     </Button>
                   </div>
                 </section>
+
+                <OrcaGuide />
 
                 <section
                   aria-labelledby='prepare-tools-title'
@@ -462,6 +475,7 @@ function ToolCard(props: { tool: UsageTool; platform?: PlatformFilter }) {
             </Button>
           ))}
         </div>
+        {props.tool.id === 'orca' && <OrcaGuide />}
         {props.tool.notesKey && (
           <p className='text-muted-foreground text-xs'>
             {t(props.tool.notesKey)}
@@ -478,6 +492,91 @@ function ToolCard(props: { tool: UsageTool; platform?: PlatformFilter }) {
         </a>
       </CardContent>
     </Card>
+  )
+}
+
+function OrcaGuide() {
+  const { t } = useTranslation()
+  const prefix = `GOOGLE_GEMINI_BASE_URL=${getCCSwitchServerAddress()} GEMINI_API_KEY=`
+  return (
+    <details className='group rounded-lg border px-4 py-3'>
+      <summary className='flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden'>
+        <BookOpen className='size-4 shrink-0' aria-hidden='true' />
+        {t('Set up Gemini in Orca on Windows or macOS')}
+        <ChevronRight
+          className='ml-auto size-4 shrink-0 group-open:rotate-90'
+          aria-hidden='true'
+        />
+      </summary>
+      <div className='mt-3 space-y-3 text-sm leading-relaxed'>
+        <div className='flex flex-wrap gap-x-4 gap-y-2'>
+          <a
+            href={ORCA_DOWNLOAD_URL}
+            target='_blank'
+            rel='noopener noreferrer'
+            className='underline underline-offset-4'
+          >
+            {t('Download Orca')}
+          </a>
+          <a
+            href={ANTIGRAVITY_INSTALL_URL}
+            target='_blank'
+            rel='noopener noreferrer'
+            className='underline underline-offset-4'
+          >
+            Antigravity CLI (agy)
+          </a>
+          <a
+            href='https://api.kkai.win/docs/apps/orca'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='underline underline-offset-4'
+          >
+            {t('Setup guide')}
+            <ArrowUpRight className='inline size-3' aria-hidden='true' />
+          </a>
+        </div>
+        <Alert>
+          <Info aria-hidden='true' />
+          <AlertDescription>
+            {t(
+              'A saved Google key takes priority. If one is saved under Accounts, do not change the URL. Environment values are visible in plain text. Use a dedicated key with a limit.'
+            )}
+          </AlertDescription>
+        </Alert>
+        <ol className='list-decimal space-y-3 pl-5'>
+          <li>
+            {t(
+              'Install Orca and Antigravity CLI. In Settings → Agents → Antigravity → Environment, paste this line and append your Gemini-enabled key immediately after the last =. Press Enter.'
+            )}
+            <div className='bg-muted mt-2 flex flex-wrap items-center gap-2 rounded-md p-2'>
+              <code className='min-w-0 flex-1 basis-60 text-xs break-all'>
+                {prefix}
+              </code>
+              <CopyButton
+                value={prefix}
+                size='sm'
+                variant='outline'
+                aria-label={t('Copy configuration prefix')}
+                successChildren={t('Copied')}
+              >
+                {t('Copy configuration prefix')}
+              </CopyButton>
+            </div>
+          </li>
+          <li>
+            {t(
+              'Under Settings → Accounts → Antigravity → Add account, select Gemini API key. Leave the Google key field empty. Only click the lower Save button once GEMINI_API_KEY is detected.'
+            )}
+          </li>
+          <li>
+            {t(
+              'Start a new Antigravity chat, select Gemini and send a short message. Check Usage Logs to confirm the request. Normal charges apply.'
+            )}
+          </li>
+        </ol>
+      </div>
+    </details>
   )
 }
 
