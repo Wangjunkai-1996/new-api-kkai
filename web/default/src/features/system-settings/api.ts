@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { isAxiosError } from 'axios'
+import { t } from 'i18next'
 
 import { announcementImageUrl } from '@/lib/announcement-images'
 import { api } from '@/lib/api'
@@ -149,7 +150,7 @@ export async function uploadAnnouncementImage({
     file.size > 5 * 1024 * 1024 ||
     !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
   ) {
-    throw new Error('Choose a JPEG, PNG or WebP image up to 5 MiB.')
+    throw new Error(t('Choose a JPEG, PNG or WebP image up to 5 MiB.'))
   }
 
   const body = new FormData()
@@ -169,17 +170,53 @@ export async function uploadAnnouncementImage({
       return url
     }
   } catch (error) {
-    if (isAxiosError(error)) {
-      const status = error.response?.status
-      if (status === 400 || status === 413) {
-        throw new Error(
+    if (!isAxiosError(error)) {
+      throw new Error(t('Image upload failed. Try again.'))
+    }
+    const status = error.response?.status
+    const code = error.response?.data?.code
+    if (code === 'AUTH_ORIGIN_FORBIDDEN') {
+      throw new Error(
+        t(
+          'Upload blocked because the page origin is not trusted. Check the console domain and proxy settings.'
+        )
+      )
+    }
+    if (
+      code === 'AUTH_SESSION_REQUIRED' ||
+      code === 'AUTH_INSUFFICIENT_PRIVILEGE'
+    ) {
+      throw new Error(
+        t('Sign in as a platform root administrator to upload images.')
+      )
+    }
+    if (status === 401) throw new Error(t('Session expired!'))
+    if (status === 403) throw new Error(t('Forbidden'))
+    if (status === 400 || status === 413) {
+      throw new Error(
+        t(
           'Use a valid JPEG, PNG or WebP image up to 5 MiB and 4096 pixels per side.'
         )
-      }
-      if (status === 503) {
-        throw new Error('Image storage is unavailable. Try again later.')
-      }
+      )
     }
+    if (status === 429) {
+      throw new Error(t('Too many requests. Please wait before trying again.'))
+    }
+    if (
+      status === 503 &&
+      (!code || code === 'ANNOUNCEMENT_IMAGE_STORAGE_UNAVAILABLE')
+    ) {
+      throw new Error(t('Image storage is unavailable. Try again later.'))
+    }
+    if (status) {
+      throw new Error(t('Image upload failed (HTTP {{status}}).', { status }))
+    }
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      throw new Error(t('Image upload timed out. Try again.'))
+    }
+    throw new Error(
+      t('Could not reach the upload service. Check your connection.')
+    )
   }
-  throw new Error('Image upload failed. Try again.')
+  throw new Error(t('Invalid response'))
 }

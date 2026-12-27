@@ -58,8 +58,7 @@ func WalletPaymentMutationGuard() gin.HandlerFunc {
 	}
 }
 
-// Historical financial maintenance requires an interactive root session even
-// when the root account also owns a broad personal access token.
+// Privileged platform actions require an interactive root session and a trusted origin.
 func PlatformRootSessionOriginGuard() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_, session := GetSessionAuthIdentity(c)
@@ -68,7 +67,15 @@ func PlatformRootSessionOriginGuard() gin.HandlerFunc {
 			return
 		}
 		origin, ok := requestBrowserOrigin(c.Request)
-		if !ok || !isAllowedSessionOrigin(c.Request, origin) {
+		allowed := isAllowedSessionOrigin(c.Request, origin)
+		if !allowed && c.Request.TLS == nil && !common.SessionCookieSecure {
+			// The edge terminates TLS. Only accept HTTPS for the exact platform
+			// host validated by TenantRouting, never a forwarded host or scheme.
+			site, resolved := GetTenantContext(c)
+			expected, err := common.NormalizeOrigin("https://" + c.Request.Host)
+			allowed = resolved && site.TenantID == model.PlatformTenantID && err == nil && origin == expected
+		}
+		if !ok || !allowed {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_ORIGIN_FORBIDDEN", "message": "request origin is not allowed"})
 			return
 		}

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosError } from 'axios'
 import { expect, it, vi } from 'vitest'
 
 import { serializeNotice, splitNotice } from '@/lib/announcement-images'
@@ -22,6 +23,36 @@ it('round trips the notice gallery without rewriting existing inline Markdown', 
     images: [url],
   })
   expect(serializeNotice(content, [])).toBe(content)
+})
+
+it('shows each upload failure without exposing raw server messages', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'post')
+    .mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: { code: 'AUTH_ORIGIN_FORBIDDEN', message: 'internal detail' },
+      },
+    })
+    .mockRejectedValueOnce({ isAxiosError: true, response: { status: 429 } })
+    .mockRejectedValueOnce(new AxiosError('timeout', 'ECONNABORTED'))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AnnouncementsSection enabled data='[]' />
+    </QueryClientProvider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Add Announcement' }))
+  const picker = await screen.findByLabelText('Upload image', {
+    selector: 'input',
+  })
+  const image = new File(['png'], 'photo.png', { type: 'image/png' })
+  fireEvent.change(picker, { target: { files: [image, image, image] } })
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('page origin is not trusted')
+  expect(alert).toHaveTextContent('Too many requests')
+  expect(alert).toHaveTextContent('Image upload timed out')
+  expect(alert).not.toHaveTextContent('internal detail')
 })
 
 it('preserves the full text and previous images on failed upload, then saves edited gallery URLs', async () => {

@@ -72,10 +72,12 @@ export function AnnouncementComposer(props: {
       {
         onSuccess: (results) => {
           const next = [...images.value]
+          const errors = new Set<string>()
           for (const result of results) {
             if (result.status === 'fulfilled') next.push(result.value)
-            else setError(t(result.reason.message))
+            else errors.add(result.reason.message)
           }
+          setError([...errors].join(' '))
           images.onChange(next)
         },
         onSettled: () => {
