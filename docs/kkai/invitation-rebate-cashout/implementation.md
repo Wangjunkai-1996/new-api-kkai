@@ -32,7 +32,7 @@
 
 | 所属 | 配置 | 约束 |
 | --- | --- | --- |
-| NewAPI | `INVITATION_CASHOUT_URL` | 指向受信内网账本，路径以 `/api/internal/cashouts` 结尾，包括实际部署的前缀。使用受保护传输，不经公开前端转发 |
+| NewAPI | `INVITATION_CASHOUT_URL` | 指向受信内网账本，固定路径 `/private/api/internal/cashouts`，独立于公开 API 前缀。使用受保护传输，不经公开前端转发 |
 | 两端 | `INVITATION_CASHOUT_SECRET` 或同名 `_FILE` | 相同的独立签名密钥，32 至 4096 字节，无空白。Rust 文件必须直接位于 `/run/secrets`。不要混用退款密钥 |
 | Invitations | `INVITATION_CASHOUT_LEDGER_KEY` 或 `_FILE` | 独立 32 字节密钥的 64 位十六进制表示。用于回单加密和流水索引，已绑定指纹后不可直接替换 |
 | NewAPI | `INVITATION_CASHOUT_WECHAT_ACCOUNT`、`INVITATION_CASHOUT_ALIPAY_ACCOUNT` | 每渠道指定一个稳定的付款账户别名。相同实际账户须保持相同别名，所有服务实例配置一致 |

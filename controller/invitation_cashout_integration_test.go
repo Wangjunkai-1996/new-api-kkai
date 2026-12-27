@@ -34,7 +34,7 @@ func TestInvitationCashoutLocalLedger(t *testing.T) {
 	if os.Getenv("KKAI_CASHOUT_LOCAL_FIXTURE") != "1" {
 		t.Skip("requires Invitations local_gateway_fixture")
 	}
-	t.Setenv("INVITATION_CASHOUT_URL", "http://127.0.0.1:53101/invitations/api/internal/cashouts")
+	t.Setenv("INVITATION_CASHOUT_URL", "http://127.0.0.1:53101/private/api/internal/cashouts")
 	t.Setenv("INVITATION_CASHOUT_SECRET_FILE", "")
 	t.Setenv("INVITATION_CASHOUT_SECRET", "cashout-local-fixture-never-used-outside-tests")
 	t.Setenv("INVITATION_CASHOUT_WECHAT_ACCOUNT", "fixture-account")
