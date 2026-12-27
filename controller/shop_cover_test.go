@@ -50,11 +50,20 @@ func (s *shopCoverTestStore) Get(_ context.Context, key string) (service.ImageAs
 }
 
 func TestShopCoverUploadAndPublicReadHTTPContract(t *testing.T) {
+	testPublicImage(t, "/api/admin/shop/covers", "/api/shop/covers/", UploadShopCover, GetShopCover)
+}
+
+func TestAnnouncementImageUploadAndPublicReadHTTPContract(t *testing.T) {
+	testPublicImage(t, "/api/option/announcement_image", "/api/notice/images/", UploadAnnouncementImage, GetAnnouncementImage)
+}
+
+func testPublicImage(t *testing.T, uploadPath, publicPath string, uploadHandler, readHandler gin.HandlerFunc) {
+	t.Helper()
 	store := &shopCoverTestStore{objects: map[string][]byte{}}
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) { c.Set(imageStudioAssetStoreContextKey, store) })
-	engine.POST("/api/admin/shop/covers", UploadShopCover)
-	engine.GET("/api/shop/covers/:filename", GetShopCover)
+	engine.POST(uploadPath, uploadHandler)
+	engine.GET(publicPath+":filename", readHandler)
 	var source bytes.Buffer
 	canvas := image.NewNRGBA(image.Rect(0, 0, 4, 3))
 	canvas.Set(0, 0, color.NRGBA{R: 255, A: 255})
@@ -66,25 +75,26 @@ func TestShopCoverUploadAndPublicReadHTTPContract(t *testing.T) {
 	_, err = part.Write(source.Bytes())
 	require.NoError(t, err)
 	require.NoError(t, writer.Close())
-	upload := httptest.NewRequest(http.MethodPost, "/api/admin/shop/covers", &body)
+	upload := httptest.NewRequest(http.MethodPost, uploadPath, &body)
 	upload.Header.Set("Content-Type", writer.FormDataContentType())
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, upload)
 	require.Equal(t, http.StatusCreated, recorder.Code, recorder.Body.String())
 	assert.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
 	var result struct {
-		Success bool              `json:"success"`
-		Data    service.ShopCover `json:"data"`
+		Success bool                   `json:"success"`
+		Data    service.EditorialImage `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
 	assert.True(t, result.Success)
+	require.True(t, strings.HasPrefix(result.Data.URL, publicPath))
 	assert.Equal(t, 4, result.Data.Width)
 	assert.Equal(t, 3, result.Data.Height)
 	assert.NotContains(t, recorder.Body.String(), "original.png")
 	for _, conditional := range []bool{false, true} {
 		req := httptest.NewRequest(http.MethodGet, result.Data.URL, nil)
 		if conditional {
-			req.Header.Set("If-None-Match", `"`+strings.TrimSuffix(strings.TrimPrefix(result.Data.URL, "/api/shop/covers/"), ".jpg")+`"`)
+			req.Header.Set("If-None-Match", `"`+strings.TrimSuffix(strings.TrimPrefix(result.Data.URL, publicPath), ".jpg")+`"`)
 		}
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, req)
@@ -101,7 +111,7 @@ func TestShopCoverUploadAndPublicReadHTTPContract(t *testing.T) {
 		}
 	}
 	missing := httptest.NewRecorder()
-	engine.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/api/shop/covers/"+strings.Repeat("a", 64)+".jpg", nil))
+	engine.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, publicPath+strings.Repeat("a", 64)+".jpg", nil))
 	assert.Equal(t, http.StatusNotFound, missing.Code)
 	assert.Equal(t, "no-store", missing.Header().Get("Cache-Control"))
 }

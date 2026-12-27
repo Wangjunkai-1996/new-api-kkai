@@ -33,6 +33,8 @@ const STATUS_RELATED_KEYS = new Set([
   'HeaderNavModules',
   'SidebarModulesAdmin',
   'Notice',
+  'console_setting.announcements',
+  'console_setting.announcements_enabled',
   'LogConsumeEnabled',
   'log_setting.user_export_enabled',
   'log_setting.max_range_days',
@@ -73,6 +75,10 @@ export function useUpdateOption() {
 
         if (variables.key === 'GroupCandyModels') {
           queryClient.invalidateQueries({ queryKey: ['kkai', 'group-status'] })
+        }
+
+        if (variables.key === 'Notice') {
+          queryClient.invalidateQueries({ queryKey: ['notice'] })
         }
 
         if (variables.key === 'About') {

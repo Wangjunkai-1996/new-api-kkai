@@ -12,9 +12,10 @@ import (
 )
 
 var (
-	urlRegex       = regexp.MustCompile(`^https?://(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?|(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?))(?:\:[0-9]{1,5})?(?:/.*)?$`)
-	dangerousChars = []string{"<script", "<iframe", "javascript:", "onload=", "onerror=", "onclick="}
-	validColors    = map[string]bool{
+	announcementImageURL = regexp.MustCompile(`^/api/notice/images/[a-f0-9]{64}\.jpg$`)
+	urlRegex             = regexp.MustCompile(`^https?://(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?|(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?))(?:\:[0-9]{1,5})?(?:/.*)?$`)
+	dangerousChars       = []string{"<script", "<iframe", "javascript:", "onload=", "onerror=", "onclick="}
+	validColors          = map[string]bool{
 		"blue": true, "green": true, "cyan": true, "purple": true, "pink": true,
 		"red": true, "orange": true, "amber": true, "yellow": true, "lime": true,
 		"light-green": true, "teal": true, "light-blue": true, "indigo": true,
@@ -200,6 +201,18 @@ func validateAnnouncements(announcementsStr string) error {
 		}
 		if exceedsMaxCharacters(content, 500) {
 			return common.NewMessage("Announcement #{{index}} content cannot exceed 500 characters", map[string]any{"index": i + 1})
+		}
+		if raw, exists := ann["images"]; exists {
+			images, ok := raw.([]any)
+			if !ok || len(images) > 3 {
+				return common.NewMessage("Announcement #{{index}} has invalid images", map[string]any{"index": i + 1})
+			}
+			for _, value := range images {
+				path, ok := value.(string)
+				if !ok || !announcementImageURL.MatchString(path) {
+					return common.NewMessage("Announcement #{{index}} has invalid images", map[string]any{"index": i + 1})
+				}
+			}
 		}
 		if extra, exists := ann["extra"]; exists {
 			if extraStr, ok := extra.(string); ok && exceedsMaxCharacters(extraStr, 100) {

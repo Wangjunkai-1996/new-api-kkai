@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Plus, Trash2, Save } from 'lucide-react'
+import { AlertCircle, Plus, Trash2, Save } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -44,7 +44,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -59,12 +58,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { toIntlLocale } from '@/i18n/languages'
+import {
+  announcementImageUrl,
+  maxAnnouncementImages,
+} from '@/lib/announcement-images'
 import dayjs from '@/lib/dayjs'
 import { formatTimestampRelative } from '@/lib/format'
-import { handleServerError } from '@/lib/handle-server-error'
 
+import { AnnouncementComposer } from '../components/announcement-composer'
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
@@ -75,6 +77,7 @@ type Announcement = {
   publishDate: string
   type: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
   extra?: string
+  images?: string[]
 }
 
 type AnnouncementsSectionProps = {
@@ -89,6 +92,9 @@ const announcementSchema = z.object({
     .max(500, 'Content must be less than 500 characters'),
   publishDate: z.string().min(1, 'Publish date is required'),
   type: z.enum(['default', 'ongoing', 'success', 'warning', 'error']),
+  images: z
+    .array(z.string().regex(announcementImageUrl))
+    .max(maxAnnouncementImages),
   extra: z
     .string()
     .max(100, 'Extra must be less than 100 characters')
@@ -153,6 +159,7 @@ export function AnnouncementsSection({
   const [isEnabled, setIsEnabled] = useState(enabled)
   const [hasChanges, setHasChanges] = useState(false)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [uploading, setUploading] = useState(false)
   const [showDialog, setShowDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [editingAnnouncement, setEditingAnnouncement] =
@@ -166,6 +173,7 @@ export function AnnouncementsSection({
       publishDate: new Date().toISOString(),
       type: 'default',
       extra: '',
+      images: [],
     },
   })
 
@@ -180,17 +188,14 @@ export function AnnouncementsSection({
     setIsEnabled(enabled)
   }
 
-  const handleToggleEnabled = async (checked: boolean) => {
-    try {
-      await updateOption.mutateAsync({
+  const handleToggleEnabled = (checked: boolean) => {
+    updateOption.mutate(
+      {
         key: 'console_setting.announcements_enabled',
         value: checked,
-      })
-      setIsEnabled(checked)
-      toast.success(t('Setting saved'))
-    } catch (error) {
-      handleServerError(error, t('Failed to update setting'))
-    }
+      },
+      { onSuccess: () => setIsEnabled(checked) }
+    )
   }
 
   const handleAdd = () => {
@@ -200,6 +205,7 @@ export function AnnouncementsSection({
       publishDate: new Date().toISOString(),
       type: 'default',
       extra: '',
+      images: [],
     })
     setShowDialog(true)
   }
@@ -209,8 +215,9 @@ export function AnnouncementsSection({
     form.reset({
       content: announcement.content,
       publishDate: announcement.publishDate,
-      type: announcement.type,
+      type: announcement.type ?? 'default',
       extra: announcement.extra || '',
+      images: Array.isArray(announcement.images) ? announcement.images : [],
     })
     setShowDialog(true)
   }
@@ -254,6 +261,7 @@ export function AnnouncementsSection({
   }
 
   const handleSubmitForm = (values: AnnouncementFormValues) => {
+    if (uploading) return
     if (editingAnnouncement) {
       setAnnouncements((prev) =>
         prev.map((item) =>
@@ -270,17 +278,14 @@ export function AnnouncementsSection({
     setShowDialog(false)
   }
 
-  const handleSaveAll = async () => {
-    try {
-      await updateOption.mutateAsync({
+  const handleSaveAll = () => {
+    updateOption.mutate(
+      {
         key: 'console_setting.announcements',
         value: JSON.stringify(announcements),
-      })
-      setHasChanges(false)
-      toast.success(t('Announcements saved successfully'))
-    } catch (error) {
-      handleServerError(error, t('Failed to save announcements'))
-    }
+      },
+      { onSuccess: () => setHasChanges(false) }
+    )
   }
 
   const toggleSelectAll = (checked: boolean) => {
@@ -306,31 +311,30 @@ export function AnnouncementsSection({
       <div className='space-y-4'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div className='flex flex-wrap items-center gap-2'>
-            <Button onClick={handleAdd} size='sm'>
+            <Button
+              onClick={handleAdd}
+              size='sm'
+              variant={hasChanges ? 'outline' : 'default'}
+              disabled={updateOption.isPending}
+            >
               <Plus className='mr-2 h-4 w-4' />
               {t('Add Announcement')}
             </Button>
-            <Button
-              onClick={handleBatchDelete}
-              size='sm'
-              variant='destructive'
-              disabled={selectedIds.length === 0}
-            >
-              <Trash2 className='mr-2 h-4 w-4' />
-              {t('Delete (')}
-              {selectedIds.length})
-            </Button>
-            <Button
-              onClick={handleSaveAll}
-              size='sm'
-              variant='secondary'
-              disabled={!hasChanges || updateOption.isPending}
-            >
-              <Save className='mr-2 h-4 w-4' />
-              {updateOption.isPending ? t('Saving...') : t('Save Settings')}
-            </Button>
+            {selectedIds.length > 0 && (
+              <Button
+                onClick={handleBatchDelete}
+                size='sm'
+                variant='destructive'
+                disabled={updateOption.isPending}
+              >
+                <Trash2 className='mr-2 h-4 w-4' />
+                {t('Delete (')}
+                {selectedIds.length})
+              </Button>
+            )}
           </div>
           <SettingsSwitchField
+            disabled={updateOption.isPending}
             checked={isEnabled}
             onCheckedChange={handleToggleEnabled}
             label={t('Enabled')}
@@ -338,6 +342,21 @@ export function AnnouncementsSection({
           />
         </div>
 
+        {hasChanges && (
+          <div className='bg-muted/70 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5'>
+            <span
+              className='flex items-center gap-2 text-sm font-medium'
+              role='status'
+            >
+              <AlertCircle className='text-warning size-4' aria-hidden />
+              {t('Unsaved changes')}
+            </span>
+            <Button onClick={handleSaveAll} disabled={updateOption.isPending}>
+              <Save aria-hidden />
+              {updateOption.isPending ? t('Saving...') : t('Save Settings')}
+            </Button>
+          </div>
+        )}
         <StaticDataTable
           data={sortedAnnouncements}
           getRowKey={(announcement) => announcement.id}
@@ -370,7 +389,20 @@ export function AnnouncementsSection({
               id: 'content',
               header: t('Content'),
               cellClassName: 'max-w-xs truncate',
-              cell: (announcement) => announcement.content,
+              cell: (announcement) => (
+                <div className='flex items-center gap-2'>
+                  {announcement.images?.[0] &&
+                    announcementImageUrl.test(announcement.images[0]) && (
+                      <img
+                        alt=''
+                        src={announcement.images[0]}
+                        loading='lazy'
+                        className='size-9 shrink-0 rounded-md object-cover'
+                      />
+                    )}
+                  <span className='truncate'>{announcement.content}</span>
+                </div>
+              ),
             },
             {
               id: 'publish-date',
@@ -397,10 +429,10 @@ export function AnnouncementsSection({
               header: t('Type'),
               cell: (announcement) => (
                 <StatusBadge
-                  label={
+                  label={t(
                     typeOptions.find((opt) => opt.value === announcement.type)
-                      ?.label
-                  }
+                      ?.label ?? 'Default'
+                  )}
                   variant={
                     typeOptions.find((opt) => opt.value === announcement.type)
                       ?.badgeVariant ?? 'neutral'
@@ -425,6 +457,8 @@ export function AnnouncementsSection({
                   menuLabel={t('Open menu')}
                   onEdit={() => handleEdit(announcement)}
                   onDelete={() => handleDelete(announcement)}
+                  editDisabled={updateOption.isPending}
+                  deleteDisabled={updateOption.isPending}
                 />
               ),
             },
@@ -438,10 +472,8 @@ export function AnnouncementsSection({
         title={
           editingAnnouncement ? t('Edit Announcement') : t('Add Announcement')
         }
-        description={t(
-          'Create or update system announcements for the dashboard'
-        )}
-        contentClassName='max-w-2xl'
+        contentClassName='gap-3 sm:max-w-2xl'
+        footerClassName='flex-row justify-end p-3 sm:p-4'
         contentHeight='auto'
         bodyClassName='space-y-4'
         footer={
@@ -453,7 +485,11 @@ export function AnnouncementsSection({
             >
               {t('Cancel')}
             </Button>
-            <Button type='submit' form={ANNOUNCEMENT_FORM_ID}>
+            <Button
+              type='submit'
+              form={ANNOUNCEMENT_FORM_ID}
+              disabled={uploading}
+            >
               {editingAnnouncement ? t('Update') : t('Add')}
             </Button>
           </>
@@ -465,116 +501,95 @@ export function AnnouncementsSection({
             onSubmit={form.handleSubmit(handleSubmitForm)}
             className='space-y-4'
           >
-            <FormField
-              control={form.control}
-              name='content'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Content')}</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder={t(
-                        'Enter announcement content (supports Markdown/HTML)'
-                      )}
-                      rows={4}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t('Maximum 500 characters. Supports Markdown and HTML.')}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name='publishDate'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Publish Date')}</FormLabel>
-                  <FormControl>
-                    <DateTimePicker
-                      value={field.value ? new Date(field.value) : undefined}
-                      onChange={(date) =>
-                        field.onChange(date ? date.toISOString() : '')
-                      }
-                      placeholder={t('Select publish date')}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t(
-                      'Date and time when this announcement should be displayed'
-                    )}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name='type'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Type')}</FormLabel>
-                  <Select
-                    items={typeOptions.map((option) => ({
-                      value: option.value,
-                      label: (
-                        <div className='flex items-center gap-2'>
-                          <div
-                            className={`h-3 w-3 rounded-full ${option.color}`}
-                          />
-                          {option.label}
-                        </div>
-                      ),
-                    }))}
-                    onValueChange={field.onChange}
-                    value={field.value}
-                  >
+            {showDialog && (
+              <AnnouncementComposer timeline onBusy={setUploading} />
+            )}
+            <div className='grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]'>
+              <FormField
+                control={form.control}
+                name='publishDate'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Publish Date')}</FormLabel>
                     <FormControl>
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={t('Select announcement type')}
-                        />
-                      </SelectTrigger>
+                      <DateTimePicker
+                        className='max-[360px]:flex-wrap max-[360px]:[&>button:first-child]:basis-full max-[360px]:[&>input]:flex-1'
+                        value={field.value ? new Date(field.value) : undefined}
+                        onChange={(date) =>
+                          field.onChange(date ? date.toISOString() : '')
+                        }
+                        placeholder={t('Select publish date')}
+                      />
                     </FormControl>
-                    <SelectContent alignItemWithTrigger={false}>
-                      <SelectGroup>
-                        {typeOptions.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            <div className='flex items-center gap-2'>
-                              <div
-                                className={`h-3 w-3 rounded-full ${option.color}`}
-                              />
-                              {option.label}
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name='type'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Type')}</FormLabel>
+                    <Select
+                      items={typeOptions.map((option) => ({
+                        value: option.value,
+                        label: (
+                          <div className='flex items-center gap-2'>
+                            <div
+                              className={`h-3 w-3 rounded-full ${option.color}`}
+                            />
+                            {t(option.label)}
+                          </div>
+                        ),
+                      }))}
+                      onValueChange={field.onChange}
+                      value={field.value}
+                    >
+                      <FormControl>
+                        <SelectTrigger className='w-full sm:min-w-32'>
+                          <SelectValue
+                            placeholder={t('Select announcement type')}
+                          />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {typeOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              <div className='flex items-center gap-2'>
+                                <div
+                                  className={`h-3 w-3 rounded-full ${option.color}`}
+                                />
+                                {t(option.label)}
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
             <FormField
               control={form.control}
               name='extra'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Extra Notes (Optional)')}</FormLabel>
+                  <div className='flex items-center justify-between'>
+                    <FormLabel>{t('Extra Notes (Optional)')}</FormLabel>
+                    <span className='text-muted-foreground text-xs tabular-nums'>
+                      {field.value?.length ?? 0} / 100
+                    </span>
+                  </div>
                   <FormControl>
                     <Input
                       placeholder={t('Additional information')}
                       {...field}
                     />
                   </FormControl>
-                  <FormDescription>
-                    {t(
-                      'Optional supplementary information (max 100 characters)'
-                    )}
-                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

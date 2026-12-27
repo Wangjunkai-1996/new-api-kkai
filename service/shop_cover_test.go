@@ -34,13 +34,13 @@ func TestShopCoverUploadNormalizesPixelsAndKeepsStablePublicURL(t *testing.T) {
 	var input bytes.Buffer
 	require.NoError(t, png.Encode(&input, canvas))
 	input.WriteString("private-file-metadata-that-must-not-be-published")
-	cover, err := SaveShopCover(context.Background(), store, bytes.NewReader(input.Bytes()))
+	cover, err := ShopCovers.Save(context.Background(), store, bytes.NewReader(input.Bytes()))
 	require.NoError(t, err)
 	assert.Equal(t, 1600, cover.Width)
 	assert.Equal(t, 800, cover.Height)
 	require.Regexp(t, `^/api/shop/covers/[a-f0-9]{64}\.jpg$`, cover.URL)
 
-	object, err := ReadShopCover(context.Background(), store, strings.TrimPrefix(cover.URL, "/api/shop/covers/"))
+	object, err := ShopCovers.Read(context.Background(), store, strings.TrimPrefix(cover.URL, "/api/shop/covers/"))
 	require.NoError(t, err)
 	defer object.Body.Close()
 	assert.Equal(t, "image/jpeg", object.ContentType)
@@ -57,7 +57,7 @@ func TestShopCoverUploadNormalizesPixelsAndKeepsStablePublicURL(t *testing.T) {
 	assert.Greater(t, white.R, uint8(240))
 	assert.Greater(t, white.G, uint8(240))
 	assert.Greater(t, white.B, uint8(240), "transparent pixels must not become black")
-	second, err := SaveShopCover(context.Background(), store, bytes.NewReader(input.Bytes()))
+	second, err := ShopCovers.Save(context.Background(), store, bytes.NewReader(input.Bytes()))
 	require.NoError(t, err)
 	assert.Equal(t, cover, second, "retries return the same immutable image URL")
 	assert.Len(t, store.objects, 1)
@@ -72,14 +72,14 @@ func TestShopCoverRejectsUntrustedImagesBeforeStoring(t *testing.T) {
 		data []byte
 		err  error
 	}{
-		{"svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`), ErrInvalidShopCover},
-		{"truncated-png", truncated.Bytes()[:33], ErrInvalidShopCover},
-		{"dimensions", oversizedDimensions.Bytes(), ErrInvalidShopCover},
-		{"size", bytes.Repeat([]byte{1}, MaxShopCoverBytes+1), ErrShopCoverTooLarge},
+		{"svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`), ErrInvalidEditorialImage},
+		{"truncated-png", truncated.Bytes()[:33], ErrInvalidEditorialImage},
+		{"dimensions", oversizedDimensions.Bytes(), ErrInvalidEditorialImage},
+		{"size", bytes.Repeat([]byte{1}, MaxEditorialImageBytes+1), ErrEditorialImageTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newMemoryVideoAssetStore()
-			cover, err := SaveShopCover(context.Background(), store, bytes.NewReader(tc.data))
+			cover, err := ShopCovers.Save(context.Background(), store, bytes.NewReader(tc.data))
 			assert.ErrorIs(t, err, tc.err)
 			assert.Nil(t, cover)
 			assert.Empty(t, store.objects)
@@ -90,24 +90,24 @@ func TestShopCoverRejectsUntrustedImagesBeforeStoring(t *testing.T) {
 func TestShopCoverPublicReadCannotResolvePrivateObjectKeys(t *testing.T) {
 	for _, filename := range []string{"image-studio/users/1/source", "../private.jpg", strings.Repeat("a", 64) + ".png", strings.Repeat("a", 64) + ".jpg/..", "%2e%2e%2fprivate"} {
 		t.Run(filename, func(t *testing.T) {
-			_, err := ReadShopCover(context.Background(), nil, filename)
+			_, err := ShopCovers.Read(context.Background(), nil, filename)
 			assert.ErrorIs(t, err, ErrVideoAssetObjectNotFound)
 		})
 	}
 	store := newMemoryVideoAssetStore()
 	filename := strings.Repeat("a", 64) + ".jpg"
 	require.NoError(t, store.Put(context.Background(), "shop/covers/v1/"+filename, "image/svg+xml", strings.NewReader("<svg/>"), 6))
-	_, err := ReadShopCover(context.Background(), store, filename)
+	_, err := ShopCovers.Read(context.Background(), store, filename)
 	assert.ErrorIs(t, err, ErrVideoAssetObjectNotFound)
 }
 
 func TestShopCoverReadMapsMissingS3ObjectWithoutMaskingOtherStorageFailures(t *testing.T) {
 	filename := strings.Repeat("a", 64) + ".jpg"
 	missing := fmt.Errorf("get cover: %w", &smithy.GenericAPIError{Code: "NoSuchKey"})
-	_, err := ReadShopCover(context.Background(), failingShopCoverStore{err: missing}, filename)
+	_, err := ShopCovers.Read(context.Background(), failingShopCoverStore{err: missing}, filename)
 	assert.ErrorIs(t, err, ErrVideoAssetObjectNotFound)
 
 	denied := fmt.Errorf("get cover: %w", &smithy.GenericAPIError{Code: "AccessDenied"})
-	_, err = ReadShopCover(context.Background(), failingShopCoverStore{err: denied}, filename)
+	_, err = ShopCovers.Read(context.Background(), failingShopCoverStore{err: denied}, filename)
 	assert.ErrorIs(t, err, denied)
 }

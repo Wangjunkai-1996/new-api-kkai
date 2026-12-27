@@ -17,9 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
-import { Bell, Inbox, Megaphone } from 'lucide-react'
+import { Bell, Inbox, Megaphone, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import {
+  AnnouncementEntry,
+  type AnnouncementItem,
+} from '@/components/announcement-entry'
+import { AnnouncementImages } from '@/components/announcement-images'
 import {
   RequestNotificationContent,
   type RequestUpdates,
@@ -42,25 +47,17 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { NotificationTab } from '@/hooks/use-notifications'
-import { getAnnouncementColorClass } from '@/lib/colors'
-import { formatDateTimeObject } from '@/lib/time'
+import { splitNotice } from '@/lib/announcement-images'
 import { cn } from '@/lib/utils'
-
-interface AnnouncementItem {
-  id?: number | string
-  type?: string
-  content?: string
-  extra?: string
-  publishDate?: string | Date
-}
 
 interface NotificationPopoverProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   unreadCount: number
+  unreadNoticeCount: number
+  unreadAnnouncementsCount: number
   activeTab: NotificationTab
   onTabChange: (tab: NotificationTab) => void
   notice: string
@@ -68,79 +65,6 @@ interface NotificationPopoverProps {
   loading: boolean
   requestUpdates: RequestUpdates
   className?: string
-}
-
-/**
- * Get relative time string from a date
- */
-function getRelativeTime(publishDate: string | Date, t: TFunction): string {
-  if (!publishDate) return ''
-
-  const now = new Date()
-  const pubDate = new Date(publishDate)
-
-  // If invalid date, return original string
-  if (Number.isNaN(pubDate.getTime())) {
-    return typeof publishDate === 'string' ? publishDate : ''
-  }
-
-  const diffMs = now.getTime() - pubDate.getTime()
-  const diffSeconds = Math.floor(diffMs / 1000)
-  const diffMinutes = Math.floor(diffSeconds / 60)
-  const diffHours = Math.floor(diffMinutes / 60)
-  const diffDays = Math.floor(diffHours / 24)
-  const diffWeeks = Math.floor(diffDays / 7)
-  const diffMonths = Math.floor(diffDays / 30)
-  const diffYears = Math.floor(diffDays / 365)
-
-  // If future time, show specific date
-  if (diffMs < 0) return formatDateTimeObject(pubDate)
-
-  // Return relative time based on difference
-  if (diffSeconds < 60) return t('Just now')
-  if (diffMinutes < 60) {
-    return diffMinutes === 1
-      ? t('1 minute ago')
-      : t('{{count}} minutes ago', { count: diffMinutes })
-  }
-  if (diffHours < 24) {
-    return diffHours === 1
-      ? t('1 hour ago')
-      : t('{{count}} hours ago', { count: diffHours })
-  }
-  if (diffDays < 7) {
-    return diffDays === 1
-      ? t('1 day ago')
-      : t('{{count}} days ago', { count: diffDays })
-  }
-  if (diffWeeks < 4) {
-    return diffWeeks === 1
-      ? t('1 week ago')
-      : t('{{count}} weeks ago', { count: diffWeeks })
-  }
-  if (diffMonths < 12) {
-    return diffMonths === 1
-      ? t('1 month ago')
-      : t('{{count}} months ago', { count: diffMonths })
-  }
-  if (diffYears < 2) return t('1 year ago')
-
-  // Over 2 years, show specific date
-  return formatDateTimeObject(pubDate)
-}
-
-/**
- * Announcement status dot indicator
- */
-function AnnouncementDot({ type }: { type?: string }) {
-  return (
-    <span
-      className={cn(
-        'mt-1.5 inline-block size-2 shrink-0 rounded-full',
-        getAnnouncementColorClass(type)
-      )}
-    />
-  )
 }
 
 function getAnnouncementRenderKey(announcement: AnnouncementItem): string {
@@ -151,6 +75,7 @@ function getAnnouncementRenderKey(announcement: AnnouncementItem): string {
   return JSON.stringify({
     content: announcement.content ?? '',
     extra: announcement.extra ?? '',
+    images: announcement.images,
     publishDate: announcement.publishDate ?? '',
     type: announcement.type ?? '',
   })
@@ -209,9 +134,13 @@ function NoticeContent({
     )
   }
 
+  const { content, images } = splitNotice(notice)
   return (
-    <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
-      <RichContent breaks content={notice} />
+    <ScrollArea className='h-[min(60dvh,33rem,calc(var(--available-height,100dvh)-6.75rem))] min-h-24'>
+      <div className='space-y-4 p-5'>
+        {content && <RichContent breaks content={content} />}
+        <AnnouncementImages images={images} />
+      </div>
     </ScrollArea>
   )
 }
@@ -222,12 +151,11 @@ function NoticeContent({
 function AnnouncementsContent({
   announcements,
   loading,
-  t,
 }: {
   announcements: AnnouncementItem[]
   loading: boolean
-  t: TFunction
 }) {
+  const { t } = useTranslation()
   if (loading) {
     return (
       <EmptyState
@@ -245,50 +173,17 @@ function AnnouncementsContent({
   }
 
   return (
-    <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
-      <div className='flex flex-col'>
-        {announcements.map((item, idx) => {
-          const announcementKey = getAnnouncementRenderKey(item)
-          const publishDate = item.publishDate
-            ? new Date(item.publishDate)
-            : null
-          const relativeTime = publishDate
-            ? getRelativeTime(publishDate, t)
-            : ''
-          const absoluteTime = publishDate
-            ? formatDateTimeObject(publishDate)
-            : ''
-
-          return (
-            <div key={announcementKey}>
-              <div className='py-3'>
-                <div className='flex items-start gap-3'>
-                  <AnnouncementDot type={item.type} />
-                  <div className='flex min-w-0 flex-1 flex-col gap-2'>
-                    <div className='text-sm'>
-                      <RichContent breaks content={item.content || ''} />
-                    </div>
-
-                    {item.extra ? (
-                      <div className='text-muted-foreground text-xs'>
-                        <RichContent breaks content={item.extra} />
-                      </div>
-                    ) : null}
-
-                    {absoluteTime ? (
-                      <div className='text-muted-foreground text-xs'>
-                        {relativeTime ? `${relativeTime} • ` : null}
-                        {absoluteTime}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-              {idx < announcements.length - 1 ? <Separator /> : null}
-            </div>
-          )
-        })}
-      </div>
+    <ScrollArea className='h-[min(60dvh,33rem,calc(var(--available-height,100dvh)-6.75rem))] min-h-24'>
+      <ol className='px-4 pt-4 pb-5 sm:px-5'>
+        {announcements.map((item) => (
+          <li
+            key={getAnnouncementRenderKey(item)}
+            className='after:bg-border relative pb-7 after:absolute after:top-9 after:bottom-1 after:left-4 after:w-px last:pb-0 last:after:hidden'
+          >
+            <AnnouncementEntry item={item} />
+          </li>
+        ))}
+      </ol>
     </ScrollArea>
   )
 }
@@ -300,6 +195,8 @@ export function NotificationPopover({
   open,
   onOpenChange,
   unreadCount,
+  unreadNoticeCount,
+  unreadAnnouncementsCount,
   activeTab,
   onTabChange,
   notice,
@@ -309,6 +206,26 @@ export function NotificationPopover({
   className,
 }: NotificationPopoverProps) {
   const { t } = useTranslation()
+  const tabs = [
+    {
+      value: 'notice',
+      label: t('Notice'),
+      icon: Bell,
+      unread: unreadNoticeCount,
+    },
+    {
+      value: 'announcements',
+      label: t('Announcement timeline'),
+      icon: Megaphone,
+      unread: unreadAnnouncementsCount,
+    },
+    {
+      value: 'requests',
+      label: t('Request updates'),
+      icon: Inbox,
+      unread: requestUpdates.unreadCount,
+    },
+  ]
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -335,16 +252,24 @@ export function NotificationPopover({
       <PopoverContent
         align='end'
         sideOffset={8}
-        className='w-[min(26rem,calc(100vw-1rem))] gap-3 p-3'
+        className='max-h-[var(--available-height)] w-[min(28rem,calc(100vw-1rem))] gap-0 overflow-y-auto overscroll-contain rounded-2xl p-0 shadow-xl'
       >
-        <PopoverHeader className='gap-1 px-1'>
-          <PopoverTitle>{t('Notifications')}</PopoverTitle>
-          <p className='text-muted-foreground text-xs'>
-            {t('Latest platform updates and notices')}
-          </p>
+        <PopoverHeader className='flex-row items-center justify-between pt-3 pr-3 pb-1 pl-5'>
+          <PopoverTitle className='text-lg font-semibold'>
+            {t('Notification center')}
+          </PopoverTitle>
+          <Button
+            size='icon'
+            variant='ghost'
+            aria-label={t('Close')}
+            onClick={() => onOpenChange(false)}
+          >
+            <X aria-hidden />
+          </Button>
         </PopoverHeader>
 
         <Tabs
+          className='gap-0'
           value={activeTab}
           onValueChange={(value) => {
             if (
@@ -357,38 +282,35 @@ export function NotificationPopover({
           }}
         >
           <TabsList
-            className={cn(
-              'grid w-full grid-cols-2',
-              requestUpdates.enabled && 'grid-cols-3'
-            )}
+            variant='line'
+            className='w-full gap-0 border-b px-2 py-0 group-data-horizontal/tabs:h-11'
           >
-            <TabsTrigger value='notice' className='gap-1 text-xs'>
-              <Bell className='size-3.5' />
-              {t('Notice')}
-            </TabsTrigger>
-            <TabsTrigger value='announcements' className='gap-1 text-xs'>
-              <Megaphone className='size-3.5' />
-              {t('Timeline')}
-            </TabsTrigger>
-            {requestUpdates.enabled ? (
-              <TabsTrigger value='requests' className='gap-1 text-xs'>
-                <Inbox aria-hidden='true' className='size-3.5' />
-                {t('Request updates')}
-                {requestUpdates.unreadCount > 0 ? (
-                  <span
-                    className='bg-primary size-1.5 shrink-0 rounded-full'
-                    aria-label={t('Unread')}
-                  />
-                ) : null}
-              </TabsTrigger>
-            ) : null}
+            {tabs.map((tab) =>
+              tab.value !== 'requests' || requestUpdates.enabled ? (
+                <TabsTrigger
+                  key={tab.value}
+                  value={tab.value}
+                  title={tab.label}
+                  className='text-muted-foreground after:bg-primary min-w-0 gap-1.5 rounded-none text-[13px] after:rounded-full group-data-horizontal/tabs:after:inset-x-3 group-data-horizontal/tabs:after:-bottom-px data-active:font-semibold'
+                >
+                  <tab.icon aria-hidden className='size-4 max-[400px]:hidden' />
+                  <span className='truncate'>{tab.label}</span>
+                  {tab.unread > 0 && (
+                    <span
+                      className='bg-primary size-1.5 shrink-0 rounded-full'
+                      aria-label={t('Unread')}
+                    />
+                  )}
+                </TabsTrigger>
+              ) : null
+            )}
           </TabsList>
 
-          <TabsContent value='notice' className='mt-2'>
+          <TabsContent value='notice'>
             <NoticeContent notice={notice} loading={loading} t={t} />
           </TabsContent>
           {requestUpdates.enabled ? (
-            <TabsContent value='requests' className='mt-2'>
+            <TabsContent value='requests' className='p-3'>
               <RequestNotificationContent
                 updates={requestUpdates}
                 onNavigate={() => onOpenChange(false)}
@@ -396,20 +318,13 @@ export function NotificationPopover({
             </TabsContent>
           ) : null}
 
-          <TabsContent value='announcements' className='mt-2'>
+          <TabsContent value='announcements'>
             <AnnouncementsContent
               announcements={announcements}
               loading={loading}
-              t={t}
             />
           </TabsContent>
         </Tabs>
-
-        <div className='flex justify-end'>
-          <Button size='sm' onClick={() => onOpenChange(false)}>
-            {t('Close')}
-          </Button>
-        </div>
       </PopoverContent>
     </Popover>
   )

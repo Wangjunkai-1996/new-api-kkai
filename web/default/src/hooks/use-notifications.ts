@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, useMemo } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 
 import {
   markAllRequestNotificationsRead,
@@ -67,6 +67,10 @@ function getAnnouncementKey(item: Record<string, unknown>): string {
     type: (item?.type as string) || '',
     title: ((item?.title as string) || '').trim(),
     link: ((item?.link as string) || '').trim(),
+    images:
+      Array.isArray(item.images) && item.images.length
+        ? item.images
+        : undefined,
   })
   return `hash:${hashString(fingerprint)}`
 }
@@ -141,7 +145,7 @@ export function useNotifications() {
     lastReadNotice,
     markNoticeRead,
     markAnnouncementsRead,
-    isAnnouncementRead,
+    readAnnouncementKeys,
   } = useNotificationStore()
 
   // Extract notice content
@@ -149,85 +153,73 @@ export function useNotifications() {
     ? (site?.announcement ?? '').trim()
     : (noticeResponse?.data ?? '').trim()
 
-  // Calculate unread counts
-  const unreadCounts = useMemo(() => {
-    const noticeUnread =
-      noticeContent && noticeContent !== lastReadNotice ? 1 : 0
+  const noticeUnread = Boolean(
+    noticeContent && noticeContent !== lastReadNotice
+  )
+  const unreadKeys = useMemo(
+    () =>
+      announcements
+        .map(getAnnouncementKey)
+        .filter((key) => !readAnnouncementKeys.includes(key)),
+    [announcements, readAnnouncementKeys]
+  )
+  const loading = noticeLoading || statusLoading
 
-    const announcementsUnread = announcements.filter(
-      (item: Record<string, unknown>) => {
-        const key = getAnnouncementKey(item)
-        return !isAnnouncementRead(key)
-      }
-    ).length
-
-    return {
-      notice: noticeUnread,
-      announcements: announcementsUnread,
-      total: noticeUnread + announcementsUnread,
+  // Only clear a tab once its content is visible, including slow first loads.
+  useEffect(() => {
+    if (!popoverOpen || loading) return
+    if (activeTab === 'notice' && noticeUnread) markNoticeRead(noticeContent)
+    if (activeTab === 'announcements' && unreadKeys.length) {
+      markAnnouncementsRead(unreadKeys)
     }
-  }, [noticeContent, lastReadNotice, announcements, isAnnouncementRead])
+  }, [
+    activeTab,
+    loading,
+    markAnnouncementsRead,
+    markNoticeRead,
+    noticeContent,
+    noticeUnread,
+    popoverOpen,
+    unreadKeys,
+  ])
 
-  const markAnnouncementsAsRead = () => {
-    if (announcements.length > 0) {
-      const allKeys = announcements.map((item: Record<string, unknown>) =>
-        getAnnouncementKey(item)
-      )
-      markAnnouncementsRead(allKeys)
-    }
-  }
-
-  // Handle popover open
   const handleOpenPopover = (tab?: NotificationTab) => {
-    const nextTab = tab || activeTab
-
-    // Mark currently visible content as read when opening the notification center
-    if (noticeContent) {
-      markNoticeRead(noticeContent)
+    let next = activeTab
+    if (noticeUnread && !(activeTab === 'announcements' && unreadKeys.length)) {
+      next = 'notice'
+    } else if (unreadKeys.length) {
+      next = 'announcements'
+    } else if (unreadRequestCount) {
+      next = 'requests'
+    } else if (
+      activeTab === 'notice' &&
+      !noticeContent &&
+      announcements.length
+    ) {
+      next = 'announcements'
     }
-    if (nextTab === 'announcements') {
-      markAnnouncementsAsRead()
-    }
-
-    setActiveTab(nextTab)
+    setActiveTab(tab ?? next)
     setPopoverOpen(true)
     if (requestAvailability.eligible) void requestNotifications.refetch()
-  }
-
-  const handlePopoverOpenChange = (open: boolean) => {
-    if (open) {
-      handleOpenPopover(activeTab)
-      return
-    }
-
-    setPopoverOpen(false)
-  }
-
-  // Handle tab change - mark announcements as read when switching to that tab
-  const handleTabChange = (tab: NotificationTab) => {
-    setActiveTab(tab)
-
-    if (tab === 'announcements') {
-      markAnnouncementsAsRead()
-    }
   }
 
   return {
     // Data
     notice: noticeContent,
     announcements,
-    loading: noticeLoading || statusLoading,
+    loading,
 
     // Unread counts
-    unreadCount: unreadCounts.total + unreadRequestCount,
-    unreadNoticeCount: unreadCounts.notice,
-    unreadAnnouncementsCount: unreadCounts.announcements,
+    unreadCount: Number(noticeUnread) + unreadKeys.length + unreadRequestCount,
+    unreadNoticeCount: Number(noticeUnread),
+    unreadAnnouncementsCount: unreadKeys.length,
 
     // Popover state
     popoverOpen,
-    setPopoverOpen: handlePopoverOpenChange,
+    setPopoverOpen: (open: boolean) =>
+      open ? handleOpenPopover() : setPopoverOpen(false),
     activeTab,
-    setActiveTab: handleTabChange,
+    setActiveTab,
 
     // Actions
     openPopover: handleOpenPopover,

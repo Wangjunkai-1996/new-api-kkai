@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isAxiosError } from 'axios'
+
+import { announcementImageUrl } from '@/lib/announcement-images'
 import { api } from '@/lib/api'
 
 import type {
@@ -132,4 +135,51 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
     request
   )
   return res.data
+}
+
+export async function uploadAnnouncementImage({
+  file,
+  signal,
+}: {
+  file: File
+  signal: AbortSignal
+}) {
+  if (
+    !file.size ||
+    file.size > 5 * 1024 * 1024 ||
+    !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+  ) {
+    throw new Error('Choose a JPEG, PNG or WebP image up to 5 MiB.')
+  }
+
+  const body = new FormData()
+  body.append('file', file)
+  try {
+    const response = await api.post('/api/option/announcement_image', body, {
+      signal,
+      timeout: 30000,
+      skipErrorHandler: true,
+    })
+    const url = response.data?.data?.url
+    if (
+      response.data?.success &&
+      typeof url === 'string' &&
+      announcementImageUrl.test(url)
+    ) {
+      return url
+    }
+  } catch (error) {
+    if (isAxiosError(error)) {
+      const status = error.response?.status
+      if (status === 400 || status === 413) {
+        throw new Error(
+          'Use a valid JPEG, PNG or WebP image up to 5 MiB and 4096 pixels per side.'
+        )
+      }
+      if (status === 503) {
+        throw new Error('Image storage is unavailable. Try again later.')
+      }
+    }
+  }
+  throw new Error('Image upload failed. Try again.')
 }

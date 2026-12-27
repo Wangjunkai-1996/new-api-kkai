@@ -9,18 +9,25 @@ import {
   markRequestNotificationRead,
   requestQueryKey,
 } from '@/features/requests/api'
+import { getNotice } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
 
 import { useNotifications } from '../use-notifications'
 
-const state = vi.hoisted(() => ({ tenantId: 0 }))
+const state = vi.hoisted(() => ({
+  tenantId: 0,
+  announcements: [] as { id: number }[],
+}))
 
 vi.mock('@/features/site-config', () => ({
   useSiteConfig: () => ({ data: { tenant_id: state.tenantId } }),
 }))
 vi.mock('@/hooks/use-status', () => ({
-  useStatus: () => ({ status: {}, loading: false }),
+  useStatus: () => ({
+    status: { announcements_enabled: true, announcements: state.announcements },
+    loading: false,
+  }),
 }))
 vi.mock('@/lib/api', () => ({
   getNotice: vi.fn().mockResolvedValue({ success: true, data: '' }),
@@ -57,6 +64,7 @@ function notifications() {
 
 beforeEach(() => {
   state.tenantId = 0
+  state.announcements = []
   useAuthStore.getState().auth.reset()
   useNotificationStore.setState({
     lastReadNotice: '',
@@ -151,12 +159,16 @@ describe('personal request notifications', () => {
   )
 
   it('preserves unread updates when opening the bell or switching to the request tab', async () => {
+    state.announcements = [{ id: 42 }]
+    useNotificationStore.setState({ readAnnouncementKeys: ['id:42'] })
     useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role: 1 })
     const { result, client } = notifications()
     await waitFor(() =>
       expect(result.current.requestUpdates.unreadCount).toBe(1)
     )
     act(() => result.current.openPopover())
+    expect(result.current.activeTab).toBe('requests')
+    act(() => result.current.setActiveTab('announcements'))
     act(() => result.current.setActiveTab('requests'))
     expect(result.current.popoverOpen).toBe(true)
     expect(result.current.activeTab).toBe('requests')
@@ -207,4 +219,27 @@ describe('personal request notifications', () => {
     expect(result.current.requestUpdates.items[0].read_at).toBe(0)
     client.clear()
   })
+})
+
+it('opens the unread timeline and clears only the tab being read', async () => {
+  state.announcements = [{ id: 42 }]
+  vi.mocked(getNotice).mockResolvedValueOnce({
+    success: true,
+    data: 'Other notice',
+  })
+  const { result, client, rerender } = notifications()
+  await waitFor(() => expect(result.current.unreadCount).toBe(2))
+  act(() => result.current.openPopover('announcements'))
+  expect(result.current.unreadCount).toBe(1)
+  expect(result.current.unreadNoticeCount).toBe(1)
+  act(() => result.current.setActiveTab('notice'))
+  expect(result.current.unreadCount).toBe(0)
+  act(() => result.current.closePopover())
+  state.announcements = [{ id: 43 }, { id: 42 }]
+  rerender()
+  await waitFor(() => expect(result.current.unreadAnnouncementsCount).toBe(1))
+  act(() => result.current.setPopoverOpen(true))
+  expect(result.current.activeTab).toBe('announcements')
+  expect(result.current.unreadCount).toBe(0)
+  client.clear()
 })
