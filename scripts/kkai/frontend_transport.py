@@ -13,6 +13,7 @@ from release_common import OPTIONS, backend_status, command, controller_command,
 from kkai_frontend_artifact import VERSION_RE
 
 CONTROL = "/usr/local/sbin/kkai-frontend-manual-deploy"
+PUBLIC_HOST = "api.kkai.win"
 UPLOAD = re.compile(r"/tmp/kkai-frontend\.[A-Za-z0-9]{12}")
 BACKEND = re.compile(r"/srv/kkai/newapi-releases/[a-zA-Z0-9][a-zA-Z0-9._-]*/release-manifest\.yml")
 
@@ -40,7 +41,7 @@ class Production:
         self.infra = infra
         self.pin = pin
         self.health = None
-        self.connection = http.client.HTTPSConnection("api.kkrich.ltd", timeout=15)
+        self.connection = http.client.HTTPSConnection(PUBLIC_HOST, timeout=15)
 
     def ssh(self, *args, data=None, receipt=None):
         argv = ["ssh", *OPTIONS, "sys1", shlex.join(args)]
@@ -136,7 +137,7 @@ class Production:
             # Fetch the unmodified representation with curl and compare every byte.
             raw, _ = command(["curl", "-q", "--fail", "--silent", "--compressed", "--max-time", "45",
                               "--max-filesize", str(32 * 1024 * 1024), "--write-out",
-                              r"\nKKAI_HEADERS=%{http_code} %{header_json}", "https://api.kkrich.ltd" + url])
+                              r"\nKKAI_HEADERS=%{http_code} %{header_json}", f"https://{PUBLIC_HOST}{url}"])
             body, marker, headers = raw.rpartition(b"\nKKAI_HEADERS=")
             if not marker or not headers.startswith(b"200 ") or len(body) > 32 * 1024 * 1024:
                 raise ValueError(f"public check failed: {url}")

@@ -265,12 +265,27 @@ class DeliveryTests(unittest.TestCase):
         live = Production(INFRA, {})
         body = b"<html>original</html>\n"
         headers = b'{"cache-control":["no-cache","No-Store, must-revalidate"]}'
-        with patch("frontend_transport.command", return_value=(body + b"\nKKAI_HEADERS=200 " + headers, False)):
-            for url in ("/", "/assets/kikai-home.html", "/frontend-releases/example/default/static/app.js"):
+        with patch("frontend_transport.command", return_value=(body + b"\nKKAI_HEADERS=200 " + headers, False)) as run:
+            for url in ("/", "/assets/kikai-home.html", "/frontend-releases/example/default/static/app.js",
+                        "/frontend-releases/example/default/static/app.css"):
                 self.assertEqual(live.get(url), (body, {"no-cache", "no-store", "must-revalidate"}))
+                self.assertEqual(run.call_args.args[0][-1], "https://api.kkai.win" + url)
         with patch("frontend_transport.command", return_value=(body + b"\nKKAI_HEADERS=302 " + headers, False)):
             with self.assertRaisesRegex(ValueError, "public check failed"):
                 live.get("/")
+
+    def test_runtime_and_status_use_public_host(self):
+        with patch("frontend_transport.http.client.HTTPSConnection") as connect:
+            live = Production(INFRA, {})
+            connect.assert_called_once_with("api.kkai.win", timeout=15)
+            connection = connect.return_value
+            response = connection.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"{}"
+            response.getheader.return_value = "no-store"
+            for url in ("/console-runtime.json", "/api/status"):
+                self.assertEqual(live.get(url), (b"{}", {"no-store"}))
+                connection.request.assert_called_with("GET", url, headers={"Accept-Encoding": "identity"})
 
     def test_prepare_checks_metadata_before_controller_in_one_session(self):
         live = Production(INFRA, {})

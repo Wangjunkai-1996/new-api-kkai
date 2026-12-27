@@ -119,8 +119,10 @@ its immutable manifest, then follow runbook 21's frontend release procedure:
    verified current backend manifest. The controller rechecks actual runtime
    compatibility, loaded Edge routes and selection identity under its locks.
    Frontend activation runs outside backend candidate/rollout transactions.
-3. Verify the public entry, versioned JS/CSS, API compatibility and error
-   evidence. Leave signed-in business checks, including relevant SSE flows,
+3. Use `https://api.kkai.win` for the public entry, versioned JS/CSS,
+   `/console-runtime.json`, `/api/status` and the home page asset below.
+   Verify API compatibility and review error evidence.
+   Leave signed-in business checks, including relevant SSE flows,
    to the user unless explicitly assigned. If present, verify the public `assets/kikai-home.html`
    checksum and `no-store` caching as required by runbook 21.
 
