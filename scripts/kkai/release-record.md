@@ -143,6 +143,22 @@ KKAI_RELEASE_SSH_MULTIPLEX=1 \
 
 ## 会员暂占恢复模式
 
+完整后端上线或前后端联合上线的授权包含以下临时暂停和原模式恢复，无需再次询问。
+用户明确限制优先。仅前端、仅构建、演练或只读检查不改变运行模式。
+
+1. 在发布预检前按基础设施手册 32 执行 `sudo -n kkai-newapi-manual-deploy membership-recovery status`。
+   私下记录持久模式、generation、writer 身份和确认结果。已有暂停或未初始化的控制行保持原状。
+   恢复中断的发布时沿用原记录，不能把本次暂停当成初始状态。
+2. 需要暂停时确认原状态仍一致，再通过同一控制器执行 `membership-recovery set-mode paused`。
+   保存暂停后的 generation，要求持久和有效模式均为 paused、已确认且 inflight=false，
+   再执行正常预检。保留原 manifest 配置，不用 stage 参数代替运行时暂停。
+3. 后端验收通过后，或在切流前取消且已确认原服务安全、无候选和灰度事务时，复查状态及审计。
+   仅恢复本次暂停前记录的模式。确认仍是本次暂停的 generation，进程身份匹配已验收版本，
+   再执行 `membership-recovery set-mode "$original_mode" --expected-generation "$paused_generation"`。
+   按手册 32 核验各进程确认和最终 status，记录恢复结果。原本暂停的保持暂停。
+4. 状态不明、generation 漂移、其他操作者介入、回退或故障未解决时，停止自动恢复并报告。
+   中断先只读对账，已恢复不重放，不能猜测原模式、绕过锁或直接修改数据库。
+
 已安装支持该配置的控制器后，可在 stage 时明确指定恢复模式：
 
 ```bash
@@ -157,7 +173,7 @@ scripts/kkai/deploy-manual-release.sh --stage "${verified_metadata}" \
 客户端将同一模式传给只读 preflight 和 stage。控制器把最终模式写入候选 manifest，
 promote 和 abort 不能重新指定模式。非 `off` 模式要求精确 max-v21 运行契约；
 `observe`/`apply` 还要求已验证的 canonical v21，`paused` 可在 v20/v21 使用。
-stage 不执行 schema 迁移；切换模式与迁移仍按独立授权和验收流程进行。
+stage 不执行 schema 迁移。除上述临时暂停与恢复外，变更模式、账务补偿和迁移仍需独立授权及验收。
 
 ## 人工阶段计时
 

@@ -149,6 +149,13 @@ the 60-second log delay, error review, rollback readiness and cleanup.
 
 **Backend safety and closeout**
 
+A full production release that includes the backend authorizes a temporary
+membership recovery pause and restoration of the verified original mode
+without another user prompt. Follow the membership recovery procedure in
+`scripts/kkai/release-record.md` before preflight and through closeout, including
+on interruption. Respect explicit limits. Never change the intended mode,
+override a newer operator decision or resume through an unresolved failure.
+
 Select `--schema-contract` explicitly from the exact target commit's runtime
 contract and fresh read-only live-schema evidence. `bridge` and `feature` are
 profile names, not fixed schema versions. Check the live version, canonical
