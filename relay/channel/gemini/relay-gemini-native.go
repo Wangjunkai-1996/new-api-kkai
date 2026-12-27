@@ -17,6 +17,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Some upstreams emit a request placeholder where native clients expect
+// base64 bytes. Patch only those parts in the original JSON to keep extensions
+// and real signatures intact, including on the final streaming frame.
+func stripGeminiPlaceholderSignatures[T string | []byte](data T, response *dto.GeminiChatResponse) T {
+	for i, candidate := range response.Candidates {
+		for j := range candidate.Content.Parts {
+			sig := candidate.Content.Parts[j].ThoughtSignature
+			if len(sig) == 0 || common.JsonRawMessageToString(sig) != "skip_thought_signature_validator" {
+				continue
+			}
+			path := fmt.Sprintf("candidates.%d.content.parts.%d.thoughtSignature", i, j)
+			if cleaned, err := ojson.DeleteBytes([]byte(data), path); err == nil {
+				data = T(cleaned)
+			}
+		}
+	}
+	return data
+}
+
 func GeminiTextGenerationHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	defer service.CloseResponseBodyGracefully(resp)
 
@@ -56,6 +75,7 @@ func GeminiTextGenerationHandler(c *gin.Context, info *relaycommon.RelayInfo, re
 	// 计算使用量（优先上游 UsageMetadata，缺失时本地估算并保留 Gemini 计费语义）
 	usage := buildUsageFromGeminiResponse(c, info, &geminiResponse)
 
+	responseBody = stripGeminiPlaceholderSignatures(responseBody, &geminiResponse)
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
 	return &usage, nil
@@ -105,6 +125,7 @@ func GeminiTextGenerationStreamHandler(c *gin.Context, info *relaycommon.RelayIn
 	helper.SetEventStreamHeaders(c)
 
 	return geminiStreamHandler(c, info, resp, func(data string, geminiResponse *dto.GeminiChatResponse) bool {
+		data = stripGeminiPlaceholderSignatures(data, geminiResponse)
 		err := helper.StringData(c, data)
 		if err != nil {
 			logger.LogError(c, common.LogText("failed to write stream data: %s", err.Error()))
