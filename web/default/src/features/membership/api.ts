@@ -20,6 +20,8 @@ import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
+  MembershipBankOptions,
+  MembershipBankRequest,
   MembershipBillingReview,
   MembershipCatalog,
   MembershipCheckout,
@@ -173,4 +175,25 @@ export async function resolveMembershipBillingReview(request: {
     body
   )
   requireServerSuccess(response.data)
+}
+
+export async function getMembershipBankOptions(
+  userId: number
+): Promise<MembershipBankOptions> {
+  const response = await api.get<MembershipResponse<MembershipBankOptions>>(
+    `/api/membership/admin/users/${userId}/bank-transfer`,
+    { disableDuplicate: true }
+  )
+  return requireServerSuccess(response.data).data
+}
+
+export async function confirmMembershipBankTransfer(
+  userId: number,
+  input: MembershipBankRequest
+): Promise<MembershipOrder> {
+  const response = await api.post<MembershipResponse<MembershipOrder>>(
+    `/api/membership/admin/users/${userId}/bank-transfer`,
+    input
+  )
+  return requireServerSuccess(response.data).data
 }

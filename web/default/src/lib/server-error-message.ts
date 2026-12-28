@@ -91,6 +91,9 @@ const serverErrorMessageKeys = {
   TELEGRAM_BIND_USER_DELETED: 'This user account no longer exists.',
   TELEGRAM_BIND_USER_DISABLED: 'This user account is disabled.',
   TELEGRAM_BIND_INTERNAL_ERROR: 'Telegram binding failed. Please try again.',
+  membership_transfer_used: 'This bank reference has already been recorded.',
+  membership_transfer_blocked:
+    'Resolve pending payments or existing subscriptions first.',
   membership_invalid_request:
     'The request could not be completed. Your input is preserved.',
   membership_disabled:

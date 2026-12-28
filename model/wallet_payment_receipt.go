@@ -72,6 +72,10 @@ func SaveWalletPaymentReceipt(receipt *WalletPaymentReceipt) (*WalletPaymentRece
 	clone.ProviderAccountRef = strings.TrimSpace(clone.ProviderAccountRef)
 	clone.TransactionID = strings.TrimSpace(clone.TransactionID)
 	clone.Currency = strings.ToUpper(strings.TrimSpace(clone.Currency))
+	// Corporate membership transfers are never a wallet payment source.
+	if clone.Provider == MembershipBankTransfer {
+		return nil, ErrResellerFinanceInvalidInput
+	}
 	if clone.Provider == "" || len(clone.Provider) > 50 || clone.ProviderAccountRef == "" || len(clone.ProviderAccountRef) > 128 || clone.ProviderEnvironment == "" || len(clone.ProviderEnvironment) > 32 || clone.TransactionID == "" || len(clone.TransactionID) > 255 || clone.Currency == "" || len(clone.Currency) > 8 || clone.CurrencyExponent < 0 || clone.CurrencyExponent > 6 || clone.AmountMinor < 0 || clone.PaidAt < 0 || clone.VerificationStatus != "verified" || clone.EvidenceRef == "" || len(clone.EvidenceRef) > 255 {
 		return nil, ErrResellerFinanceInvalidInput
 	}

@@ -413,3 +413,16 @@ func TestInvoiceMembershipFinanceResolutionAllowsResume(t *testing.T) {
 	require.NoError(t, s.DB.Model(&model.InvoiceOrderClaim{}).Count(&claims).Error)
 	assert.EqualValues(t, 1, claims)
 }
+
+func TestInvoiceMembershipBankTransferDoesNotQualifyAsOnlinePayment(t *testing.T) {
+	s, user := invoiceFixture(t)
+	key := "bank_transfer:REF123"
+	order := model.MembershipOrder{TradeNo: "MBT123", UserID: user.UserID, AmountMinor: 99900, Currency: "CNY", Provider: model.MembershipBankTransfer, Status: model.MembershipOrderSuccess, ReceiptKey: &key, ReceiptID: "REF123", ActualAmountMinor: 99900, ActualCurrency: "CNY", ActualProvider: model.MembershipBankTransfer, ActualOneTime: true, PaidAt: common.GetTimestamp() - 100}
+	require.NoError(t, s.DB.Create(&order).Error)
+	require.NoError(t, s.DB.Create(&model.MembershipPaymentReceipt{OrderID: order.ID, ReceiptKey: key, ReceiptID: order.ReceiptID, Provider: order.Provider, AmountMinor: order.AmountMinor, Currency: order.Currency, OneTime: true, Status: model.MembershipOrderSuccess}).Error)
+	result, err := s.Candidates(context.Background(), user, InvoiceFilter{Eligibility: "unavailable"})
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	assert.Nil(t, result.Items[0].AmountMinor)
+	assert.Contains(t, result.Items[0].ReasonCodes, "PAYMENT_UNVERIFIED")
+}

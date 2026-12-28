@@ -28,6 +28,7 @@ import {
   ShieldAlert,
   Link2,
   CreditCard,
+  Landmark,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -47,6 +48,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import type { AdminUserManageAction } from '@/features/auth/secure-verification'
+import { MembershipBankDialog } from '@/features/membership/components/bank-dialog'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
@@ -90,6 +92,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [resetTwoFAOpen, setResetTwoFAOpen] = useState(false)
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false)
+  const [bankUser, setBankUser] = useState<number | null>(null)
+  const canActivateMembership =
+    operatorRole === USER_ROLE.ROOT &&
+    user.tenant_id === 0 &&
+    user.role === USER_ROLE.USER &&
+    user.status === USER_STATUS.ENABLED
   const canOpenRefund =
     canReadRefunds &&
     user.tenant_id === 0 &&
@@ -229,6 +237,14 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ariaLabel={t('Open menu')}
         contentClassName='w-48'
       >
+        {canActivateMembership && (
+          <DropdownMenuItem onClick={() => setBankUser(user.id)}>
+            {t('Activate membership')}
+            <DropdownMenuShortcut>
+              <Landmark size={16} aria-hidden='true' />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
         {canOpenRefund && (
           <DropdownMenuItem onClick={handleRefund}>
             {t('Wallet refund')}
@@ -367,6 +383,14 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         userId={user.id}
         onUnbindSuccess={triggerRefresh}
       />
+
+      {canActivateMembership && bankUser === user.id && (
+        <MembershipBankDialog
+          key={user.id}
+          userId={user.id}
+          onClose={() => setBankUser(null)}
+        />
+      )}
 
       <UserSubscriptionsDialog
         open={subscriptionsDialogOpen}

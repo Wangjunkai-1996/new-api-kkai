@@ -64,6 +64,23 @@ func hasUnresolvedMembershipPaymentExceptionTx(tx *gorm.DB, userID int, excludeO
 	return count > 0, nil
 }
 
+func membershipPurchaseTerms(selected MembershipTier, releaseID int64, account *MembershipAccount, now, expectedAccountID, expectedRevision int64) (MembershipOrderTerms, error) {
+	terms := MembershipOrderTerms{Tier: selected, ReleaseID: releaseID, DurationSeconds: MembershipDurationSeconds, Action: "purchase"}
+	if account != nil && account.ActiveAt(now) {
+		if selected.ID != account.TierID && selected.Rank <= account.Rank {
+			return MembershipOrderTerms{}, fmt.Errorf("%w: an active membership can only renew or upgrade", ErrMembershipConflict)
+		}
+		terms.Action, terms.ExpectedAccountID, terms.ExpectedRevision = "upgrade", account.ID, account.Revision
+		if selected.ID == account.TierID {
+			terms.Action = "renew"
+		}
+	}
+	if terms.ExpectedAccountID != expectedAccountID || terms.ExpectedRevision != expectedRevision {
+		return MembershipOrderTerms{}, ErrMembershipConflict
+	}
+	return terms, nil
+}
+
 func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error) {
 	if !MembershipEnabled() {
 		return nil, ErrMembershipDisabled
@@ -84,7 +101,7 @@ func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error)
 		}
 	}
 	requestNow := common.GetTimestamp()
-	if input.UserID <= 0 || input.ReleaseID <= 0 || input.TierID == "" || input.TradeNo == "" || len(input.TradeNo) > 128 || input.Provider == "" || len(input.Provider) > 32 || len(input.PaymentMethod) > 32 || input.Provider == PaymentProviderBalance || input.ExpiresAt <= requestNow {
+	if input.UserID <= 0 || input.ReleaseID <= 0 || input.TierID == "" || input.TradeNo == "" || len(input.TradeNo) > 128 || input.Provider == "" || len(input.Provider) > 32 || len(input.PaymentMethod) > 32 || input.Provider == MembershipBankTransfer || input.Provider == PaymentProviderBalance || input.ExpiresAt <= requestNow {
 		return nil, ErrMembershipInvalidInput
 	}
 	var result *MembershipOrder
@@ -132,26 +149,15 @@ func CreateMembershipOrder(input MembershipOrderInput) (*MembershipOrder, error)
 		if err != nil {
 			return err
 		}
-		terms := MembershipOrderTerms{
-			Tier: *selected, ReleaseID: catalog.ReleaseID, DurationSeconds: MembershipDurationSeconds, Action: "purchase",
-			ProviderEnvironment: strings.TrimSpace(input.ProviderEnvironment),
-			ProviderProductID:   strings.TrimSpace(input.ProviderProductID),
-			ProviderStoreID:     strings.TrimSpace(input.ProviderStoreID),
+		terms, err := membershipPurchaseTerms(*selected, catalog.ReleaseID, account, now, input.ExpectedAccountID, input.ExpectedRevision)
+		if err != nil {
+			return err
 		}
+		terms.ProviderEnvironment = strings.TrimSpace(input.ProviderEnvironment)
+		terms.ProviderProductID = strings.TrimSpace(input.ProviderProductID)
+		terms.ProviderStoreID = strings.TrimSpace(input.ProviderStoreID)
 		if terms.ProviderEnvironment != "" || terms.ProviderProductID != "" || terms.ProviderStoreID != "" {
 			terms.VerificationVersion = 1
-		}
-		if account != nil && account.ActiveAt(now) {
-			if selected.ID != account.TierID && selected.Rank <= account.Rank {
-				return fmt.Errorf("%w: an active membership can only renew or upgrade", ErrMembershipConflict)
-			}
-			terms.Action, terms.ExpectedAccountID, terms.ExpectedRevision = "upgrade", account.ID, account.Revision
-			if selected.ID == account.TierID {
-				terms.Action = "renew"
-			}
-		}
-		if terms.ExpectedAccountID != input.ExpectedAccountID || terms.ExpectedRevision != input.ExpectedRevision {
-			return ErrMembershipConflict
 		}
 		// Legacy contracts are preserved; no implicit conversion or parallel sale.
 		if tx.Migrator().HasTable(&UserSubscription{}) {
@@ -417,7 +423,7 @@ func CompleteMembershipPayment(input MembershipPaymentInput) (*MembershipOrder, 
 }
 
 func completeMembershipPayment(ctx context.Context, input MembershipPaymentInput, evidenceID int64) (*MembershipOrder, error) {
-	if ctx == nil || !input.Paid || input.Provider == "" || len(input.Currency) > 8 || input.ReceiptID == "" || len(input.ReceiptID) > 128 || len(input.Provider) > 32 || input.AmountMinor < 0 {
+	if ctx == nil || input.Provider == MembershipBankTransfer || !input.Paid || input.Provider == "" || len(input.Currency) > 8 || input.ReceiptID == "" || len(input.ReceiptID) > 128 || len(input.Provider) > 32 || input.AmountMinor < 0 {
 		return nil, ErrMembershipInvalidInput
 	}
 	if err := CheckMembershipSchema(); err != nil {
@@ -439,6 +445,9 @@ func completeMembershipPayment(ctx context.Context, input MembershipPaymentInput
 		}
 		if err := lockForUpdate(tx).First(&result, initial.ID).Error; err != nil {
 			return err
+		}
+		if result.Provider == MembershipBankTransfer {
+			return ErrMembershipInvalidInput
 		}
 		if evidenceID == 0 && input.Provider == PaymentProviderEpay && paymentSchemaReady {
 			var checks int64

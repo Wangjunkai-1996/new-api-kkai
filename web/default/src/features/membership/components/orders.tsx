@@ -332,6 +332,20 @@ export function MembershipOrders(props: { admin?: boolean }) {
                 )}
               </span>
             </div>
+            {props.admin && order.provider === 'bank_transfer' && (
+              <div className='bg-muted/50 mt-3 space-y-1 rounded-lg p-3 text-sm break-all'>
+                <p className='font-medium'>
+                  {t('Corporate bank transfer')} · {t('User ID')}{' '}
+                  {order.user_id}
+                </p>
+                <p>
+                  {t('Paying company')} · {order.bank_payer}
+                </p>
+                <p>
+                  {t('Bank reference')} · {order.receipt_id}
+                </p>
+              </div>
+            )}
             {order.status === 'paid_exception' &&
               order.payment_state !== 'review' &&
               order.payment_state !== 'processing' && (

@@ -103,7 +103,36 @@ export interface MembershipGroupQuote {
   published: boolean
 }
 
+export interface MembershipBankOptions {
+  user_id: number
+  username: string
+  email: string
+  release_id: number
+  account: MembershipAccount | null
+  current_name: string
+  tiers: Pick<
+    MembershipTier,
+    'id' | 'name' | 'currency' | 'price_minor' | 'quota'
+  >[]
+}
+
+export interface MembershipBankRequest {
+  tier_id: string
+  release_id: number
+  expected_account_id: number
+  expected_revision: number
+  amount_minor: number
+  currency: string
+  receipt_id: string
+  payer: string
+  operation_id: string
+  confirmed: true
+}
+
 export interface MembershipOrder {
+  provider?: string
+  receipt_id?: string
+  bank_payer?: string
   id: number
   trade_no: string
   tier_id: string

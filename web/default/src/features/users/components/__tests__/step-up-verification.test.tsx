@@ -24,6 +24,7 @@ import { useEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { User } from '../../types'
 import { DataTableRowActions } from '../data-table-row-actions'
@@ -198,3 +199,58 @@ it('disabling a user from the row menu binds the proof to the user and action', 
     expect.anything()
   )
 })
+
+it.each([
+  { role: 100, tenant: 0, visible: true },
+  { role: 100, tenant: 1, visible: false },
+  { role: 10, tenant: 0, visible: false },
+])(
+  'restricts corporate memberships for operator $role and tenant $tenant',
+  async ({ role, tenant, visible }) => {
+    const session = useAuthStore.getState().auth
+    const previous = session.user
+    try {
+      session.setUser({ id: 1, username: 'operator', role })
+      const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+        if (url === '/api/membership/admin/users/2/bank-transfer') {
+          return {
+            data: {
+              success: true,
+              data: {
+                user_id: 2,
+                username: target.username,
+                tiers: [],
+                account: null,
+                release_id: 1,
+              },
+            },
+          }
+        }
+        return { data: { success: true, data: {} } }
+      })
+      renderInProvider(
+        <DataTableRowActions
+          row={{ original: { ...target, tenant_id: tenant } } as Row<User>}
+        />
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+      await screen.findByRole('menuitem', { name: 'Disable' })
+      const item = screen.queryByRole('menuitem', {
+        name: 'Activate membership',
+      })
+      if (visible) {
+        if (!item) throw new Error('Membership action missing')
+        await userEvent.click(item)
+        expect(await screen.findByText('No plans available')).toBeVisible()
+        expect(get).toHaveBeenCalledWith(
+          '/api/membership/admin/users/2/bank-transfer',
+          expect.anything()
+        )
+      } else {
+        expect(item).not.toBeInTheDocument()
+      }
+    } finally {
+      session.setUser(previous)
+    }
+  }
+)

@@ -30,6 +30,7 @@ type membershipTierView struct {
 }
 
 type membershipOrderView struct {
+	BankPayer         string                  `json:"bank_payer,omitempty"`
 	ID                int64                   `json:"id"`
 	TradeNo           string                  `json:"trade_no"`
 	UserID            int                     `json:"user_id,omitempty"`
@@ -96,6 +97,9 @@ func membershipOrderResponse(order *model.MembershipOrder, admin bool) (*members
 	if !admin {
 		return view, nil
 	}
+	if order.Provider == model.MembershipBankTransfer && terms.BankTransfer != nil {
+		view.BankPayer = terms.BankTransfer.Payer
+	}
 	view.UserID = order.UserID
 	view.Provider = order.Provider
 	view.PaymentMethod = order.PaymentMethod
@@ -134,6 +138,10 @@ func membershipAPIError(c *gin.Context, err error) {
 	case errors.Is(err, model.ErrMembershipInvalidInput):
 		// Keep validation failures generic; details can contain provider or
 		// catalog internals that are not part of the public API contract.
+	case errors.Is(err, model.ErrBankTransferUsed):
+		status, code, message = http.StatusConflict, "membership_transfer_used", "This bank reference has already been recorded."
+	case errors.Is(err, model.ErrBankTransferBlocked):
+		status, code, message = http.StatusConflict, "membership_transfer_blocked", "Resolve pending payments or existing subscriptions first."
 	case errors.Is(err, model.ErrMembershipDisabled):
 		status, code = http.StatusServiceUnavailable, "membership_disabled"
 		message = "New membership purchases are temporarily unavailable. Existing benefits remain valid."
@@ -471,7 +479,7 @@ func CreateMembershipOrder(c *gin.Context) {
 		UserID: userID, TierID: input.TierID, ReleaseID: catalog.ReleaseID, Provider: input.Provider, PaymentMethod: input.Method,
 		ExpectedAccountID: input.ExpectedAccountID, ExpectedRevision: input.ExpectedRevision,
 		ProviderEnvironment: providerEnvironment, ProviderProductID: providerProductID, ProviderStoreID: providerStoreID,
-		TradeNo: tradeNo, ExpiresAt: time.Now().Add(45 * time.Minute).Unix(),
+		TradeNo: tradeNo, ExpiresAt: time.Now().Unix() + model.MembershipCheckoutSeconds,
 		PaymentSnapshot: paymentSnapshot, MerchantID: merchantID,
 	})
 	if err != nil {

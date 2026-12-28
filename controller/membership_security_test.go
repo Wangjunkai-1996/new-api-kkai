@@ -87,3 +87,19 @@ func mustMarshalMembershipOrderView(t *testing.T, view *membershipOrderView) []b
 	require.NoError(t, err)
 	return payload
 }
+
+func TestMembershipBankDetailsAreRootOnly(t *testing.T) {
+	terms, err := common.Marshal(model.MembershipOrderTerms{BankTransfer: &model.MembershipBankRecord{Payer: "Example Co", ActorID: 99}, Action: "renew"})
+	require.NoError(t, err)
+	order := &model.MembershipOrder{Terms: string(terms), Provider: model.MembershipBankTransfer, Status: model.MembershipOrderSuccess, ReceiptID: "BANK-1234"}
+	public, err := membershipOrderResponse(order, false)
+	require.NoError(t, err)
+	data, err := common.Marshal(public)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "Example Co")
+	require.NotContains(t, string(data), "BANK-1234")
+	admin, err := membershipOrderResponse(order, true)
+	require.NoError(t, err)
+	require.Equal(t, "Example Co", admin.BankPayer)
+	require.Equal(t, "BANK-1234", admin.ReceiptID)
+}

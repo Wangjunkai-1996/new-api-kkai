@@ -40,6 +40,8 @@ func TestMembershipAdminOrderRoutesRequireRootSession(t *testing.T) {
 			require.NoError(t, err)
 			for _, route := range []struct{ method, path, body string }{
 				{http.MethodGet, "/api/membership/admin/orders?status=paid_exception", ""},
+				{http.MethodGet, "/api/membership/admin/users/0/bank-transfer", ""},
+				{http.MethodPost, "/api/membership/admin/users/201/bank-transfer", "{"},
 				{http.MethodPost, "/api/membership/admin/orders/membership-access/resolve", `{"action":"dismiss","reason":"Verified receipt","operation_id":"membership-access-resolution"}`},
 			} {
 				req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
@@ -47,7 +49,10 @@ func TestMembershipAdminOrderRoutesRequireRootSession(t *testing.T) {
 				req.Header.Set("Content-Type", "application/json")
 				w := httptest.NewRecorder()
 				engine.ServeHTTP(w, req)
-				if actor.role == common.RoleRootUser {
+				if actor.role == common.RoleRootUser && strings.HasSuffix(route.path, "/bank-transfer") {
+					require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+					assert.Contains(t, w.Body.String(), "membership_invalid_request")
+				} else if actor.role == common.RoleRootUser {
 					require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 					assert.Contains(t, w.Body.String(), order.TradeNo)
 				} else {

@@ -44,6 +44,8 @@ import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { MembershipCenter } from '.'
 import {
+  confirmMembershipBankTransfer,
+  getMembershipBankOptions,
   cancelMembershipOrder,
   checkMembershipPayment,
   createMembershipOrder,
@@ -56,6 +58,7 @@ import {
   resolveMembershipOrder,
   resumeMembershipPayment,
 } from './api'
+import { MembershipBankDialog } from './components/bank-dialog'
 import { BillingReviewDialog } from './components/billing-reviews'
 import { MembershipCatalogEditor } from './components/catalog-editor'
 import { CurrentMembership } from './components/current-membership'
@@ -78,6 +81,8 @@ import type {
 } from './types'
 
 vi.mock('./api', () => ({
+  confirmMembershipBankTransfer: vi.fn(),
+  getMembershipBankOptions: vi.fn(),
   cancelMembershipOrder: vi.fn(),
   checkMembershipPayment: vi.fn(),
   createMembershipOrder: vi.fn(),
@@ -1999,5 +2004,69 @@ describe('membership administrative safeguards', () => {
       },
       expect.anything()
     )
+  })
+})
+
+describe('corporate membership deposits', () => {
+  it('checks exact cents and requires a separate deposit confirmation before renewing', async () => {
+    vi.mocked(getMembershipBankOptions).mockResolvedValue({
+      user_id: 9,
+      username: 'member09',
+      email: 'member09@example.test',
+      account: membership.account,
+      current_name: 'Gold',
+      release_id: 7,
+      tiers: [{ ...tier, currency: 'CNY', price_minor: 47001 }],
+    })
+    const onClose = vi.fn()
+    vi.mocked(confirmMembershipBankTransfer).mockResolvedValue({
+      id: 31,
+      trade_no: 'MBT-new',
+      status: 'success',
+      currency: 'CNY',
+      tier_id: tier.id,
+      tier_name: tier.name,
+      price_minor: 47001,
+      quota: tier.quota,
+      created_at: 1000,
+    })
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MembershipBankDialog userId={9} onClose={onClose} />
+      </QueryClientProvider>
+    )
+    await user.selectOptions(await screen.findByLabelText('Plan'), tier.id)
+    await user.type(screen.getByLabelText('Paying company'), 'Sample Co')
+    await user.type(screen.getByLabelText('Bank reference'), 'ref-12345')
+    const amount = screen.getByLabelText('Amount received (CNY)')
+    await user.type(amount, '470.001')
+    await user.click(screen.getByRole('button', { name: 'Review transfer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The amount received must match the plan price.'
+    )
+    await user.clear(amount)
+    await user.type(amount, '470.01')
+    await user.click(screen.getByRole('button', { name: 'Review transfer' }))
+    expect(await screen.findByText('member09@example.test')).toBeVisible()
+    expect(screen.getByText('REF-12345')).toBeVisible()
+    const renew = screen.getByRole('button', { name: 'Renew membership' })
+    expect(renew).toBeDisabled()
+    expect(confirmMembershipBankTransfer).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(renew)
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(confirmMembershipBankTransfer).toHaveBeenCalledWith(9, {
+      tier_id: tier.id,
+      release_id: 7,
+      expected_account_id: 20,
+      expected_revision: 4,
+      amount_minor: 47001,
+      currency: 'CNY',
+      receipt_id: 'REF-12345',
+      payer: 'Sample Co',
+      operation_id: expect.stringMatching(/^[a-f0-9]{32}$/),
+      confirmed: true,
+    })
   })
 })

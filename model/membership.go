@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
+const MembershipCheckoutSeconds int64 = 45 * 60
 const MembershipDurationSeconds int64 = 30 * 24 * 60 * 60
 
 const (
@@ -150,12 +151,13 @@ func (a MembershipAccount) ActiveAt(now int64) bool {
 }
 
 type MembershipOrderTerms struct {
-	Tier              MembershipTier `json:"tier"`
-	ReleaseID         int64          `json:"release_id"`
-	DurationSeconds   int64          `json:"duration_seconds"`
-	Action            string         `json:"action"`
-	ExpectedAccountID int64          `json:"expected_account_id"`
-	ExpectedRevision  int64          `json:"expected_revision"`
+	BankTransfer      *MembershipBankRecord `json:"bank_transfer,omitempty"`
+	Tier              MembershipTier        `json:"tier"`
+	ReleaseID         int64                 `json:"release_id"`
+	DurationSeconds   int64                 `json:"duration_seconds"`
+	Action            string                `json:"action"`
+	ExpectedAccountID int64                 `json:"expected_account_id"`
+	ExpectedRevision  int64                 `json:"expected_revision"`
 	// Payment identity is frozen with the order. Empty values are retained for
 	// legacy orders created before provider verification snapshots were added.
 	VerificationVersion int    `json:"verification_version,omitempty"`
