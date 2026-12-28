@@ -118,6 +118,9 @@ func TestSkydiveKeyToReceipt(t *testing.T) {
 		o.ServeHTTP(w, req)
 		if path == "config" && w.Code == http.StatusOK {
 			assert.Equal(t, "opus-mono-20ms", w.Header().Get("X-KKAI-Skydive-Audio"))
+			assert.Equal(t, []string{"submission-v1"}, w.Header().Values("X-KKAI-Skydive-Reports"))
+		} else {
+			assert.Empty(t, w.Header().Values("X-KKAI-Skydive-Reports"))
 		}
 		return w.Code
 	}

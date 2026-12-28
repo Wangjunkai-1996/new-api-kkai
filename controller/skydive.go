@@ -108,6 +108,8 @@ func SkydiveConfig(c *gin.Context) {
 	}
 	// Existing PCM clients can ignore this additive transport capability.
 	c.Header("X-KKAI-Skydive-Audio", "opus-mono-20ms")
+	// SDK submission acknowledgements are independent of the audio codec.
+	c.Header("X-KKAI-Skydive-Reports", "submission-v1")
 	c.JSON(200, gin.H{"seconds": 60, "quota_per_minute": rate})
 }
 
