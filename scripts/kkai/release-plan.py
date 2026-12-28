@@ -224,6 +224,13 @@ def preflight(head, sides, pin):
         except (OSError, ValueError, subprocess.SubprocessError):
             problems.append("无法核对 Bun 版本和源码版本声明")
     if "backend" in sides:
+        media_inputs = os.getenv("KKAI_SKYDIVE_BUILD_INPUTS")
+        if not media_inputs:
+            notes.append("本次构建不含 Skydive 媒体组件。先核对现役槽继承策略，需保留媒体能力时设置 KKAI_SKYDIVE_BUILD_INPUTS")
+        elif not Path(media_inputs).is_absolute() or not Path(media_inputs).is_dir():
+            problems.append("KKAI_SKYDIVE_BUILD_INPUTS 必须指向本机私有输入目录的绝对路径")
+        else:
+            notes.append("已选择 Skydive 媒体构建，构建时校验固定输入，发布前核对 lease-v1 和现役槽策略")
         tools.update(("docker", "go"))
         inputs.update(("go.mod", "go.sum", "common/console_contract.json", "build/kkai-image/Dockerfile"))
         if os.path.lexists(tmp / "kkai-newapi-manual-build.lock"):
