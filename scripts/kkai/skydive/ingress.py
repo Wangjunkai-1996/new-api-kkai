@@ -54,8 +54,8 @@ class Voice:
         # An ordered tunnel can deliver several hundred ms of audio at once.
         # Count source time already buffered, even if the first packet was
         # delayed. Retain the low-delay local UDP path.
-        self.reserve = .440 if bound else 0
-        self.capacity = 36 if bound else 10
+        self.reserve = .600 if bound else 0
+        self.capacity = 42 if bound else 10
         self.max_age = self.capacity * .020
         self.decode = decode
         self.notice = notice
@@ -75,7 +75,10 @@ class Voice:
         self.queue.clear()
         self.active = True
         # The client waits for voice_ready before opening its input.
-        self.last_audio = time.monotonic() + .65
+        # On the sealed path the ready message and the first captured packet
+        # traverse the WAN in opposite directions. Initial setup has its own
+        # deadline; once audio arrives the normal starvation check still applies.
+        self.last_audio = time.monotonic() + (2.2 if self.reserve else .65)
         self.started = False
 
     def mute(self):

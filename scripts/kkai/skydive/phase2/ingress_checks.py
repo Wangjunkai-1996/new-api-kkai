@@ -57,20 +57,39 @@ class VoiceTests(unittest.TestCase):
             self.voice.arm(1)
             self.add(0)
             clock.return_value = 10.392
-            for i in range(1, 22):
+            for i in range(1, 30):
                 self.add(i)
             self.assertIsNone(self.voice.pull())
-            self.add(22)
-            for i in range(23):
+            self.add(30)
+            for i in range(31):
                 clock.return_value = 10.392 + i * .020
                 self.assertEqual(self.voice.pull()[1], i)
             self.assertFalse(self.signals)
-            self.add(23)
+            self.add(31)
             self.voice.mute()
             self.voice.arm(2)
-            self.add(24)
+            self.add(32)
             self.assertIsNone(self.voice.pull())
             self.assertFalse(self.voice.queue)
+
+    def test_bound_ready_round_trip_and_starvation(self):
+        self.voice = Voice(bytes, lambda k, turn: self.signals.append((k, turn)), bound=True)
+        with patch('ingress.time.monotonic') as clock:
+            clock.return_value = 10
+            self.voice.arm(1)
+            clock.return_value = 11.18
+            self.assertIsNone(self.voice.pull())
+            self.assertFalse(self.signals)
+            self.add(0)
+            clock.return_value = 11.79
+            self.assertEqual(self.voice.pull()[1], 0)
+            clock.return_value = 11.81
+            self.assertIsNone(self.voice.pull())
+            self.assertEqual(self.signals, [('voice_gap', 1)])
+            self.voice.arm(2)
+            clock.return_value = 14.3
+            self.assertIsNone(self.voice.pull())
+            self.assertEqual(self.signals[-1], ('voice_gap', 2))
 
     def test_tunnel_limits_and_loss(self):
         self.voice = Voice(bytes, lambda k, turn: self.signals.append((k, turn)), bound=True)
@@ -79,13 +98,13 @@ class VoiceTests(unittest.TestCase):
             self.voice.arm(1)
             self.add(0)
             self.add(2)
-            clock.return_value = 10.45
+            clock.return_value = 10.61
             self.assertEqual(self.voice.pull()[1], 0)
             self.assertIsNone(self.voice.pull())
             self.assertEqual(self.voice.gaps, 1)
-            self.add(38)
-            self.assertEqual(list(self.voice.queue), [38])
-            clock.return_value = 11.3
+            self.add(44)
+            self.assertEqual(list(self.voice.queue), [44])
+            clock.return_value = 11.5
             self.assertIsNone(self.voice.pull())
             self.assertEqual(self.voice.gaps, 3)
             self.assertEqual(self.signals, [('voice_gap', 1)])
