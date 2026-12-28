@@ -96,5 +96,27 @@ func testQualityExpansion(t *testing.T, driver gorm.Dialector) {
 	require.False(t, db.Migrator().HasIndex(&model.QualityMailAttempt{}, "uq_qmail_attempt"))
 	require.NoError(t, db.Migrator().CreateIndex(&model.QualityMailAttempt{}, "uq_qmail_attempt"))
 	require.NoError(t, model.CheckQualitySchema(db))
+	if db.Dialector.Name() == DialectPostgres {
+		// A catalogue scan can return table order even for a reversed index.
+		// Neither the wrong order nor an incomplete uniqueness guarantee is valid.
+		badIndexes := []string{
+			"CREATE UNIQUE INDEX uq_qp_group ON quality_policies (version_slot, group_uid, tenant_id)",
+			"CREATE INDEX uq_qp_group ON quality_policies (tenant_id, group_uid, version_slot)",
+			"CREATE UNIQUE INDEX uq_qp_group ON quality_policies (tenant_id, group_uid, version_slot) WHERE tenant_id=0",
+		}
+		var version int
+		require.NoError(t, db.Raw("SELECT current_setting('server_version_num')::int").Scan(&version).Error)
+		if version >= 110000 {
+			badIndexes = append(badIndexes, "CREATE UNIQUE INDEX uq_qp_group ON quality_policies (tenant_id, group_uid) INCLUDE (version_slot)")
+		}
+		for _, ddl := range badIndexes {
+			require.NoError(t, db.Exec("DROP INDEX uq_qp_group").Error)
+			require.NoError(t, db.Exec(ddl).Error)
+			require.ErrorContains(t, model.CheckQualitySchema(db), "uq_qp_group")
+		}
+		require.NoError(t, db.Exec("DROP INDEX uq_qp_group").Error)
+		require.NoError(t, db.Migrator().CreateIndex(&model.QualityPolicy{}, "uq_qp_group"))
+		require.NoError(t, model.CheckQualitySchema(db))
+	}
 	t.Logf("quality expansion ready, partial recovery and drift rejection verified, digest=%s", digest)
 }
