@@ -154,7 +154,7 @@ func CheckQualitySchema(db *gorm.DB) error {
 		if err := db.Model(v).Select(stmt.Schema.DBNames).Where("1=0").Find(&rows).Error; err != nil {
 			return err
 		}
-		indexes, err := db.Migrator().GetIndexes(v)
+		indexes, err := qualityIndexes(db, stmt.Schema.Table, v)
 		if err != nil {
 			return err
 		}
