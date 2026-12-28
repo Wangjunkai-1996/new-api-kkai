@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, RefreshCw, SearchX, Signal } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
@@ -27,6 +26,7 @@ import { ErrorState } from '@/components/error-state'
 import { Main } from '@/components/layout/components/main'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { isCovered } from '@/features/quality/schema'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { groupStatusQueryOptions } from './api'
@@ -38,14 +38,21 @@ import type { GroupStatusFilter, GroupStatusWindow } from './types'
 
 import './page.css'
 
-export function GroupStatusPage() {
+type GroupFilters = {
+  covered?: boolean
+  onCoveredChange?: (active: boolean) => void
+}
+export function GroupStatusPage(props: GroupFilters) {
   const identity = useAuthStore(({ auth }) =>
-    [auth.user?.id, auth.session?.sid].join('/')
+    [auth.user?.id, auth.user?.role, auth.session?.sid].join('/')
   )
-  return <GroupDirectory key={identity} />
+  return <GroupDirectory {...props} key={identity} />
 }
 
-function GroupDirectory() {
+function GroupDirectory(props: GroupFilters) {
+  const [onlyCovered, setOnlyCovered] = useState(false)
+  const covered = props.covered ?? onlyCovered
+  const changeCoverage = props.onCoveredChange ?? setOnlyCovered
   const { t } = useTranslation()
   const [window, setWindow] = useState<GroupStatusWindow>('now')
   const [filters, setFilters] = useState<{
@@ -60,7 +67,7 @@ function GroupDirectory() {
     () => indexGroupDirectory(query.data?.groups ?? [], window),
     [query.data?.groups, window]
   )
-  const matches = useMemo(
+  const candidates = useMemo(
     () =>
       filterGroupDirectory(
         directory,
@@ -70,6 +77,8 @@ function GroupDirectory() {
       ),
     [directory, filters]
   )
+  const eligible = candidates.filter((row) => isCovered(row.group.quality))
+  const matches = covered ? eligible : candidates
   if (
     expanded !== null &&
     !matches.some((row) => row.group.group === expanded)
@@ -82,6 +91,7 @@ function GroupDirectory() {
     setExpanded(null)
   }
   function resetFilters() {
+    if (covered) changeCoverage(false)
     changeFilters({ query: '', status: 'all', family: 'all' })
     searchRef.current?.focus()
   }
@@ -94,6 +104,12 @@ function GroupDirectory() {
       <div className='gs-page'>
         <section className='gs-directory'>
           <GroupStatusToolbar
+            covered={covered}
+            onCoveredChange={changeCoverage}
+            eligible={eligible.length}
+            showCoverage={
+              covered || directory.rows.some((row) => row.group.quality != null)
+            }
             window={window}
             result={query.data}
             isError={query.isError}

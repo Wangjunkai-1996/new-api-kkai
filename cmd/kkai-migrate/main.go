@@ -21,6 +21,7 @@ import (
 
 func main() {
 	var (
+		qualityExpand, qualityProof      string
 		dsn                              string
 		dsnFromStdin                     bool
 		dryRun                           bool
@@ -107,7 +108,31 @@ func main() {
 	flag.StringVar(&cashoutProof, "invitation-cashout-controller-proof", "", "fixed invitation cashout proof mount for apply")
 	flag.StringVar(&walletRefundExpand, "wallet-refund-expand", "", "optional wallet refund schema: plan, check, or root-proof apply")
 	flag.StringVar(&walletRefundProof, "wallet-refund-controller-proof", "", "fixed wallet refund proof mount for apply")
+	flag.StringVar(&qualityExpand, "quality-expand", "", "optional quality guarantee schema: plan, check, or root-proof apply")
+	flag.StringVar(&qualityProof, "quality-controller-proof", "", "root controller proof for quality expansion")
 	flag.Parse()
+	if qualityExpand != "" || qualityProof != "" {
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "quality-expand", "quality-controller-proof", "dsn", "dsn-stdin", "timeout", "json":
+			default:
+				log.Fatalf("--quality-expand cannot be combined with --%s", f.Name)
+			}
+		})
+		if !jsonOutput || flag.NArg() != 0 {
+			log.Fatal("--quality-expand requires --json")
+		}
+		dsn, err := resolveMigrationDSN(dsn, dsnFromStdin, os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if err := runQualityExpansion(ctx, dsn, qualityExpand, qualityProof, os.Stdout); err != nil {
+			log.Fatalf("KKAI quality expansion: %v", err)
+		}
+		return
+	}
 	if skydiveExpand != "" || skydiveProof != "" {
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {

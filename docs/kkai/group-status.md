@@ -17,10 +17,12 @@ and do not debit the user's quota.
 
 For enabled, visible groups, `candy_check.recent_events` contains results for
 the selected model from the last 60 rounds, oldest first. The second bar under
-the request history is green when the final numeric answer is `21`, red when
-it is `29`, and orange for any other numeric answer. A missing numeric answer
-or an incomplete/failed response is gray. When a response contains multiple
-numbers, the final numeric token is graded. Select a bar to see the time,
+the request history is green if the completed answer contains the number
+`21` anywhere, even if another number such as `29` follows it. Both `21个`
+and `9+12=21` qualify. Values such as `121`, `-21` and `21.5` do not qualify.
+Otherwise, a final number of `29` is red and any other final number is orange.
+Missing numbers and incomplete or failed responses are gray.
+Select a bar to see the time,
 model, result and original final answer. New completed checks store the
 assistant's final text in the task result and expose it as `answer` to users
 who can see that group. Older samples with a saved answer are reclassified

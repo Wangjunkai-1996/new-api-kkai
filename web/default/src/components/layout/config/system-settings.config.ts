@@ -50,7 +50,8 @@ import type { NavGroup, SidebarBadges, SidebarView } from '../types'
  */
 function getSystemSettingsNavGroups(
   t: TFunction,
-  badges: SidebarBadges
+  badges: SidebarBadges,
+  qualityAvailable = false
 ): NavGroup[] {
   return [
     {
@@ -73,7 +74,11 @@ function getSystemSettingsNavGroups(
           badge: badges.modelPricing,
           items: getBillingSectionNavItems(t, {
             'model-pricing': badges.modelPricing,
-          }),
+          }).filter(
+            (item) =>
+              qualityAvailable ||
+              item.url !== '/system-settings/billing/quality'
+          ),
         },
         {
           title: t('Models'),

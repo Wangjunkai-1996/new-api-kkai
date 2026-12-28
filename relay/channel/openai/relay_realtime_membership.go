@@ -75,6 +75,12 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 		_ = info.ClientWs.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	}()
 	var active *membershipRealtimeTurn
+	// response.created and response.done can both be replayed after a
+	// new authorization. Never let a prior result consume the new hold.
+	var completed map[string]bool
+	replay := func(kind, id string) bool {
+		return (kind == "response.created" || kind == "response.done") && completed[id]
+	}
 	var deadline, drain <-chan time.Time
 	var responseTimer, drainTimer *time.Timer
 	defer func() {
@@ -126,6 +132,9 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				}
 				if common.Unmarshal(frame.message, &fields) != nil {
 					return
+				}
+				if replay(event.Type, fields.Response.ID) {
+					continue
 				}
 				if event.Type == "response.created" && active.responseID == "" {
 					active.responseID = fields.Response.ID
@@ -255,9 +264,25 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				return membershipRealtimeError("unsupported event for manual realtime membership billing: " + kind), nil
 			}
 			pendingInput += frameTokens
+			var qualityAttempt *model.QualityCharge
+			if kind == "response.create" && active != nil {
+				var err error
+				qualityAttempt, err = service.BeginQualityDispatch(active.info)
+				if err != nil {
+					return membershipRealtimeError("cannot record realtime billing attempt"), nil
+				}
+			}
 			encoded, err := common.Marshal(event)
 			if err != nil || writeMembershipRealtime(info.TargetWs, encoded, active) != nil {
 				return membershipRealtimeError("failed to send the authorized realtime event"), nil
+			}
+			if qualityAttempt != nil {
+				if qualityAttempt.GPT && completed == nil {
+					completed = make(map[string]bool)
+				}
+				if err := model.FinishQualityAttempt(qualityAttempt, time.Now().UnixMilli(), false); err != nil {
+					common.SysError("cannot record realtime billing evidence, charge=" + qualityAttempt.ChargeID)
+				}
 			}
 		case frame := <-upstreamFrames:
 			if frame.err != nil {
@@ -285,6 +310,9 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 			if err := common.Unmarshal(frame.message, &fields); err != nil {
 				return membershipRealtimeError("invalid upstream realtime fields"), nil
 			}
+			if replay(event.Type, fields.Response.ID) {
+				continue
+			}
 			switch event.Type {
 			case "session.updated":
 				if !sessionPending {
@@ -304,6 +332,9 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				if err := settleMembershipRealtimeTurn(active, fields.Response.ID, fields.Response.Status, event.Response); err != nil {
 					upstreamEnded = true
 					return membershipRealtimeError(err.Error()), nil
+				}
+				if completed != nil {
+					completed[fields.Response.ID] = true
 				}
 				priorUsage, pendingInput = int64(event.Response.Usage.TotalTokens), 0
 				active, deadline = nil, nil

@@ -343,7 +343,7 @@ func UpdateOption(key string, value string) error {
 			return err
 		}
 	}
-	if key == "GroupRatio" || key == operation_setting.EpaySignTypeOptionKey {
+	if key == "GroupRatio" || key == operation_setting.EpaySignTypeOptionKey || QualityReady() && qualityOptionChange(map[string]string{key: value}) {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
 	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey {
@@ -420,6 +420,9 @@ func UpdateOptionsBulk(values map[string]string) error {
 		}
 	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := guardQualityOptionsTx(tx, values); err != nil {
+			return err
+		}
 		if err := guardSubscriptionEpaySignChange(tx, values); err != nil {
 			return err
 		}
@@ -919,6 +922,11 @@ func validateOptionValue(key, value string) error {
 		return setting.ValidateGroupDisplayNamesJSON(value)
 	}
 	if key == GroupCandyModelsOption {
+		// The quality guard checks submitted physical targets against the merged
+		// snapshot (including a GroupRatio change in the same transaction).
+		if QualityReady() {
+			return nil
+		}
 		return validateGroupCandyModels(value)
 	}
 	if key == "MaxTokenAutoGroups" {

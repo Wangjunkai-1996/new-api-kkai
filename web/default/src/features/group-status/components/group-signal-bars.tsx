@@ -16,8 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { useTranslation } from 'react-i18next'
+
+import {
+  GroupQualityBadge,
+  ProbeEvidence,
+} from '@/features/quality/group-quality'
+import type { GroupQuality } from '@/features/quality/schema'
 
 import { GROUP_SIGNAL_COUNT } from '../signal'
 
@@ -25,11 +30,13 @@ const slots = Array.from({ length: GROUP_SIGNAL_COUNT }, (_, slot) => slot)
 
 export type GroupSignalHistory = {
   kind: 'requests' | 'candy'
+  quality?: GroupQuality
   heading: string
   summary: string
   inspectLabel: string
   emptyLabel?: string
   entries: {
+    probeId?: string
     key: string
     label: string
     answer?: string
@@ -49,6 +56,10 @@ export function GroupSignalBars(props: {
     <>
       <div className='gs-trace-heading'>
         <span>{history.heading}</span>
+        <GroupQualityBadge
+          quality={history.quality}
+          checked={history.kind === 'candy'}
+        />
         <span>{t('Older → newer')}</span>
       </div>
       {history.entries.length ? (
@@ -91,8 +102,20 @@ export function GroupSignalInspector({
 }) {
   const { t } = useTranslation()
   const { entries, selectedKey } = history
-  if (!entries.length) return null
+  const latest = entries.at(-1)
+  if (!latest) return null
   const index = entries.findIndex((entry) => entry.key === selectedKey)
+  // Do not substitute another probe when the selected item rotates out.
+  if (history.kind === 'candy' && selectedKey && index < 0) {
+    return (
+      <div className='gs-inspector'>
+        <span role='status'>{t('Check details unavailable')}</span>
+        <button type='button' onClick={() => history.onSelect(latest.key)}>
+          {t('Latest')}
+        </button>
+      </div>
+    )
+  }
   const selectedIndex = index < 0 ? entries.length - 1 : index
   const selected = entries[selectedIndex]
   return (
@@ -125,6 +148,9 @@ export function GroupSignalInspector({
           </span>
         )}
       </output>
+      {history.kind === 'candy' && selected.probeId && (
+        <ProbeEvidence id={selected.probeId} />
+      )}
     </div>
   )
 }

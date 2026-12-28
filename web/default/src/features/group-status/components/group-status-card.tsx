@@ -16,13 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import type { TFunction } from 'i18next'
 import { ChevronDown, Clock3, Info, Layers3 } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { formatPercent, formatTimestampToDate } from '@/lib/format'
+import { beijing } from '@/features/quality/format'
+import { formatPercent } from '@/lib/format'
 import { getUserGroupDescription } from '@/lib/group-display'
 
 import type { GroupDirectoryRow } from '../directory'
@@ -71,7 +71,7 @@ function describeGroupRequests(
     occurrences.set(signature, occurrence + 1)
     const label = [
       Number.isFinite(event.ts) && event.ts > 0
-        ? formatTimestampToDate(event.ts)
+        ? beijing(event.ts * 1000)
         : '—',
       event.status === 'success' ? t('Success') : t('Failure'),
       `${t('TTFT')}: ${displayDuration(event.ttft_ms)}`,
@@ -142,7 +142,7 @@ export function GroupStatusCard(props: {
   } else if (evidence.source === 'last-sample') {
     ratePeriod = `${ratePeriod} · ${t('Last sample')}`
     if (group.sampled_at > 0) {
-      sampledAt = formatTimestampToDate(group.sampled_at)
+      sampledAt = beijing(group.sampled_at * 1000)
     }
   }
   const summary = t(
@@ -152,6 +152,7 @@ export function GroupStatusCard(props: {
   const histories: GroupSignalHistory[] = [
     {
       kind: 'requests',
+      quality: candy ? undefined : group.quality,
       heading: t('Last 60 requests'),
       summary,
       inspectLabel: t('Inspect individual requests'),
@@ -174,16 +175,18 @@ export function GroupStatusCard(props: {
     }
     histories.push({
       kind: 'candy',
+      quality: group.quality,
       heading: t('Last 60 reasoning checks'),
       summary: `${t('Candy test')} · ${candy.model}`,
       inspectLabel: t('Inspect individual reasoning checks'),
       emptyLabel: candy.unavailable ? t('Unavailable') : undefined,
       entries: candy.recent_events.map((event) => ({
-        key: String(event.ts),
+        key: event.probe_id || String(event.ts),
+        probeId: event.probe_id,
         answer: event.answer,
         status: outcomes[event.status]?.status ?? 'unknown',
         label: [
-          formatTimestampToDate(event.ts),
+          beijing(event.ts * 1000),
           candy.model,
           event.status === 'wrong' && event.reason
             ? (reasons[event.reason] ?? t('Suspected degradation'))

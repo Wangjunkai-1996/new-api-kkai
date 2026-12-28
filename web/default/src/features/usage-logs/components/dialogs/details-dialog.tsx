@@ -71,6 +71,7 @@ import {
   getCachePricingMode,
 } from '@/features/pricing/lib/cache-pricing'
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
+import { ChargeReference } from '@/features/quality/receipt-link'
 import { PolicyDecisionRecord } from '@/features/system-settings/request-policies/decision-record'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useGroupDisplayNames } from '@/hooks/use-group-display-names'
@@ -774,6 +775,12 @@ export function DetailsDialog(props: DetailsDialogProps) {
       bodyClassName='pr-2 sm:pr-4'
     >
       <div className='w-full max-w-full min-w-0 space-y-2.5 overflow-x-hidden py-1 sm:space-y-3'>
+        {!props.isAdmin && props.log.quality_ref && (
+          <ChargeReference
+            receipt={props.log.quality_ref}
+            onOpen={() => props.onOpenChange(false)}
+          />
+        )}
         {/* Overview section - key identifiers */}
         <div className='min-w-0 space-y-1'>
           {props.log.request_id && (

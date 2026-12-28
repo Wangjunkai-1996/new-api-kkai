@@ -47,6 +47,7 @@ import {
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { taskUsageUnitLabel } from '@/features/pricing/lib/task-price-display'
 import type { BillingUsageSchema } from '@/features/pricing/types'
+import { ChargeReference } from '@/features/quality/receipt-link'
 import { useGroupDisplayNames } from '@/hooks/use-group-display-names'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
@@ -393,7 +394,9 @@ export function useCommonLogsColumns(
         cell: ({ row }) => {
           const log = row.original
           const timestamp = row.getValue('created_at') as number
-          const config = getTaskLogRefund(log) ?? getLogTypeConfig(log.type, parseLogOther(log.other))
+          const config =
+            getTaskLogRefund(log) ??
+            getLogTypeConfig(log.type, parseLogOther(log.other))
 
           return (
             <div className='flex min-w-0 flex-col gap-0.5'>
@@ -830,14 +833,20 @@ export function useCommonLogsColumns(
 
           const other = parseLogOther(log.other)
           return (
-            <LogCostDisplay
-              quota={log.quota}
-              finalQuota={getTaskLogRefund(log)?.finalQuota}
-              other={other}
-              logType={log.type}
-              showBillingSource={showBillingSource}
-              settlement={log.tenant_settlement}
-            />
+            <>
+              {' '}
+              <LogCostDisplay
+                quota={log.quota}
+                finalQuota={getTaskLogRefund(log)?.finalQuota}
+                other={other}
+                logType={log.type}
+                showBillingSource={showBillingSource}
+                settlement={log.tenant_settlement}
+              />
+              {!isAdmin && log.quality_ref && (
+                <ChargeReference receipt={log.quality_ref} />
+              )}
+            </>
           )
         },
       },

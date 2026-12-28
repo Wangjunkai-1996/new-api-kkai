@@ -1,0 +1,1319 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KKAI 降智保障 · 返还单设计预览</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f5f4;
+        --paper: #fff;
+        --ink: #202622;
+        --muted: #5b625e;
+        --fine: #e1e5e2;
+        --well: #f0f3f1;
+        --accent: #176847;
+        --hit: #e5f4ea;
+        --red: #aa3535;
+        --amber: #8e5009;
+        --focus: #337bd6;
+        --navy: #081825;
+        --frost: #c1d0dd;
+        --mint: #91efc6;
+        --blue: #2065a2;
+        font:
+          15px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      :root.dark {
+        color-scheme: dark;
+        --bg: #1e1e1e;
+        --paper: #282828;
+        --ink: #f3f3f3;
+        --muted: #bdc3bf;
+        --fine: #454945;
+        --well: #303630;
+        --accent: #86e6b8;
+        --hit: #1d3d30;
+        --red: #ff9694;
+        --amber: #f8bd75;
+        --blue: #98c9ff;
+        --focus: #87b4ea;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      dl,
+      dd,
+      figure {
+        margin: 0;
+      }
+      html {
+        scroll-padding-top: 20px;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+      }
+      a,
+      button,
+      summary,
+      select {
+        touch-action: manipulation;
+      }
+      a,
+      button {
+        color: inherit;
+      }
+      button,
+      select,
+      summary {
+        cursor: pointer;
+        font: inherit;
+      }
+      button {
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      select {
+        color: inherit;
+      }
+      a {
+        text-underline-offset: 4px;
+      }
+      button:hover,
+      a:hover,
+      summary:hover {
+        opacity: 0.82;
+      }
+      :focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 3px;
+      }
+      ::selection {
+        color: #112a24;
+        background: #abeed0;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      svg {
+        display: block;
+      }
+      svg:not(.brand) {
+        height: 20px;
+        width: 20px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .wrap {
+        width: min(1104px, 91%);
+        margin: auto;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .between {
+        justify-content: space-between;
+      }
+      .wrapline {
+        flex-wrap: wrap;
+      }
+      .top {
+        background: var(--navy);
+        color: #f5fbff;
+      }
+      .nav {
+        min-height: 74px;
+        border-bottom: 1px solid #274051;
+      }
+      .brand {
+        width: 100px;
+        margin-left: -8px;
+      }
+      .brandname {
+        font-weight: 550;
+        font-size: 16px;
+        border-left: 1px solid #395160;
+        padding-left: 16px;
+      }
+      .preview {
+        font-size: 13px;
+        color: var(--frost);
+      }
+      .preview select {
+        color-scheme: dark;
+        background: #142b3b;
+        color: #f1f9fe;
+        border: 1px solid #3c5261;
+        border-radius: 7px;
+        padding: 7px 9px;
+        min-height: 38px;
+      }
+      #theme {
+        padding: 9px;
+        color: #eff9ff;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: 1.46fr 1fr;
+        align-items: center;
+        gap: 7%;
+        padding: 50px 0 58px;
+      }
+      h1 {
+        font-size: clamp(34px, 4.15vw, 57px);
+        line-height: 1.23;
+        letter-spacing: -0.035em;
+        text-wrap: balance;
+      }
+      h1 em {
+        color: var(--mint);
+        font-style: normal;
+      }
+      .lead {
+        margin-top: 21px;
+        font-size: 16px;
+        line-height: 1.85;
+        color: #d4e0e9;
+        max-width: 32em;
+      }
+      .actions {
+        margin-top: 30px;
+        gap: 24px;
+      }
+      .actions a {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 15px;
+        font-weight: 550;
+      }
+      .cta {
+        border-radius: 9px;
+        text-decoration: none;
+        background: var(--mint);
+        color: #0b3428;
+        padding: 12px 17px;
+      }
+      .ticket {
+        background: #fffefa;
+        color: #18291f;
+        border-radius: 12px 12px 0 0;
+        position: relative;
+        box-shadow: 0 14px 30px #030b142e;
+        padding: 21px 26px 16px;
+        min-width: 0;
+      }
+      .ticket:after {
+        position: absolute;
+        content: "";
+        height: 8px;
+        bottom: -7px;
+        left: 0;
+        right: 0;
+        background: radial-gradient(circle at 50% 100%, transparent 4px, #fffefa 4.7px) 0 0/16px 8px;
+      }
+      .ticket h2 {
+        font-size: 17px;
+        letter-spacing: 0.005em;
+      }
+      .ticket small {
+        font-size: 12px;
+        color: #5c6860;
+      }
+      .ticket .state {
+        font-weight: 600;
+        color: #176847;
+        font-size: 14px;
+      }
+      .ticket .state[data-wait="true"] {
+        color: #925413;
+      }
+      .receiptAmount {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 16px 0 10px;
+        padding-top: 15px;
+        border-top: 1px dashed #bdc8bd;
+      }
+      .receiptAmount b {
+        font-size: 34px;
+        line-height: 1.2;
+        letter-spacing: -0.03em;
+      }
+      .ticket dl {
+        font-size: 14px;
+      }
+      .ticket dl div {
+        display: flex;
+        gap: 8px;
+        justify-content: space-between;
+        padding: 3px 0;
+      }
+      .ticket dt {
+        color: #4e5d54;
+      }
+      .ticket dd {
+        font-weight: 600;
+      }
+      .ticket p {
+        font-size: 13px;
+        line-height: 1.7;
+        color: #4d5b51;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px dashed #bdc8bd;
+      }
+      main {
+        padding: 36px 0 52px;
+      }
+      .head {
+        gap: 10px;
+        margin-bottom: 17px;
+      }
+      .head h2,
+      h2 {
+        font-size: 23px;
+        line-height: 1.35;
+        letter-spacing: -0.02em;
+      }
+      .muted,
+      .meta {
+        color: var(--muted);
+      }
+      .meta {
+        font-size: 13px;
+      }
+      .tag {
+        color: var(--accent);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .paper {
+        background: var(--paper);
+        border: 1px solid var(--fine);
+        border-radius: 14px;
+      }
+      .evidence {
+        padding: 23px 26px 21px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      .period {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .timeline {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 3px;
+        margin: 18px 0 12px;
+      }
+      .timeline.active {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .sample {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        border-radius: 7px;
+        padding: 9px 6px;
+        min-width: 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .sample b {
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 550;
+      }
+      .sample[aria-pressed="true"] {
+        background: var(--well);
+        outline: 1px solid var(--fine);
+      }
+      .sample .mark {
+        background: var(--accent);
+        border-radius: 2px;
+        width: 100%;
+        height: 6px;
+        margin: 4px 0;
+      }
+      .sample[data-kind="red"] {
+        color: var(--red);
+      }
+      .sample[data-kind="red"] .mark {
+        background: var(--red);
+      }
+      .sample[data-kind="orange"] .mark {
+        background: var(--amber);
+      }
+      .sample[data-kind="orange"] {
+        color: var(--amber);
+      }
+      .sample[data-kind="gray"] .mark {
+        background: var(--muted);
+      }
+      #reading {
+        background: var(--well);
+        padding: 13px 16px;
+        border-radius: 8px;
+        font-size: 14px;
+        line-height: 1.75;
+        overflow-wrap: anywhere;
+      }
+      .link {
+        color: var(--blue);
+        font-weight: 550;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      #bill {
+        margin-top: 34px;
+      }
+      .filter {
+        padding: 4px;
+        border: 1px solid var(--fine);
+        border-radius: 9px;
+        background: var(--well);
+        gap: 2px;
+      }
+      .filter button {
+        padding: 6px 12px;
+        font-size: 13px;
+        border-radius: 6px;
+        color: var(--muted);
+      }
+      .filter button[aria-pressed="true"] {
+        background: var(--paper);
+        color: var(--ink);
+        box-shadow: 0 1px 3px #122f2614;
+        font-weight: 600;
+      }
+      .records {
+        overflow: hidden;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr 1.15fr 0.9fr 1.15fr 1fr 1fr;
+        align-items: center;
+        gap: 12px;
+        padding: 15px 23px;
+      }
+      .labels {
+        background: var(--well);
+        padding-block: 11px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .columns > * {
+        min-width: 0;
+      }
+      .columns > :nth-child(4),
+      .columns > :nth-child(5),
+      .columns > :nth-child(6) {
+        text-align: right;
+      }
+      .columns > :last-child {
+        text-align: right;
+      }
+      summary {
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      .record {
+        border-top: 1px solid var(--fine);
+        font-size: 14px;
+      }
+      .record summary:focus-visible {
+        outline-offset: -3px;
+      }
+      .record[open] summary,
+      .record summary:hover {
+        background: color-mix(in srgb, var(--well) 70%, transparent);
+        opacity: 1;
+      }
+      .record .open {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        color: var(--blue);
+        gap: 4px;
+        font-size: 13px;
+      }
+      .open svg {
+        width: 15px;
+        height: 15px;
+      }
+      .record[open] .open svg {
+        transform: rotate(180deg);
+      }
+      .value {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .wait {
+        color: var(--amber);
+      }
+      .detail {
+        padding: 3px 23px 18px;
+        font-size: 14px;
+        line-height: 1.8;
+        background: color-mix(in srgb, var(--well) 70%, transparent);
+      }
+      .detail .meta {
+        display: block;
+        margin: 5px 0;
+        overflow-wrap: anywhere;
+      }
+      .caption {
+        margin-top: 10px;
+      }
+      .mobile {
+        display: none;
+      }
+      #rules {
+        margin-top: 34px;
+      }
+      .faq {
+        border-bottom: 1px solid var(--fine);
+      }
+      .faq summary {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: center;
+        padding: 17px 0;
+        font-weight: 550;
+      }
+      .faq[open] svg {
+        transform: rotate(180deg);
+      }
+      .faq p {
+        margin-bottom: 17px;
+        max-width: 74ch;
+        color: var(--muted);
+        line-height: 1.9;
+      }
+      .foot {
+        padding-top: 25px;
+      }
+      code {
+        font-size: 13px;
+      }
+      #empty {
+        padding: 20px 24px;
+      }
+      @media (max-width: 950px) {
+        .hero {
+          grid-template-columns: 1.1fr 1fr;
+          gap: 4%;
+        }
+        .ticket {
+          padding: 18px;
+        }
+        .lead {
+          font-size: 15px;
+        }
+        .columns {
+          gap: 8px;
+          padding-inline: 15px;
+        }
+        .record {
+          font-size: 13px;
+        }
+        .actions {
+          gap: 17px;
+        }
+        .receiptAmount b {
+          font-size: 29px;
+        }
+      }
+      @media (max-width: 760px) {
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 26px;
+          padding: 32px 0 37px;
+        }
+        .ticket {
+          padding: 20px;
+        }
+        .brand {
+          width: 84px;
+        }
+        .brandname {
+          font-size: 15px;
+          padding-left: 10px;
+        }
+        .nav {
+          flex-wrap: wrap;
+          gap: 8px;
+          padding: 12px 0;
+        }
+        .preview {
+          gap: 6px;
+        }
+        .wrap {
+          width: 92%;
+        }
+        main {
+          padding-top: 25px;
+        }
+        .lead {
+          margin-top: 14px;
+        }
+        .actions {
+          margin-top: 19px;
+        }
+        .evidence {
+          padding: 17px 14px;
+        }
+        .head {
+          margin-bottom: 12px;
+        }
+        .head h2,
+        h2 {
+          font-size: 20px;
+        }
+        .labels {
+          display: none;
+        }
+        .record:first-of-type {
+          border-top: 0;
+        }
+        .record {
+          font-size: 14px;
+        }
+        .columns:not(.labels) {
+          display: grid;
+          grid-template-columns: 1fr 1fr auto;
+          gap: 10px 6px;
+          padding: 15px;
+        }
+        .columns > :nth-child(1) {
+          grid-column: 1;
+          grid-row: 1;
+          color: var(--muted);
+          font-size: 13px;
+        }
+        .columns > :nth-child(2) {
+          grid-column: 1/3;
+          grid-row: 2;
+          font-weight: 600;
+        }
+        .columns > :nth-child(3) {
+          grid-column: 2;
+          grid-row: 1;
+          color: var(--muted);
+          font-size: 13px;
+          text-align: center;
+        }
+        .columns > :nth-child(4) {
+          grid-column: 1;
+          grid-row: 3;
+          text-align: left;
+        }
+        .columns > :nth-child(5) {
+          grid-column: 2/4;
+          grid-row: 3;
+        }
+        .columns > :nth-child(6) {
+          grid-column: 3;
+          grid-row: 2;
+        }
+        .columns > :last-child {
+          grid-column: 3;
+          grid-row: 1;
+        }
+        .mobile {
+          display: inline;
+          color: var(--muted);
+          font-size: 12px;
+          font-weight: 400;
+          margin-right: 3px;
+        }
+        .detail {
+          padding-inline: 15px;
+        }
+        .timeline {
+          gap: 2px;
+        }
+        .sample {
+          padding: 8px 1px;
+          font-size: 12px;
+        }
+        .sample b {
+          font-size: 13px;
+        }
+        .sample span:last-child {
+          letter-spacing: -0.02em;
+        }
+        .filter button {
+          min-height: 40px;
+        }
+        .preview select {
+          min-height: 42px;
+          font-size: 14px;
+        }
+        #theme {
+          min-width: 42px;
+          min-height: 42px;
+        }
+      }
+      @media (max-width: 510px) {
+        .nav > .row:first-child {
+          flex: 1;
+        }
+        .preview {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .nav {
+          position: relative;
+        }
+        #theme {
+          position: absolute;
+          right: 0;
+          top: 8px;
+        }
+        .preview select {
+          flex: 1;
+          margin-left: 6px;
+        }
+        .receiptAmount b {
+          font-size: 31px;
+        }
+        .sample span:last-child {
+          font-size: 12px;
+        }
+        .row.actions {
+          flex-wrap: wrap;
+        }
+        .timeline {
+          margin-top: 12px;
+        }
+        .ticket {
+          padding: 18px;
+        }
+        h1 {
+          font-size: clamp(28px, 7.65vw, 37px);
+        }
+        .actions a {
+          font-size: 14px;
+        }
+        .receiptAmount {
+          margin-top: 12px;
+        }
+      }
+      @media (max-width: 375px) {
+        .timeline {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 6px;
+        }
+        .timeline.active {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .columns:not(.labels) {
+          gap: 7px 3px;
+          padding-inline: 10px;
+        }
+        .record {
+          font-size: 13px;
+        }
+        .evidence {
+          padding-inline: 12px;
+        }
+        .cta {
+          padding: 11px;
+        }
+        .ticket {
+          padding: 16px;
+        }
+        .actions {
+          gap: 13px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+        .sample,
+        button,
+        a {
+          transition:
+            background-color 0.16s,
+            opacity 0.16s;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <div class="nav row between">
+          <div class="row">
+            <svg
+              class="brand"
+              id="hero-emblem"
+              viewBox="0 0 540 185"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              role="img"
+              aria-label="KKAI"
+            >
+              <defs>
+                <linearGradient
+                  id="kkAzure"
+                  x1="120"
+                  y1="42"
+                  x2="120"
+                  y2="148"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stop-color="#a8f6ff" />
+                  <stop offset="46%" stop-color="#22c8ff" />
+                  <stop offset="100%" stop-color="#1769ff" />
+                </linearGradient>
+                <linearGradient
+                  id="aiSilver"
+                  x1="395"
+                  y1="36"
+                  x2="395"
+                  y2="148"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stop-color="#ffffff" />
+                  <stop offset="72%" stop-color="#e5f0fb" />
+                  <stop offset="100%" stop-color="#c6d9ef" />
+                </linearGradient>
+                <linearGradient
+                  id="orbitStroke"
+                  x1="80"
+                  y1="150"
+                  x2="430"
+                  y2="26"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stop-color="#1c7dff" stop-opacity="0.9" />
+                  <stop offset="48%" stop-color="#58ecff" stop-opacity="0.95" />
+                  <stop offset="100%" stop-color="#1d65db" stop-opacity="0.22" />
+                </linearGradient>
+                <radialGradient id="cyanOrb" cx="40%" cy="35%" r="65%">
+                  <stop offset="0%" stop-color="#c9fbff" />
+                  <stop offset="55%" stop-color="#2ad2ff" />
+                  <stop offset="100%" stop-color="#1567ff" />
+                </radialGradient>
+                <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="4" result="b" />
+                  <feMerge>
+                    <feMergeNode in="b" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <path
+                d="M 152 60 C 216 20, 382 0, 422 40 C 436 54, 434 72, 422 86"
+                stroke="url(#orbitStroke)"
+                stroke-width="2.1"
+                stroke-linecap="round"
+              />
+
+              <circle cx="222" cy="30" r="9.5" fill="url(#cyanOrb)" filter="url(#softGlow)" />
+              <circle
+                cx="222"
+                cy="30"
+                r="13.5"
+                stroke="#38d8ff"
+                stroke-opacity="0.45"
+                stroke-width="1.2"
+              />
+
+              <path
+                d="M 88 134 C 72 158, 124 176, 266 160"
+                stroke="url(#orbitStroke)"
+                stroke-width="2.6"
+                stroke-linecap="round"
+              />
+              <path
+                d="M 274 159 C 296 156, 316 151, 336 144"
+                stroke="#4ce3ff"
+                stroke-opacity="0.72"
+                stroke-width="3.6"
+                stroke-dasharray="2.5 5.5"
+                stroke-linecap="round"
+              />
+
+              <rect x="44" y="48" width="30" height="96" rx="10" fill="url(#kkAzure)" />
+              <path
+                d="M 134 48 H 164 C 169 48 171 54 167 57 L 116 96 L 167 135 C 171 138 169 144 164 144 H 134 C 131 144 128 143 125 141 L 78 103 C 73 99 73 93 78 89 L 125 51 C 128 49 131 48 134 48 Z"
+                fill="url(#kkAzure)"
+              />
+
+              <rect x="182" y="48" width="30" height="96" rx="10" fill="url(#kkAzure)" />
+              <path
+                d="M 272 48 H 302 C 307 48 309 54 305 57 L 254 96 L 305 135 C 309 138 307 144 302 144 H 272 C 269 144 266 143 263 141 L 216 103 C 211 99 211 93 216 89 L 263 51 C 266 49 269 48 272 48 Z"
+                fill="url(#kkAzure)"
+              />
+
+              <path
+                d="M 366 43 C 373 32 387 32 394 43 L 448 136 C 451 141 448 146 442 146 H 416 C 412 146 408 144 406 140 L 380 94 L 354 140 C 352 144 348 146 344 146 H 318 C 312 146 309 141 312 136 L 366 43 Z"
+                fill="url(#aiSilver)"
+              />
+
+              <g class="bot-antenna">
+                <line
+                  x1="380"
+                  y1="84"
+                  x2="380"
+                  y2="96"
+                  stroke="#3beeff"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                />
+                <circle cx="380" cy="80" r="5" fill="#46f3ff" filter="url(#softGlow)" />
+              </g>
+
+              <rect x="334" y="114" width="8" height="17" rx="4" fill="#32d5ff" />
+              <rect x="418" y="114" width="8" height="17" rx="4" fill="#32d5ff" />
+
+              <rect
+                x="339"
+                y="95"
+                width="82"
+                height="53"
+                rx="25"
+                fill="url(#aiSilver)"
+                stroke="#bfd8f5"
+                stroke-width="1.5"
+              />
+
+              <rect x="348" y="103" width="64" height="37" rx="18" fill="#050a16" />
+
+              <circle cx="366" cy="121" r="6" fill="#52f2ff" filter="url(#softGlow)" />
+              <path
+                d="M 376 126 Q 380 130 384 126"
+                stroke="#52f2ff"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                fill="none"
+              />
+              <path
+                d="M 389 122 Q 395 116 401 122"
+                stroke="#52f2ff"
+                stroke-width="2.8"
+                stroke-linecap="round"
+                fill="none"
+              />
+
+              <circle cx="477" cy="40" r="14" fill="#42f2ff" filter="url(#softGlow)" />
+              <rect x="462" y="65" width="30" height="80" rx="11" fill="url(#aiSilver)" />
+            </svg>
+            <a class="brandname" href="group-status.html">我的分组</a>
+          </div>
+          <div class="row preview">
+            <label for="scene">设计预览 · 示例数据</label>
+            <select id="scene">
+              <option value="paid">已到账</option>
+              <option value="active">保障计入中</option>
+              <option value="pending">待日结</option>
+              <option value="review">部分到账</option>
+              <option value="expired">会员已到期</option>
+              <option value="outside">未命中</option>
+              <option value="monitor">仅检测</option>
+            </select>
+            <button id="theme" aria-label="深色外观" aria-pressed="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9A8 8 0 0 1 12 3Z" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hero">
+          <div>
+            <h1>测出降智，<br />这段 GPT 消费<em>全退。</em></h1>
+            <p class="lead">
+              认准「降智全退」标记。首次测出明确降智到检测恢复期间，组内所有 GPT
+              模型扣了多少额度，小站就退回多少。每天统一结算，你不用截图，也不用申请。
+            </p>
+            <div class="row actions">
+              <a href="#bill" class="cta"
+                >核对我的返还<svg viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7" /></svg
+              ></a>
+              <a href="#rules" id="viewRules">查看保障规则</a>
+            </div>
+          </div>
+          <article class="ticket" aria-live="polite">
+            <div class="row between wrapline">
+              <h2>我的额度返还单</h2>
+              <span class="state" id="state"></span>
+            </div>
+            <small>2026 年 12 月 26 日 · GPT – 企业 Fast</small>
+            <div class="receiptAmount"><span id="totalLabel"></span><b id="total"></b></div>
+            <dl id="splits"></dl>
+            <p id="receiptNote"></p>
+          </article>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="checks" aria-labelledby="group-title">
+        <div class="head row between wrapline">
+          <h2 id="group-title">GPT – 企业 Fast · 降智检测</h2>
+          <span class="tag row" id="scope"></span>
+        </div>
+        <div class="paper evidence">
+          <div class="row between wrapline">
+            <span class="period" id="period"></span>
+            <span class="meta">抽测 GPT-5.5 · 每 5 分钟一次 · 北京时间</span>
+          </div>
+          <div class="timeline" role="group" aria-label="查看单次检测与原始回答"></div>
+          <div id="reading" aria-live="polite"></div>
+        </div>
+      </section>
+      <section id="bill" aria-labelledby="bill-title">
+        <div class="head row between wrapline">
+          <h2 id="bill-title">逐笔核对</h2>
+          <div class="row filter" role="group" aria-label="筛选使用日志">
+            <button data-scope="all" aria-pressed="true">全部请求</button>
+            <button data-scope="yes" aria-pressed="false">符合保障</button>
+            <button data-scope="no" aria-pressed="false">未覆盖</button>
+          </div>
+        </div>
+        <div class="paper records">
+          <div class="columns labels" aria-hidden="true">
+            <span>发出时间</span><span>模型</span><span>原扣来源</span><span>实扣额度</span
+            ><span>已返还</span><span>净支出</span><span>凭证</span>
+          </div>
+          <div id="items"></div>
+          <p id="empty" hidden>没有符合这个条件的请求，试试「全部请求」。</p>
+        </div>
+        <p class="caption meta" id="count" aria-live="polite"></p>
+      </section>
+      <section id="rules" aria-labelledby="rule-title">
+        <h2 id="rule-title">保障规则</h2>
+        <details class="faq">
+          <summary>抽测一款，其他 GPT 模型也退吗？</summary>
+          <p>
+            只要分组当时已开启保障，这段时间里该组所有 GPT
+            模型的实际扣费都退。通过自动分组或自定义分组发出的请求，按最终计费分组判断。其他模型和标为「仅检测」的分组不在保障范围内。
+          </p>
+        </details>
+        <details class="faq">
+          <summary>从哪一刻开始算？</summary>
+          <p>
+            第一次测出明确降智就开始，第一次测得正常就结束。比如 10:05 报红、10:15 恢复，10:05:00
+            发出的请求算，10:04:59 和 10:15:00
+            发出的不算。按最终计费请求发往上游的时间核对。疑似降智和检测失败不会单独触发或结束保障。
+          </p>
+        </details>
+        <details class="faq">
+          <summary>怎么判断降智？</summary>
+          <p>
+            小站每 5 分钟用一道糖果推理题抽测指定模型。完整回答中出现独立数字 21 就算正常。没有
+            21、最后一个数字为 29
+            时，判为明确降智。其他数字算疑似，缺少数字或响应不完整算检测失败。抽测有间隔，可能漏掉两次检测之间的短暂异常，也无法逐条评价你的回答。
+          </p>
+        </details>
+        <details class="faq">
+          <summary>什么时候返还，退到哪里？</summary>
+          <p>
+            按北京时间自然日结算，次日 01:00
+            开始处理前一天的消费。跨零点分两天算。钱包、会员、订阅优先退回原账户，原权益已过期或重置就按实扣额度补到钱包。额度用于站内消费。限额
+            API Key 会同步恢复实际扣减的限额，不重复计入返还总额。
+          </p>
+        </details>
+        <details class="faq">
+          <summary>有一笔和我的记录对不上，怎么办？</summary>
+          <p>
+            点开这笔请求的「明细」核对发出时间、计费组和检测结果。迟到的扣费会在后续日结补退。如果还有疑问，在「我的工单」提交请求
+            ID 即可。请勿发送 API Key 或对话内容。
+          </p>
+        </details>
+      </section>
+      <div class="foot meta">
+        KKAI 小站 · 设计预览，所有记录均为示例，不连接账户，也不会发生实际返还。
+      </div>
+    </main>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      const money = (n) => "$" + (n / 100).toFixed(2);
+      const samples = [
+        ["09:55", "green", "正常", "21", "抽测回答包含完整数字 21。"],
+        ["10:00", "orange", "疑似", "23", "疑似结果不触发返还。"],
+        ["10:05", "red", "明确降智", "29", "首次明确降智，从这一刻开始计入。"],
+        ["10:10", "red", "明确降智", "29", "异常仍在持续，已经计入的请求不会重复退。"],
+        [
+          "10:15",
+          "green",
+          "恢复正常",
+          "正确答案是 21，并非 29",
+          "完整回答中包含独立数字 21，返还区间到此结束。",
+        ],
+        ["10:20", "gray", "检测失败", null, "没有完整回答，本次没有新的判定。"],
+      ];
+      const requests = [
+        ["10:04:59", "GPT-5.5", "钱包余额", 35, "普通分组"],
+        ["10:05:00", "GPT-5.4", "会员额度", 110, "自动分组"],
+        ["10:08:12", "GPT-5.5", "钱包余额", 78, "自定义分组"],
+        ["10:13:38", "GPT-5.3", "会员额度", 140, "普通分组"],
+        ["10:14:27", "Claude", "钱包余额", 63, "普通分组"],
+        ["10:15:00", "GPT-5.5", "钱包余额", 42, "普通分组"],
+      ];
+      const scene = byId("scene");
+      const theme = byId("theme");
+      const filterButtons = [...document.querySelectorAll("[data-scope]")];
+      const timeline = document.querySelector(".timeline");
+      const checkButtons = samples.map(([time, kind, status], i) => {
+        const b = document.createElement("button");
+        b.className = "sample";
+        b.dataset.kind = kind;
+        b.innerHTML = "<b>" + time + '</b><span class="mark"></span><span>' + status + "</span>";
+        b.onclick = () => inspect(i);
+        timeline.append(b);
+        return b;
+      });
+      function inspect(index) {
+        const [time, kind, status, answer, explanation] = samples[index];
+        const monitor = scene.value === "monitor";
+        checkButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === index)));
+        const raw = answer === null ? "" : " · 原始回答「" + answer + "」";
+        const meaning = monitor ? "本组仅检测，不触发额度返还。" : explanation;
+        byId("reading").textContent = time + " · " + status + raw + " · " + meaning;
+      }
+      function entry(row, idx) {
+        const [time, model, source, cents, path] = row;
+        const enabled = scene.value !== "monitor";
+        const before = time < "10:05:00",
+          after = time >= "10:15:00";
+        const covered = enabled && !before && !after && model.startsWith("GPT-");
+        const checking = covered && scene.value === "review" && idx === 2;
+        const pending = covered && ["pending", "active"].includes(scene.value);
+        const expired = covered && scene.value === "expired" && source === "会员额度";
+        const destination = expired ? "钱包余额" : source;
+        const credit = covered && !checking && !pending ? cents : 0;
+        let reason = "本组所有 GPT 模型均受保障。";
+        let sample = 2;
+        if (!enabled) reason = "请求发出时，本组只开启了检测，未开启额度返还保障。";
+        else if (before) {
+          reason = "发出时间早于 10:05:00 的首次明确降智，未计入本次返还。";
+          sample = 1;
+        } else if (after) {
+          reason = "10:15:00 已测得正常，从这一秒开始不再计入本次返还。";
+          sample = 4;
+        } else if (!covered) reason = "这笔消费发生在保障时段内，但使用的模型不属于 GPT 系列。";
+        else if (checking) reason = "该请求符合保障。钱包入账结果正在核对，无需再次申请。";
+        else if (pending)
+          reason =
+            "该请求符合保障。12 月 27 日 01:00 起统一结算，预计退回" +
+            source +
+            " " +
+            money(cents) +
+            "。";
+        else {
+          reason = "发出时间在保障时段内，" + model + " 属于本组受保障模型。";
+          if (expired) reason += "原会员结算前已到期，改为等额补至钱包。";
+          reason += "12 月 27 日 01:08 已返还至" + destination + " " + money(credit) + "。";
+        }
+        return {
+          idx,
+          time,
+          model,
+          source,
+          cents,
+          path,
+          covered,
+          checking,
+          pending,
+          credit,
+          destination,
+          reason,
+          sample,
+        };
+      }
+      function renderRows(rows, filter) {
+        filterButtons.forEach((b) =>
+          b.setAttribute("aria-pressed", String(b.dataset.scope === filter)),
+        );
+        const visible = rows.filter((r) => filter === "all" || (filter === "yes") === r.covered);
+        const items = byId("items");
+        items.replaceChildren();
+        for (const r of visible) {
+          const d = document.createElement("details");
+          d.className = "record";
+          const summary = document.createElement("summary");
+          summary.className = "columns";
+          const returned = r.pending
+            ? "待日结"
+            : r.checking
+              ? "核对中"
+              : r.covered
+                ? "+" + money(r.credit)
+                : "未覆盖";
+          const cls = r.credit ? "value" : r.covered ? "wait" : "muted";
+          const cell = (name, val, style = "") =>
+            '<span class="' +
+            style +
+            '"><span class="mobile">' +
+            name +
+            "</span>" +
+            val +
+            "</span>";
+          summary.innerHTML =
+            "<span>" +
+            r.time +
+            "</span><span>" +
+            r.model +
+            "</span><span>" +
+            r.source +
+            "</span>" +
+            cell("实扣", money(r.cents)) +
+            cell(r.credit ? "已退" : "", returned, cls) +
+            cell("净支出", money(r.cents - r.credit)) +
+            '<span class="open">明细' +
+            arrow +
+            "</span>";
+          const detail = document.createElement("div");
+          detail.className = "detail";
+          const desc = document.createElement("p");
+          desc.textContent = r.reason;
+          const id = document.createElement("span");
+          id.className = "meta";
+          id.textContent =
+            "请求 ID  demo-1226-0" + (r.idx + 1) + " · " + r.path + " · 最终计费组 GPT – 企业 Fast";
+          const back = document.createElement("a");
+          back.href = "#checks";
+          back.className = "link";
+          back.textContent = "查看 " + samples[r.sample][0] + " 的检测记录";
+          back.onclick = () => {
+            inspect(r.sample);
+            checkButtons[r.sample].focus({ preventScroll: true });
+          };
+          detail.append(desc, id, back);
+          d.append(summary, detail);
+          items.append(d);
+        }
+        byId("empty").hidden = visible.length > 0;
+        byId("count").textContent =
+          "显示 " +
+          visible.length +
+          " / " +
+          rows.length +
+          " 笔 · 发出时间按北京时间记录，净支出只扣除已到账的返还额度。";
+      }
+      function render() {
+        const state = scene.value;
+        const monitor = state === "monitor";
+        const active = state === "active";
+        const rows = requests
+          .map(entry)
+          .filter((r) => state !== "outside" || !r.covered)
+          .filter((r) => !active || r.time <= "10:11:00");
+        checkButtons.forEach((b, i) => {
+          b.hidden = active && i > 3;
+        });
+        timeline.classList.toggle("active", active);
+        const target = rows.filter((r) => r.covered);
+        const awaiting = active || state === "pending",
+          checking = state === "review";
+        const total = target.reduce((a, r) => a + (awaiting ? r.cents : r.credit), 0);
+        const received = target.filter((r) => r.credit > 0);
+        const states = {
+          paid: "已到账",
+          active: "计入中",
+          pending: "待日结",
+          review: "部分到账",
+          expired: "已到账",
+          outside: "未命中",
+          monitor: "仅检测",
+        };
+        byId("state").textContent = states[state];
+        byId("state").dataset.wait = String(awaiting || checking);
+        byId("totalLabel").textContent = awaiting ? "预计返还额度" : "已返还额度";
+        byId("total").textContent = (total > 0 && !awaiting ? "+" : "") + money(total);
+        const splits = byId("splits");
+        splits.replaceChildren();
+        function add(name, value) {
+          const row = document.createElement("div");
+          const key = document.createElement("dt");
+          const val = document.createElement("dd");
+          key.textContent = name;
+          val.textContent = value;
+          row.append(key, val);
+          splits.append(row);
+        }
+        add("符合保障", target.length + " 笔");
+        if (!target.length) add("当日请求", rows.length + " 笔");
+        for (const source of ["会员额度", "钱包余额"]) {
+          const sum = target
+            .filter((r) => r.destination === source)
+            .reduce((acc, r) => acc + (awaiting ? r.cents : r.credit), 0);
+          if (sum > 0) add((awaiting ? "预计退至" : "已退至") + source, money(sum));
+        }
+        if (checking) add("待核对", "1 笔 · " + money(target.find((r) => r.checking).cents));
+        const notes = {
+          active: "截至 10:11，保障仍在继续。这里列出已确认扣费的请求，最终金额以日结为准。",
+          paid:
+            "12 月 27 日 01:08 到账。很抱歉影响了你的使用。这 " +
+            received.length +
+            " 笔的净支出已归零。",
+          pending: "12 月 27 日 01:00 起统一结算。你无需申请，到账后可在这里查看每笔去向。",
+          review: "有一笔钱包入账正在核对。已核清的额度先退给你，余下的我们会继续跟进。",
+          expired: "会员结算前已到期，原会员消费的 $2.50 已等额补至钱包，包含在上方总额内。",
+          outside: "本次没有符合保障的请求。打开下方明细，可以逐笔核对发出时间和模型。",
+          monitor: "该分组只提供推理检测，未开启额度返还。检测结果仍可查阅。",
+        };
+        byId("receiptNote").textContent = notes[state];
+        byId("scope").textContent = monitor
+          ? "仅检测 · 未开启返还"
+          : "已开启保障 · 本组全部 GPT 模型";
+        byId("period").textContent = active
+          ? "10:05 起 · 正在计入保障"
+          : (monitor ? "检测异常" : "返还时段") + "  10:05 – 10:15  ·  已恢复";
+        inspect(2);
+        filterButtons.forEach((b) => (b.onclick = () => renderRows(rows, b.dataset.scope)));
+        renderRows(rows, "all");
+      }
+      document
+        .querySelectorAll(".faq summary")
+        .forEach((s) => s.insertAdjacentHTML("beforeend", arrow));
+      byId("viewRules").onclick = () => {
+        document.querySelector(".faq").open = true;
+      };
+      theme.onclick = () =>
+        theme.setAttribute(
+          "aria-pressed",
+          String(document.documentElement.classList.toggle("dark")),
+        );
+      const preset = new URLSearchParams(location.search).get("scene");
+      if ([...scene.options].some((o) => o.value === preset)) scene.value = preset;
+      scene.onchange = render;
+      render();
+    </script>
+  </body>
+</html>

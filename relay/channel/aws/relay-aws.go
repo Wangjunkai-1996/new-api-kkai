@@ -237,8 +237,12 @@ func awsHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (*types
 
 	ctx, cancel := newAwsInvokeContext(c.Request.Context())
 	defer cancel()
-
+	ctx, finish, traceErr := service.TraceQualitySDK(ctx, info)
+	if traceErr != nil {
+		return types.NewError(traceErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry()), nil
+	}
 	awsResp, err := a.AwsClient.InvokeModel(ctx, a.AwsReq.(*bedrockruntime.InvokeModelInput))
+	finish()
 	if err != nil {
 		return newAwsInvokeError(c.Request.Context(), err, "InvokeModel"), nil
 	}
@@ -267,8 +271,12 @@ func awsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (
 	requestContext := c.Request.Context()
 	ctx, cancel := newAwsInvokeContext(c.Request.Context())
 	defer cancel()
-
+	ctx, finish, traceErr := service.TraceQualitySDK(ctx, info)
+	if traceErr != nil {
+		return types.NewError(traceErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry()), nil
+	}
 	awsResp, err := a.AwsClient.InvokeModelWithResponseStream(ctx, a.AwsReq.(*bedrockruntime.InvokeModelWithResponseStreamInput))
+	finish()
 	if err != nil {
 		return newAwsInvokeError(c.Request.Context(), err, "InvokeModelWithResponseStream"), nil
 	}
@@ -339,8 +347,12 @@ func handleNovaRequest(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) 
 
 	ctx, cancel := newAwsInvokeContext(c.Request.Context())
 	defer cancel()
-
+	ctx, finish, traceErr := service.TraceQualitySDK(ctx, info)
+	if traceErr != nil {
+		return types.NewError(traceErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry()), nil
+	}
 	awsResp, err := a.AwsClient.InvokeModel(ctx, a.AwsReq.(*bedrockruntime.InvokeModelInput))
+	finish()
 	if err != nil {
 		return newAwsInvokeError(c.Request.Context(), err, "InvokeModel"), nil
 	}

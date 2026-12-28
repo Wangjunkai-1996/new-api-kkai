@@ -127,6 +127,10 @@ func GetKKAIGroupStatuses(request KKAIGroupStatusRequest) (KKAIGroupStatusResult
 	}
 	entries := make([]KKAIGroupStatusEntry, 0, len(groups))
 	candyChecks := groupCandyChecks(now, groups)
+	var quality map[string]*GroupQuality
+	if request.IncludeQuality {
+		quality = qualityGroupStatuses(now, groups, candyChecks)
+	}
 	for _, group := range groups {
 		recentEvents := eventsByGroup[group]
 		if recentEvents == nil {
@@ -145,6 +149,7 @@ func GetKKAIGroupStatuses(request KKAIGroupStatusRequest) (KKAIGroupStatusResult
 			ratio := GetUserGroupRatio(request.UserGroup, group)
 			entry.Ratio = &ratio
 			entry.CandyCheck = candyChecks[group]
+			entry.Quality = quality[group]
 		}
 		entry.CacheStats = buildKKAIGroupCacheStats(cacheMetrics[group], historical.RedisAvailable)
 		entries = append(entries, entry)

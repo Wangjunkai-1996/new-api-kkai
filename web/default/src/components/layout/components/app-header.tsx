@@ -149,6 +149,7 @@ export function AppHeader({
               onReadAnnouncement={notifications.markAnnouncementRead}
               loading={notifications.loading}
               requestUpdates={notifications.requestUpdates}
+              refundUpdates={notifications.refundUpdates}
             />
           )}
           <LanguageSwitcher />

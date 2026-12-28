@@ -18,13 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
+import { qualitySearch } from '@/features/quality/schema'
 import { USAGE_LOGS_DEFAULT_SECTION } from '@/features/usage-logs/section-registry'
 
 export const Route = createFileRoute('/_authenticated/usage-logs/')({
-  beforeLoad: () => {
+  validateSearch: qualitySearch,
+  beforeLoad: ({ search }) => {
     throw redirect({
       to: '/usage-logs/$section',
       params: { section: USAGE_LOGS_DEFAULT_SECTION },
+      search,
     })
   },
 })

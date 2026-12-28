@@ -71,7 +71,9 @@ func GetStatus(c *gin.Context) {
 		frontendMode = "embedded"
 	}
 
+	scope, resolved := middleware.GetTenantScope(c)
 	data := gin.H{
+		"quality_available":           resolved && scope.TenantID == 0 && model.QualityReady(),
 		"console_contract":            common.ConsoleContract(),
 		"credit_epoch":                creditEpoch,
 		"version":                     common.Version,

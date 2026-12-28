@@ -91,6 +91,28 @@ afterEach(async () => {
 })
 
 describe('shared group signals', () => {
+  it('keeps the health signal without offering a refund on blocked groups', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(
+      statusResponse({
+        ...sample,
+        quality: {
+          mode: 'off',
+          coverage_blocked: true,
+          evidence_state: 'review',
+          group_uid: 'a',
+          policy_version: '2',
+          effective_at_ms: 2,
+        },
+      })
+    )
+    renderSignals('auto-plus')
+    const signal = await screen.findByRole('img', {
+      name: /Coverage under review.*98.5%/,
+    })
+    expect(within(signal).getByText('Coverage under review')).toBeVisible()
+    expect(signal).not.toHaveAccessibleName(/refund|covered until/i)
+  })
+
   it.each(['zhCN', 'zhTW'])(
     'renders the request count with the project locale %s',
     async (language) => {
@@ -133,6 +155,8 @@ describe('shared group signals', () => {
     expect(get).toHaveBeenCalledTimes(1)
     expect(get).toHaveBeenCalledWith('/api/status/groups', {
       params: { window: 'now' },
+      signal: expect.any(AbortSignal),
+      disableDuplicate: true,
     })
   })
 

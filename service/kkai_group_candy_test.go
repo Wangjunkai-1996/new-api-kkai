@@ -27,27 +27,27 @@ func TestGroupCandyRecentHistoryForVisibleGroups(t *testing.T) {
 	var want []CandyEvent
 	for i := 0; i < 62; i++ {
 		timestamp := now.Add(time.Duration(i-61) * CandyInterval).Unix()
-		status := CandyPassed
+		stored, expected := CandyPassed, CandyPassed
 		answer := ""
 		switch i {
 		case 59:
-			status = CandyFailed
+			stored, expected = CandyFailed, CandyFailed
+		case 60:
+			stored, expected = CandyDegraded, CandyPassed
+			answer = "正确答案是 21，并非 29"
 		case 61:
-			status = CandyWrong
+			stored, expected = CandyWrong, CandyDegraded
 			answer = "29"
 		}
 		result, err := common.Marshal(map[string]CandySample{
-			"vip":    {Model: "gpt-5", Status: status, Answer: answer, CheckedAt: timestamp},
+			"vip":    {Model: "gpt-5", Status: stored, Answer: answer, CheckedAt: timestamp},
 			"hidden": {Model: "gpt-6", Status: CandyWrong, CheckedAt: timestamp},
 		})
 		require.NoError(t, err)
 		id, err := model.GenerateSystemTaskID()
 		require.NoError(t, err)
 		require.NoError(t, model.DB.Create(&model.SystemTask{Type: model.SystemTaskTypeGroupCandy, TaskID: id, Status: model.SystemTaskStatusSucceeded, Result: string(result)}).Error)
-		if answer != "" {
-			status = ClassifyCandyAnswer(answer)
-		}
-		want = append(want, CandyEvent{Timestamp: timestamp, Status: status, Answer: answer})
+		want = append(want, CandyEvent{Timestamp: timestamp, Status: expected, Answer: answer})
 	}
 	status, err := GetKKAIGroupStatuses(view)
 	require.NoError(t, err)
@@ -71,7 +71,10 @@ func TestClassifyCandyAnswer(t *testing.T) {
 		{"29", CandyDegraded},
 		{"22", CandySuspected},
 		{"121", CandySuspected},
-		{"答案是21，最终答案29", CandyDegraded},
+		{"答案是21，最终答案29", CandyPassed},
+		{"取21个，其中圆形9个", CandyPassed},
+		{"121、-21、21.5，最终答案29", CandyDegraded},
+		{"29 或 22", CandySuspected},
 		{"无法确定", CandyFailed},
 	} {
 		assert.Equal(t, tc.status, ClassifyCandyAnswer(tc.answer), tc.answer)

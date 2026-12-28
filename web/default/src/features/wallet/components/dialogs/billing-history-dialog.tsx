@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ReceiptLink } from '@/features/quality/receipt-link'
 import { useSiteConfig } from '@/features/site-config'
 import { hasPermission } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
@@ -104,6 +105,7 @@ export function BillingHistoryDialog(props: BillingHistoryDialogProps) {
         <p role='alert'>{t('Admin access required')}</p>
       ) : (
         <>
+          {!admin && props.open && <ReceiptLink />}
           {!admin && <WalletFundingSummary enabled={props.open} />}
           <div
             className='flex flex-wrap gap-2'

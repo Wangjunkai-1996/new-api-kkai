@@ -156,3 +156,62 @@ func TestRequestTicketHTTPListAndValidation(t *testing.T) {
 	ListRequestTickets(ctx)
 	assert.Equal(t, http.StatusForbidden, response.Code, "missing trusted tenant context fails closed")
 }
+
+func TestRequestTicketQualityReferenceOwnership(t *testing.T) {
+	previous := model.DB
+	t.Cleanup(func() { require.NoError(t, model.InitQuality(previous)) })
+	db := requestTicketControllerDB(t)
+	post := func(userID int, tenantID int64, body string, session bool) *httptest.ResponseRecorder {
+		return requestTicketHTTP(func(c *gin.Context) {
+			if session {
+				c.Set("session_id", "owner-session")
+				c.Set("auth_version", int64(2))
+				c.Set("session_version", int64(3))
+			}
+			CreateRequestTicket(c)
+		}, http.MethodPost, "/api/requests", body, tenantID, userID, 0)
+	}
+	const body = `{"quality_ref":{"request_id":"demo-2","charge_id":"c2","statement_id":"st_1"},"description":"private prompt","title":"user text","token":"do not forward"}`
+	require.Equal(t, http.StatusForbidden, post(7, 0, body, false).Code)
+	require.Equal(t, http.StatusForbidden, post(7, 1, body, true).Code)
+	require.Equal(t, http.StatusNotFound, post(7, 0, body, true).Code)
+	require.NoError(t, db.AutoMigrate(model.QualityModels()...))
+	require.NoError(t, db.Create(&model.QualitySettings{TenantID: 0, SettlementTime: "01:00"}).Error)
+	t.Setenv("KKAI_QUALITY_ENABLED", "1")
+	require.NoError(t, model.InitQuality(db))
+	require.NoError(t, db.Create(&model.QualityCharge{ChargeID: "c2", UserID: 7, RequestID: "demo-2", BusinessKey: "q", GroupKey: "hidden", TokenID: 123}).Error)
+	require.NoError(t, db.Create(&model.QualityRefundItem{ItemID: "item", ChargeID: "c2", StatementID: "st_1", UserID: 7, State: "credited"}).Error)
+	require.NoError(t, db.Create(&model.QualityStatement{StatementID: "st_1", UserID: 7, Day: "2026-12-26", State: "credited"}).Error)
+	missing := post(7, 0, strings.Replace(body, "c2", "none", 1), true)
+	require.Equal(t, http.StatusNotFound, missing.Code)
+	for _, response := range []*httptest.ResponseRecorder{
+		post(8, 0, body, true),
+		post(7, 0, strings.Replace(body, "demo-2", "demo-1", 1), true),
+		post(7, 0, strings.Replace(body, "st_1", "st_2", 1), true),
+		post(7, 0, strings.Replace(body, "st_1", "", 1), true),
+	} {
+		assert.Equal(t, missing.Code, response.Code)
+		assert.Equal(t, missing.Body.String(), response.Body.String())
+	}
+	assert.Equal(t, http.StatusBadRequest, post(7, 0, `{"quality_ref":{}}`, true).Code)
+	var count int64
+	require.NoError(t, db.Model(&model.RequestTicket{}).Count(&count).Error)
+	assert.Zero(t, count)
+	ok := post(7, 0, body, true)
+	require.Equal(t, http.StatusOK, ok.Code, ok.Body.String())
+	var result struct {
+		Data model.RequestTicketDetail `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(ok.Body.Bytes(), &result))
+	assert.Equal(t, 7, result.Data.Ticket.UserID)
+	assert.Equal(t, "核对降智保障记录", result.Data.Ticket.Title)
+	assert.Equal(t, "请帮我核对请求 demo-2 的保障时段和额度去向。\n扣费凭证：c2\n日结单：st_1", result.Data.Ticket.Description)
+	assert.Len(t, result.Data.Events, 1)
+	assert.NotContains(t, ok.Body.String(), "private prompt")
+	assert.NotContains(t, ok.Body.String(), "do not forward")
+	assert.NotContains(t, ok.Body.String(), "hidden")
+	require.NoError(t, db.Model(&model.QualityRefundItem{}).Where("charge_id=?", "c2").Update("statement_id", "").Error)
+	withoutStatement := post(7, 0, `{"quality_ref":{"request_id":"demo-2","charge_id":"c2"}}`, true)
+	require.Equal(t, http.StatusOK, withoutStatement.Code, withoutStatement.Body.String())
+	assert.NotContains(t, withoutStatement.Body.String(), "日结单")
+}

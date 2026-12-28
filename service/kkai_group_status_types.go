@@ -67,6 +67,7 @@ var (
 )
 
 type KKAIGroupStatusRequest struct {
+	IncludeQuality    bool
 	UserGroup         string
 	UsableGroups      map[string]string
 	AutoGroups        []string
@@ -86,6 +87,7 @@ type KKAIGroupStatusResult struct {
 }
 
 type KKAIGroupStatusEntry struct {
+	Quality          *GroupQuality          `json:"quality,omitempty"`
 	Group            string                 `json:"group"`
 	Ratio            *float64               `json:"ratio,omitempty"`
 	Desc             string                 `json:"desc"`

@@ -29,6 +29,8 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { getGroupCandyCatalog } from '../api'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeJsonParse } from '../utils/json-parser'
+import { useQualityGroups, type AdminGroup } from './quality-admin'
+import { QualityGroupControls } from './quality-groups'
 
 const schema = z.object({ models: z.array(z.string()) })
 const savedModels = z.record(z.string(), z.string()).catch({})
@@ -36,6 +38,7 @@ const savedModels = z.record(z.string(), z.string()).catch({})
 export function GroupCandySettings(props: { models: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const quality = useQualityGroups(open && !!props.models)
   const query = useQuery({
     queryKey: ['system-options', 'group-candy-models'],
     queryFn: async () =>
@@ -77,6 +80,7 @@ export function GroupCandySettings(props: { models: string }) {
           key={JSON.stringify([props.models, Object.keys(query.data).sort()])}
           saved={saved}
           catalog={query.data}
+          quality={quality.isError ? undefined : quality.data?.items}
         />
       )}
     </details>
@@ -86,6 +90,7 @@ export function GroupCandySettings(props: { models: string }) {
 function CandyForm(props: {
   saved: Record<string, string>
   catalog: Record<string, string[]>
+  quality?: AdminGroup[] | null
 }) {
   const { t } = useTranslation()
   const update = useUpdateOption()
@@ -114,29 +119,38 @@ function CandyForm(props: {
         {groups.map((group, i) => {
           const names = props.catalog[group] ?? []
           const current = props.saved[group]
+          const policy = props.quality?.find((row) => row.group_key === group)
           return (
-            <label
+            <div
               key={group}
-              className='flex flex-wrap items-center justify-between gap-2 py-2'
+              className={
+                policy ? 'grid items-center gap-3 py-3 lg:grid-cols-2' : ''
+              }
             >
-              <span className='wrap-anywhere'>{group}</span>
-              <select
-                className='border-input bg-background focus-visible:ring-ring h-9 w-64 max-w-full rounded-md border px-2 focus-visible:ring-2'
-                {...form.register(`models.${i}`)}
-              >
-                <option value=''>{t('Off')}</option>
-                {current && !names.includes(current) && (
-                  <option value={current} disabled>
-                    {current} · {t('Unavailable')}
-                  </option>
-                )}
-                {names.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <label className='flex flex-wrap items-center justify-between gap-2 py-2'>
+                <span className='wrap-anywhere'>{group}</span>
+                <select
+                  className='border-input bg-background focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground h-9 w-64 max-w-full rounded-md border px-2 focus-visible:ring-2 disabled:cursor-not-allowed'
+                  {...form.register(`models.${i}`)}
+                  disabled={!!policy && policy.mode !== 'off'}
+                >
+                  <option value=''>{t('Off')}</option>
+                  {current && !names.includes(current) && (
+                    <option value={current} disabled>
+                      {current} · {t('Unavailable')}
+                    </option>
+                  )}
+                  {names.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {policy && (
+                <QualityGroupControls key={policy.group_uid} group={policy} />
+              )}
+            </div>
           )
         })}
       </fieldset>

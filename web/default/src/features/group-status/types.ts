@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { GroupQuality } from '@/features/quality/schema'
 
 export type GroupStatusWindow = 'now' | '15m' | '1h' | '6h' | '24h'
 
@@ -72,10 +73,12 @@ export type GroupStatusEntry = {
   data_source: string
   recent_events: GroupRecentEvent[] | null
   cache_stats?: GroupCacheStats
+  quality?: GroupQuality
   candy_check?: {
     model: string
     unavailable?: boolean
     recent_events: {
+      probe_id?: string
       ts: number
       status: 'passed' | 'wrong' | 'suspected' | 'degraded' | 'failed'
       answer?: string

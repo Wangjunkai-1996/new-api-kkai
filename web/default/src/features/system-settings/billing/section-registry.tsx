@@ -26,6 +26,7 @@ import { RatioSettingsCard } from '../models/ratio-settings-card'
 import type { BillingSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
 import { GroupCandySettings } from './group-candy-settings'
+import { QualitySettlement } from './quality-settlement'
 
 const getModelDefaults = (settings: BillingSettings) => ({
   ModelPrice: settings.ModelPrice,
@@ -134,6 +135,11 @@ const BILLING_SECTIONS = [
         />
       </>
     ),
+  },
+  {
+    id: 'quality',
+    titleKey: 'Daily quality settlement',
+    build: () => <QualitySettlement />,
   },
   {
     id: 'payment',

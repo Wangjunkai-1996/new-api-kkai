@@ -349,6 +349,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			recordResponsesWSPluginError(c, info, apiErr)
 			return apiErr
 		}
+		qualityAttempt, qualityErr := service.BeginQualityDispatch(info)
+		if qualityErr != nil {
+			return types.NewError(qualityErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+		}
 		if info.PersistentReasoning || (info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
 			dispatchCtx, cancel, dispatchErr := service.PrepareMembershipDispatch(s.ctx, info)
 			if dispatchErr != nil {
@@ -364,7 +368,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			requestDone, dispatched = dispatchCtx.Done(), true
 		}
 		dispatched = true
-		if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
+		if err := s.writeCreate(qualityAttempt, payload); err != nil {
 			info.BillingOutcomeUnknown = info.HasDurableBilling()
 			state.closeCode = websocket.CloseInternalServerErr
 			return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
@@ -426,6 +430,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if !s.setTarget(target) {
 				return types.NewError(context.Canceled, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
+			qualityAttempt, qualityErr := service.BeginQualityDispatch(info)
+			if qualityErr != nil {
+				return types.NewError(qualityErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+			}
 			if info.PersistentReasoning || (info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
 				dispatchCtx, cancel, dispatchErr := service.PrepareMembershipDispatch(s.ctx, info)
 				if dispatchErr != nil {
@@ -441,7 +449,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				requestDone, dispatched = dispatchCtx.Done(), true
 			}
 			dispatched = true
-			if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
+			if err := s.writeCreate(qualityAttempt, payload); err != nil {
 				info.BillingOutcomeUnknown = info.HasDurableBilling()
 				state.closeCode = websocket.CloseInternalServerErr
 				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
@@ -1098,6 +1106,16 @@ func (s *responsesWSSession) setTarget(target *websocket.Conn) bool {
 	}
 	s.target = target
 	return true
+}
+
+// Only response.create owns the charge. A connection can carry further
+// turns and control frames without another WebSocket handshake.
+func (s *responsesWSSession) writeCreate(attempt *appmodel.QualityCharge, payload []byte) error {
+	if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
+		return err
+	}
+	service.FinishQualityFrame(attempt, false)
+	return nil
 }
 
 func (s *responsesWSSession) writeTarget(kind int, message []byte) error {

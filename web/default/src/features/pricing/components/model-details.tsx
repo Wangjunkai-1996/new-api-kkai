@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { groupStatusQueryOptions } from '@/features/group-status/api'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
   formatLatency,
@@ -55,6 +56,9 @@ import {
   formatUptimePct,
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
+import { GroupQualityBadge } from '@/features/quality/group-quality'
+import { useMainAccount } from '@/features/quality/hooks'
+import { isCovered } from '@/features/quality/schema'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
 import {
   getAutoGroupChain,
@@ -1173,6 +1177,32 @@ function ProviderGroupPricingSection(
   const { t, i18n } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
 
+  const account = useMainAccount()
+  const showQuality = account && /^gpt(?:-|$)/i.test(props.model.model_name)
+  const groupStatus = useQuery({
+    ...groupStatusQueryOptions('now'),
+    enabled: showQuality,
+    retry: false,
+    meta: { errorToast: false },
+  })
+  function pricedGroup(group: string) {
+    const quality =
+      showQuality && !groupStatus.isError
+        ? groupStatus.data?.groups.find((item) => item.group === group)?.quality
+        : undefined
+    return (
+      <span className='inline-flex flex-wrap items-center gap-1'>
+        <GroupBadge
+          group={group}
+          label={resolveGroupDisplayName(group, props.groupDisplayNames)}
+          size='sm'
+        />
+        {(quality?.coverage_blocked || isCovered(quality)) && (
+          <GroupQualityBadge quality={quality} />
+        )}
+      </span>
+    )
+  }
   const availableGroups = useMemo(
     () =>
       getAvailableGroups(
@@ -1244,11 +1274,7 @@ function ProviderGroupPricingSection(
         <div className='space-y-4'>
           {availableGroups.map((group) => (
             <div key={group} className='space-y-2 rounded-lg border p-3'>
-              <GroupBadge
-                group={group}
-                label={resolveGroupDisplayName(group, props.groupDisplayNames)}
-                size='sm'
-              />
+              {pricedGroup(group)}
               <ImageResolutionPrices
                 {...props}
                 model={{ ...props.model, group_ratio: props.groupRatio }}
@@ -1362,14 +1388,7 @@ function ProviderGroupPricingSection(
             return (
               <div key={group} className='overflow-hidden rounded-lg border'>
                 <div className='bg-muted/20 flex items-center justify-between gap-3 border-b px-3 py-2'>
-                  <GroupBadge
-                    group={group}
-                    label={resolveGroupDisplayName(
-                      group,
-                      props.groupDisplayNames
-                    )}
-                    size='sm'
-                  />
+                  {pricedGroup(group)}
                   <span className='text-muted-foreground font-mono text-xs'>
                     {ratio}x
                   </span>
@@ -1577,13 +1596,7 @@ function ProviderGroupPricingSection(
             header: t('Group'),
             className: thClass,
             cellClassName: 'py-2.5',
-            cell: (group) => (
-              <GroupBadge
-                group={group}
-                label={resolveGroupDisplayName(group, props.groupDisplayNames)}
-                size='sm'
-              />
-            ),
+            cell: pricedGroup,
           },
           {
             id: 'ratio',

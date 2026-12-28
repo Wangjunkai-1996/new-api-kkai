@@ -817,12 +817,23 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			return nil, imageRequestTransportError(err, info, "upstream error: do request canceled before dispatch")
 		}
 	}
+	qualityAttempt, err := service.BeginQualityDispatch(info)
+	if err != nil {
+		return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	}
 	dispatchCtx, cancelDispatch, err := service.PrepareMembershipDispatch(req.Context(), info)
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
 	var possiblySent atomic.Bool
-	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{WroteHeaders: func() { possiblySent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { possiblySent.Store(true) }})
+	var sentAt atomic.Int64
+	var multipleWrites atomic.Bool
+	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{WroteHeaders: func() { possiblySent.Store(true) }, WroteRequest: func(w httptrace.WroteRequestInfo) {
+		possiblySent.Store(true)
+		if qualityAttempt != nil && w.Err == nil && !sentAt.CompareAndSwap(0, time.Now().UnixMilli()) {
+			multipleWrites.Store(true)
+		}
+	}})
 	req = req.WithContext(dispatchCtx)
 	imageGateway := isImageRelay(info) && service.IsImageOutcomeGatewayRequest(req)
 	if replayBody := req.GetBody; imageGateway && replayBody != nil {
@@ -837,6 +848,11 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	common2.SetContextKey(c, systemconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
 	resp, err := relayClient.Do(req)
+	if evidenceErr := model.FinishQualityAttempt(qualityAttempt, sentAt.Load(), multipleWrites.Load()); evidenceErr != nil {
+		// Never retry an already sent request because a receipt failed. The
+		// durable intent will route any charge without evidence to review.
+		logger.LogError(c, "quality dispatch evidence pending: "+evidenceErr.Error())
+	}
 	if info.HasDurableBilling() && err != nil {
 		info.BillingOutcomeUnknown = possiblySent.Load()
 		if !info.BillingOutcomeUnknown && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {

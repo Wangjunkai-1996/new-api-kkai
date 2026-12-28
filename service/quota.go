@@ -191,6 +191,42 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	return quota, nil
 }
 
+// Both incremental billing and final pricing must round the same cumulative
+// usage with the same model, group and frozen rates.
+func realtimeAudioQuota(info *relaycommon.RelayInfo, modelName string, usage *dto.RealtimeUsage) int {
+	price := info.PriceData
+	q := QuotaInfo{
+		InputDetails:  TokenDetails{TextTokens: usage.InputTokenDetails.TextTokens, AudioTokens: usage.InputTokenDetails.AudioTokens},
+		OutputDetails: TokenDetails{TextTokens: usage.OutputTokenDetails.TextTokens, AudioTokens: usage.OutputTokenDetails.AudioTokens},
+		ModelName:     modelName, UsePrice: price.UsePrice, ModelPrice: price.ModelPrice,
+		ModelRatio: price.ModelRatio, GroupRatio: price.GroupRatioInfo.GroupRatio,
+	}
+	if snapshot := info.RequestBudget(); snapshot != nil {
+		q.FrozenPrice = &snapshot.Price
+		q.QuotaPerUnit = snapshot.QuotaPerUnit
+	}
+	quota, clamp := calculateAudioQuota(q)
+	noteQuotaClamp(info, clamp)
+	return quota
+}
+
+func realtimeTieredQuota(relayInfo *relaycommon.RelayInfo, usage *dto.RealtimeUsage) (bool, int, *billingexpr.TieredResult) {
+	tieredParams := billingexpr.TokenParams{
+		P:   float64(usage.InputTokens),
+		C:   float64(usage.OutputTokens),
+		Len: float64(usage.InputTokens),
+	}
+	if relayInfo.RequestBudget() != nil {
+		var usedVars map[string]bool
+		if snapshot := relayInfo.TieredBillingSnapshot; snapshot != nil {
+			usedVars = billingexpr.UsedVarsByHash(snapshot.ExprString, snapshot.ExprHash)
+		}
+		tieredParams = BuildTieredTokenParams(&dto.Usage{PromptTokens: usage.InputTokens, CompletionTokens: usage.OutputTokens,
+			PromptTokensDetails: usage.InputTokenDetails, CompletionTokenDetails: usage.OutputTokenDetails}, false, usedVars)
+	}
+	return TryTieredSettle(relayInfo, tieredParams)
+}
+
 func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelName string,
 	usage *dto.RealtimeUsage, extra any) {
 	member := relayInfo.MembershipBillingRequestID != ""
@@ -206,20 +242,7 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	}
 
 	var tieredResult *billingexpr.TieredResult
-	tieredParams := billingexpr.TokenParams{
-		P:   float64(usage.InputTokens),
-		C:   float64(usage.OutputTokens),
-		Len: float64(usage.InputTokens),
-	}
-	if relayInfo.RequestBudget() != nil {
-		var usedVars map[string]bool
-		if snapshot := relayInfo.TieredBillingSnapshot; snapshot != nil {
-			usedVars = billingexpr.UsedVarsByHash(snapshot.ExprString, snapshot.ExprHash)
-		}
-		tieredParams = BuildTieredTokenParams(&dto.Usage{PromptTokens: usage.InputTokens, CompletionTokens: usage.OutputTokens,
-			PromptTokensDetails: usage.InputTokenDetails, CompletionTokenDetails: usage.OutputTokenDetails}, false, usedVars)
-	}
-	tieredOk, tieredQuota, tieredRes := TryTieredSettle(relayInfo, tieredParams)
+	tieredOk, tieredQuota, tieredRes := realtimeTieredQuota(relayInfo, usage)
 	if tieredOk {
 		tieredResult = tieredRes
 	}
@@ -227,12 +250,6 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 
 	frtMs, _ := firstSSELatencyMs(relayInfo)
 	useTimeSeconds := elapsedSeconds(relayInfo.StartTime, time.Now(), frtMs)
-	textInputTokens := usage.InputTokenDetails.TextTokens
-	textOutTokens := usage.OutputTokenDetails.TextTokens
-
-	audioInputTokens := usage.InputTokenDetails.AudioTokens
-	audioOutTokens := usage.OutputTokenDetails.AudioTokens
-
 	tokenName := ctx.GetString("token_name")
 	completionRatio := decimal.NewFromFloat(ratio_setting.GetCompletionRatio(modelName))
 	audioRatio := decimal.NewFromFloat(ratio_setting.GetAudioRatio(relayInfo.OriginModelName))
@@ -247,31 +264,13 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	modelPrice := price.ModelPrice
 	usePrice := price.UsePrice
 
-	quotaInfo := QuotaInfo{
-		InputDetails: TokenDetails{
-			TextTokens:  textInputTokens,
-			AudioTokens: audioInputTokens,
-		},
-		OutputDetails: TokenDetails{
-			TextTokens:  textOutTokens,
-			AudioTokens: audioOutTokens,
-		},
-		ModelName:  modelName,
-		UsePrice:   usePrice,
-		ModelPrice: modelPrice,
-		ModelRatio: modelRatio,
-		GroupRatio: groupRatio,
-	}
 	if snapshot := relayInfo.RequestBudget(); snapshot != nil {
-		quotaInfo.FrozenPrice = &snapshot.Price
-		quotaInfo.QuotaPerUnit = snapshot.QuotaPerUnit
 		completionRatio = decimal.NewFromFloat(snapshot.Price.CompletionRatio)
 		audioRatio = decimal.NewFromFloat(snapshot.Price.AudioRatio)
 		audioCompletionRatio = decimal.NewFromFloat(snapshot.Price.AudioCompletionRatio)
 	}
 
-	quota, clamp := calculateAudioQuota(quotaInfo)
-	noteQuotaClamp(relayInfo, clamp)
+	quota := realtimeAudioQuota(relayInfo, modelName, usage)
 	if tieredOk {
 		quota = tieredQuota
 	}

@@ -53,20 +53,25 @@ data: {"type":"response.completed","response":` + fmt.Sprintf(candyReply, "22") 
 }
 
 func TestGroupCandyFinalAnswer(t *testing.T) {
-	for _, tc := range []struct{ text, reason string }{
-		{" 21 ", ""}, {" 20 ", ""}, {"121", ""}, {"-21", ""},
-		{"021", ""}, {"21个", ""}, {"9+12=21", ""}, {"答案是21", ""},
-		{"210", ""}, {"21.5", ""}, {"**21**", ""},
-		{"29", ""}, {"答案是21，最终答案29", ""},
+	for _, tc := range []struct{ text, want string }{
+		{" 21 ", service.CandyPassed},
+		{" 20 ", service.CandySuspected},
+		{"121", service.CandySuspected},
+		{"-21", service.CandySuspected},
+		{"021", service.CandySuspected},
+		{"21个", service.CandyPassed},
+		{"9+12=21", service.CandyPassed},
+		{"答案是21", service.CandyPassed},
+		{"210", service.CandySuspected},
+		{"21.5", service.CandySuspected},
+		{"**21**", service.CandyPassed},
+		{"29", service.CandyDegraded},
+		{"正确答案是 21，并非 29", service.CandyPassed},
 	} {
 		sample := gradeCandyResponse([]byte(fmt.Sprintf(candyReply, tc.text)))
 		assert.Equal(t, tc.text, sample.Answer)
-		assert.Equal(t, tc.reason, sample.Reason, tc.text)
-		if tc.reason == "" {
-			assert.Equal(t, service.ClassifyCandyAnswer(tc.text), sample.Status, tc.text)
-		} else {
-			assert.Equal(t, service.ClassifyCandyAnswer(tc.text), sample.Status, tc.text)
-		}
+		assert.Empty(t, sample.Reason, tc.text)
+		assert.Equal(t, tc.want, sample.Status, tc.text)
 	}
 	body := `data: {"type":"response.output_text.delta","delta":"21"}
 data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","content":[{"type":"output_text","text":"private"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"23"}]}]}}`
@@ -201,4 +206,14 @@ func TestGroupCandyScheduledCheck(t *testing.T) {
 		assert.Equal(t, 42, row.TokenID)
 		assert.Equal(t, 3, row.Quota)
 	}
+}
+
+func TestQualityDetectionArchivePrivate(t *testing.T) {
+	sample := gradeCandyResponse([]byte(fmt.Sprintf(candyReply, "无解")))
+	assert.Equal(t, service.CandyFailed, sample.Status)
+	assert.Empty(t, sample.Answer)
+	assert.Equal(t, "无解", sample.ArchiveAnswer)
+	encoded, err := common.Marshal(sample)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), "无解")
 }

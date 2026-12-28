@@ -28,6 +28,8 @@ import type {
   GroupStatusEntry,
   GroupStatusResult,
 } from '@/features/group-status/types'
+import { GroupQualityBadge } from '@/features/quality/group-quality'
+import { isCovered } from '@/features/quality/schema'
 import { useSiteConfig } from '@/features/site-config'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -119,7 +121,17 @@ export function ApiKeyGroupSignal(props: {
   }
 
   const successful = events.filter((event) => event.status === 'success').length
+  const quality = group?.quality
+  let coverage = ''
+  if (quality?.coverage_blocked) coverage = t('Coverage under review')
+  else if (isCovered(quality)) {
+    coverage =
+      quality?.mode === 'closing'
+        ? t('GPT covered until recovery')
+        : t('Full GPT refund')
+  }
   const summary = [
+    ...(coverage ? [coverage] : []),
     label,
     ...(sample ? [sample, `${t('Success rate')} ${rate}`] : []),
     ...(events.length
@@ -162,6 +174,11 @@ export function ApiKeyGroupSignal(props: {
       ) : (
         <span className='kgrp-state' aria-hidden='true'>
           {label}
+        </span>
+      )}
+      {coverage && (
+        <span className='col-span-full'>
+          <GroupQualityBadge quality={group?.quality} />
         </span>
       )}
     </span>

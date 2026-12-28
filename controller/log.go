@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -111,6 +112,11 @@ func GetUserLogs(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if scope, ok := middleware.GetTenantScope(c); ok && scope.TenantID == 0 && !c.GetBool("use_access_token") && model.QualityReady() {
+		if err := model.AttachQualityLogRefs(model.DB.WithContext(c.Request.Context()), userId, logs); err != nil {
+			common.SysError("failed to load quality receipt references")
+		}
 	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)

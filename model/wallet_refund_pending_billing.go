@@ -25,8 +25,14 @@ func walletRefundBillingInFlightTx(tx *gorm.DB, userID int) (bool, error) {
 	target := fmt.Sprintf(field, "billing_target_quota")
 	membership := tx.Model(&MembershipBillingRecord{}).Select("1").
 		Where("request_id = "+mjKey+" AND user_id = midjourneys.user_id AND billing_scope = ?", MembershipBillingScopeMidjourney)
+	usage := tx.Model(&WalletRefundUsage{}).Where("state = ? OR unfunded_quota > 0", "reserved")
+	if QualityReady() {
+		// Keep the original overrun evidence, but ignore fully reversed debt.
+		paid := tx.Model(&QualityCredit{}).Select("1").Joins("JOIN quality_charges c ON c.charge_id=quality_credits.charge_id").Where("c.tenant_id=0 AND c.user_id=wallet_refund_usages.user_id AND c.wallet_usage_id=wallet_refund_usages.request_id AND quality_credits.allocation_key=? AND quality_credits.quota=wallet_refund_usages.unfunded_quota", "debt")
+		usage = tx.Model(&WalletRefundUsage{}).Where("state = ? OR (unfunded_quota > 0 AND NOT EXISTS (?))", "reserved", paid)
+	}
 	for _, query := range []*gorm.DB{
-		tx.Model(&WalletRefundUsage{}).Where("state = ? OR unfunded_quota > 0", "reserved"),
+		usage,
 		tx.Model(&MembershipBillingRecord{}).Where("source = ? AND state = ?", MembershipWalletSource, "reserved"),
 		tx.Model(&KKAIImageGeneration{}).Where("COALESCE(billing_source, '') NOT IN ? AND COALESCE(billing_state, '') NOT IN ?",
 			[]string{TaskBillingSourceSubscription, MembershipSource}, []string{ImageGenerationBillingStateSettled, ImageGenerationBillingStateRefunded}),

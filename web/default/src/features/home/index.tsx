@@ -29,6 +29,10 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CTA, Features, Hero, HowItWorks, Stats } from './components'
 import { useHomePageContent } from './hooks'
+import {
+  isPlatformHome,
+  useQualityPromotion,
+} from './hooks/use-quality-promotion'
 
 export function Home() {
   const { i18n, t } = useTranslation()
@@ -38,8 +42,13 @@ export function Home() {
   const isAuthenticated = !!auth.user
   const { data: site } = useSiteConfig()
   const isTenant = (site?.tenant_id ?? 0) > 0
-  const { content, isLoaded, isUrl } = useHomePageContent(
+  const { content, isLoaded, isVerified, isUrl } = useHomePageContent(
     Boolean(site) && !isTenant
+  )
+
+  const syncPromotion = useQualityPromotion(
+    iframeRef,
+    isVerified && site?.tenant_id === 0 && isUrl ? content : null
   )
 
   const syncIframePreferences = useCallback(() => {
@@ -111,10 +120,17 @@ export function Home() {
           <iframe
             ref={iframeRef}
             src={content}
-            className='h-screen w-full border-none'
+            className={
+              isPlatformHome(content)
+                ? 'block h-dvh w-full border-none pt-16'
+                : 'h-screen w-full border-none'
+            }
             title={t('Custom Home Page')}
             sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts allow-top-navigation-by-user-activation'
-            onLoad={syncIframePreferences}
+            onLoad={() => {
+              syncIframePreferences()
+              syncPromotion()
+            }}
           />
         </PublicLayout>
       )

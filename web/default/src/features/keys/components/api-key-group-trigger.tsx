@@ -151,6 +151,13 @@ export function ApiKeyGroupTrigger({
               <span className='kgrp-unavailable'>{t('Unavailable')}</span>
             )}
           </span>
+          {(customCount !== undefined ||
+            option?.isAuto ||
+            option?.value === 'auto') && (
+            <span className='kgrp-cross'>
+              {t('Protection depends on the final billing group.')}
+            </span>
+          )}
           {customCount !== undefined && (
             <span className='kgrp-cross'>
               {t('{{groups}} groups', { groups: customCount })} ·{' '}

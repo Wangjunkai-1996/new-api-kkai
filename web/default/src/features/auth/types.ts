@@ -156,6 +156,7 @@ export interface SystemStatus {
     [key: string]: unknown
   }
   // Allow direct access to common properties
+  quality_available?: boolean
   version?: string
   system_name?: string
   logo?: string

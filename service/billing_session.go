@@ -30,6 +30,7 @@ import (
 // BillingSession 封装单次请求的预扣费/结算/退款生命周期。
 // 实现 relaycommon.BillingSettler 接口。
 type BillingSession struct {
+	qualityID        string
 	relayInfo        *relaycommon.RelayInfo
 	funding          FundingSource
 	task             *model.Task
@@ -67,6 +68,21 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		s.settled = true
 		return nil
 	}
+	if s.qualityID != "" {
+		if s.refunded {
+			return model.ErrQualityReview
+		}
+		c, err := model.SettleQualityReservation(s.qualityID, int64(actualQuota), qualityBillingOrigin(s.relayInfo))
+		if err != nil {
+			return err
+		}
+		if sub, ok := s.funding.(*SubscriptionFunding); ok {
+			sub.settledDelta = c.ChargedQuota - int64(s.preConsumedQuota)
+			s.relayInfo.SubscriptionPostDelta += sub.settledDelta
+		}
+		s.fundingSettled, s.settled = true, true
+		return nil
+	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
 		if wallet, ok := s.funding.(*WalletFunding); ok && wallet.tracked {
@@ -75,6 +91,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 			}
 		}
 		s.settled = true
+		s.recordQualityGap(actualQuota)
 		return nil
 	}
 	// 1) 调整资金来源（仅在尚未提交时执行，防止重复调用）
@@ -103,12 +120,22 @@ func (s *BillingSession) Settle(actualQuota int) error {
 		s.relayInfo.SubscriptionPostDelta += sub.settledDelta
 	}
 	s.settled = true
+	s.recordQualityGap(actualQuota)
 	return tokenErr
 }
 
 // Refund 退还所有预扣费，幂等安全，异步执行。
 func (s *BillingSession) Refund(c *gin.Context) {
 	s.mu.Lock()
+	if s.qualityID != "" && !s.settled && !s.refunded {
+		defer s.mu.Unlock()
+		if _, err := model.ChangeQualityReservation(s.qualityID, 0, "release", false); err != nil {
+			common.SysError("quality reservation release failed, charge=" + s.qualityID)
+			return
+		}
+		s.refunded = true
+		return
+	}
 	if s.settled || s.refunded || !s.needsRefundLocked() {
 		s.mu.Unlock()
 		return
@@ -175,6 +202,9 @@ func (s *BillingSession) needsRefundLocked() bool {
 	if s.settled || s.refunded || s.fundingSettled {
 		// fundingSettled 时资金来源已提交结算，不能再退预扣费
 		return false
+	}
+	if s.qualityID != "" {
+		return true
 	}
 	if wallet, ok := s.funding.(*WalletFunding); ok && wallet.tracked {
 		return true
@@ -376,12 +406,18 @@ func (s *BillingSession) reserve(targetQuota int, requireAvailableQuota bool) er
 		return nil
 	}
 
-	if err := s.reserveFunding(delta, requireAvailableQuota); err != nil {
-		return err
-	}
-	if err := s.reserveToken(delta); err != nil {
-		s.rollbackFundingReserve(delta)
-		return err
+	if s.qualityID != "" {
+		if _, err := model.ChangeQualityReservation(s.qualityID, int64(targetQuota), "reserve", !requireAvailableQuota); err != nil {
+			return qualityBillingError(err)
+		}
+	} else {
+		if err := s.reserveFunding(delta, requireAvailableQuota); err != nil {
+			return err
+		}
+		if err := s.reserveToken(delta); err != nil {
+			s.rollbackFundingReserve(delta)
+			return err
+		}
 	}
 
 	s.preConsumedQuota += delta
@@ -410,6 +446,10 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 		logger.LogInfo(c, common.LogText("user %d has enough quota, trusted without pre-consume (funding=%s)", s.relayInfo.UserId, s.funding.Source()))
 	} else if effectiveQuota > 0 {
 		logger.LogInfo(c, common.LogText("user %d needs pre-consume %s (funding=%s)", s.relayInfo.UserId, logger.FormatQuota(effectiveQuota), s.funding.Source()))
+	}
+
+	if handled, err := s.startQualityPreConsume(effectiveQuota); handled {
+		return err
 	}
 
 	// ---- 1) 预扣令牌额度 ----

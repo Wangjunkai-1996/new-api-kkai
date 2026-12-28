@@ -1,0 +1,618 @@
+package model
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
+
+type QualityCommand struct {
+	Action           string `json:"action"`
+	GroupUID         string `json:"group_uid"`
+	Day              string `json:"day"`
+	SimulationID     string `json:"simulation_id"`
+	Reason           string `json:"reason"`
+	Evidence         string `json:"evidence"`
+	ExpectedVersion  int64  `json:"expected_version,string"`
+	SettlementTime   string `json:"settlement_time"`
+	Paused           *bool  `json:"paused"`
+	PromotionEnabled *bool  `json:"promotion_enabled"`
+}
+type QualityGroup struct {
+	QualityPolicy
+	CoveredModels []string `json:"covered_models"`
+	BlockedReason string   `json:"blocked_reason,omitempty"`
+}
+
+// A non-GPT model is outside the guarantee. Only an unresolved model or
+// a GPT route with incomplete attribution blocks the group's coverage.
+func qualityCoverableModel(name string) (bool, error) {
+	gpt, err := QualityModelClass(name)
+	if err != nil || gpt && strings.Contains(strings.ToLower(name), "realtime") {
+		return false, ErrQualityCoverage
+	}
+	return gpt, nil
+}
+
+// ActiveQualityTargets excludes groups without full GPT coverage. Check exact keys
+// in Go too, because some databases compare group and model names case-insensitively.
+func ActiveQualityTargets(db *gorm.DB, policies []QualityPolicy) (map[string]bool, error) {
+	targets := make(map[string]string, len(policies))
+	keys := make([]string, 0, len(policies))
+	for _, p := range policies {
+		if ok, err := qualityCoverableModel(p.Model); err == nil && ok {
+			targets[p.GroupKey] = p.Model
+			keys = append(keys, p.GroupKey)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var abilities []Ability
+	if err := db.Model(&Ability{}).Distinct("group", "model", "enabled").Where(map[string]any{"group": keys}).Find(&abilities).Error; err != nil {
+		return nil, err
+	}
+	active := make(map[string]bool, len(keys))
+	for _, a := range abilities {
+		target, ok := targets[a.Group]
+		if !ok {
+			continue
+		}
+		if _, err := qualityCoverableModel(a.Model); err != nil {
+			// A second model can be added after activation. Do not let
+			// the order of ability rows re-enable an uncovered group.
+			delete(targets, a.Group)
+			delete(active, a.Group)
+		} else if a.Enabled && target == a.Model {
+			active[a.Group] = true
+		}
+	}
+	return active, nil
+}
+
+func QualityGroups(ctx context.Context) ([]QualityGroup, error) {
+	db := DB.WithContext(ctx)
+	var policies []QualityPolicy
+	if err := db.Where("tenant_id=0 AND version_slot=0 AND model<>''").Order("group_key").Find(&policies).Error; err != nil {
+		return nil, err
+	}
+	keys := make([]string, len(policies))
+	for i, p := range policies {
+		keys[i] = p.GroupKey
+	}
+	models, err := ConfiguredGroupModels(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	active, err := ActiveQualityTargets(db, policies)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]QualityGroup, len(policies))
+	for i, p := range policies {
+		row := QualityGroup{QualityPolicy: p, CoveredModels: []string{}}
+		for _, m := range models[p.GroupKey] {
+			ok, err := qualityCoverableModel(m)
+			if err != nil {
+				row.BlockedReason = "UNCLASSIFIED_MODEL"
+			}
+			if ok {
+				row.CoveredModels = append(row.CoveredModels, m)
+			}
+		}
+		if common.BatchUpdateEnabled || !active[p.GroupKey] || !slices.Contains(row.CoveredModels, p.Model) {
+			row.BlockedReason = "MISSING_CHARGE_COVERAGE"
+		}
+		if p.EvidenceState != "ok" {
+			row.BlockedReason = "MISSING_EVIDENCE"
+		}
+		rows[i] = row
+	}
+	return rows, nil
+}
+
+func QualityPromotion(db *gorm.DB) bool {
+	if !QualityReady() || common.BatchUpdateEnabled {
+		return false
+	}
+	var cfg QualitySettings
+	if db.Take(&cfg, "tenant_id=0").Error != nil || !cfg.PromotionEnabled || cfg.Paused {
+		return false
+	}
+	var policies []QualityPolicy
+	now := time.Now().UnixMilli()
+	if db.Select("group_key", "model").
+		Where("tenant_id=0 AND version_slot=0 AND mode=? AND evidence_state=? AND rule_version=?", "covered", "ok", qualityRule).
+		Where("last_valid_at_ms>0 AND last_checked_at_ms<=? AND last_checked_at_ms + gap_seconds * 1000 >= ?", now, now).
+		Find(&policies).Error != nil {
+		return false
+	}
+	active, err := ActiveQualityTargets(db, policies)
+	return err == nil && len(active) > 0
+}
+
+func QualityAdminRead(db *gorm.DB, kind, id, group, state string, page *common.PageInfo) (any, error) {
+	q := db.Where("tenant_id=0")
+	if kind == "settings" {
+		var cfg QualitySettings
+		err := q.Take(&cfg).Error
+		return cfg, err
+	}
+	if group != "" && kind != "batches" {
+		q = q.Where("group_uid=?", group)
+	}
+	if state != "" && kind != "events" {
+		q = q.Where("state=?", state)
+	}
+	var err error
+	switch kind {
+	case "events":
+		if id != "" {
+			var e QualityEvent
+			err = q.Take(&e, "event_id=?", id).Error
+			return e, err
+		}
+		if state == "active" {
+			q = q.Where("end_at_ms=0")
+		} else if state == "closed" {
+			q = q.Where("end_at_ms>0")
+		}
+		_, err = qualityPage[QualityEvent](q.Model(&QualityEvent{}).Order("start_at_ms DESC,id DESC"), page)
+	case "reviews":
+		if id != "" {
+			var r QualityReview
+			err = q.Take(&r, "id=?", id).Error
+			return r, err
+		}
+		_, err = qualityPage[QualityReview](q.Model(&QualityReview{}).Order("start_at_ms DESC,id DESC"), page)
+	case "simulations":
+		if id != "" {
+			var s QualitySimulation
+			err = q.Take(&s, "id=?", id).Error
+			return s, err
+		}
+		_, err = qualityPage[QualitySimulation](q.Model(&QualitySimulation{}).Order("day DESC,id DESC"), page)
+	case "batches":
+		return qualityBatchRead(db, q, id, page)
+	default:
+		return nil, ErrQualityInvalid
+	}
+	return page, err
+}
+
+type qualitySimulationGap struct{ start, end int64 }
+
+// A later completion can reveal a gap that started before the charge. Build
+// half-open intervals first, sharing the production clock without writing reviews.
+func qualitySimulationGaps(probes []QualityProbe, policy QualityPolicy, through int64) []qualitySimulationGap {
+	p := QualityPolicy{EffectiveAtMS: policy.EffectiveAtMS, GapSeconds: policy.GapSeconds, ReviewSeconds: policy.ReviewSeconds}
+	var gaps []qualitySimulationGap
+	var open int64
+	observe := func(now int64) {
+		if _, start, _ := p.missingProbe(now); start > 0 && (open == 0 || start < open) {
+			open = start
+		}
+	}
+	for _, b := range probes {
+		observe(b.CheckedAtMS)
+		if b.Status != "failed" {
+			if open > 0 {
+				gaps = append(gaps, qualitySimulationGap{open, b.CheckedAtMS})
+				open = 0
+			}
+			p.LastValidAtMS = b.CheckedAtMS
+		}
+		p.LastCheckedAtMS, p.LastStatus = b.CheckedAtMS, b.Status
+	}
+	observe(through)
+	if open > 0 {
+		gaps = append(gaps, qualitySimulationGap{open, through + 1})
+	}
+	return gaps
+}
+
+// A day is replayed against the candidate policy, not the formal event table.
+// Freeze ordered facts and the model catalog so an old approval cannot be
+// applied after a change in attribution, pricing evidence or probe results.
+func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
+	day, err := time.ParseInLocation(time.DateOnly, s.Day, QualityZone)
+	if err != nil || s.PolicyVersion != p.PolicyVersion || p.GroupUID != s.GroupUID {
+		return ErrQualityConflict
+	}
+	start, end := day.UnixMilli(), day.AddDate(0, 0, 1).UnixMilli()
+	if p.EffectiveAtMS >= end {
+		return ErrQualityCoverage
+	}
+	if p.Mode == "off" {
+		// Enabling reads the current thresholds, not the values from registration.
+		if err := p.configureThresholds(); err != nil {
+			return ErrQualityCoverage
+		}
+	}
+	var cfg QualitySettings
+	if err := tx.Select("settlement_time").Take(&cfg, "tenant_id=0").Error; err != nil {
+		return err
+	}
+	due, err := qualityDue(s.Day, cfg.SettlementTime)
+	if err != nil || s.ProjectedAtMS < due {
+		return ErrQualityConflict
+	}
+
+	// Retain intervening failures and suspected results after the last
+	// decisive sample. A gap straddling midnight may be known only later.
+	var previous []QualityProbe
+	base := tx.Where("tenant_id=0 AND group_uid=? AND policy_version=? AND state=?", p.GroupUID, p.PolicyVersion, "completed").Session(&gorm.Session{})
+	if err := base.Where("status IN ? AND checked_at_ms<?", []string{"degraded", "passed"}, start).Order("checked_at_ms DESC,id DESC").Limit(1).Find(&previous).Error; err != nil {
+		return err
+	}
+	from := start
+	if len(previous) > 0 {
+		from = previous[0].CheckedAtMS
+	}
+	through := min(time.Now().UnixMilli(), end+p.ReviewSeconds*1000)
+	var probes []QualityProbe
+	if err := base.Where("checked_at_ms>=? AND checked_at_ms<=?", from, through).Order("checked_at_ms,id").Limit(501).Find(&probes).Error; err != nil {
+		return err
+	}
+	var charges []QualityCharge
+	if err := tx.Where("tenant_id=0 AND group_uid=? AND sent_at_ms>=? AND sent_at_ms<?", p.GroupUID, max(start, p.EffectiveAtMS), end).Order("sent_at_ms,charge_id").Limit(10001).Find(&charges).Error; err != nil {
+		return err
+	}
+	if len(probes) > 500 || len(charges) > 10000 {
+		return ErrQualityCoverage
+	}
+	var abilities []Ability
+	if err := tx.Where(map[string]any{"group": p.GroupKey}).Order("model,channel_id").Find(&abilities).Error; err != nil {
+		return err
+	}
+	// An unresolved dispatch has no reliable send time and must not fall
+	// outside every simulation simply because it lacks a timestamp.
+	var open int64
+	if err := tx.Model(&QualityReview{}).Where("tenant_id=0 AND group_uid=? AND state=?", p.GroupUID, "open").Count(&open).Error; err != nil {
+		return err
+	}
+	s.Count = len(charges)
+	s.Matched = 0
+	missing, err := QualityMissingCharges(tx, p.GroupKey, max(start, p.EffectiveAtMS), end)
+	if err != nil {
+		return err
+	}
+	s.ReviewCount = int(open + missing)
+	s.VerifiedCount = 0
+	s.ReplayQuota = 0
+	s.PendingQuota = 0
+	s.WalletQuota, s.MembershipQuota, s.SubscriptionQuota = 0, 0, 0
+	if len(probes) == 0 || len(abilities) == 0 || common.BatchUpdateEnabled {
+		s.ReviewCount++
+	}
+	active := map[string]bool{}
+	for _, a := range abilities {
+		if a.Enabled {
+			active[a.Model] = true
+		}
+		if _, err := qualityCoverableModel(a.Model); err != nil || a.Group != p.GroupKey {
+			s.ReviewCount++
+		}
+	}
+	if covered, err := qualityCoverableModel(p.Model); err != nil || !covered || !active[p.Model] {
+		s.ReviewCount++
+	}
+	gaps := qualitySimulationGaps(probes, p, through)
+	var event *QualityEvent
+	var last int64
+	j := 0
+	for _, c := range charges {
+		for j < len(probes) && probes[j].CheckedAtMS <= c.SentAtMS {
+			b := probes[j]
+			j++
+			if b.Status == "degraded" && event == nil {
+				event = &QualityEvent{StartAtMS: b.CheckedAtMS}
+			}
+			if b.Status == "passed" {
+				event = nil
+			}
+			if b.Status == "degraded" || b.Status == "passed" || b.Status == "suspected" && last != 0 {
+				last = b.CheckedAtMS
+			}
+		}
+		for len(gaps) > 0 && c.SentAtMS >= gaps[0].end {
+			gaps = gaps[1:]
+		}
+		gap := last == 0 || len(gaps) > 0 && c.SentAtMS >= gaps[0].start
+		state, _, amount := qualityDecision(c, event, "not_covered", gap)
+		if c.GPT && c.State == "settled" && c.ChargedQuota > 0 {
+			if err := CheckQualityChargeEvidence(tx, c); err != nil {
+				if !errors.Is(err, ErrQualityReview) && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				state = "review"
+			} else if !active[c.Model] || c.GroupKey != p.GroupKey {
+				state = "review"
+			} else if state != "review" {
+				// Counterfactual replay is separate from the actual incident total.
+				// A healthy group can verify the refund path without waiting for an outage.
+				replay, _, quota := qualityDecision(c, &QualityEvent{StartAtMS: c.SentAtMS}, "", false)
+				if replay == "review" {
+					state = "review"
+				}
+				if replay == "pending" {
+					wallet, err := projectedQualityWallet(tx, &c, quota, s.ProjectedAtMS/1000)
+					if errors.Is(err, ErrQualityReview) {
+						state = "review"
+					} else if err != nil {
+						return err
+					} else {
+						s.VerifiedCount++
+						s.ReplayQuota += quota
+						if state == "pending" {
+							s.WalletQuota += wallet
+							if c.Source == "membership" {
+								s.MembershipQuota += quota - wallet
+							}
+							if c.Source == "subscription" {
+								s.SubscriptionQuota += quota - wallet
+							}
+						}
+					}
+				}
+			}
+		} else if c.GPT && c.State != "released" {
+			state = "review"
+		}
+		switch state {
+		case "review", "awaiting_charge":
+			s.ReviewCount++
+		case "pending":
+			s.PendingQuota += amount
+			s.Matched++
+		}
+	}
+	digest := sha256.New()
+	for _, v := range []any{p.GroupUID, p.PolicyVersion, p.Model, p.RuleVersion, p.GapSeconds, p.ReviewSeconds, cfg.SettlementTime, os.Getenv("KKAI_QUALITY_MODEL_ALIASES"), abilities, probes, charges, s.ReviewCount, s.PendingQuota, s.VerifiedCount, s.ReplayQuota, s.ProjectedAtMS, s.WalletQuota, s.MembershipQuota, s.SubscriptionQuota} {
+		data, err := common.Marshal(v)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(digest, "%d:", len(data))
+		digest.Write(data)
+	}
+	for _, c := range charges {
+		fmt.Fprintf(digest, "/%t/%d/%d/%d/%d", c.Tracked, c.Epoch, c.AccountID, c.TokenID, c.KeyChargedQuota)
+	}
+	s.InputDigest = fmt.Sprintf("%x", digest.Sum(nil))
+	return nil
+}
+
+func RunQualitySimulation(ctx context.Context, fence MembershipRecoveryLeaderFence) error {
+	db := DB.WithContext(ctx)
+	var jobs []QualitySimulation
+	if err := db.Where("tenant_id=0 AND state=?", "queued").Order("day,id").Limit(1).Find(&jobs).Error; err != nil {
+		return err
+	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	sim := jobs[0]
+	var p QualityPolicy
+	if err := db.Take(&p, "tenant_id=0 AND group_uid=? AND version_slot=0", sim.GroupUID).Error; err != nil {
+		return err
+	}
+	sim.State = "completed"
+	if err := simulateQuality(db, &sim, p); err != nil {
+		if !errors.Is(err, ErrQualityConflict) && !errors.Is(err, ErrQualityCoverage) {
+			return err
+		}
+		sim.State = "blocked"
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
+			return err
+		}
+		sim.Version++
+		return qualityCAS(tx.Model(&QualitySimulation{}).Where("id=? AND tenant_id=0 AND state=? AND version=?", sim.ID, "queued", sim.Version-1).Select("*").Updates(&sim))
+	})
+}
+
+func qualityVerifyTx(tx *gorm.DB, sim *QualitySimulation, p QualityPolicy) error {
+	before := sim.InputDigest
+	if before == "" || sim.ProjectedAtMS <= 0 || common.BatchUpdateEnabled || p.EvidenceState != "ok" {
+		return ErrQualityCoverage
+	}
+	if err := simulateQuality(tx, sim, p); err != nil {
+		return err
+	}
+	if before != sim.InputDigest {
+		return ErrQualityConflict
+	}
+	if sim.Count == 0 || sim.ReviewCount != 0 || sim.VerifiedCount == 0 {
+		return ErrQualityCoverage
+	}
+	return nil
+}
+
+func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityCommand, now int64, cfg *QualitySettings) (any, error) {
+	switch op {
+	case "settings":
+		if cfg.Version != in.ExpectedVersion {
+			return nil, ErrQualityConflict
+		}
+		if in.SettlementTime != "" {
+			if _, err := time.Parse("15:04", in.SettlementTime); err != nil || len(in.SettlementTime) != 5 {
+				return nil, ErrQualityInvalid
+			}
+			cfg.SettlementTime = in.SettlementTime
+		}
+		if in.Paused != nil {
+			if cfg.Paused && !*in.Paused {
+				due := tx.Model(&QualityRefundItem{}).Select("charge_id").Where("tenant_id=0 AND state=?", "pending")
+				if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id IN (?)", due).UpdateColumn("next_check_ms", 0).Error; err != nil {
+					return nil, err
+				}
+			}
+			cfg.Paused = *in.Paused
+		}
+		if in.PromotionEnabled != nil {
+			cfg.PromotionEnabled = *in.PromotionEnabled
+		}
+		cfg.Version++
+		return cfg, tx.Model(&QualitySettings{}).Where("tenant_id=0").Select("*").Updates(cfg).Error
+	case "simulate":
+		if _, err := time.Parse(time.DateOnly, in.Day); err != nil || in.GroupUID == "" || in.Day > QualityDay(now) {
+			return nil, ErrQualityInvalid
+		}
+		p, err := lockQualityPolicy(tx, 0, in.GroupUID)
+		if err != nil {
+			return nil, err
+		}
+		if p.PolicyVersion != in.ExpectedVersion {
+			return nil, ErrQualityConflict
+		}
+		due, err := qualityDue(in.Day, cfg.SettlementTime)
+		if err != nil {
+			return nil, err
+		}
+		sim := QualitySimulation{ProjectedAtMS: max(due, now), ID: common.GetUUID(), GroupUID: in.GroupUID, Day: in.Day, Version: 1, PolicyVersion: p.PolicyVersion, State: "queued"}
+		return sim, tx.Create(&sim).Error
+	case "verify":
+		var sim QualitySimulation
+		if err := lockForUpdate(tx).Take(&sim, "tenant_id=0 AND id=?", id).Error; err != nil {
+			return nil, err
+		}
+		if sim.State != "completed" || sim.Version != in.ExpectedVersion {
+			return nil, ErrQualityConflict
+		}
+		p, err := lockQualityPolicy(tx, 0, sim.GroupUID)
+		if err != nil {
+			return nil, err
+		}
+		if err = qualityVerifyTx(tx, &sim, *p); err != nil {
+			return nil, err
+		}
+		sim.State = "verified"
+		sim.VerifiedAtMS = now
+		sim.VerifiedBy = actor
+		sim.Version++
+		return sim, tx.Save(&sim).Error
+	case "groups":
+		if in.Action == "enable" {
+			if cfg.Paused || in.SimulationID == "" {
+				return nil, ErrQualityCoverage
+			}
+			var sim QualitySimulation
+			if err := lockForUpdate(tx).Take(&sim, "tenant_id=0 AND id=? AND group_uid=? AND state=?", in.SimulationID, id, "verified").Error; err != nil {
+				return nil, err
+			}
+			var p QualityPolicy
+			if err := tx.Take(&p, "tenant_id=0 AND group_uid=? AND version_slot=0", id).Error; err != nil {
+				return nil, err
+			}
+			if err := qualityVerifyTx(tx, &sim, p); err != nil {
+				return nil, err
+			}
+		}
+		return ChangeQualityPolicyTx(tx, 0, id, in.Action, in.ExpectedVersion, actor, in.Reason, now)
+	case "retry":
+		var b QualityBatch
+		if err := lockForUpdate(tx).Take(&b, "tenant_id=0 AND batch_id=?", id).Error; err != nil {
+			return nil, err
+		}
+		if b.Version != in.ExpectedVersion || b.State != "partial" {
+			return nil, ErrQualityConflict
+		}
+		retry := tx.Model(&QualityRefundItem{}).Select("charge_id").Where("tenant_id=0 AND day=? AND state IN ?", b.Day, []string{"review", "pending", "awaiting_charge"})
+		if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id IN (?)", retry).UpdateColumn("next_check_ms", 0).Error; err != nil {
+			return nil, err
+		}
+		b.Version++
+		b.State = "running"
+		return b, tx.Save(&b).Error
+	case "resolve":
+		var r QualityReview
+		if err := lockForUpdate(tx).Take(&r, "tenant_id=0 AND id=?", id).Error; err != nil {
+			return nil, err
+		}
+		if r.Version != in.ExpectedVersion || r.State != "open" {
+			return nil, ErrQualityConflict
+		}
+		if len(strings.TrimSpace(in.Evidence)) < 1 || len(in.Evidence) > 191 || !slices.Contains([]string{"recheck", "confirm_excluded", "confirm_eligible"}, in.Action) {
+			return nil, ErrQualityInvalid
+		}
+		if r.ChargeID == "" && (r.EndAtMS <= r.StartAtMS || in.Action == "recheck") {
+			return nil, ErrQualityInvalid
+		}
+		if r.ChargeID != "" && in.Action != "recheck" {
+			return nil, ErrQualityInvalid
+		}
+		if r.ChargeID != "" {
+			var charge QualityCharge
+			if err := tx.Take(&charge, "tenant_id=0 AND charge_id=?", r.ChargeID).Error; err != nil {
+				return nil, err
+			}
+			if charge.SentAtMS <= 0 || charge.GroupUID != r.GroupUID || charge.State == "review" {
+				return nil, ErrQualityCoverage
+			}
+		}
+		r.State = in.Action
+		r.ResolvedAtMS = now
+		r.ActorID = actor
+		r.Version++
+		r.Evidence = in.Evidence
+		if err := tx.Save(&r).Error; err != nil {
+			return nil, err
+		}
+		if r.ChargeID != "" {
+			return r, tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id=?", r.ChargeID).UpdateColumn("next_check_ms", 0).Error
+		}
+		return r, DirtyQualityIntervalTx(tx, 0, r.GroupUID, r.StartAtMS, r.EndAtMS)
+	}
+	return nil, ErrQualityInvalid
+}
+
+func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, in QualityCommand) ([]byte, error) {
+	key = strings.TrimSpace(key)
+	in.Reason = strings.TrimSpace(in.Reason)
+	if actor <= 0 || key == "" || len(key) > 80 || in.Reason == "" || len(in.Reason) > 512 || in.ExpectedVersion <= 0 {
+		return nil, ErrQualityInvalid
+	}
+	body, err := common.Marshal([]any{id, in})
+	if err != nil {
+		return nil, err
+	}
+	var result []byte
+	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cfg QualitySettings
+		if err := lockForUpdate(tx).Take(&cfg, "tenant_id=0").Error; err != nil {
+			return err
+		}
+		var prev QualityOperation
+		err := tx.Where("tenant_id=0 AND actor_id=? AND action=? AND operation_key=?", actor, op, key).Take(&prev).Error
+		if err == nil {
+			if prev.Input != string(body) || prev.OperationKey != key {
+				return ErrQualityConflict
+			}
+			result = []byte(prev.Result)
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		value, err := applyQualityCommand(tx, actor, op, id, in, time.Now().UnixMilli(), &cfg)
+		if err != nil {
+			return err
+		}
+		result, err = common.Marshal(value)
+		if err != nil {
+			return err
+		}
+		return tx.Create(&QualityOperation{ActorID: actor, Action: op, OperationKey: key, Input: string(body), Result: string(result)}).Error
+	})
+	return result, err
+}

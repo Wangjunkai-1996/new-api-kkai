@@ -22,8 +22,11 @@ For commercial licensing, please contact support@quantumnous.com
  */
 import { z } from 'zod'
 
+import { qualityRef } from '@/features/quality/schema'
+
 // Usage log schema
 export const usageLogSchema = z.object({
+  quality_ref: qualityRef.optional().catch(undefined),
   id: z.number(),
   user_id: z.number(),
   created_at: z.number(),

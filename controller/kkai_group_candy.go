@@ -39,13 +39,24 @@ func GetGroupCandyCatalog(c *gin.Context) {
 	common.ApiSuccess(c, catalog)
 }
 
-func (groupCandyHandler) Type() string            { return model.SystemTaskTypeGroupCandy }
-func (groupCandyHandler) Enabled() bool           { return len(model.GroupCandyModels()) > 0 }
+func (groupCandyHandler) Type() string { return model.SystemTaskTypeGroupCandy }
+func (groupCandyHandler) Enabled() bool {
+	return len(model.GroupCandyModels()) > 0 || model.QualityDetectionActive()
+}
 func (groupCandyHandler) Interval() time.Duration { return service.CandyInterval }
 func (groupCandyHandler) NewPayload() any         { return nil }
 
 func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
 	targets := model.GroupCandyModels()
+	archive := model.QualityReady()
+	if archive {
+		var err error
+		targets, err = model.QualityDetectionTargets(ctx)
+		if err != nil {
+			finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+			return
+		}
+	}
 	userID, err := resolveChannelTestUserID(nil)
 	if err != nil {
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
@@ -54,6 +65,7 @@ func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runner
 
 	results := make(map[string]service.CandySample, len(targets))
 	var mu sync.Mutex
+	var writeErr error
 	var workers sync.WaitGroup
 	slots := make(chan struct{}, 8)
 	for group, name := range targets {
@@ -63,13 +75,18 @@ func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runner
 		slots <- struct{}{}
 		workers.Go(func() {
 			defer func() { <-slots }()
-			if ctx.Err() != nil || model.GroupCandyModels()[group] != name {
+			if ctx.Err() != nil || !archive && model.GroupCandyModels()[group] != name {
 				return
 			}
-			sample := checkGroupCandy(ctx, userID, group, name)
-			sample.Model, sample.CheckedAt = name, time.Now().Unix()
+			sample, err := runCandyProbe(ctx, task, runnerID, userID, group, name, archive)
 			mu.Lock()
-			results[group] = sample
+			if err != nil {
+				if writeErr == nil {
+					writeErr = err
+				}
+			} else {
+				results[group] = sample
+			}
 			mu.Unlock()
 		})
 	}
@@ -78,7 +95,36 @@ func (groupCandyHandler) Run(ctx context.Context, task *model.SystemTask, runner
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, ctx.Err())
 		return
 	}
+	if writeErr != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, results, writeErr)
+		return
+	}
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, results, nil)
+}
+
+func runCandyProbe(ctx context.Context, task *model.SystemTask, runner string, userID int, group, name string, archive bool) (service.CandySample, error) {
+	var probe *model.QualityProbe
+	if archive {
+		var err error
+		probe, err = model.BeginQualityProbe(ctx, task, runner, group, name)
+		if err != nil {
+			return service.CandySample{}, err
+		}
+		if probe.State == "completed" {
+			return service.CandySample{Model: probe.Model, Status: probe.Status, Answer: probe.Answer, ProbeID: probe.ProbeID, CheckedAt: probe.CheckedAtMS / 1000}, nil
+		}
+	}
+	sample := checkGroupCandy(ctx, userID, group, name)
+	checked := time.Now().UnixMilli()
+	sample.Model, sample.CheckedAt = name, checked/1000
+	if probe != nil {
+		probe.CheckedAtMS, probe.Status, probe.Answer, probe.ArchiveAnswer = checked, sample.Status, sample.Answer, sample.ArchiveAnswer
+		sample.ProbeID = probe.ProbeID
+		if err := model.FinishQualityProbe(ctx, *probe); err != nil {
+			return service.CandySample{}, err
+		}
+	}
+	return sample, nil
 }
 
 func checkGroupCandy(ctx context.Context, userID int, group, name string) service.CandySample {
@@ -151,7 +197,7 @@ func gradeCandyResponse(body []byte) service.CandySample {
 				}
 				deltas.WriteString(event.Delta)
 			case "response.completed", "response.done":
-				if event.Response == nil {
+				if event.Response == nil || response.Status != nil {
 					return service.CandySample{Status: service.CandyFailed}
 				}
 				response = *event.Response
@@ -193,7 +239,7 @@ func gradeCandyResponse(body []byte) service.CandySample {
 	}
 	status := service.ClassifyCandyAnswer(trimmed)
 	if status == service.CandyFailed {
-		return service.CandySample{Status: service.CandyFailed}
+		return service.CandySample{Status: service.CandyFailed, ArchiveAnswer: text}
 	}
 	return service.CandySample{Status: status, Answer: text}
 }
