@@ -175,7 +175,7 @@ Hero 加入“横向、右侧视觉重心、单一场景”；六商品图加入
 
 ART-QA-01 的九图齐备、ART-QA-02 的系列一致性、ART-QA-03 的素材质量，以及 ART-QA-06 的图像语义部分已通过。实际页面截图的后续检查见第 9 节；交易交互、读屏和对比度等不能由素材评审证明。
 
-## 9. V2 实际页面截图美术评审
+## 9. V2 原型截图美术评审（首页已改版）
 
 评审日期：2026-10-27。逐张查看七张实际页面截图，覆盖首页桌面/手机/深色、详情桌面/手机、桌面结账及后台运营概览。
 
@@ -183,13 +183,13 @@ ART-QA-01 的九图齐备、ART-QA-02 的系列一致性、ART-QA-03 的素材�
 
 | 页面 | 实际证据 | 美术判断 |
 | --- | --- | --- |
-| 桌面首页 | [home-desktop.jpg](./kk-shop-screenshots/v2/home-desktop.jpg) | Hero 与标题明确分列，无压图文字。名价前置到商品卡顶部，首排名称与价格进入桌面首屏范围；六款图片完整，有统一图框和清楚差异，价格没有被插画挤到卡片底部 |
-| 手机首页 | [home-mobile.jpg](./kk-shop-screenshots/v2/home-mobile.jpg) | Hero 缩小但保留纸艺特点，搜索与分类顺序清楚。双列商品图没有裁断书角、色样和面板；图像在实际小尺寸下仍能辨认，长商品名正常换行 |
+| 桌面首页 | [home-desktop.jpg](./archive/ui/kk-shop-v2/home-desktop.jpg) | Hero 与标题明确分列，无压图文字。名价前置到商品卡顶部，首排名称与价格进入桌面首屏范围；六款图片完整，有统一图框和清楚差异，价格没有被插画挤到卡片底部 |
+| 手机首页 | [home-mobile.jpg](./archive/ui/kk-shop-v2/home-mobile.jpg) | Hero 缩小但保留纸艺特点，搜索与分类顺序清楚。双列商品图没有裁断书角、色样和面板；图像在实际小尺寸下仍能辨认，长商品名正常换行 |
 | 桌面详情 | [product-desktop.jpg](./kk-shop-screenshots/v2/product-desktop.jpg) | 大图完整，购买摘要独立。名称、金额、数量、库存、交付方式与主动作层级清楚；图下明确“概念插画 · 非真实服务界面”，避免把纸艺当成实拍或产品截图 |
 | 手机详情 | [product-mobile.jpg](./kk-shop-screenshots/v2/product-mobile.jpg) | 主图完整置入单列，缩略选择与购买摘要有明确分区。正文、规则和售后继续以真实文字显示；固定购买栏的滚动行为另由交互检查判断，不用长截图证明其行为 |
 | 桌面结账 | [checkout-desktop.jpg](./kk-shop-screenshots/v2/checkout-desktop.jpg) | 商品缩略图退居辅助，左侧分组表单、右侧收据式订单摘要清晰；金额、条款确认和提交按钮形成明确顺序，装饰没有竞争付款注意力 |
 | 桌面后台 | [admin-desktop.jpg](./kk-shop-screenshots/v2/admin-desktop.jpg) | 保留钴蓝与奶油底，未搬入大幅装饰插画；待交付、售后、差错和低库存先于次要统计。队列和金额对齐，主站与商城工作区关系明确 |
-| 深色首页 | [home-dark.jpg](./kk-shop-screenshots/v2/home-dark.jpg) | 深色文字面板与原色奶油图框结合，图片没有反相；主标题、价格及交付标签保持可辨识，六张封面仍呈同一系列 |
+| 深色首页 | [home-dark.jpg](./archive/ui/kk-shop-v2/home-dark.jpg) | 深色文字面板与原色奶油图框结合，图片没有反相；主标题、价格及交付标签保持可辨识，六张封面仍呈同一系列 |
 
 ### 概念插画与真实商品替换限制
 

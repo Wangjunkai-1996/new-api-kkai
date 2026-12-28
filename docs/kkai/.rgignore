@@ -1,0 +1,31 @@
+# 仅从 rg 默认搜索中排除历史 UI 资料。回溯时可直接打开文件或用 rg --no-ignore 指定目录。
+/archive/ui/
+
+# 独立设计原型及配套脚本和样式
+/ai-academy-redesign-preview.html
+/api-key-custom-group-preview.html
+/auth-redesign-preview.html
+/group-status/preview.html
+/home-redesign-preview.html
+/image-studio-motion/*.{html,css,js}
+/image-studio-size-picker/*.{html,css,js}
+/invoice-center-design-preview.html
+/kk-shop-design-preview.html
+/network-diagnostic/design-preview.html
+/usage-guide-design/*.html
+/video-studio-multimodal-web/*.{html,css,js}
+/video-studio-redesign/*.{html,css,js}
+/video-works/design/*.html
+
+# 设计图和当时的验收截图。保留规格、验收清单、数据及美术素材的可见性。
+/image-studio-motion/preview.png
+/image-studio-motion/implementation/*.webp
+/image-studio-reference-upload/*.jpg
+/image-studio-size-picker/**/*.png
+/invoice-center-screenshots/*.png
+/kk-shop-screenshots/**/*.{png,jpg}
+/usage-guide-design/desktop.png
+/video-studio-multimodal-web/*.png
+/video-studio-redesign/screenshots/**/*.png
+/video-works/design/*.png
+/video-works/implementation-review/*.png
