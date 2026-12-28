@@ -17,11 +17,20 @@ import (
 	"github.com/QuantumNous/new-api/model"
 )
 
-var skyWorkerCheck struct {
+type skyWorkerCache struct {
 	sync.Mutex
 	python, path string
-	ok           bool
-	until        time.Time
+
+	ok    bool
+	until time.Time
+}
+
+var skyWorkerCheck, skyVideoCheck skyWorkerCache
+
+func skyVideoReady(parent context.Context) bool {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	return skyVideoCheck.ready(ctx, true)
 }
 
 // UID 10007 has no passwd entry in distroless. platformdirs needs a fixed
@@ -32,9 +41,9 @@ func skyWorkerEnv() []string {
 
 // A worker can be absent even when its absolute path was configured. Check
 // imports and the media codec in the same environment as an actual call.
-func skyWorkerReady(ctx context.Context) bool {
+func (check *skyWorkerCache) ready(ctx context.Context, video bool) bool {
 	python, path := os.Getenv("KKAI_SKYDIVE_PYTHON"), os.Getenv("KKAI_SKYDIVE_WORKER")
-	check := &skyWorkerCheck
+
 	check.Lock()
 	defer check.Unlock()
 	if check.python == python && check.path == path && time.Now().Before(check.until) {
@@ -46,8 +55,14 @@ func skyWorkerReady(ctx context.Context) bool {
 	cmd := exec.CommandContext(ctx, python, "-IBu", path, "--check")
 	cmd.Dir = "/"
 	cmd.Env = skyWorkerEnv()
+
+	expected := "lease-v1"
+	if video {
+		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_H264_PROBE=1")
+		expected += " " + skyH264Profile
+	}
 	out, err := cmd.Output()
-	check.ok = err == nil && string(out) == "lease-v1\n"
+	check.ok = err == nil && string(out) == expected+"\n"
 	check.python, check.path = python, path
 	check.until = time.Now().Add(5 * time.Second)
 	if check.ok {
@@ -134,7 +149,7 @@ func skyReadiness(parent context.Context, header http.Header) int {
 	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()
-	if !skyWorkerReady(ctx) {
+	if !skyWorkerCheck.ready(ctx, false) {
 		return http.StatusServiceUnavailable
 	}
 	resp, err := skyPost(ctx, []byte(`{"model":"skydive","probe":true}`))

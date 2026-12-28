@@ -8,6 +8,14 @@ from skydive.auth import signaler
 
 logging.disable(logging.CRITICAL)
 
+VIDEO_PROBE = os.environ.get("KKAI_SKYDIVE_H264_PROBE") == "1"
+if VIDEO_PROBE:
+    # -I excludes the script directory. Only load the module shipped with this worker.
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from encoded import EncodedSession, EncodedTrack, check_runtime
+    check_runtime()
+    VIDEO_PROFILE = "mac-h264-probe-v1"
+
 def emit(kind, **kwargs):
     print(json.dumps(dict(kind=kind, **kwargs), ensure_ascii=True), flush=True)
 
@@ -88,13 +96,19 @@ if __name__ == "__main__" and sys.argv[1:] == ["--check"]:
     av.CodecContext.create("libopus", "w")
     voice_decoder()
     assert signaler(context="self-check")._session["type"] == "skydive"
-    print("lease-v1")
+    if VIDEO_PROBE:
+        av.CodecContext.create("h264", "r")
+        print("lease-v1", VIDEO_PROFILE)
+    else:
+        print("lease-v1")
     raise SystemExit(0)
 
 class Media:
     def __init__(self):
         self.answer = asyncio.get_running_loop().create_future()
         self.frame = None
+        self.first_packed = asyncio.Event()
+        self.video = EncodedTrack(self.packed, lambda: emit("video_keyframe")) if VIDEO_PROBE else None
         self.chunks = deque(maxlen=12)
         self.opus = None
         self.ready = asyncio.Event()
@@ -104,11 +118,25 @@ class Media:
         self.last = time.monotonic()
         self.jpeg = av.CodecContext.create("mjpeg","r")
 
+    def packed(self, seq):
+        if seq == 0:
+            self.first_packed.set()
+        else:
+            emit("video_accepted", seq=seq)
+
     def packet(self, data):
         if 'answer' in data:
             if self.answer.done(): raise ValueError()
             self.answer.set_result(data['answer'])
+        elif 'h264' in data:
+            if self.video is None:
+                raise ValueError()
+            self.video.submit(data["seq"], base64.b64decode(data["h264"], validate=True))
+            self.last = time.monotonic()
+            self.ready.set()
         elif 'image' in data:
+            if self.video is not None:
+                raise ValueError()
             blob = base64.b64decode(data["image"],validate=True)
             check_jpeg(blob)
             pic = self.jpeg.decode(av.Packet(blob))[0]
@@ -183,8 +211,18 @@ class Media:
             kind=action.kind
             val=action.value
             ok=report=False
+            if self.video is not None and kind not in ('computer.text','computer.label'):
+                client.send_result(key,'failed',code='invalid_command')
+                continue
             if kind in ('computer.text','computer.label'):
                 message=dict(value=val)
+                if self.video is not None:
+                    src = self.video.resolve(event.update.capture_ms, max_age=5)
+                    if src is None or src.seq not in self.video.proofs:
+                        client.send_result(key,'skipped',code='stale_context')
+                        continue
+                    message["source_seq"] = src.seq
+                    message["video_sha256"] = self.video.proofs[src.seq]
             elif kind=='computer.move':
                 old=point
                 point=None
@@ -237,9 +275,16 @@ class Media:
                     emit('received',id=serial)
 
 async def run(media,session_signal):
-    client=SkydiveSession(session_signal,computer_actions(),audio=AudioInput(media.sound()),video=VideoInput(media.pictures(),fps=8),timeout=27)
+    session = EncodedSession if VIDEO_PROBE else SkydiveSession
+    video = media.video if VIDEO_PROBE else VideoInput(media.pictures(), fps=8)
+    client = session(session_signal, computer_actions(), audio=AudioInput(media.sound()), video=video, timeout=27)
     async with client:
-        emit('ready')
+        if VIDEO_PROBE:
+            await asyncio.wait_for(media.first_packed.wait(), 2)
+            media.last = time.monotonic()  # start the same three-second ingress budget as Go
+            emit("ready", video=VIDEO_PROFILE)
+        else:
+            emit("ready")
         tasks=[asyncio.create_task(media.actions(client)),asyncio.create_task(media.inputs(client))]
         try:
             end=time.monotonic()+60
@@ -260,6 +305,8 @@ async def run(media,session_signal):
             await asyncio.gather(*tasks,return_exceptions=True)
 
 async def connect(media,first):
+    if VIDEO_PROBE and first != {"notes":False, "control":False, "editor":False}:
+        raise ValueError("read-only video required")
     await asyncio.wait_for(media.ready.wait(),8)
     windows = os.environ.get("KKAI_WINDOWS_FORM_V1") == "1"
     workshop = os.environ.get("KKAI_WINDOWS_WORKSHOP_V1") == "1"

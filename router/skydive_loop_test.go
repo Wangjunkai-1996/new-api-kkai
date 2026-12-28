@@ -29,6 +29,18 @@ import (
 )
 
 // Optional desktop client + SDK media test. Both peers are restricted to 127.0.0.1.
+func TestSkydiveVideoLoop(t *testing.T) {
+	if os.Getenv("SKY_PROBE_ROOT") == "" {
+		t.Skip("requires isolated AVC client and fixture")
+	}
+	t.Setenv("SKY_TEST_ROOT", os.Getenv("SKY_PROBE_ROOT"))
+	t.Setenv("KKAI_SKYDIVE_H264_PROBE", "1")
+	require.NotEmpty(t, os.Getenv("SKY_TEST_PYTHON"))
+	require.Empty(t, os.Getenv("SKY_WINDOWS_CLIENT"))
+	for _, mode := range []string{"badIDR", "h264"} {
+		t.Run(mode, func(t *testing.T) { runMedia(t, mode, "") })
+	}
+}
 func TestSkydiveMediaLoop(t *testing.T) { runMedia(t, "accept", "") }
 func TestSkydiveAutoStop(t *testing.T)  { runMedia(t, "limit", "") }
 func runMedia(t *testing.T, scenario, bridge string) {
@@ -317,40 +329,56 @@ func runMedia(t *testing.T, scenario, bridge string) {
 	}
 	require.EqualValues(t, 1, quotes.Load())
 	require.EqualValues(t, 1, connects.Load())
-	require.EqualValues(t, 1, attempts.Load())
+	if scenario == "badIDR" {
+		require.Zero(t, attempts.Load(), "a bad first frame must not open a lease")
+		reject = true
+	} else {
+		require.EqualValues(t, 1, attempts.Load())
+	}
 	require.Positive(t, lookups.Load())
-	select {
-	case counts := <-done:
-		t.Logf("synthetic media %v", counts)
-		if reject {
-			require.Equal(t, 1, counts["rejected"])
-			break
-		}
-		if clientBin != "" {
-			if applied {
-				assert.Equal(t, 1, counts["succeeded"])
-				assert.Equal(t, 1, counts["changed_frame"])
-				assert.Zero(t, counts["failed"])
-			} else {
-				assert.Equal(t, 1, counts["failed"])
+	if scenario != "badIDR" {
+		select {
+		case counts := <-done:
+			t.Logf("synthetic media %v", counts)
+			if reject {
+				require.Equal(t, 1, counts["rejected"])
+				break
 			}
-			assert.Equal(t, 1, counts["proposals"])
-			assert.Equal(t, 1, counts["windows"])
-			assert.Positive(t, counts["stamped"])
+			if clientBin != "" {
+				if applied {
+					assert.Equal(t, 1, counts["succeeded"])
+					assert.Equal(t, 1, counts["changed_frame"])
+					assert.Zero(t, counts["failed"])
+				} else {
+					assert.Equal(t, 1, counts["failed"])
+				}
+				assert.Equal(t, 1, counts["proposals"])
+				assert.Equal(t, 1, counts["windows"])
+				assert.Positive(t, counts["stamped"])
+			}
+			if scenario == "h264" {
+				for _, k := range []string{"video", "stamped", "slices", "pixels"} {
+					assert.Equal(t, 96, counts[k], k)
+				}
+				assert.Equal(t, 1, counts["denied"])
+				assert.Equal(t, 1, counts["stale"])
+				assert.Equal(t, 1, counts["mapped"])
+				assert.Equal(t, 1, counts["closed"])
+			}
+			assert.Positive(t, counts["audible"])
+			if voice {
+				assert.Equal(t, 1, counts["remote_closed"], "worker must close the WebRTC session on client stop")
+				assert.Zero(t, counts["text"])
+				assert.GreaterOrEqual(t, counts["audible"], 15)
+				assert.GreaterOrEqual(t, counts["silence"], 30)
+			} else {
+				assert.Equal(t, 1, counts["text"])
+			}
+			assert.Positive(t, counts["video"])
+			assert.Positive(t, counts["audio"])
+		case <-time.After(3 * time.Second):
+			t.Fatal("peer failed to disconnect")
 		}
-		assert.Positive(t, counts["audible"])
-		if voice {
-			assert.Equal(t, 1, counts["remote_closed"], "worker must close the WebRTC session on client stop")
-			assert.Zero(t, counts["text"])
-			assert.GreaterOrEqual(t, counts["audible"], 15)
-			assert.GreaterOrEqual(t, counts["silence"], 30)
-		} else {
-			assert.Equal(t, 1, counts["text"])
-		}
-		assert.Positive(t, counts["video"])
-		assert.Positive(t, counts["audio"])
-	case <-time.After(3 * time.Second):
-		t.Fatal("peer failed to disconnect")
 	}
 	var bill model.SkydiveSession
 	require.NoError(t, model.DB.Where("token_id = ?", token.Id).First(&bill).Error)
