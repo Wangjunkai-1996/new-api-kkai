@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -261,11 +262,40 @@ func ChangeQualityReservation(chargeID string, target int64, decision string, al
 	return changeQualityReservation(chargeID, target, decision, allowDebt, nil)
 }
 
+// Persist the discrepancy outside the failed funding transaction. A lost
+// commit response or concurrent retry may already have settled the debit.
+// Recheck the locked original and never infer an amount from a usage log.
+func reviewFailedQualityDebit(chargeID string, o QualityOrigin) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var c QualityCharge
+		err := lockForUpdate(tx).Where("tenant_id=0 AND charge_id=? AND user_id=? AND request_id=? AND business_key=? AND state=? AND sent_at_ms>0",
+			chargeID, o.UserID, o.RequestID, o.BusinessKey, "awaiting_charge").Take(&c).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return upsertQualityReview(tx, QualityReview{
+			ID: common.GetUUID(), TenantID: c.TenantID, GroupUID: c.GroupUID, ChargeID: c.ChargeID,
+			Reason: "debit_settlement_failed", StartAtMS: c.SentAtMS, State: "open", Version: 1,
+		})
+	})
+}
+
 // SettleQualityReservation verifies the final billing route independently of
 // transport hooks. If an SDK bypassed them after a retry, the debit stands,
 // but its stale first-attempt timestamp cannot determine eligibility.
 func SettleQualityReservation(chargeID string, target int64, o QualityOrigin) (*QualityCharge, error) {
-	return changeQualityReservation(chargeID, target, "settle", true, &o)
+	c, err := changeQualityReservation(chargeID, target, "settle", true, &o)
+	if err != nil && target > 0 && chargeID != "" && o.TenantID == 0 && o.UserID > 0 && o.RequestID != "" && o.BusinessKey != "" && QualityReady() {
+		if reviewErr := reviewFailedQualityDebit(chargeID, o); reviewErr != nil {
+			common.SysError("quality debit review could not be recorded")
+		}
+	}
+	return c, err
 }
 
 func changeQualityReservation(chargeID string, target int64, decision string, allowDebt bool, origin *QualityOrigin) (*QualityCharge, error) {
