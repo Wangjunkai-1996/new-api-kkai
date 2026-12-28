@@ -50,6 +50,46 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(self.voice.gaps, 2)
         self.assertEqual(self.signals, [('voice_gap', 1)])
 
+    def test_tunnel_burst_tail_and_mute(self):
+        self.voice = Voice(bytes, lambda k, turn: self.signals.append((k, turn)), bound=True)
+        with patch('ingress.time.monotonic') as clock:
+            clock.return_value = 10
+            self.voice.arm(1)
+            self.add(0)
+            clock.return_value = 10.392
+            for i in range(1, 22):
+                self.add(i)
+            self.assertIsNone(self.voice.pull())
+            self.add(22)
+            for i in range(23):
+                clock.return_value = 10.392 + i * .020
+                self.assertEqual(self.voice.pull()[1], i)
+            self.assertFalse(self.signals)
+            self.add(23)
+            self.voice.mute()
+            self.voice.arm(2)
+            self.add(24)
+            self.assertIsNone(self.voice.pull())
+            self.assertFalse(self.voice.queue)
+
+    def test_tunnel_limits_and_loss(self):
+        self.voice = Voice(bytes, lambda k, turn: self.signals.append((k, turn)), bound=True)
+        with patch('ingress.time.monotonic') as clock:
+            clock.return_value = 10
+            self.voice.arm(1)
+            self.add(0)
+            self.add(2)
+            clock.return_value = 10.45
+            self.assertEqual(self.voice.pull()[1], 0)
+            self.assertIsNone(self.voice.pull())
+            self.assertEqual(self.voice.gaps, 1)
+            self.add(38)
+            self.assertEqual(list(self.voice.queue), [38])
+            clock.return_value = 11.3
+            self.assertIsNone(self.voice.pull())
+            self.assertEqual(self.voice.gaps, 3)
+            self.assertEqual(self.signals, [('voice_gap', 1)])
+
     def test_timeout_and_blackout(self):
         with patch('ingress.time.monotonic', return_value=10):
             self.add(0)
