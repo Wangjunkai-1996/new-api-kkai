@@ -9,12 +9,18 @@ from skydive.auth import signaler
 logging.disable(logging.CRITICAL)
 
 VIDEO_PROBE = os.environ.get("KKAI_SKYDIVE_H264_PROBE") == "1"
+BOUND = os.environ.get("KKAI_SKYDIVE_RTC_BOUND") == "1"
+RTC = BOUND or os.environ.get("KKAI_SKYDIVE_RTC_LOCAL") == "1"
 if VIDEO_PROBE:
     # -I excludes the script directory. Only load the module shipped with this worker.
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from encoded import EncodedSession, EncodedTrack, check_runtime
     check_runtime()
     VIDEO_PROFILE = "mac-h264-probe-v1"
+    if RTC:
+        from ingress import Ingress, PROFILE as VIDEO_PROFILE
+        if BOUND:
+            VIDEO_PROFILE = "mac-rtc-bound-v2"
 
 def emit(kind, **kwargs):
     print(json.dumps(dict(kind=kind, **kwargs), ensure_ascii=True), flush=True)
@@ -109,6 +115,7 @@ class Media:
         self.frame = None
         self.first_packed = asyncio.Event()
         self.video = EncodedTrack(self.packed, lambda: emit("video_keyframe")) if VIDEO_PROBE else None
+        self.ingress = Ingress(self, emit, BOUND) if RTC else None
         self.chunks = deque(maxlen=12)
         self.opus = None
         self.ready = asyncio.Event()
@@ -119,15 +126,36 @@ class Media:
         self.jpeg = av.CodecContext.create("mjpeg","r")
 
     def packed(self, seq):
-        if seq == 0:
+        if self.ingress:
+            if not self.first_packed.is_set():
+                self.first_packed.set()
+            else:
+                emit('rtc_frame', seq=seq, voice=self.ingress.voice.received, gaps=self.ingress.voice.gaps,
+                     decoded=self.ingress.voice.decoded, audible=self.ingress.voice.audible,
+                     sha=self.video.expected_digest.hex())
+        elif seq == 0:
             self.first_packed.set()
         else:
             emit("video_accepted", seq=seq)
+
+    def decode_voice(self, payload):
+        if not 2 <= len(payload) <= 1275 or payload[0] & 7 or payload[0] >> 3 not in (1,5,9,13,15,19,23,27,31):
+            raise ValueError("expected one 20 ms mono packet")
+        if self.opus is None:
+            self.opus = voice_decoder()
+        frame, = self.opus.decode(av.Packet(payload))
+        if (frame.samples, frame.sample_rate, frame.layout.name, frame.format.name) != (960, 48000, "mono", "s16"):
+            raise ValueError("unexpected voice frame")
+        # The native plane can be padded to the maximum Opus duration.
+        # Pass only 960 signed samples to the existing WebRTC audio track.
+        return bytes(memoryview(frame.planes[0])[:1920])
 
     def packet(self, data):
         if 'answer' in data:
             if self.answer.done(): raise ValueError()
             self.answer.set_result(data['answer'])
+        elif 'datagram' in data and BOUND:
+            self.ingress.receive(base64.b64decode(data['datagram'], validate=True))
         elif 'h264' in data:
             if self.video is None:
                 raise ValueError()
@@ -151,17 +179,14 @@ class Media:
                 self.chunks.append(value)
         elif 'opus' in data:
             payload = base64.b64decode(data['opus'], validate=True)
-            if not 2 <= len(payload) <= 1275 or payload[0] & 7 or payload[0] >> 3 not in (1,5,9,13,15,19,23,27,31):
-                raise ValueError("expected one 20 ms mono packet")
-            if self.opus is None:
-                self.opus = voice_decoder()
-            frame, = self.opus.decode(av.Packet(payload))
-            if (frame.samples, frame.sample_rate, frame.layout.name, frame.format.name) != (960, 48000, "mono", "s16"):
-                raise ValueError("unexpected voice frame")
-            # The native plane can be padded to the maximum Opus duration.
-            # Pass only 960 signed samples to the existing WebRTC audio track.
-            self.chunks.append(bytes(memoryview(frame.planes[0])[:1920]))
+            self.chunks.append(self.decode_voice(payload))
+        elif 'voice' in data and self.ingress:
+            self.opus = None
+            self.ingress.voice.arm(data['voice'])
+            emit('voice_ready', turn=data['voice'])
         elif 'mute' in data:
+            if self.ingress:
+                self.ingress.voice.mute()
             self.chunks.clear()
             self.opus = None
         elif 'text' in data:
@@ -192,7 +217,10 @@ class Media:
 
     async def sound(self):
         while True:
-            yield self.chunks.popleft() if self.chunks else bytes(1920)
+            if self.ingress:
+                yield self.ingress.voice.pull() or bytes(1920)
+            else:
+                yield self.chunks.popleft() if self.chunks else bytes(1920)
 
     async def inputs(self, client):
         while True:
@@ -282,7 +310,10 @@ async def run(media,session_signal):
         if VIDEO_PROBE:
             await asyncio.wait_for(media.first_packed.wait(), 2)
             media.last = time.monotonic()  # start the same three-second ingress budget as Go
-            emit("ready", video=VIDEO_PROFILE)
+            if media.ingress:
+                emit("ready", video=VIDEO_PROFILE, sha=media.video.expected_digest.hex())
+            else:
+                emit("ready", video=VIDEO_PROFILE)
         else:
             emit("ready")
         tasks=[asyncio.create_task(media.actions(client)),asyncio.create_task(media.inputs(client))]
@@ -305,6 +336,8 @@ async def run(media,session_signal):
             await asyncio.gather(*tasks,return_exceptions=True)
 
 async def connect(media,first):
+    if media.ingress:
+        await asyncio.wait_for(media.ingress.open(first.pop('rtc')), 5)
     if VIDEO_PROBE and first != {"notes":False, "control":False, "editor":False}:
         raise ValueError("read-only video required")
     await asyncio.wait_for(media.ready.wait(),8)
@@ -336,6 +369,8 @@ async def main():
     finally:
         for t in tasks: t.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
+        if media.ingress:
+            await media.ingress.close()
 
 if __name__=="__main__":
     try:

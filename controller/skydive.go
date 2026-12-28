@@ -108,7 +108,11 @@ func SkydiveConfig(c *gin.Context) {
 	}
 	// Existing PCM clients can ignore this additive transport capability.
 	c.Header("X-KKAI-Skydive-Audio", "opus-mono-20ms")
-	if skyVideoEnabled(c) && skyVideoReady(ctx) {
+	if skyBoundAllowed(c) && skyVideoReady(ctx, skyBoundProfile) {
+		c.Header("X-KKAI-Skydive-Video", skyBoundProfile)
+	} else if skyRTCAllowed(c) && skyVideoReady(ctx, skyRTCProfile) {
+		c.Header("X-KKAI-Skydive-Video", skyRTCProfile)
+	} else if skyVideoEnabled(c) && skyVideoReady(ctx, skyH264Profile) {
 		c.Header("X-KKAI-Skydive-Video", skyH264Profile)
 	}
 	// SDK submission acknowledgements are independent of the audio codec.
@@ -197,7 +201,7 @@ func SkydiveConnect(c *gin.Context) {
 	}
 	// This optional profile only narrows the available actions. It cannot grant access.
 	profiles := c.Request.Header.Values("X-KKAI-Client")
-	if !skyProfileAllowed(profiles, skyVideoEnabled(c)) {
+	if !skyBoundAllowed(c) && !skyRTCAllowed(c) && !skyProfileAllowed(profiles, skyVideoEnabled(c)) {
 		c.AbortWithStatus(400)
 		return
 	}
@@ -209,7 +213,7 @@ func SkydiveConnect(c *gin.Context) {
 		skyRejectBeforeReserve(c, id, status)
 		return
 	}
-	if profile == skyH264Profile && !skyVideoReady(ctx) {
+	if (profile == skyH264Profile || profile == skyRTCProfile || profile == skyBoundProfile) && !skyVideoReady(ctx, profile) {
 		skyRejectBeforeReserve(c, id, http.StatusServiceUnavailable)
 		return
 	}
@@ -387,7 +391,14 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = time.Second
 	cmd.Env = skyWorkerEnv()
-	probe := profile == skyH264Profile
+	bound := profile == skyBoundProfile
+	rtc := profile == skyRTCProfile || bound
+	probe := profile == skyH264Profile || rtc
+	if bound {
+		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_BOUND=1")
+	} else if rtc {
+		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_LOCAL=1")
+	}
 	if probe {
 		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_H264_PROBE=1")
 	} else if profile != "" {
@@ -409,7 +420,9 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 		return 0
 	}
 	defer func() { stop(); _ = input.Close(); _ = cmd.Wait() }()
-	if probe {
+	if rtc {
+		ws.SetReadLimit(20000)
+	} else if probe {
 		ws.SetReadLimit(4 + 128*1024)
 	} else {
 		ws.SetReadLimit(2200000)
@@ -447,7 +460,18 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 			received := time.Now()
 			var packet skyPacket
 			var valid bool
-			if probe {
+			if bound && !first && typ == websocket.BinaryMessage {
+				if len(data) < 12 || len(data) > 2048 {
+					return
+				}
+				packet.data, e = common.Marshal(map[string]string{"datagram": base64.StdEncoding.EncodeToString(data)})
+				valid = e == nil
+			} else if rtc {
+				if typ != websocket.TextMessage {
+					return
+				}
+				packet, valid = skyRTCInput(data, first)
+			} else if probe {
 				packet, valid = video.parse(typ, data, first, received)
 			} else {
 				packet, valid = skyInput(data, first)
@@ -463,7 +487,7 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 			}
 			count++
 			size += len(data)
-			if count > 140 || size > 14<<20 {
+			if (bound && (count > 480 || size > 512<<10)) || (!bound && (count > 140 || size > 14<<20)) {
 				return
 			}
 			first = false
@@ -515,6 +539,7 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 	}()
 	var start, last time.Time
 	var videoClock skyVideoClock
+	var rtcClock skyRTCClock
 	terminal := "error"
 	var images, audio int
 	var maxWrite time.Duration
@@ -663,7 +688,26 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 				switch event["kind"] {
 				case "computer.move", "computer.click", "computer.scroll":
 					return
+				case "rtc_answer":
+					if !rtc || rtcClock.answered || offered || !start.IsZero() {
+						return
+					}
+					rtcClock.answered = true
+				case "rtc_frame":
+					if !rtc || !rtcClock.advance(event, start, last, time.Now()) {
+						return
+					}
+					images++
+					audio = rtcClock.voice
+					last = time.Now()
+				case "voice_ready", "voice_gap":
+					if !rtc || start.IsZero() {
+						return
+					}
 				case "video_accepted":
+					if rtc {
+						return
+					}
 					if start.IsZero() || time.Since(last) > 3*time.Second {
 						return
 					}
@@ -676,7 +720,7 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 					continue
 				case "ready":
 					// Frame zero is decoded and packetized before this event.
-					if len(videoClock.pending) != 1 || event["video"] != skyH264Profile {
+					if event["video"] != profile || (rtc && !rtcClock.answered) || (!rtc && len(videoClock.pending) != 1) {
 						return
 					}
 					videoClock.pending = nil
@@ -694,6 +738,14 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 				continue
 			case "ready":
 				if !negotiated || !start.IsZero() || ctx.Err() != nil {
+					return
+				}
+			case "rtc_datagram":
+				if !bound || !rtcClock.answered || len(data) > 3000 {
+					return
+				}
+			case "rtc_answer", "rtc_frame", "voice_ready", "voice_gap":
+				if !rtc {
 					return
 				}
 			case "video_keyframe":

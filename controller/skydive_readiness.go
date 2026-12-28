@@ -25,12 +25,18 @@ type skyWorkerCache struct {
 	until time.Time
 }
 
-var skyWorkerCheck, skyVideoCheck skyWorkerCache
+var skyWorkerCheck, skyVideoCheck, skyRTCCheck, skyBoundCheck skyWorkerCache
 
-func skyVideoReady(parent context.Context) bool {
+func skyVideoReady(parent context.Context, profile string) bool {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	return skyVideoCheck.ready(ctx, true)
+	if profile == skyBoundProfile {
+		return skyBoundCheck.ready(ctx, profile)
+	}
+	if profile == skyRTCProfile {
+		return skyRTCCheck.ready(ctx, profile)
+	}
+	return skyVideoCheck.ready(ctx, profile)
 }
 
 // UID 10007 has no passwd entry in distroless. platformdirs needs a fixed
@@ -41,7 +47,7 @@ func skyWorkerEnv() []string {
 
 // A worker can be absent even when its absolute path was configured. Check
 // imports and the media codec in the same environment as an actual call.
-func (check *skyWorkerCache) ready(ctx context.Context, video bool) bool {
+func (check *skyWorkerCache) ready(ctx context.Context, profile string) bool {
 	python, path := os.Getenv("KKAI_SKYDIVE_PYTHON"), os.Getenv("KKAI_SKYDIVE_WORKER")
 
 	check.Lock()
@@ -57,9 +63,14 @@ func (check *skyWorkerCache) ready(ctx context.Context, video bool) bool {
 	cmd.Env = skyWorkerEnv()
 
 	expected := "lease-v1"
-	if video {
+	if profile != "" {
 		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_H264_PROBE=1")
-		expected += " " + skyH264Profile
+		if profile == skyBoundProfile {
+			cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_BOUND=1")
+		} else if profile == skyRTCProfile {
+			cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_LOCAL=1")
+		}
+		expected += " " + profile
 	}
 	out, err := cmd.Output()
 	check.ok = err == nil && string(out) == expected+"\n"
@@ -149,7 +160,7 @@ func skyReadiness(parent context.Context, header http.Header) int {
 	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()
-	if !skyWorkerCheck.ready(ctx, false) {
+	if !skyWorkerCheck.ready(ctx, "") {
 		return http.StatusServiceUnavailable
 	}
 	resp, err := skyPost(ctx, []byte(`{"model":"skydive","probe":true}`))

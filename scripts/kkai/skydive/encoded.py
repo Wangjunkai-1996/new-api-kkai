@@ -45,10 +45,11 @@ class Source:
     digest: bytes | None = None
     width: int = 960
     height: int = 600
+    rtp_pts: int | None = None
 
     @property
     def pts(self):
-        return self.seq * 7500
+        return self.seq * 7500 if self.rtp_pts is None else self.rtp_pts
 
 
 def check_runtime():
@@ -68,7 +69,7 @@ class PacketOnly(H264Encoder):
             raise ValueError("empty packet")
         # Verify the actual RTP payloads, including fragmented and aggregated NALs.
         restored = b''.join(h264_depayload(piece) for piece in pieces)
-        self.packed(pts // 7500, fingerprint(payload(split(restored))))
+        self.packed(pts, fingerprint(payload(split(restored))))
         return pieces, pts
 
     def encode(self, frame, force_keyframe=False):
@@ -117,18 +118,22 @@ class EncodedTrack(aiortc.MediaStreamTrack):
         self.chain = hashlib.sha256()
         self.expected = None
 
-    def verify_packed(self, seq, digest):
-        if self.expected != (seq, digest):
+    def verify_packed(self, pts, digest):
+        if self.expected is None or self.expected[:2] != (pts, digest):
             raise ValueError("RTP video content changed")
+        seq = self.expected[2]
         self.expected = None
         self.chain.update(digest)
         self.proofs[seq] = self.chain.hexdigest()
         if len(self.proofs) > 64:
             self.proofs.popitem(last=False)
+        self.expected_digest = digest
         self.packed(seq)
 
     def reset_stream(self):
         self.sync = False
+        self.decoder.flush_buffers()
+        self.requested_at = None
         self.epoch += 1
         self.recent.clear()
         self.expected = None
@@ -204,7 +209,7 @@ class EncodedTrack(aiortc.MediaStreamTrack):
             self.recent[stamp.capture_ms] = src
             if len(self.recent) > 64:
                 self.recent.popitem(last=False)
-            self.expected = (src.seq, fingerprint(parts))
+            self.expected = (src.pts, fingerprint(parts), src.seq)
             self.sent += 1
             return packet
         raise MediaStreamError
