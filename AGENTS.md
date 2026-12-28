@@ -14,7 +14,8 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 ## KKAI Manual Production Delivery (Mandatory)
 
-For KKAI production builds, releases, deployment status, blue-green slots,
+For KKAI branch operations, integration, source synchronization, production
+builds, releases, deployment status, blue-green slots,
 rollback or `api.kkai.win`, read the complete NewAPI release entry at
 `docs/runbooks/00-newapi-release.md` in the confirmed infrastructure checkout.
 Use the user's explicit selection, otherwise check only the sibling
@@ -24,13 +25,34 @@ or conflicting. Never search historical clones. The workstation symlink
 is only a shortcut. Always use the selected repository file if they differ.
 Follow its scope-specific reading limits, safety gates and cleanup rules.
 
+**Application branches**
+
+- Use `develop` for daily development, fixes, tests, commits and ordinary
+  authorized pushes. Check the branch, index and untracked files before edits.
+  Keep unfinished work on its original branch. Never carry it into a release.
+- Reserve `production/kkrich` for approved release integration and clean builds.
+  Do not develop or fix code directly there. The verified 7C pin below is a
+  release step. Create branches or worktrees only on explicit request.
+  Use authorized `feature/*` branches from and into `develop`, and `hotfix/*`
+  from the verified production baseline. Bring released fixes back to `develop`.
+- Test the requested changes before integration. Review all incoming commits,
+  dependencies and the full diff. Merge a verified revision only when its
+  entire scope is approved. Otherwise select isolated, tested commits or split
+  mixed changes on `develop` first. Recheck the integrated result, including
+  component boundaries. Stop on conflicts, drift or unclear scope.
+- After release closeout return to `develop`, reconcile release-only changes
+  and verify preserved local work. Keep an interrupted release recoverable
+  at its exact coordinates as described in the runbook.
+
 **Automatic release scope**
 
 Explicit limits and production freezes take precedence. “提交推送” alone means
-validate, commit and push only the requested application changes. “上线”
-authorizes delivery through closeout without a Git push. “提交推送上线” requests
-both. Keep Git synchronization separate, include any resulting application
-pin commit in the requested push and report both outcomes independently.
+validate, commit and push the requested application changes on `develop`.
+“上线” authorizes scoped local release integration and delivery through
+closeout without a Git push. “提交推送上线” also requests a push of the
+integrated `production/kkrich` release including any resulting application
+pin commit. Respect explicit branch limits. Report synchronization and
+delivery independently.
 Never extend application push authorization to the infrastructure repository.
 
 Honor “前端上线” and “后端上线” without expanding scope. For an unqualified
