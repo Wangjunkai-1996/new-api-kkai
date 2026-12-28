@@ -54,6 +54,8 @@ class Voice:
         # An ordered tunnel can deliver several hundred ms of audio at once.
         # Count source time already buffered, even if the first packet was
         # delayed. Retain the low-delay local UDP path.
+        self.bound = bound
+        self.fast_start = False
         self.reserve = .600 if bound else 0
         self.capacity = 42 if bound else 10
         self.max_age = self.capacity * .020
@@ -78,7 +80,10 @@ class Voice:
         # On the sealed path the ready message and the first captured packet
         # traverse the WAN in opposite directions. Initial setup has its own
         # deadline; once audio arrives the normal starvation check still applies.
-        self.last_audio = time.monotonic() + (2.2 if self.reserve else .65)
+        self.armed_at = time.monotonic()
+        self.last_audio = self.armed_at + (2.2 if self.bound else .65)
+        self.fast_start = self.bound and self.gaps == 0
+        self.reserve = .600 if self.bound else 0
         self.started = False
 
     def mute(self):
@@ -86,6 +91,9 @@ class Voice:
         self.queue.clear()
 
     def loss(self):
+        self.fast_start = False
+        if self.bound:
+            self.reserve = .600
         self.gaps += 1
         if self.last_notice != self.turn:
             self.last_notice = self.turn
@@ -105,6 +113,18 @@ class Voice:
             self.next = seq
             self.started = False
         self.last_audio = time.monotonic()
+        # A short ready-to-first-packet interval alone is not enough. Require
+        # 13 contiguous packets with a stable 20 ms source clock. Delayed
+        # batches, reordering or any past loss retain the WAN reserve.
+        if self.fast_start:
+            if seq == 0:
+                self.first_at = self.last_audio
+                self.fast_start = self.first_at - self.armed_at <= .180
+            elif seq != len(self.queue) or abs(self.last_audio - self.first_at - seq * .020) > .030:
+                self.fast_start = False
+            elif seq == 12:
+                self.reserve = .240
+                self.fast_start = False
         self.queue[seq] = (self.last_audio, packet.payload)
         self.received += 1
         return False, []

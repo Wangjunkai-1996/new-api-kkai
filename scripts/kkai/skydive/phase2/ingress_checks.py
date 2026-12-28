@@ -50,6 +50,44 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(self.voice.gaps, 2)
         self.assertEqual(self.signals, [('voice_gap', 1)])
 
+    def test_bound_stable_start_and_network_change(self):
+        self.voice = Voice(bytes, lambda k, turn: self.signals.append((k, turn)), bound=True)
+        with patch('ingress.time.monotonic') as clock:
+            clock.return_value = 10
+            self.voice.arm(1)
+            for seq in range(13):
+                clock.return_value = 10.12 + seq * .020
+                self.add(seq)
+                if seq < 12:
+                    self.assertIsNone(self.voice.pull())
+            self.assertEqual(self.voice.pull()[1], 0)
+            for seq in range(1, 13):
+                clock.return_value = 10.36 + seq * .020
+                self.assertEqual(self.voice.pull()[1], seq)
+            self.assertFalse(self.signals)
+            clock.return_value = 10.7
+            self.voice.pull()
+            self.assertEqual(self.signals, [('voice_gap', 1)])
+            self.voice.mute()
+            self.voice.arm(2)
+            for seq in range(13):
+                clock.return_value = 10.78 + seq * .020
+                self.add(seq, 2)
+            self.assertIsNone(self.voice.pull())
+            self.assertEqual(self.voice.reserve, .600)
+
+    def test_bound_slow_or_batched_start(self):
+        for delay, batch in ((.3, False), (.1, True)):
+            self.voice = Voice(bytes, lambda *_args, **_kw: None, bound=True)
+            with patch('ingress.time.monotonic') as clock:
+                clock.return_value = 10
+                self.voice.arm(1)
+                for seq in range(13):
+                    clock.return_value = 10 + delay + (0 if batch else seq * .020)
+                    self.add(seq)
+                self.assertIsNone(self.voice.pull())
+                self.assertEqual(self.voice.reserve, .600)
+
     def test_tunnel_burst_tail_and_mute(self):
         self.voice = Voice(bytes, lambda k, turn: self.signals.append((k, turn)), bound=True)
         with patch('ingress.time.monotonic') as clock:
