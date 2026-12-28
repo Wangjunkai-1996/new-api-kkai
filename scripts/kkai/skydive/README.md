@@ -12,6 +12,12 @@
 - 仅在明确选用[受管媒体构建](../../../build/kkai-image/skydive/README.md)时包含 Python 3.12、SDK 和编解码器。镜像设置 `KKAI_SKYDIVE_PYTHON=/usr/local/bin/python3.12`、`KKAI_SKYDIVE_WORKER=/opt/kkai/skydive/realtime.py`。运行 `python -IBu realtime.py --check` 仅输出 `lease-v1` 表示本机媒体自检通过。子进程只接收固定环境及窗口类型开关，使用只读的 `HOME=/var/empty`。
 - loop_worker.py、exit_worker.py 与 peer.py 仅用于本机模拟，绝不装入生产运行环境。生产应验证 WebSocket 升级、租约响应不缓冲、媒体出口及会话到期关闭。客户端语音为输入，回复由本机朗读。
 
+## 语音传输与动作回执
+
+- 客户端在报价响应中收到唯一的 `X-KKAI-Skydive-Audio: opus-mono-20ms` 时，可选用 `{"opus":"..."}` 逐帧传输。每帧为一个标准 Base64 编码的单声道 20 毫秒 Opus 包，解码后为 48 kHz 的 960 个有符号 16 位样本。旧版 `pcm` 保持可用。切换到新语音流前用 `mute` 清空缓冲和解码器。
+- 客户端可为动作结果加 `"report":true`。成功结果交给 SDK 后，媒体进程回送带同一数字 `id` 的 `received`。无编号的文本回执和其他编号不能替代本次确认。该事件只证明本地 SDK 已接受提交，远端是否收到仍需独立证据。正常结束可在会话期限内短暂等待确认，超时、停用或断线时不得重新提交。
+- 网关同时至多向媒体进程写入一条消息。只有成功交付的图片才按网关原始接收时间刷新活动时间。排队、阻塞和清理不延长计费期限。`skydive.media` 只记录订单引用、终止类型、相对耗时和计数，不记录媒体、指令或心跳内容。
+
 ## Windows 练习表
 
 普通 Windows 会话沿用 `X-KKAI-Client: windows-form-v1`。Windows 从 0.9.0 起仅在当前客户端启动的独立练习表且允许操作时声明 `windows-workshop-v1`。媒体进程只在控制模式下允许模型提出一次填写两个字段后本机预览。服务端仍按普通 Key 鉴权，字段、所属进程、按钮身份、确认和回读由客户端复核。该声明不能用于授权或指定账号。先更新服务端再使用新练习表模式，旧服务端会拒绝未知声明。普通窗口与旧客户端保留原行为。

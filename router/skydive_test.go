@@ -116,6 +116,9 @@ func TestSkydiveKeyToReceipt(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		o.ServeHTTP(w, req)
+		if path == "config" && w.Code == http.StatusOK {
+			assert.Equal(t, "opus-mono-20ms", w.Header().Get("X-KKAI-Skydive-Audio"))
+		}
 		return w.Code
 	}
 	t.Setenv("KKAI_SKYDIVE_GROUP", "")

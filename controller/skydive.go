@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -105,6 +106,8 @@ func SkydiveConfig(c *gin.Context) {
 		c.AbortWithStatus(status)
 		return
 	}
+	// Existing PCM clients can ignore this additive transport capability.
+	c.Header("X-KKAI-Skydive-Audio", "opus-mono-20ms")
 	c.JSON(200, gin.H{"seconds": 60, "quota_per_minute": rate})
 }
 
@@ -299,8 +302,10 @@ func skyLease(ctx context.Context, id string, offer any, answer chan<- []byte, s
 // Only a single, known client operation may enter the worker. In particular
 // answer, offer, ready, billed time and action events never come from a client.
 type skyPacket struct {
-	data  []byte
-	image bool
+	data       []byte
+	image      bool
+	audio      bool
+	receivedAt time.Time
 }
 
 func skyInput(data []byte, first bool) (skyPacket, bool) {
@@ -309,7 +314,7 @@ func skyInput(data []byte, first bool) (skyPacket, bool) {
 		return skyPacket{}, false
 	}
 	wire, err := common.Marshal(m)
-	return skyPacket{wire, m["image"] != nil}, err == nil
+	return skyPacket{data: wire, image: m["image"] != nil, audio: m["pcm"] != nil || m["opus"] != nil}, err == nil
 }
 
 func validSkyInput(m map[string]any, first bool) bool {
@@ -324,7 +329,7 @@ func validSkyInput(m map[string]any, first bool) bool {
 		}
 		return m["notes"] != true || m["control"] == false && m["editor"] == false
 	}
-	if len(m) == 2 {
+	if len(m) == 2 || len(m) == 3 && m["report"] == true {
 		n, ok := m["result"].(float64)
 		_, b := m["ok"].(bool)
 		return ok && b && n > 0 && n < 1e7 && float64(int(n)) == n
@@ -337,6 +342,22 @@ func validSkyInput(m map[string]any, first bool) bool {
 	}
 	if v, ok := m["pcm"].(string); ok {
 		return len(v) == 2560
+	}
+	if v, ok := m["opus"].(string); ok {
+		// Single mono 20 ms frame. Reject multiplexing, padding, and other
+		// durations before they reach the media worker (RFC 6716 section 3).
+		if len(v) < 4 || len(v) > 1700 || strings.ContainsAny(v, "\r\n") {
+			return false
+		}
+		packet, err := base64.StdEncoding.Strict().DecodeString(v)
+		if err != nil || len(packet) < 2 || len(packet) > 1275 || packet[0]&7 != 0 {
+			return false
+		}
+		switch packet[0] >> 3 {
+		case 1, 5, 9, 13, 15, 19, 23, 27, 31:
+			return true
+		}
+		return false
 	}
 	if v, ok := m["text"].(string); ok {
 		return v != "" && len([]rune(v)) <= 1000
@@ -376,6 +397,23 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 	}
 	defer func() { stop(); _ = input.Close(); _ = cmd.Wait() }()
 	ws.SetReadLimit(2200000)
+	// Only store timings and counts. Do not log media, command text, or
+	// WebSocket payloads, including close reasons and Ping data.
+	origin := time.Now()
+	var firstPing, pingCount, closeAt atomic.Int64
+	var normalClose atomic.Bool
+	pong := ws.PingHandler()
+	ws.SetPingHandler(func(data string) error {
+		firstPing.CompareAndSwap(0, time.Since(origin).Milliseconds())
+		pingCount.Add(1)
+		return pong(data)
+	})
+	onClose := ws.CloseHandler()
+	ws.SetCloseHandler(func(code int, text string) error {
+		normalClose.Store(code == websocket.CloseNormalClosure)
+		closeAt.Store(time.Since(origin).Milliseconds())
+		return onClose(code, text)
+	})
 	queue := make(chan skyPacket, 4)
 	events := make(chan []byte)
 	go func() {
@@ -388,7 +426,9 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 			if e != nil || typ != websocket.TextMessage {
 				return
 			}
+			received := time.Now()
 			packet, valid := skyInput(data, first)
+			packet.receivedAt = received
 			if !valid {
 				return
 			}
@@ -410,7 +450,10 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 			}
 		}
 	}()
-	toPipe := make(chan []byte)
+	// At most one outstanding line. The buffer is free whenever we accept
+	// another packet, so a slow worker cannot stall the event loop.
+	toPipe := make(chan []byte, 1)
+	written := make(chan struct{})
 	go func() {
 		defer stop()
 		for {
@@ -420,7 +463,13 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 				if bytes.IndexAny(data, "\r\n") >= 0 {
 					return
 				}
-				if _, e := input.Write(append(data, '\n')); e != nil {
+				line := append(data, '\n')
+				if n, e := input.Write(line); e != nil || n != len(line) {
+					return
+				}
+				select {
+				case written <- struct{}{}:
+				case <-ctx.Done():
 					return
 				}
 			case <-ctx.Done():
@@ -442,6 +491,34 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 	}()
 	var start, last time.Time
 	terminal := "error"
+	var images, audio int
+	var maxWrite time.Duration
+	var pending skyPacket
+	var writingSince time.Time
+	defer func() {
+		if start.IsZero() {
+			return
+		}
+		outcome := terminal
+		if closeAt.Load() > 0 && terminal == "error" {
+			outcome = "peer_close"
+			if normalClose.Load() {
+				outcome = "peer_normal_close"
+			}
+		}
+		stats := gin.H{
+			"order_ref": model.SkydiveReference(id), "terminal": outcome,
+			"ready_ms": start.Sub(origin).Milliseconds(), "first_ping_ms": firstPing.Load(),
+			"pings": pingCount.Load(), "close_ms": closeAt.Load(),
+			"audio_frames": audio, "images": images, "max_pipe_ms": maxWrite.Milliseconds(),
+		}
+		if pending.data != nil {
+			stats["pending_pipe_ms"] = time.Since(writingSince).Milliseconds()
+		}
+		if line, err := common.Marshal(stats); err == nil {
+			common.SysLog("skydive.media " + string(line))
+		}
+	}()
 	// Report a bounded, sanitized outcome, never the worker's diagnostic payload.
 	// Keep the final socket write outside the measured interval.
 	defer func() {
@@ -476,6 +553,12 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 	defer tick.Stop()
 	checkpoint := int64(0)
 	for {
+		// Stop taking input while a write is outstanding. Keep handling
+		// deadlines, worker output and cancellation under backpressure.
+		packets, answers := queue, answer
+		if pending.data != nil {
+			packets, answers = nil, nil
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -505,30 +588,38 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 				}
 				checkpoint = ms
 			}
-		case packet := <-queue:
+		case packet := <-packets:
 			if !start.IsZero() && time.Since(start) >= 60*time.Second {
 				return
 			}
-			// Only actual frames count as a continued connection.
-			if packet.image {
-				last = time.Now()
-			}
-			select {
-			case toPipe <- packet.data:
-			case <-deadline.C:
-				return
-			case <-ctx.Done():
-				return
-			}
-		case data := <-answer:
+			pending = packet
+			writingSince = time.Now()
+			toPipe <- packet.data
+		case data := <-answers:
 			negotiated = true
-			select {
-			case toPipe <- data:
-			case <-deadline.C:
-				return
-			case <-ctx.Done():
-				return
+			pending = skyPacket{data: data}
+			writingSince = time.Now()
+			toPipe <- data
+		case <-written:
+			maxWrite = max(maxWrite, time.Since(writingSince))
+			if pending.audio {
+				audio++
 			}
+			if pending.image {
+				images++
+			}
+			// Credit only fully written images, using the original read time.
+			// Dequeuing an old image must not make an expired stream live again.
+			if !start.IsZero() && pending.image {
+				if time.Since(last) > 3*time.Second {
+					terminal = "lost"
+					return
+				}
+				if pending.receivedAt.After(last) {
+					last = pending.receivedAt
+				}
+			}
+			pending = skyPacket{}
 		case data, ok := <-events:
 			if !ok {
 				return

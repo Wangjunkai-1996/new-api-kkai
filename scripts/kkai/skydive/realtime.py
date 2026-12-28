@@ -74,10 +74,19 @@ def validate_sdp(sdp):
             candidates+=1
     if not candidates: raise ValueError()
 
+def voice_decoder():
+    decoder = av.CodecContext.create("libopus", "r")
+    decoder.layout = "mono"
+    decoder.format = "s16"
+    decoder.sample_rate = 48000
+    decoder.open()
+    return decoder
+
 if __name__ == "__main__" and sys.argv[1:] == ["--check"]:
     av.CodecContext.create("mjpeg", "r")
     av.CodecContext.create("libx264", "w")
     av.CodecContext.create("libopus", "w")
+    voice_decoder()
     assert signaler(context="self-check")._session["type"] == "skydive"
     print("lease-v1")
     raise SystemExit(0)
@@ -87,6 +96,7 @@ class Media:
         self.answer = asyncio.get_running_loop().create_future()
         self.frame = None
         self.chunks = deque(maxlen=12)
+        self.opus = None
         self.ready = asyncio.Event()
         self.pending = {}
         self.text = asyncio.Queue(1)
@@ -111,15 +121,28 @@ class Media:
             value = base64.b64decode(data['pcm'],validate=True)
             if len(value)==1920:
                 self.chunks.append(value)
+        elif 'opus' in data:
+            payload = base64.b64decode(data['opus'], validate=True)
+            if not 2 <= len(payload) <= 1275 or payload[0] & 7 or payload[0] >> 3 not in (1,5,9,13,15,19,23,27,31):
+                raise ValueError("expected one 20 ms mono packet")
+            if self.opus is None:
+                self.opus = voice_decoder()
+            frame, = self.opus.decode(av.Packet(payload))
+            if (frame.samples, frame.sample_rate, frame.layout.name, frame.format.name) != (960, 48000, "mono", "s16"):
+                raise ValueError("unexpected voice frame")
+            # The native plane can be padded to the maximum Opus duration.
+            # Pass only 960 signed samples to the existing WebRTC audio track.
+            self.chunks.append(bytes(memoryview(frame.planes[0])[:1920]))
         elif 'mute' in data:
             self.chunks.clear()
+            self.opus = None
         elif 'text' in data:
             if not self.text.full() and 0<len(data['text'])<=1000:
                 self.text.put_nowait(data['text'])
         elif 'result' in data:
             task=self.pending.get(data['result'])
             if task and not task.done():
-                task.set_result(data.get('ok') is True)
+                task.set_result((data.get('ok') is True, data.get('report') is True))
         elif 'stop' in data:
             self.finished.set()
 
@@ -159,7 +182,7 @@ class Media:
             key=event.update.command_id
             kind=action.kind
             val=action.value
-            ok=False
+            ok=report=False
             if kind in ('computer.text','computer.label'):
                 message=dict(value=val)
             elif kind=='computer.move':
@@ -199,7 +222,7 @@ class Media:
                 emit(kind,id=serial,**message)
                 try:
                     done,_=await asyncio.wait([future,abort],timeout=18,return_when=asyncio.FIRST_COMPLETED)
-                    if future in done and abort not in done: ok=future.result()
+                    if future in done and abort not in done: ok,report=future.result()
                     else: emit('withdraw',id=serial)
                 finally:
                     self.pending.pop(serial,None)
@@ -208,6 +231,10 @@ class Media:
                 point=None
             if key in client._pending_results:
                 client.send_result(key,'succeeded' if ok else 'failed',code=None if ok else 'invalid_command')
+                # An opt-in receipt confirms submission to the SDK, not delivery
+                # at the remote peer. Older clients never request this event.
+                if report and ok:
+                    emit('received',id=serial)
 
 async def run(media,session_signal):
     client=SkydiveSession(session_signal,computer_actions(),audio=AudioInput(media.sound()),video=VideoInput(media.pictures(),fps=8),timeout=27)

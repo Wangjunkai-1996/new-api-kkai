@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,14 +20,34 @@ func TestSkydiveInput(t *testing.T) {
 	assert.True(t, ok && pic.image)
 	assert.Equal(t, `{"image":"abcdefghijkl"}`, string(pic.data))
 	assert.False(t, valid([]byte("{\"text\":\"good\"}\n{\"answer\":true}"), false))
-	for _, s := range []string{`{"ready":true}`, `{"answer":{"session":{}}}`, `{"text":"hi","answer":true}`, `{"kind":"computer.text","value":"x"}`, `{"result":1.5,"ok":true}`, `{"pcm":"x"}`, `{"text":""}`} {
+	for _, s := range []string{`{"ready":true}`, `{"answer":{"session":{}}}`, `{"text":"hi","answer":true}`, `{"kind":"computer.text","value":"x"}`, `{"result":1.5,"ok":true}`, `{"result":1,"ok":true,"report":"yes"}`, `{"result":1,"ok":true,"extra":true}`, `{"pcm":"x"}`, `{"text":""}`} {
 		assert.False(t, valid([]byte(s), false))
 	}
-	for _, s := range []string{`{"text":"hello"}`, `{"result":1,"ok":false}`, `{"mute":true}`} {
+	for _, s := range []string{`{"text":"hello"}`, `{"result":1,"ok":false}`, `{"result":1,"ok":true,"report":true}`, `{"mute":true}`} {
 		assert.True(t, valid([]byte(s), false))
 	}
 	assert.False(t, valid([]byte(`{"control":true,"notes":true,"editor":false}`), true))
 	assert.True(t, valid([]byte(`{"control":true,"notes":false,"editor":true}`), true))
+}
+
+func TestSkydiveVoiceTransport(t *testing.T) {
+	// A 20 ms fullband mono Opus silence frame and the legacy PCM path.
+	for _, body := range []string{`{"opus":"+P/+"}`, `{"pcm":"` + strings.Repeat("A", 2560) + `"}`} {
+		packet, ok := skyInput([]byte(body), false)
+		require.True(t, ok && packet.audio && !packet.image)
+		require.JSONEq(t, body, string(packet.data))
+		_, ok = skyInput([]byte(body), true)
+		require.False(t, ok)
+	}
+	for _, bad := range []string{
+		"", "???=", "AA==", "+P/+\\n", "AAAA", "/P/+", "+f/+", "+v/+", "+//+", "8P/+",
+		base64.StdEncoding.EncodeToString(append([]byte{0xf8}, make([]byte, 1275)...)),
+	} {
+		_, ok := skyInput([]byte(`{"opus":"`+bad+`"}`), false)
+		require.False(t, ok)
+	}
+	_, ok := skyInput([]byte(`{"opus":"+P/+","mute":true}`), false)
+	require.False(t, ok)
 }
 
 func TestSkydiveManagedServiceKey(t *testing.T) {
