@@ -46,7 +46,7 @@
 
 顶部审核工具可切换 11 个页面、26 个典型场景、手机预览和深色主题。它是设计审核工具，不属于正式产品。
 
-V2 采用奶油白、钴蓝与一套原创纸艺数字隐喻。可先看[整套美术素材](./kk-shop-assets/art-board.jpg)，再进入原型体验首页、商品详情、购买与订单流程。初版保留在 [V1 对照稿](./kk-shop-design-preview-v1.html)。新版截图：[桌面首页](./kk-shop-screenshots/v2/home-desktop.jpg)、[手机首页](./kk-shop-screenshots/v2/home-mobile.jpg)、[商品详情](./kk-shop-screenshots/v2/product-desktop.jpg)、[确认订单](./kk-shop-screenshots/v2/checkout-desktop.jpg)、[订单领取](./kk-shop-screenshots/v2/order-delivery-desktop.jpg)、[运营后台](./kk-shop-screenshots/v2/admin-desktop.jpg)、[深色首页](./kk-shop-screenshots/v2/home-dark.jpg)。
+V2 采用奶油白、钴蓝与一套原创纸艺数字隐喻。可先看[整套美术素材](./kk-shop-assets/art-board.jpg)，再进入原型体验首页、商品详情、购买与订单流程。初版保留在 [V1 对照稿](./archive/ui/kk-shop-v1/kk-shop-design-preview-v1.html)。V2 原型截图（首页已被后续设计取代）：[桌面首页](./archive/ui/kk-shop-v2/home-desktop.jpg)、[手机首页](./archive/ui/kk-shop-v2/home-mobile.jpg)、[商品详情](./kk-shop-screenshots/v2/product-desktop.jpg)、[确认订单](./kk-shop-screenshots/v2/checkout-desktop.jpg)、[订单领取](./kk-shop-screenshots/v2/order-delivery-desktop.jpg)、[运营后台](./kk-shop-screenshots/v2/admin-desktop.jpg)、[深色首页](./archive/ui/kk-shop-v2/home-dark.jpg)。
 
 ## 建议审核顺序
 

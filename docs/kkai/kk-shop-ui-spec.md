@@ -13,7 +13,7 @@
 
 买家使用现有 KKAI 公共页面框架，管理人员进入现有后台的商城工作区。商城复用账号、主题与组件语言，并保留独立于 API 充值的购物心智。
 
-本次交付覆盖 PAGE-01 至 PAGE-11。HTML 内嵌样式和交互，图片保存在同目录 `kk-shop-assets/`，离线预览时须一并保留该目录。不依赖网络字体、第三方 CDN 或真实业务 API，不引入应用依赖。9 张原创图由 KKAI / KKRICH 的 `gpt-image-2` 生成；页面只读取本地优化后的 WebP。初版保留为 [V1 对照稿](./kk-shop-design-preview-v1.html)。
+本次交付覆盖 PAGE-01 至 PAGE-11。HTML 内嵌样式和交互，图片保存在同目录 `kk-shop-assets/`，离线预览时须一并保留该目录。不依赖网络字体、第三方 CDN 或真实业务 API，不引入应用依赖。9 张原创图由 KKAI / KKRICH 的 `gpt-image-2` 生成；页面只读取本地优化后的 WebP。初版保留为 [V1 对照稿](./archive/ui/kk-shop-v1/kk-shop-design-preview-v1.html)。
 
 ## 2. 视觉体系
 
@@ -186,7 +186,7 @@ REQ-15 通过公共页头“订单提醒”、订单内进度和后台待处理�
 ```sh
 python3 - <<'PY'
 from pathlib import Path
-s = Path('docs/kkai/kk-shop-design-preview.html').read_text()
+s = Path('docs/kkai/archive/ui/kk-shop-v1/kk-shop-design-preview-v1.html').read_text()
 Path('/tmp/kk-shop-prototype-check.js').write_text(s.split('<script>')[1].split('</script>')[0])
 PY
 node --check /tmp/kk-shop-prototype-check.js
@@ -211,7 +211,7 @@ node --check /tmp/kk-shop-prototype-check.js
 
 设计代理另做了本地状态检查，覆盖暂停/到期不因售后解锁、未交付申请售后不生成凭据、人工内容转义、交付历史保留及额外款处理隔离。这些只验证演示逻辑，不作为真实交易验收。
 
-截图：[桌面首页](./kk-shop-screenshots/home-desktop.jpg)、[手机首页](./kk-shop-screenshots/home-mobile.jpg)、[桌面详情](./kk-shop-screenshots/product-desktop.jpg)、[手机详情](./kk-shop-screenshots/product-mobile.jpg)、[订单领取](./kk-shop-screenshots/order-delivery-desktop.jpg)、[运营后台](./kk-shop-screenshots/admin-desktop.jpg)、[深色后台](./kk-shop-screenshots/admin-dark.jpg)。
+截图：[桌面首页](./archive/ui/kk-shop-v1/home-desktop.jpg)、[手机首页](./archive/ui/kk-shop-v1/home-mobile.jpg)、[桌面详情](./archive/ui/kk-shop-v1/product-desktop.jpg)、[手机详情](./archive/ui/kk-shop-v1/product-mobile.jpg)、[订单领取](./archive/ui/kk-shop-v1/order-delivery-desktop.jpg)、[运营后台](./archive/ui/kk-shop-v1/admin-desktop.jpg)、[深色后台](./archive/ui/kk-shop-v1/admin-dark.jpg)。
 
 最终检查命令：`python3 /tmp/kk-shop-doc-check.py`（本地文档链接、空白与需求编号检查，并抽取脚本）、`node --check /tmp/kk-shop-prototype-check.js`（脚本语法）；结果均通过。全套应用测试、lint、typecheck 与构建跳过。
 
@@ -243,7 +243,7 @@ PASS: 25 targeted state and action assertions
 
 状态检查覆盖额外款与原款退款并存、补发防重、失败重试门禁、风险/到期限制、差错收款处理、访客保护、草稿转义和订单快照。它只针对独立原型，不代替后端安全或资金验证。全套应用测试、lint、typecheck 和构建未运行。
 
-新增审核截图：[付款差错原收款退款](./kk-shop-screenshots/payment-exception-review.jpg)。原有截图保留作为视觉样例；最新交互以 HTML 为准。
+V1 复审还检查了付款差错的原收款退款，旧弹窗截图已清理。
 
 
 ## 11. V2 原创视觉定稿与实测（2026-10-27）
@@ -259,11 +259,11 @@ V2 由品牌美术、商城 UX/交易评审、UI 设计三类角色共同确定�
 - 订单使用商品缩略图、独立资金状态、主动查看的交付面板和时间线。后台采用深色侧栏、优先处理队列和清楚的表格/表单；异常页面不使用庆祝图。
 - 九张原图分别为 2 张 1536×1024、7 张 1024×1024，实际尺寸全部符合请求。22 个页面 WebP（含切图）合计 844,186 字节；原图保留。提示词、尺寸与派生说明见[素材包](./kk-shop-assets/README.md)。
 
-### 当前验证与截图
+### V2 原型验证与历史截图
 
 1440px 桌面与 390px 手机的 11 页全部打开检查；26 个典型场景逐个切换查看。320px 抽查首页、详情、结账、领取和退款弹层；内置 390px 手机预览也无溢出。付款返回仍为核实中、访客/缺货阻断、原订单快照、主动领取/复制及图库焦点均经浏览器抽样。其他复杂资金组合由既有 25 项定向断言和源码复审覆盖，本轮未将所有后台业务链路在浏览器再走一遍。
 
-[桌面首页](./kk-shop-screenshots/v2/home-desktop.jpg) · [手机首页](./kk-shop-screenshots/v2/home-mobile.jpg) · [桌面详情](./kk-shop-screenshots/v2/product-desktop.jpg) · [手机详情](./kk-shop-screenshots/v2/product-mobile.jpg) · [结账](./kk-shop-screenshots/v2/checkout-desktop.jpg) · [手机结账](./kk-shop-screenshots/v2/checkout-mobile.jpg) · [订单领取](./kk-shop-screenshots/v2/order-delivery-desktop.jpg) · [运营后台](./kk-shop-screenshots/v2/admin-desktop.jpg) · [深色后台](./kk-shop-screenshots/v2/admin-dark.jpg) · [320px 退款弹层](./kk-shop-screenshots/v2/refund-mobile-320.jpg)
+[桌面首页](./archive/ui/kk-shop-v2/home-desktop.jpg) · [手机首页](./archive/ui/kk-shop-v2/home-mobile.jpg) · [桌面详情](./kk-shop-screenshots/v2/product-desktop.jpg) · [手机详情](./kk-shop-screenshots/v2/product-mobile.jpg) · [结账](./kk-shop-screenshots/v2/checkout-desktop.jpg) · [手机结账](./kk-shop-screenshots/v2/checkout-mobile.jpg) · [订单领取](./kk-shop-screenshots/v2/order-delivery-desktop.jpg) · [运营后台](./kk-shop-screenshots/v2/admin-desktop.jpg) · [深色后台](./kk-shop-screenshots/v2/admin-dark.jpg) · [320px 退款弹层](./kk-shop-screenshots/v2/refund-mobile-320.jpg)
 
 主要浅/深色文本与背景共 15 组实际 token 对比度计算最低为 4.58:1；图库焦点、Esc 关闭返回触发按钮、手机复制/关闭 44px 触控区已抽查。没有执行完整读屏、所有局部样式对比度审计或真实浏览器 200% 缩放验收，不据此声称完整 WCAG 达标。
 

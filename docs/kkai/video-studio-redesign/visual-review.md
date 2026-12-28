@@ -6,11 +6,11 @@
 
 ## 1. 本次证据与结论
 
-已实际查看三张完整页面截图，而非仅阅读代码：
+首轮复核使用以下三张原型截图，现已归档。
 
-- [桌面浅色](./screenshots/desktop-light.png)
-- [桌面深色](./screenshots/desktop-dark.png)
-- [移动浅色](./screenshots/mobile-light.png)
+- [桌面浅色](../archive/ui/video-studio-v1/desktop-light.png)
+- [桌面深色](../archive/ui/video-studio-v1/desktop-dark.png)
+- [移动浅色](../archive/ui/video-studio-v1/mobile-light.png)
 
 同时核对 `design.html`、`design.css`、`design.js` 的场景入口、核心交互与对应样式。其他视口、场景和浏览器操作由主执行者记录于 [设计 QA](./design-qa.md)，本文件不把未亲自观察的场景记为视觉实测。
 

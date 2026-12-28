@@ -4,7 +4,7 @@
 状态：**V2 本地视觉改版已测范围通过；11 页、26 场景及关键交互已检查，未执行项目明确保留。**
 
 依据：[PRD](./kk-shop-prd.md)、[业务规则](./kk-shop-business-rules.md)、[UI 规格](./kk-shop-ui-spec.md)。
-基线：[V1 备份](./kk-shop-design-preview-v1.html)；验收对象：[新版原型](./kk-shop-design-preview.html)。
+基线：[V1 备份](./archive/ui/kk-shop-v1/kk-shop-design-preview-v1.html)；验收对象：[V2 原型](./kk-shop-design-preview.html)。
 源码审查代理独占本清单，完成 V1/V2 对比与既有状态检查；根代理执行真实浏览器验收，并修复移动端结账溢出。
 浏览器证据见 [browser-review.json](./kk-shop-screenshots/v2/browser-review.json)，颜色采样见 [color-contrast.json](./kk-shop-screenshots/v2/color-contrast.json)。V1 结果未充当 V2 的浏览器证据。下文区分显示检查、交互抽样、Node 断言与未执行项目。
 
@@ -162,7 +162,7 @@ HTML SHA-256：`17b79c15ffe5045bcaecc1cfe88782d317466fc134f1a01c5076bf4002fee8fc
 | 新图引用 | 源码审查代理 / 2026-10-27 / 22 个引用文件存在，9 个原图在场 | 仅文件存在性，不替代实际图片检查 |
 | 26 场景显示检查 | 根代理 / 2026-10-27 / 通过 | [浏览器记录](./kk-shop-screenshots/v2/browser-review.json)，26 项显示与主要动作均有记录，未发生横向溢出 |
 | A–H 交互 | 根代理与源码审查代理 / 2026-10-27 / 分层覆盖 | A/B 浏览器抽样；C–H 使用第 4 节列出的断言和源码证据，不表述为全部浏览器通过 |
-| 桌面五类页面 | 根代理 / 2026-10-27 / 通过 | 1440px 实际覆盖全部 11 页；[首页首屏](./kk-shop-screenshots/v2/home-desktop-first-screen.jpg)、[详情](./kk-shop-screenshots/v2/product-desktop.jpg)、[结账](./kk-shop-screenshots/v2/checkout-desktop.jpg)、[领取](./kk-shop-screenshots/v2/order-delivery-desktop.jpg)、[后台](./kk-shop-screenshots/v2/admin-desktop.jpg) |
+| 桌面五类页面 | 根代理 / 2026-10-27 / 通过 | 1440px 实际覆盖全部 11 页；首页首屏（旧图已清理）、[详情](./kk-shop-screenshots/v2/product-desktop.jpg)、[结账](./kk-shop-screenshots/v2/checkout-desktop.jpg)、[领取](./kk-shop-screenshots/v2/order-delivery-desktop.jpg)、[后台](./kk-shop-screenshots/v2/admin-desktop.jpg) |
 | 390/320px 与深色 | 根代理 / 2026-10-27 / 已测范围通过 | 390px 全部 11 页；320px 首页、详情、结账、领取、退款弹层；390px 模拟手机画布；390px 深色异常单和退款，1440px 深色首页/后台；未覆盖项目见第 5 节 |
 | 对比度、键盘、缩放及读屏 | 根代理 / 2026-10-27 / 部分抽样通过 | 15 组 CSS token 颜色比值最低 4.58:1；图集焦点与退款弹层 Esc 返回通过；200% 缩放、完整读屏未执行 |
 

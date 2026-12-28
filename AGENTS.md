@@ -6,6 +6,12 @@ DO NOT send optional commentary
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
 
+## KKAI UI 现状与设计资料
+
+- 判断现有界面时，先从目标前端的路由追到实际组件和样式。涉及布局、响应式或交互时，优先查看本次运行的页面。无法实测时说明依据和缺口，不用旧图代替实测，也不从本地推断线上状态。
+- 默认跳过历史原型、截图和评审快照（包括 `docs/kkai/archive/ui/`、`.playwright-mcp/`、`.impeccable/review/`）。文档中的“当前”“定稿”和文件名中的 `live`、`final` 只描述当时的版本。不要据此恢复旧布局或样式。
+- 用户指定的设计稿按本次要求使用。追溯历史或核对设计要求时可以查阅相应资料，区分设计目标与已实现界面。临时截图放在 Git 忽略目录，需长期保留的截图在关联文档记录页面、状态和对应版本。
+
 ## KKAI Manual Production Delivery (Mandatory)
 
 For KKAI production builds, releases, deployment status, blue-green slots,

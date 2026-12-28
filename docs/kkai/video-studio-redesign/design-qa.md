@@ -79,11 +79,11 @@ git diff --no-index --check /dev/null docs/kkai/video-studio-redesign/design.js
 
 另用Python逐项解析Markdown相对链接，目标均存在；静态图片由浏览器检查 naturalWidth>0。颜色检查按WCAG亮度公式计算。浏览器检查由Playwright脚本直接执行，没有新增业务测试套件。
 
-## 审查截图
+## 首轮原型截图（已归档）
 
-- [桌面浅色](screenshots/desktop-light.png)、[桌面深色](screenshots/desktop-dark.png)、[移动创作](screenshots/mobile-light.png)、[小屏删除确认](screenshots/mobile-confirm.png)
-- [首次创作](screenshots/first-visit.png)、[作品库](screenshots/library.png)、[任务页](screenshots/tasks.png)
-- [待核实](screenshots/unknown.png)、[首尾帧规格](screenshots/first-last-frames.png)、[生成中](screenshots/processing.png)、[归档中](screenshots/archiving.png)、[竖屏比例](screenshots/portrait.png)
+- [桌面浅色](../archive/ui/video-studio-v1/desktop-light.png)、[桌面深色](../archive/ui/video-studio-v1/desktop-dark.png)、[移动创作](../archive/ui/video-studio-v1/mobile-light.png)
+- [首次创作](../archive/ui/video-studio-v1/first-visit.png)、[作品库](../archive/ui/video-studio-v1/library.png)、[任务页](../archive/ui/video-studio-v1/tasks.png)
+- [待核实](../archive/ui/video-studio-v1/unknown.png)、[首尾帧规格](../archive/ui/video-studio-v1/first-last-frames.png)、[生成中](../archive/ui/video-studio-v1/processing.png)、[归档中](../archive/ui/video-studio-v1/archiving.png)、[竖屏比例](../archive/ui/video-studio-v1/portrait.png)
 
 截图覆盖主要构图；其余场景通过原型顶部选择器查看。
 
