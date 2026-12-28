@@ -338,7 +338,10 @@ func qualityRestoreTokenTx(tx *gorm.DB, c *QualityCharge) error {
 	if c.KeyReviewReason != "" {
 		return nil
 	}
-	if c.KeyChargedQuota < 0 || c.KeyUsedQuota < 0 || int64(token.UsedQuota) < c.KeyUsedQuota || int64(token.RemainQuota) > math.MaxInt32-c.KeyChargedQuota || token.UnlimitedQuota != c.KeyUnlimited || c.KeyBudgetKnown && !token.UnlimitedQuota && int64(token.RemainQuota)+int64(token.UsedQuota) != c.KeyBudget {
+	budget, valid := qualityTokenBudget(&token)
+	if c.KeyChargedQuota < 0 || c.KeyChargedQuota > math.MaxInt || c.KeyUsedQuota < 0 ||
+		int64(token.UsedQuota) < c.KeyUsedQuota || int64(token.RemainQuota) > math.MaxInt-c.KeyChargedQuota ||
+		token.UnlimitedQuota != c.KeyUnlimited || c.KeyBudgetKnown && !token.UnlimitedQuota && (!valid || budget != c.KeyBudget) {
 		c.KeyReviewReason = "limit_changed"
 		return nil
 	}
