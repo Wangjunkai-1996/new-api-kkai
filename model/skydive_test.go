@@ -2,12 +2,48 @@ package model
 
 import (
 	"context"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"sync"
-	"testing"
 )
+
+func TestSkydiveRestrictedHold(t *testing.T) {
+	require.NoError(t, DB.AutoMigrate(&SkydiveSession{}))
+	truncateTables(t)
+	user := User{Username: "skydive-scope", Group: "lab", Quota: 1200, Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(&user).Error)
+	key := Token{UserId: user.Id, Key: "skydive-scope", RemainQuota: 900, Status: common.TokenStatusEnabled,
+		ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive"}
+	require.NoError(t, DB.Create(&key).Error)
+	scope := SkydiveScope{UserGroup: user.Group, Key: key.Key, ClientIP: "127.0.0.1"}
+	const id = "46b7ecba-6d3d-49d5-aa30-34ead0981330"
+	// These changes occur after authentication but before the wallet transaction.
+	for _, mutation := range []struct {
+		field           string
+		value, original any
+	}{
+		{"key", "rotated", key.Key}, {"group", "other", ""}, {"expired_time", -1, key.ExpiredTime},
+		{"model_limits_enabled", false, true}, {"model_limits", "skydive,text", "skydive"},
+		{"unlimited_quota", true, false}, {"cross_group_retry", true, false}, {"allow_ips", "192.0.2.1", ""},
+	} {
+		require.NoError(t, DB.Model(&Token{}).Where("id = ?", key.Id).Update(mutation.field, mutation.value).Error)
+		require.ErrorIs(t, ReserveSkydive(t.Context(), id, user.Id, key.Id, 600, scope), ErrTaskBillingInvalidRequest, mutation.field)
+		require.NoError(t, DB.Model(&Token{}).Where("id = ?", key.Id).Update(mutation.field, mutation.original).Error)
+	}
+	require.NoError(t, DB.Model(&user).Update("group", "revoked").Error)
+	require.ErrorIs(t, ReserveSkydive(t.Context(), id, user.Id, key.Id, 600, scope), ErrTaskBillingInvalidRequest)
+	var count int64
+	require.NoError(t, DB.Model(&SkydiveSession{}).Where("id = ?", id).Count(&count).Error)
+	assert.Zero(t, count)
+	require.NoError(t, DB.First(&user, user.Id).Error)
+	require.NoError(t, DB.First(&key, key.Id).Error)
+	assert.EqualValues(t, 1200, user.Quota)
+	assert.Equal(t, 900, key.RemainQuota)
+}
 
 func TestSkydiveWallet(t *testing.T) {
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
@@ -17,10 +53,12 @@ func TestSkydiveWallet(t *testing.T) {
 	ctx := context.Background()
 	u := User{Username: "sky-test", Quota: 1500, Status: common.UserStatusEnabled}
 	require.NoError(t, DB.Create(&u).Error)
-	token := Token{UserId: u.Id, Status: common.TokenStatusEnabled, Key: "test-skydive-wallet", RemainQuota: 900, ExpiredTime: -1}
+	token := Token{UserId: u.Id, Status: common.TokenStatusEnabled, Key: "test-skydive-wallet", RemainQuota: 900, ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive"}
 	require.NoError(t, DB.Create(&token).Error)
 	id := "6c82486a-ebea-49fa-a455-1841467d1320"
-	reserve := func(k string, rate int) error { return ReserveSkydive(ctx, k, u.Id, token.Id, rate) }
+	reserve := func(k string, rate int) error {
+		return ReserveSkydive(ctx, k, u.Id, token.Id, rate, SkydiveScope{UserGroup: u.Group, Key: token.Key})
+	}
 	verify := func(balance int64, quota int) {
 		var user User
 		var tok Token
@@ -114,11 +152,11 @@ func TestSkydiveFunding(t *testing.T) {
 	require.NoError(t, db.Create(&WalletRefundFundingAccount{UserID: owner.Id, Ready: true}).Error)
 	fund := WalletRefundFundingLot{UserID: owner.Id, SourceKind: "topup", SourceKey: "1", TopUpID: 1, CompletedAt: 5, TotalQuota: 1000, AvailableQuota: 1000, PriceNumerator: 1, PriceDenominator: 1, TermsVersion: WalletRefundTermsVersion}
 	require.NoError(t, db.Create(&fund).Error)
-	key := Token{Key: "sky-funds", UserId: owner.Id, Status: common.TokenStatusEnabled, RemainQuota: 600, ExpiredTime: -1}
+	key := Token{Key: "sky-funds", UserId: owner.Id, Status: common.TokenStatusEnabled, RemainQuota: 600, ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive"}
 	require.NoError(t, db.Create(&key).Error)
 	ctx := context.Background()
 	id := "0af3816b-b3ef-49a9-a353-557eedc01ef8"
-	require.NoError(t, ReserveSkydive(ctx, id, owner.Id, key.Id, 600))
+	require.NoError(t, ReserveSkydive(ctx, id, owner.Id, key.Id, 600, SkydiveScope{UserGroup: owner.Group, Key: key.Key}))
 	require.NoError(t, db.First(&fund, fund.ID).Error)
 	require.EqualValues(t, 600, fund.ReservedQuota)
 	require.NoError(t, db.Model(&key).Update("status", common.TokenStatusExhausted).Error)
@@ -135,7 +173,7 @@ func TestSkydiveFunding(t *testing.T) {
 	require.EqualValues(t, 870, fund.AvailableQuota)
 	require.EqualValues(t, 130, fund.ConsumedQuota)
 	id = id[:35] + "9"
-	require.NoError(t, ReserveSkydive(ctx, id, owner.Id, key.Id, 470))
+	require.NoError(t, ReserveSkydive(ctx, id, owner.Id, key.Id, 470, SkydiveScope{UserGroup: owner.Group, Key: key.Key}))
 	require.NoError(t, db.Model(&key).Update("status", common.TokenStatusDisabled).Error)
 	_, _, err = FinishSkydive(ctx, id, 0)
 	require.NoError(t, err)
@@ -151,19 +189,30 @@ func TestSkydiveUsageRecovery(t *testing.T) {
 	require.NoError(t, DB.AutoMigrate(&SkydiveSession{}))
 	truncateTables(t)
 	old := LOG_DB
+	enabled := common.LogConsumeEnabled
+	t.Cleanup(func() { common.LogConsumeEnabled = enabled })
 	t.Cleanup(func() { LOG_DB = old; DB.Exec("DELETE FROM skydive_sessions") })
 	ctx := context.Background()
 	user := User{Username: "sky-usage", Group: "lab", Quota: 1200, Status: common.UserStatusEnabled}
 	require.NoError(t, DB.Create(&user).Error)
-	token := Token{Key: "usage-fixture", Name: "practice", UserId: user.Id, RemainQuota: 1200, ExpiredTime: -1, Status: common.TokenStatusEnabled}
+	token := Token{Key: "usage-fixture", Name: "practice", UserId: user.Id, RemainQuota: 1200, ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive", Status: common.TokenStatusEnabled}
 	require.NoError(t, DB.Create(&token).Error)
 	id := "5e7501eb-d4dd-434d-a3d2-9a366f5fc002"
-	require.NoError(t, ReserveSkydive(ctx, id, user.Id, token.Id, 600))
-	LOG_DB = nil
+	require.NoError(t, ReserveSkydive(ctx, id, user.Id, token.Id, 600, SkydiveScope{UserGroup: user.Group, Key: token.Key}))
+	common.LogConsumeEnabled = false
 	result, changed, err := FinishSkydive(ctx, id, 1001)
 	require.NoError(t, err)
 	require.True(t, changed && result.Closed && result.LogPending)
 	require.Equal(t, 20, result.Charged)
+	other := id[:35] + "3"
+	require.ErrorIs(t, ReserveSkydive(ctx, other, user.Id, token.Id, 600, SkydiveScope{UserGroup: user.Group, Key: token.Key}), ErrTaskAccountingNotReady)
+	require.ErrorIs(t, ReapSkydive(ctx, 0), ErrTaskAccountingNotReady)
+	var count int64
+	require.NoError(t, LOG_DB.Model(&Log{}).Where("request_id = ?", "skydive:"+id).Count(&count).Error)
+	require.Zero(t, count)
+	common.LogConsumeEnabled = true
+	LOG_DB = nil
+	require.ErrorIs(t, ReserveSkydive(ctx, other, user.Id, token.Id, 600, SkydiveScope{UserGroup: user.Group, Key: token.Key}), ErrTaskAccountingNotReady)
 	require.ErrorIs(t, ReapSkydive(ctx, 0), ErrTaskAccountingNotReady)
 	LOG_DB = old
 	require.NoError(t, ReapSkydive(ctx, 0))
@@ -182,7 +231,7 @@ func TestSkydiveUsageRecovery(t *testing.T) {
 	require.NoError(t, DB.First(&user, user.Id).Error)
 	require.EqualValues(t, 1180, user.Quota)
 	require.EqualValues(t, 1, user.RequestCount)
-	require.ErrorIs(t, ReserveSkydive(ctx, id, user.Id, token.Id, 600), ErrTaskBillingStateConflict)
+	require.ErrorIs(t, ReserveSkydive(ctx, id, user.Id, token.Id, 600, SkydiveScope{UserGroup: user.Group, Key: token.Key}), ErrTaskBillingStateConflict)
 }
 
 func TestSkydiveCheckpointReplay(t *testing.T) {

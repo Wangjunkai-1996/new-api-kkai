@@ -7,3 +7,11 @@
 !internal/**
 !ffmpeg/
 !ffmpeg/**
+!skydive/
+!skydive/package.sh
+!skydive/SHA256SUMS
+!skydive/inputs/
+!skydive/inputs/skydive/
+!skydive/inputs/skydive/*.py
+!skydive/inputs/wheels/
+!skydive/inputs/wheels/*.whl

@@ -68,6 +68,9 @@ case "$*" in
         printf 'KKAI_INFRA_SHA=%s\n' "${KKAI_TEST_EXPECTED_INFRA_SHA}"
         printf 'KKAI_SCHEMA_CONTRACT=%s\n' "${KKAI_TEST_EXPECTED_SCHEMA_CONTRACT}"
         printf 'KKAI_FRONTEND_MODE=%s\n' "${KKAI_TEST_EXPECTED_FRONTEND_MODE}"
+        if [[ -n ${KKAI_TEST_SKYDIVE:-} ]]; then
+          printf 'KKAI_SKYDIVE_ADMISSION=%s\n' "${KKAI_TEST_SKYDIVE}"
+        fi
         if [[ ${KKAI_TEST_PREFLIGHT_RECOVERY_OUTPUT:-ready} != missing ]]; then
           printf 'KKAI_MEMBERSHIP_BILLING_RECOVERY_MODE=%s\n' "${KKAI_TEST_EXPECTED_RECOVERY_MODE:-off}"
           if [[ ${KKAI_TEST_PREFLIGHT_RECOVERY_OUTPUT:-ready} == duplicate ]]; then
@@ -153,6 +156,9 @@ case "$*" in
         printf 'KKAI_CANDIDATE_TUNNEL_TARGET=10.0.0.2:3000\n'
         printf 'KKAI_CANDIDATE_EXPIRES_AT=1893456000\n'
         printf 'KKAI_CANDIDATE_FRONTEND_MODE=%s\n' "${KKAI_TEST_EXPECTED_FRONTEND_MODE}"
+        if [[ -n ${KKAI_TEST_SKYDIVE:-} ]]; then
+          printf 'KKAI_CANDIDATE_SKYDIVE_ADMISSION=%s\n' "${KKAI_TEST_SKYDIVE_STAGE:-${KKAI_TEST_SKYDIVE}}"
+        fi
         if [[ ${KKAI_TEST_STAGE_RECOVERY_OUTPUT:-ready} != missing ]]; then
           printf 'KKAI_CANDIDATE_MEMBERSHIP_BILLING_RECOVERY_MODE=%s\n' "${KKAI_TEST_STAGE_RECOVERY_MODE:-${KKAI_TEST_EXPECTED_RECOVERY_MODE:-off}}"
           if [[ ${KKAI_TEST_STAGE_RECOVERY_OUTPUT:-ready} == duplicate ]]; then
@@ -550,6 +556,33 @@ test_invalid_frontend_mode_prevents_remote_calls() {
     fail "invalid frontend mode was not rejected explicitly"
   [[ ! -s "${call_log}" ]] || fail "invalid frontend mode made a remote call"
 }
+
+test_skydive_policy() (
+  local external_metadata="${test_root}/skydive.json" policy
+  jq '.frontend_mode = "external"' "${metadata}" > "${external_metadata}"
+  export PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" KKAI_TEST_EXPECTED_FRONTEND_MODE=external
+  for policy in off recover:lab restricted:lab:12:60 limited:lab:12:60:1888000000; do
+    : > "${call_log}"
+    KKAI_TEST_SKYDIVE="${policy}" "${DEPLOY_SCRIPT}" --stage "${external_metadata}" --skydive-admission "${policy}" >/dev/null
+    [[ $(grep -Fc -- "--skydive-admission ${policy}" "${call_log}") == 2 ]] || fail 'Skydive policy was not transmitted twice'
+  done
+  : > "${call_log}"
+  for policy in 'recover:bad name' 'limited:lab:1:60' 'restricted:lab:01:60' 'recover:lab;false'; do
+    if "${DEPLOY_SCRIPT}" --stage "${external_metadata}" --skydive-admission "${policy}" >/dev/null 2>&1; then
+      fail 'invalid Skydive policy passed'
+    fi
+  done
+  [[ ! -s ${call_log} ]] || fail 'invalid policy was sent'
+  if KKAI_TEST_SKYDIVE=off "${DEPLOY_SCRIPT}" --stage "${external_metadata}" --skydive-admission recover:lab >/dev/null 2>&1; then
+    fail 'preflight policy mismatch passed'
+  fi
+  ! grep -q '^scp ' "${call_log}" || fail 'policy mismatch uploaded'
+  : > "${call_log}"
+  if KKAI_TEST_SKYDIVE=recover:lab KKAI_TEST_SKYDIVE_STAGE=off "${DEPLOY_SCRIPT}" --stage "${external_metadata}" --skydive-admission recover:lab >/dev/null 2>&1; then
+    fail 'stage policy mismatch passed'
+  fi
+  [[ $(grep -Fc 'kkai-newapi-manual-deploy candidate-status' "${call_log}") == 1 ]] || fail 'missing single status check'
+)
 
 test_membership_recovery_mode_is_explicit_and_shared_with_preflight() {
   local external_metadata="${test_root}/membership-recovery.json" output value order
@@ -1008,6 +1041,7 @@ test_uncertain_stage_uses_opt_in_status_once() {
      $(grep -Fc -- '-o ControlMaster=auto' "${call_log}") == 5 ]] || fail 'uncertain stage status or cleanup lost opt-in SSH settings'
 }
 
+test_skydive_policy
 test_membership_recovery_mode_is_explicit_and_shared_with_preflight
 test_explicit_membership_recovery_mode_requires_matching_receipts
 test_invalid_membership_recovery_options_prevent_remote_calls

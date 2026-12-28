@@ -11,7 +11,7 @@ logging.disable(logging.CRITICAL)
 def emit(kind, **kwargs):
     print(json.dumps(dict(kind=kind, **kwargs), ensure_ascii=True), flush=True)
 
-def context(notes,control=False,editor=False,windows=False):
+def context(notes,control=False,editor=False,windows=False,workshop=False):
     shared = ("The only visible surface is a private notepad. Type dictated notes or the requested answer using computer.text. The editor is already focused. Do not click." if notes else
               "You see only one selected Mac window. For questions, explanations, or drafts respond using computer.text. This shows a preview to the user. This window is read-only. Never click, move, or scroll.")
     if control:
@@ -33,12 +33,16 @@ def context(notes,control=False,editor=False,windows=False):
         shared = ("You see one selected Windows window. Wait for the user's spoken or typed request. "
                   "Use computer.text for replies. Never click, scroll, move the pointer, type keys, or use shortcuts. ")
         if control:
+            preview_rule = ("Only for this built-in 周末工作坊 practice form, set preview to true when the user explicitly asks for 预览 "
+                            "and gives both fields in this request. Put 姓名 first and 想学的内容 second. The user confirms both fills and local preview together. "
+                            "Otherwise set preview to false. Never submit. " if workshop and not editor else
+                            "Always use preview false. The user must confirm each proposal and manually preview or submit. ")
             shared += ("For questions use computer.text with KKAI_REPLY, one space and your answer. "
                        "Only propose filling requested empty form fields. Wait for the complete instruction. "
                        "Use ONE computer.text with literal KKAI_FORM, one space and compact JSON. "
                        'Example: KKAI_FORM {"fields":[["姓名","小明"],["想学的内容","摄影"]],"preview":false}. '
                        "Use exact visible field labels and values explicitly supplied by the user. Never invent data. "
-                       "Always use preview false. The user must confirm each proposal and manually preview or submit. "
+                       + preview_rule +
                        "For any other operation, explain the manual steps with KKAI_REPLY. On failure stop, never retry. "
                        "For stop, pause, 停一下, 暂停 or 我来接管, output computer.label with exactly KKAI_PAUSE and cease acting.")
         else:
@@ -72,7 +76,7 @@ def validate_sdp(sdp):
 
 if __name__ == "__main__" and sys.argv[1:] == ["--check"]:
     av.CodecContext.create("mjpeg", "r")
-    av.CodecContext.create("libvpx", "w")
+    av.CodecContext.create("libx264", "w")
     av.CodecContext.create("libopus", "w")
     assert signaler(context="self-check")._session["type"] == "skydive"
     print("lease-v1")
@@ -231,7 +235,8 @@ async def run(media,session_signal):
 async def connect(media,first):
     await asyncio.wait_for(media.ready.wait(),8)
     windows = os.environ.get("KKAI_WINDOWS_FORM_V1") == "1"
-    base=signaler(context=context(first.get("notes") is True,first.get("control") is True,first.get("editor") is True,windows))
+    workshop = os.environ.get("KKAI_WINDOWS_WORKSHOP_V1") == "1"
+    base=signaler(context=context(first.get("notes") is True,first.get("control") is True,first.get("editor") is True,windows,workshop))
     # Describe the shared desktop, not the operating system of the relay process.
     base._session["computer"]["platform"]="windows" if windows else "macos"
     base._session["computer"]["reasoning_effort"]="low"

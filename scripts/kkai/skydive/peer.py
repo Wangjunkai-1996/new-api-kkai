@@ -5,12 +5,17 @@ import os
 import struct
 import sys
 import time
+import uuid
 from unittest.mock import patch
 from aiortc import RTCPeerConnection, RTCConfiguration, RTCSessionDescription
 
 WINDOWS = os.environ.get('SKY_EXPECT_WINDOWS') == '1'
+WORKSHOP = os.environ.get('SKY_EXPECT_WORKSHOP') == '1'
+APPLIED = os.environ.get('SKY_EXPECT_APPLIED') == '1'
 VOICE = os.environ.get('SKY_EXPECT_VOICE') == '1'
 FORM = 'KKAI_FORM {"fields":[["姓名","小明"],["想学的内容","摄影"]],"preview":false}'
+if WORKSHOP:
+    FORM = FORM.replace('"preview":false', '"preview":true')
 COMMAND = 'fixture-fill-1'
 
 
@@ -25,19 +30,34 @@ def capture_time(frame):
 
 
 async def run():
+    session_id = 'mock-' + uuid.uuid4().hex
     offer = json.loads(sys.stdin.readline())['offer']
     session = offer['session']
     if WINDOWS:
         assert session['computer']['platform'] == 'windows'
-        assert 'Windows window' in session['context'] and 'Always use preview false' in session['context']
+        assert 'Windows window' in session['context']
+        assert ('Always use preview false' in session['context']) == (not WORKSHOP)
+        assert ('set preview to true' in session['context']) == WORKSHOP
         assert 'macOS' not in session['context']
     else:
         assert session['computer']['platform'] == 'macos'
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
     ch = pc.createDataChannel('', negotiated=True, id=0)
+    remote_closed = asyncio.Event()
+
+    @pc.on('connectionstatechange')
+    def observe_close():
+        if pc.connectionState == 'closed':
+            remote_closed.set()
+
     counts = dict(audio=0, video=0, text=0, audible=0)
     if WINDOWS:
-        counts.update(windows=1, stamped=0, proposals=0, failed=0)
+        counts.update(windows=1, stamped=0, proposals=0)
+        if APPLIED:
+            assert VOICE and WORKSHOP
+            counts.update(succeeded=0, changed_frame=0)
+        else:
+            counts['failed'] = 0
     if VOICE:
         counts['silence'] = 0
     stamp = None
@@ -58,7 +78,7 @@ async def run():
 
     @ch.on('open')
     def opened():
-        send('session.created', session=dict(id='mock-upstream'))
+        send('session.created', session=dict(id=session_id))
 
     @ch.on('message')
     def message(raw):
@@ -72,7 +92,10 @@ async def run():
             propose()
         if WINDOWS and event['type'] == 'computer.command.results':
             for result in event['results']:
-                if (result.get('command_id'), result.get('status'), result.get('code')) == (COMMAND, 'failed', 'invalid_command'):
+                status = (result.get('command_id'), result.get('status'), result.get('code'))
+                if APPLIED and status == (COMMAND, 'succeeded', None):
+                    counts['succeeded'] += 1
+                elif not APPLIED and status == (COMMAND, 'failed', 'invalid_command'):
                     counts['failed'] += 1
                 else:
                     counts['unexpected'] = 1
@@ -98,6 +121,13 @@ async def run():
                             send('computer.label.updated', label='模拟对端已收到语音')
                 if WINDOWS and t.kind == 'video':
                     assert (frame.width, frame.height) == (640, 360)
+                    # The updated synthetic card has a dark center. Confirm
+                    # both a success result and actual decoded video feedback.
+                    if APPLIED and counts['succeeded'] and not counts['changed_frame']:
+                        y = frame.planes[0]
+                        if memoryview(y)[180 * y.line_size + 320] < 70:
+                            counts['changed_frame'] += 1
+                            send('computer.label.updated', label='模拟对端已看到预览变化')
                     new_stamp = capture_time(frame)
                     if new_stamp:
                         stamp = new_stamp
@@ -108,8 +138,12 @@ async def run():
 
     await pc.setRemoteDescription(RTCSessionDescription(offer['transport']['sdp'], 'offer'))
     await pc.setLocalDescription(await pc.createAnswer())
-    print(json.dumps({'session': {'id': 'mock-upstream'}, 'transport': {'type': 'webrtc', 'sdp': pc.localDescription.sdp}}), flush=True)
+    print(json.dumps({'session': {'id': session_id}, 'transport': {'type': 'webrtc', 'sdp': pc.localDescription.sdp}}), flush=True)
     await asyncio.to_thread(sys.stdin.readline)
+    if VOICE:
+        # Require a remote WebRTC shutdown before the fixture closes its own peer.
+        await asyncio.wait_for(remote_closed.wait(), 1.5)
+        counts["remote_closed"] = 1
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -118,7 +152,7 @@ async def run():
     assert 'unexpected' not in counts and counts['text'] == (0 if VOICE else 1), counts
     assert min(n for k, n in counts.items() if k != 'text') > 0, counts
     if WINDOWS:
-        assert counts['proposals'] == counts['failed'] == 1
+        assert counts['proposals'] == counts['succeeded' if APPLIED else 'failed'] == 1
 
 
 with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):

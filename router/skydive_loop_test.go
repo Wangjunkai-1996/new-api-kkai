@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,11 +32,13 @@ import (
 func TestSkydiveMediaLoop(t *testing.T) { runMedia(t, "accept", "") }
 func TestSkydiveAutoStop(t *testing.T)  { runMedia(t, "limit", "") }
 func runMedia(t *testing.T, scenario, bridge string) {
-	long, reject := scenario == "limit", scenario == "reject"
+	long, reject := scenario == "limit", scenario == "reject" || scenario == "throttle"
 	clientBin := os.Getenv("SKY_WINDOWS_CLIENT")
-	voice := scenario == "voice" || (scenario == "postgres" && clientBin != "")
-	if voice && clientBin == "" {
-		t.Skip("the voice fixture requires the desktop Go client test binary")
+	applied := scenario == "workshopApplied"
+	workshop := scenario == "workshop" || applied
+	voice := applied || scenario == "voice" || (scenario == "postgres" && clientBin != "")
+	if (voice || workshop) && clientBin == "" {
+		t.Skip("this fixture requires the desktop Go client test binary")
 	}
 	root, python := os.Getenv("SKY_TEST_ROOT"), os.Getenv("SKY_TEST_PYTHON")
 	if root == "" || python == "" {
@@ -48,7 +51,7 @@ func runMedia(t *testing.T, scenario, bridge string) {
 		budget = 600
 	}
 	u := model.User{Username: "skyLoop", Status: common.UserStatusEnabled, Group: "default", Quota: 2000}
-	token := model.Token{Key: "skyLoopback", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: budget}
+	token := model.Token{Key: "skyLoopback", Status: common.TokenStatusEnabled, ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive", RemainQuota: budget}
 	if scenario == "postgres" {
 		useSkyMigratedDB(t)
 		require.NoError(t, model.DB.First(&u, 101).Error)
@@ -72,12 +75,14 @@ func runMedia(t *testing.T, scenario, bridge string) {
 	defer cancel()
 	done := make(chan map[string]int, 1)
 	finished := make(chan struct{})
+	var attempts atomic.Int32
 	lease := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 300<<10))
 		if !assert.NoError(t, err) {
 			return
 		}
 		if bridge != "" {
+			assert.NotContains(t, string(raw), `"order_id"`)
 			if !assert.Equal(t, "/v1/realtime/sd", r.URL.Path) || !assert.Equal(t, "POST", r.Method) || !assert.Equal(t, "Bearer fixture-upstream", r.Header.Get("Authorization")) {
 				return
 			}
@@ -86,9 +91,13 @@ func runMedia(t *testing.T, scenario, bridge string) {
 			return
 		}
 		if bridge == "" && string(raw) == `{"model":"skydive","probe":true}` {
-			w.Header().Set("X-KKAI-Skydive", "lease-v1")
+			w.Header().Set("X-KKAI-Skydive", "lease-v2")
 			w.WriteHeader(204)
 			return
+		}
+		attempts.Add(1)
+		if bridge == "" {
+			w.Header().Set("X-KKAI-Lease-Ref", uuid.NewString())
 		}
 		var body struct {
 			Model string
@@ -101,14 +110,25 @@ func runMedia(t *testing.T, scenario, bridge string) {
 			return
 		}
 		if reject {
-			w.WriteHeader(503)
+			if scenario == "throttle" {
+				w.Header().Set("Retry-After", "45")
+				w.WriteHeader(429)
+			} else {
+				w.WriteHeader(503)
+			}
 			done <- map[string]int{"rejected": 1}
 			return
 		}
 		p := exec.CommandContext(ctx, python, "-IBu", filepath.Join(root, "Worker", "peer.py"))
-		p.Env = []string{"LANG=C.UTF-8", "PATH=/usr/bin:/bin"}
+		p.Env = []string{"LANG=C.UTF-8", "PATH=/usr/bin:/bin", "HOME=/var/empty"}
 		if clientBin != "" {
 			p.Env = append(p.Env, "SKY_EXPECT_WINDOWS=1")
+			if workshop {
+				p.Env = append(p.Env, "SKY_EXPECT_WORKSHOP=1")
+			}
+			if applied {
+				p.Env = append(p.Env, "SKY_EXPECT_APPLIED=1")
+			}
 			if voice {
 				p.Env = append(p.Env, "SKY_EXPECT_VOICE=1")
 			}
@@ -194,6 +214,7 @@ func runMedia(t *testing.T, scenario, bridge string) {
 		t.Setenv("KKAI_SKYDIVE_"+k, v)
 	}
 	engine := gin.New()
+	t.Setenv("KKAI_SKYDIVE_TOKEN_ID", strconv.Itoa(token.Id))
 	SetRelayRouter(engine)
 	var connects, lookups, quotes atomic.Int32
 	settled := make(chan struct{}, 1)
@@ -205,7 +226,11 @@ func runMedia(t *testing.T, scenario, bridge string) {
 		switch r.URL.Path {
 		case "/v1/skydive/connect":
 			if clientBin != "" {
-				assert.Equal(t, []string{"windows-form-v1"}, r.Header.Values("X-KKAI-Client"))
+				profile := "windows-form-v1"
+				if workshop {
+					profile = "windows-workshop-v1"
+				}
+				assert.Equal(t, []string{profile}, r.Header.Values("X-KKAI-Client"))
 			}
 			if connects.Add(1) != 1 {
 				w.WriteHeader(409)
@@ -261,8 +286,10 @@ func runMedia(t *testing.T, scenario, bridge string) {
 		t.Log(string(out))
 		return err
 	}
-	if voice {
+	if scenario == "postgres" && voice {
 		e = client("voice")
+	} else if scenario == "throttle" {
+		e = client("reject")
 	} else {
 		e = client(scenario)
 	}
@@ -290,6 +317,7 @@ func runMedia(t *testing.T, scenario, bridge string) {
 	}
 	require.EqualValues(t, 1, quotes.Load())
 	require.EqualValues(t, 1, connects.Load())
+	require.EqualValues(t, 1, attempts.Load())
 	require.Positive(t, lookups.Load())
 	select {
 	case counts := <-done:
@@ -299,13 +327,20 @@ func runMedia(t *testing.T, scenario, bridge string) {
 			break
 		}
 		if clientBin != "" {
-			assert.Equal(t, 1, counts["failed"])
+			if applied {
+				assert.Equal(t, 1, counts["succeeded"])
+				assert.Equal(t, 1, counts["changed_frame"])
+				assert.Zero(t, counts["failed"])
+			} else {
+				assert.Equal(t, 1, counts["failed"])
+			}
 			assert.Equal(t, 1, counts["proposals"])
 			assert.Equal(t, 1, counts["windows"])
 			assert.Positive(t, counts["stamped"])
 		}
 		assert.Positive(t, counts["audible"])
 		if voice {
+			assert.Equal(t, 1, counts["remote_closed"], "worker must close the WebRTC session on client stop")
 			assert.Zero(t, counts["text"])
 			assert.GreaterOrEqual(t, counts["audible"], 15)
 			assert.GreaterOrEqual(t, counts["silence"], 30)
@@ -372,6 +407,12 @@ func runMedia(t *testing.T, scenario, bridge string) {
 	case "heartbeat":
 		require.InDelta(t, 6000, bill.UsedMS, 1000)
 	}
+	replay, appliedAgain, err := model.FinishSkydive(ctx, bill.ID, 60000)
+	require.NoError(t, err)
+	require.False(t, appliedAgain)
+	require.Equal(t, bill.Charged, replay.Charged)
+	require.Equal(t, bill.UsedMS, replay.UsedMS)
+	t.Logf("SKY_WALLET order_ref=%s charge=%d wallet_delta=%d token_delta=%d logs=%d settlements=%d upstream_attempts=%d", model.SkydiveReference(bill.ID), bill.Charged, 2000-u.Quota, budget-token.RemainQuota, len(logs), total, attempts.Load())
 	t.Logf("1 connect, %d receipt GETs, %d ms, charge %d, logs %d, wallet %d, key %d", lookups.Load(), bill.UsedMS, bill.Charged, len(logs), u.Quota, token.RemainQuota)
 }
 
@@ -420,7 +461,10 @@ func skySilentProxy(t *testing.T, api *httptest.Server, pings *atomic.Int32) *ht
 		}
 		h := http.Header{}
 		for _, key := range []string{"Authorization", "Idempotency-Key", "X-KKAI-Quota-Per-Minute", "X-KKAI-Client"} {
-			h.Set(key, r.Header.Get(key))
+			// Preserve absent optional profiles and duplicate header values.
+			for _, value := range r.Header.Values(key) {
+				h.Add(key, value)
+			}
 		}
 		dst, res, err := websocket.DefaultDialer.DialContext(r.Context(), "ws"+strings.TrimPrefix(api.URL, "http")+r.URL.Path, h)
 		if !assert.NoError(t, err) {

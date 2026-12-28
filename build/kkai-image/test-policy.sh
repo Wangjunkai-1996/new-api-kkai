@@ -42,7 +42,7 @@ if grep -Eq 'uses: [^ ]+@v[0-9]' "${QUALITY_WORKFLOW}"; then
   fail "quality workflow contains an unpinned action reference"
 fi
 
-for image_arg in BUN_IMAGE GO_IMAGE GO_BUILD_IMAGE BUSYBOX_IMAGE DISTROLESS_IMAGE; do
+for image_arg in BUN_IMAGE GO_IMAGE GO_BUILD_IMAGE BUSYBOX_IMAGE DISTROLESS_IMAGE SKYDIVE_PYTHON_IMAGE; do
   grep -Eq "^ARG ${image_arg}=[^[:space:]]+@sha256:[0-9a-f]{64}$" "${DOCKERFILE}" ||
     fail "${image_arg} is not pinned to an immutable digest"
 done

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -12,11 +13,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -26,24 +29,35 @@ import (
 func skydiveAccess(c *gin.Context) int {
 	c.Header("Cache-Control", "no-store")
 	group := os.Getenv("KKAI_SKYDIVE_GROUP")
+	allowed := os.Getenv("KKAI_SKYDIVE_TOKEN_ID")
+	tid, parseErr := strconv.Atoi(allowed)
 	rate, err := strconv.Atoi(os.Getenv("KKAI_SKYDIVE_QUOTA_PER_MINUTE"))
 	u, e := url.Parse(os.Getenv("KKAI_SKYDIVE_LEASE_URL"))
-	if err != nil || rate < 60 || rate > 1_000_000_000 || group == "" || os.Getenv("KKAI_SKYDIVE_RECOVERY") != "1" || common.BatchUpdateEnabled ||
+	if parseErr != nil || tid <= 0 || strconv.Itoa(tid) != allowed || group == service.CustomTokenGroup || service.IsAutoGroup(group) ||
+		err != nil || rate < 60 || rate > 1_000_000_000 || group == "" || os.Getenv("KKAI_SKYDIVE_RECOVERY") != "1" || common.BatchUpdateEnabled ||
 		e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/backend-api/codex/skydive/lease" ||
-		os.Getenv("KKAI_SKYDIVE_SERVICE_KEY") == "" || !filepath.IsAbs(os.Getenv("KKAI_SKYDIVE_PYTHON")) || !filepath.IsAbs(os.Getenv("KKAI_SKYDIVE_WORKER")) {
+		!skyServiceConfigured() || !filepath.IsAbs(os.Getenv("KKAI_SKYDIVE_PYTHON")) || !filepath.IsAbs(os.Getenv("KKAI_SKYDIVE_WORKER")) {
 		c.AbortWithStatus(404)
 		return 0
 	}
 	rawLimits, _ := c.Get("token_model_limit")
 	limits, _ := rawLimits.(map[string]bool)
-	if c.GetInt("id") < 1 || c.GetInt("token_id") < 1 || c.Request.URL.RawQuery != "" ||
+	if c.GetInt("id") < 1 || c.GetInt("token_id") != tid || c.Request.URL.RawQuery != "" ||
 		common.GetContextKeyInt64(c, constant.ContextKeyUserTenantID) != model.PlatformTenantID ||
 		common.GetContextKeyString(c, constant.ContextKeyUsingGroup) != group ||
-		c.GetBool("token_model_limit_enabled") && !limits["skydive"] {
+		!c.GetBool("token_model_limit_enabled") || len(limits) != 1 || !limits["skydive"] || c.GetBool("token_unlimited_quota") {
 		c.AbortWithStatus(403)
 		return 0
 	}
 	return rate
+}
+
+func skyScope(c *gin.Context) model.SkydiveScope {
+	return model.SkydiveScope{
+		UserGroup:  common.GetContextKeyString(c, constant.ContextKeyUserGroup),
+		TokenGroup: common.GetContextKeyString(c, constant.ContextKeyTokenGroup),
+		Key:        c.GetString("token_key"), ClientIP: c.ClientIP(),
+	}
 }
 
 func SkydiveConfig(c *gin.Context) {
@@ -59,20 +73,47 @@ func SkydiveConfig(c *gin.Context) {
 	var u model.User
 	var token model.Token
 	db := model.DB.WithContext(ctx)
-	if db.Select("quota").First(&u, c.GetInt("id")).Error != nil || db.Select("remain_quota", "unlimited_quota").Where("user_id = ?", c.GetInt("id")).First(&token, c.GetInt("token_id")).Error != nil {
+	if db.Select("id", "status", "group", "tenant_id", "quota").First(&u, c.GetInt("id")).Error != nil || db.Where("user_id = ?", c.GetInt("id")).First(&token, c.GetInt("token_id")).Error != nil {
 		c.AbortWithStatus(503)
 		return
 	}
-	if u.Quota < int64(rate) || !token.UnlimitedQuota && token.RemainQuota < rate {
+	if !skyScope(c).Allows(&u, &token) {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	if u.Quota < int64(rate) || token.RemainQuota < rate {
 		c.AbortWithStatus(402)
 		return
 	}
-	if !skyReady(ctx) {
-		c.AbortWithStatus(http.StatusServiceUnavailable)
+	if status := skyReadiness(ctx, c.Writer.Header()); status != http.StatusNoContent {
+		c.AbortWithStatus(status)
 		return
 	}
 	c.JSON(200, gin.H{"seconds": 60, "quota_per_minute": rate})
 }
+
+// A missing receipt is meaningful only for this user and key on the writer.
+func skyReceiptForKey(c *gin.Context, id string) (model.SkydiveSession, bool, error) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancel()
+	var r model.SkydiveSession
+	res := model.DB.WithContext(ctx).Where("id = ? AND user_id = ? AND token_id = ?", id, c.GetInt("id"), c.GetInt("token_id")).Limit(1).Find(&r)
+	return r, res.RowsAffected == 1, res.Error
+}
+
+// Never issue a negative receipt on a reservation error or an ambiguous commit.
+// A repeated connect can fail preflight after its original order was created.
+func skyRejectBeforeReserve(c *gin.Context, id string, status int) {
+	if _, found, err := skyReceiptForKey(c, id); err == nil && !found {
+		c.Header("X-KKAI-Unreserved", id)
+	} else if status == http.StatusTooManyRequests {
+		// Older desktop clients treat 429 as final. Preserve an existing or
+		// uncertain order so that the client continues to look it up.
+		status = http.StatusServiceUnavailable
+	}
+	c.AbortWithStatus(status)
+}
+
 func SkydiveReceipt(c *gin.Context) {
 	id := c.Param("id")
 	parsed, err := uuid.Parse(id)
@@ -80,12 +121,39 @@ func SkydiveReceipt(c *gin.Context) {
 		c.AbortWithStatus(404)
 		return
 	}
-	var r model.SkydiveSession
-	if model.DB.WithContext(c.Request.Context()).Where("id = ? AND user_id = ? AND token_id = ?", c.Param("id"), c.GetInt("id"), c.GetInt("token_id")).First(&r).Error != nil {
-		c.AbortWithStatus(404)
+	r, found, err := skyReceiptForKey(c, id)
+	if err != nil {
+		c.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
+	if !found {
+		// Allow for the 95 s relay deadline and 120 s hold expiry before
+		// clearing a locally pending request after an uncertain handshake.
+		if values := c.Request.Header.Values("X-KKAI-Receipt-Created"); len(values) == 1 {
+			created, e := strconv.ParseInt(values[0], 10, 64)
+			if e == nil && created > 0 && strconv.FormatInt(created, 10) == values[0] && created <= time.Now().Unix()-180 {
+				c.Header("X-KKAI-Unreserved", id)
+			}
+		}
+		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
 	c.JSON(200, r)
+}
+
+// A 400/403 from the upgrade is treated by the desktop client as a final
+// rejection. Check the native client's handshake before reserving quota.
+func skyHandshakeValid(r *http.Request) bool {
+	h := r.Header
+	if r.Method != http.MethodGet || !websocket.IsWebSocketUpgrade(r) || len(h.Values("Origin")) != 0 {
+		return false
+	}
+	versions, keys := h.Values("Sec-WebSocket-Version"), h.Values("Sec-WebSocket-Key")
+	if len(versions) != 1 || versions[0] != "13" || len(keys) != 1 || len(keys[0]) != 24 {
+		return false
+	}
+	nonce, err := base64.StdEncoding.DecodeString(keys[0])
+	return err == nil && len(nonce) == 16
 }
 
 func SkydiveConnect(c *gin.Context) {
@@ -95,29 +163,29 @@ func SkydiveConnect(c *gin.Context) {
 	}
 	id := c.GetHeader("Idempotency-Key")
 	parsed, err := uuid.Parse(id)
-	if err != nil || id != parsed.String() || parsed.Version() != 4 || !websocket.IsWebSocketUpgrade(c.Request) || c.GetHeader("Origin") != "" {
+	if err != nil || len(c.Request.Header.Values("Idempotency-Key")) != 1 || id != parsed.String() || parsed.Version() != 4 || !skyHandshakeValid(c.Request) {
 		c.AbortWithStatus(400)
 		return
 	}
 	if c.GetHeader("X-KKAI-Quota-Per-Minute") != strconv.Itoa(rate) {
-		c.AbortWithStatus(409)
+		skyRejectBeforeReserve(c, id, http.StatusConflict)
 		return
 	}
 	// This optional profile only narrows the available actions. It cannot grant access.
 	profiles := c.Request.Header.Values("X-KKAI-Client")
-	if len(profiles) > 1 || len(profiles) == 1 && profiles[0] != "windows-form-v1" {
+	if len(profiles) > 1 || len(profiles) == 1 && profiles[0] != "windows-form-v1" && profiles[0] != "windows-workshop-v1" {
 		c.AbortWithStatus(400)
 		return
 	}
-	windowsForm := len(profiles) == 1
+	profile := c.GetHeader("X-KKAI-Client")
 	uid, tid := c.GetInt("id"), c.GetInt("token_id")
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 95*time.Second)
 	defer cancel()
-	if !skyReady(ctx) {
-		c.AbortWithStatus(http.StatusServiceUnavailable)
+	if status := skyReadiness(ctx, c.Writer.Header()); status != http.StatusNoContent {
+		skyRejectBeforeReserve(c, id, status)
 		return
 	}
-	if err = model.ReserveSkydive(ctx, id, uid, tid, rate); err != nil {
+	if err = model.ReserveSkydive(ctx, id, uid, tid, rate, skyScope(c)); err != nil {
 		switch {
 		case errors.Is(err, model.ErrTaskBillingInsufficientWallet), errors.Is(err, model.ErrTaskBillingInsufficientToken):
 			c.AbortWithStatus(402)
@@ -149,20 +217,32 @@ func SkydiveConnect(c *gin.Context) {
 		return
 	}
 	defer ws.Close()
-	used = serveSkydive(ctx, ws, id, windowsForm)
+	used = serveSkydive(ctx, ws, id, profile)
 }
 
-func skyLease(ctx context.Context, offer any, answer chan<- []byte, stop context.CancelFunc) {
+func skyLease(ctx context.Context, id string, offer any, answer chan<- []byte, stop context.CancelFunc) {
 	defer stop()
-	body, err := common.Marshal(gin.H{"model": "skydive", "offer": offer})
+	body, err := common.Marshal(gin.H{"model": "skydive", "offer": offer, "order_id": id})
 	if err != nil {
 		return
 	}
 	res, err := skyPost(ctx, body)
 	if err != nil {
+		common.SysError("skydive.lease.unconfirmed order_ref=" + model.SkydiveReference(id))
 		return
 	}
 	defer res.Body.Close()
+	ref, err := uuid.Parse(res.Header.Get("X-KKAI-Lease-Ref"))
+	if err != nil || ref.Version() != 4 || ref.String() != res.Header.Get("X-KKAI-Lease-Ref") || len(res.Header.Values("X-KKAI-Lease-Ref")) != 1 {
+		common.SysError("skydive.lease.unconfirmed order_ref=" + model.SkydiveReference(id))
+		return
+	}
+	audit := gin.H{"order_ref": model.SkydiveReference(id), "lease_ref": ref.String(), "http_status": res.StatusCode, "provider_session_ref": ""}
+	defer func() {
+		if line, e := common.Marshal(audit); e == nil {
+			common.SysLog("skydive.lease " + string(line))
+		}
+	}()
 	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "application/x-ndjson") {
 		return
 	}
@@ -175,6 +255,12 @@ func skyLease(ctx context.Context, offer any, answer chan<- []byte, stop context
 	if common.Unmarshal(s.Bytes(), &v) != nil || v["session"] == nil || v["transport"] == nil {
 		return
 	}
+	session, _ := v["session"].(map[string]any)
+	provider, _ := session["id"].(string)
+	if provider == "" {
+		return
+	}
+	audit["provider_session_ref"] = model.SkydiveReference(provider)
 	msg, err := common.Marshal(gin.H{"answer": v})
 	if err != nil {
 		return
@@ -245,13 +331,20 @@ func validSkyInput(m map[string]any, first bool) bool {
 	return false
 }
 
-func serveSkydive(parent context.Context, ws *websocket.Conn, id string, windowsForm bool) (used int64) {
+func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string) (used int64) {
 	ctx, stop := context.WithCancel(parent)
 	defer stop()
 	cmd := exec.CommandContext(ctx, os.Getenv("KKAI_SKYDIVE_PYTHON"), "-IBu", os.Getenv("KKAI_SKYDIVE_WORKER"))
-	cmd.Env = []string{"LANG=C.UTF-8", "PATH=/usr/bin:/bin"}
-	if windowsForm {
+	// Let the worker close its WebRTC peer on SIGTERM before forcing exit.
+	// Waiting here never extends metered time.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = time.Second
+	cmd.Env = skyWorkerEnv()
+	if profile != "" {
 		cmd.Env = append(cmd.Env, "KKAI_WINDOWS_FORM_V1=1")
+		if profile == "windows-workshop-v1" {
+			cmd.Env = append(cmd.Env, "KKAI_WINDOWS_WORKSHOP_V1=1")
+		}
 	}
 	cmd.Dir = "/"
 	input, err := cmd.StdinPipe()
@@ -360,7 +453,8 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id string, windows
 	}()
 	answer := make(chan []byte)
 	offered, negotiated := false, false
-	deadline := time.NewTimer(30 * time.Second)
+	handshakeUntil := time.Now().Add(30 * time.Second)
+	deadline := time.NewTimer(time.Until(handshakeUntil))
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -433,15 +527,12 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id string, windows
 					return
 				}
 				offered = true
-				go skyLease(ctx, event["offer"], answer, stop)
+				go skyLease(ctx, id, event["offer"], answer, stop)
 				continue
 			case "ready":
-				if !negotiated || !start.IsZero() {
+				if !negotiated || !start.IsZero() || ctx.Err() != nil {
 					return
 				}
-				start = time.Now()
-				last = start
-				deadline.Reset(60 * time.Second)
 			case "computer.text", "computer.label", "computer.move", "computer.click", "computer.scroll", "label", "received", "withdraw", "unsupported":
 				if start.IsZero() || time.Since(start) >= 60*time.Second {
 					return
@@ -455,9 +546,27 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id string, windows
 			default:
 				return
 			}
-			_ = ws.SetWriteDeadline(time.Now().Add(time.Second))
+			writeUntil := time.Now().Add(time.Second)
+			if start.IsZero() && handshakeUntil.Before(writeUntil) {
+				writeUntil = handshakeUntil
+			}
+			_ = ws.SetWriteDeadline(writeUntil)
 			if ws.WriteMessage(websocket.TextMessage, data) != nil {
 				return
+			}
+			if event["kind"] == "ready" {
+				// Failed and blocked ready writes must never start the meter.
+				if ctx.Err() != nil {
+					return
+				}
+				sent := time.Now()
+				if !sent.Before(handshakeUntil) {
+					terminal = "timeout"
+					return
+				}
+				start = sent
+				last = start
+				deadline.Reset(60 * time.Second)
 			}
 		}
 	}

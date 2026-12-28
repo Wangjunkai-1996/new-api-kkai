@@ -62,7 +62,7 @@ func TestSkydivePostgresWallet(t *testing.T) {
 	offline := Options{Offline: true}
 	const uid, tid = 101, 303
 	require.NoError(t, db.Model(&model.User{}).Where("id = ?", uid).Updates(map[string]any{"status": common.UserStatusEnabled, "quota": 2000, "group": "lab"}).Error)
-	key := model.Token{Id: tid, UserId: uid, Key: "synthetic-db-only", Status: common.TokenStatusEnabled, RemainQuota: 1500, ExpiredTime: -1}
+	key := model.Token{Id: tid, UserId: uid, Key: "synthetic-db-only", Status: common.TokenStatusEnabled, RemainQuota: 1500, ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive"}
 	require.NoError(t, db.Create(&key).Error)
 	cache := miniredis.RunT(t)
 	oldSecret := common.CryptoSecret
@@ -112,7 +112,11 @@ func TestSkydivePostgresWallet(t *testing.T) {
 	results := make([]error, len(ids))
 	for i, id := range ids {
 		wg.Add(1)
-		go func() { defer wg.Done(); <-start; results[i] = model.ReserveSkydive(ctx, id, uid, tid, 600) }()
+		go func() {
+			defer wg.Done()
+			<-start
+			results[i] = model.ReserveSkydive(ctx, id, uid, tid, 600, model.SkydiveScope{UserGroup: "lab", Key: key.Key})
+		}()
 	}
 	close(start)
 	wg.Wait()
@@ -150,7 +154,7 @@ func TestSkydivePostgresWallet(t *testing.T) {
 	verify(130, 1)
 	assertEvicted()
 	orphan := ids[1-winner]
-	require.NoError(t, model.ReserveSkydive(ctx, orphan, uid, tid, 600))
+	require.NoError(t, model.ReserveSkydive(ctx, orphan, uid, tid, 600, model.SkydiveScope{UserGroup: "lab", Key: key.Key}))
 	require.NoError(t, model.MeterSkydive(ctx, orphan, 5001))
 	require.NoError(t, db.Model(&model.SkydiveSession{}).Where("id = ?", orphan).Update("expires", 1).Error)
 	seedCache()
@@ -194,7 +198,7 @@ func TestSkydivePostgresWallet(t *testing.T) {
 	verify(250, 3)
 	// A fresh session must be admissible and a pre-ready close must refund all.
 	fresh := "0af3816b-b3ef-49a9-a353-557eedc01ef5"
-	require.NoError(t, model.ReserveSkydive(ctx, fresh, uid, tid, 600))
+	require.NoError(t, model.ReserveSkydive(ctx, fresh, uid, tid, 600, model.SkydiveScope{UserGroup: "lab", Key: key.Key}))
 	_, ok, err = model.FinishSkydive(ctx, fresh, 0)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -295,7 +299,7 @@ func TestSkydiveWalletProcess(t *testing.T) {
 	}
 	id := map[string]string{"reserveA": "0af3816b-b3ef-49a9-a353-557eedc01ef3", "reserveB": "0af3816b-b3ef-49a9-a353-557eedc01ef4"}[op]
 	require.NotEmpty(t, id)
-	err = model.ReserveSkydive(ctx, id, 101, 303, 600)
+	err = model.ReserveSkydive(ctx, id, 101, 303, 600, model.SkydiveScope{UserGroup: "lab", Key: "synthetic-db-only"})
 	if errors.Is(err, model.ErrTaskBillingStateConflict) {
 		os.Exit(74)
 	}

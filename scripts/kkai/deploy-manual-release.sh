@@ -104,6 +104,13 @@ validate_stage_output() {
     stage_validation_error="candidate stage did not report KKAI_CANDIDATE_FRONTEND_MODE=${expected_frontend_mode} exactly once"
     return 1
   fi
+  if [[ -n ${skydive_admission} ]]; then
+    if [[ $(grep -Ec '^KKAI_CANDIDATE_SKYDIVE_ADMISSION=' <<<"${output}" || true) != 1 ]] ||
+      ! grep -Fxq "KKAI_CANDIDATE_SKYDIVE_ADMISSION=${skydive_admission}" <<<"${output}"; then
+      stage_validation_error='candidate Skydive admission differs from the request'
+      return 1
+    fi
+  fi
   if [[ -n ${expected_recovery_mode} ]]; then
     local recovery_count exact_recovery_count
     recovery_count="$(grep -Ec '^KKAI_CANDIDATE_MEMBERSHIP_BILLING_RECOVERY_MODE=' <<<"${output}" || true)"
@@ -124,7 +131,7 @@ sha256_file() {
 }
 
 [[ $# -ge 2 && ( $1 == --stage || $1 == --stage-online || $1 == --stage-rc49 || $1 == --stage-video-media-metadata ) ]] ||
-  die "usage: deploy-manual-release.sh --stage METADATA.json | --stage-online METADATA.json | --stage-rc49 METADATA.json | --stage-video-media-metadata METADATA.json [--tenant-routing-enabled true|false] [--membership-billing-recovery-mode off|observe|apply|paused]"
+  die "usage: deploy-manual-release.sh --stage METADATA.json | --stage-online METADATA.json | --stage-rc49 METADATA.json | --stage-video-media-metadata METADATA.json [--tenant-routing-enabled true|false] [--membership-billing-recovery-mode off|observe|apply|paused] [--skydive-admission POLICY]"
 stage_online=false
 stage_rc49=false
 stage_video_media_metadata=false
@@ -136,6 +143,7 @@ readonly METADATA
 shift 2
 tenant_routing_enabled=''
 membership_billing_recovery_mode=''
+skydive_admission=''
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tenant-routing-enabled)
@@ -143,6 +151,16 @@ while [[ $# -gt 0 ]]; do
         die "tenant routing requires one --tenant-routing-enabled true|false"
       [[ ${stage_online} != true || $2 == false ]] || die "online bridge stage cannot enable tenant routing"
       tenant_routing_enabled=$2
+      ;;
+    --skydive-admission)
+      [[ $# -ge 2 && -z ${skydive_admission} && ${stage_online} == false && ${stage_rc49} == false &&
+        ${stage_video_media_metadata} == false ]] || die "expected a single Skydive policy on an application stage"
+      # Only non-secret, shell-safe coordinates may cross the SSH argument boundary.
+      [[ $2 == off || $2 =~ ^recover:[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ||
+        $2 =~ ^restricted:[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}:[1-9][0-9]{0,18}:[1-9][0-9]{0,9}$ ||
+        $2 =~ ^limited:[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}:[1-9][0-9]{0,18}:[1-9][0-9]{0,9}:[1-9][0-9]{9}$ ]] ||
+        die "invalid Skydive policy"
+      skydive_admission=$2
       ;;
     --membership-billing-recovery-mode)
       [[ $# -ge 2 && -z ${membership_billing_recovery_mode} ]] ||
@@ -189,6 +207,9 @@ source_sha="$(jq --exit-status --raw-output '.source_sha' "${METADATA}")"
 image_tag="$(jq --exit-status --raw-output '.image_tag' "${METADATA}")"
 schema_contract="$(jq --exit-status --raw-output '.schema_contract' "${METADATA}")"
 frontend_mode="$(jq --exit-status --raw-output '.frontend_mode' "${METADATA}")"
+if [[ -n ${skydive_admission} && ( ${frontend_mode} != external || ${schema_contract} != feature ) ]]; then
+  die "Skydive policy requires an external feature release"
+fi
 archive_name="$(jq --exit-status --raw-output '.archive' "${METADATA}")"
 archive_sha256="$(jq --exit-status --raw-output '.archive_sha256' "${METADATA}")"
 platform="$(jq --exit-status --raw-output '.platform' "${METADATA}")"
@@ -344,6 +365,7 @@ preflight_arguments=(
   preflight_arguments+=(--defer-frontend-mode-gate)
 [[ -z ${membership_billing_recovery_mode} ]] ||
   preflight_arguments+=(--membership-billing-recovery-mode "${membership_billing_recovery_mode}")
+[[ -z ${skydive_admission} ]] || preflight_arguments+=(--skydive-admission "${skydive_admission}")
 if ! ssh "${SSH_OPTIONS[@]}" "${HOST}" \
     sudo -n /usr/local/sbin/kkai-newapi-manual-deploy preflight \
       "${preflight_arguments[@]}" \
@@ -390,6 +412,10 @@ if [[ -n ${membership_billing_recovery_mode} ]]; then
     "KKAI_MEMBERSHIP_BILLING_RECOVERY_MODE=${membership_billing_recovery_mode}" \
     "production preflight membership billing recovery mode mismatch"
 fi
+if [[ -n ${skydive_admission} ]]; then
+  require_single_exact_line "${preflight_output}" KKAI_SKYDIVE_ADMISSION \
+    "KKAI_SKYDIVE_ADMISSION=${skydive_admission}" "production preflight Skydive policy mismatch"
+fi
 printf '%s\n' "${preflight_output}"
 
 kkai_record_phase upload
@@ -408,6 +434,7 @@ stage_arguments=(
 [[ -z ${tenant_routing_enabled} ]] || stage_arguments+=(--tenant-routing-enabled "${tenant_routing_enabled}")
 [[ -z ${membership_billing_recovery_mode} ]] ||
   stage_arguments+=(--membership-billing-recovery-mode "${membership_billing_recovery_mode}")
+[[ -z ${skydive_admission} ]] || stage_arguments+=(--skydive-admission "${skydive_admission}")
 stage_statuses=()
 kkai_record_phase load-stage
 if ssh "${SSH_OPTIONS[@]}" "${HOST}" \

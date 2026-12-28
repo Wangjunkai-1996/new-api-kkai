@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly ROOT
+unset KKAI_SKYDIVE_BUILD_INPUTS
 readonly BUILD_SCRIPT="${ROOT}/scripts/kkai/build-manual-release.sh"
 
 fail() {
@@ -84,6 +85,11 @@ cat >"${mock_bin}/docker" <<'EOF'
 set -Eeuo pipefail
 printf 'docker %s\n' "$*" >>"${KKAI_TEST_LOG}"
 
+if [[ $* == "--host unix:///tmp/kkai-docker.sock image save --platform linux/amd64 python:3.12-slim-bookworm@sha256:${KKAI_TEST_PYTHON_HASH:-}" ]]; then
+  tar -cf - -C "${KKAI_TEST_PYTHON_OCI}" .
+  exit 0
+fi
+
 if [[ ${1:-} == buildx && ${2:-} == inspect ]]; then
   case "${KKAI_TEST_ENDPOINT_MODE}" in
     direct-unix)
@@ -141,6 +147,13 @@ if [[ ${1:-} == buildx && ${2:-} == build ]]; then
   [[ " $* " == *" --file ${context}/build/kkai-image/Dockerfile "* ]] || exit 96
   [[ " $* " == *" --build-context kkai_image=${context}/build/kkai-image "* ]] || exit 96
   [[ " $* " == *'"capabilities":["committed_'* ]] || exit 96
+  if [[ -n ${KKAI_SKYDIVE_BUILD_INPUTS:-} ]]; then
+    inputs="${context}/build/kkai-image/skydive/inputs"
+    [[ -f ${inputs}/skydive/session.py && -f ${inputs}/wheels/fixture.whl && ! -e ${inputs}/skydive/unlisted.py ]] || exit 96
+    [[ " $* " == *" --build-arg SKYDIVE_MEDIA=on "* && " $* " == *" --build-context python_local=oci-layout://"*"@sha256:${KKAI_TEST_PYTHON_HASH} "* ]] || exit 96
+  else
+    [[ " $* " != *SKYDIVE_MEDIA* ]] || exit 96
+  fi
   for argument in "$@"; do
     if [[ ${argument} == type=docker,dest=* ]]; then
       destination=${argument#type=docker,dest=}
@@ -289,6 +302,30 @@ expect_bad_ffmpeg_source_rejected() {
   ! grep -q '^docker ' "${call_log}" || fail 'mismatched FFmpeg source reached Docker'
   [[ -z $(find "${build_tmp}" -mindepth 1 -maxdepth 1 -print -quit) ]] ||
     fail 'mismatched FFmpeg source left its snapshot or lock behind'
+}
+
+expect_skydive_inputs() {
+  local fixture="${source_fixture}/build/kkai-image/skydive" materials="${test_root}/materials" output
+  export KKAI_TEST_PYTHON_HASH=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  export KKAI_TEST_PYTHON_OCI="${test_root}/python"
+  mkdir -p "${fixture}" "${materials}/skydive" "${materials}/wheels" "${KKAI_TEST_PYTHON_OCI}/blobs/sha256"
+  touch "${KKAI_TEST_PYTHON_OCI}/blobs/sha256/${KKAI_TEST_PYTHON_HASH}"
+  cp "${ROOT}/build/kkai-image/skydive/prepare.sh" "${fixture}/"
+  printf 'ARG SKYDIVE_PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:%s\n' "${KKAI_TEST_PYTHON_HASH}" >>"${fixture}/../Dockerfile"
+  touch "${materials}/skydive/"{session,unlisted}.py "${materials}/wheels/fixture.whl"
+  (cd "${materials}" && shasum -a 256 skydive/session.py wheels/fixture.whl) >"${fixture}/SHA256SUMS"
+  KKAI_SKYDIVE_BUILD_INPUTS="${materials}" run_build direct-unix skydive external >/dev/null
+
+  printf 'modified' >"${materials}/wheels/fixture.whl"
+  : >"${call_log}"
+  if output="$(PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" KKAI_TEST_ENDPOINT_MODE=direct-unix \
+      TMPDIR="${build_tmp}" KKAI_SKYDIVE_BUILD_INPUTS="${materials}" \
+      "${BUILD_SCRIPT}" --schema-contract feature --frontend-mode external --version "${version}" \
+      --output-dir "${test_root}/out-bad-skydive" 2>&1)"; then
+    fail 'modified Skydive wheel reached the build'
+  fi
+  grep -Fq 'Skydive input digest mismatch' <<<"${output}" || fail 'wrong Skydive input failure'
+  ! grep -q '^docker buildx build .*--target' "${call_log}" || fail 'mismatched Skydive inputs reached BuildKit'
 }
 
 expect_ffmpeg_source_cache() {
@@ -607,6 +644,7 @@ expect_checkout_changes_isolated
 expect_failed_build_cleanup export
 expect_failed_build_cleanup build
 expect_bad_ffmpeg_source_rejected
+expect_skydive_inputs
 expect_ffmpeg_source_cache
 expect_record_failure_stops_build
 expect_missing_frontend_mode_rejected

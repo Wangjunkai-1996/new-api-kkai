@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -27,6 +29,26 @@ type SkydiveSession struct {
 
 const SkydiveMaxMS = 60000
 
+// Neither the order UUID nor the provider session ID belongs in the shared audit stream.
+func SkydiveReference(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:16])
+}
+
+// Match the authenticated request again on the writer. A key can be rotated,
+// moved or widened while the media worker and lease service are being probed.
+type SkydiveScope struct {
+	UserGroup, TokenGroup, Key, ClientIP string
+}
+
+func (s SkydiveScope) Allows(u *User, t *Token) bool {
+	return s.Key != "" && t.Key == s.Key && s.UserGroup == u.Group && s.TokenGroup == t.Group &&
+		u.Status == common.UserStatusEnabled && u.TenantID == PlatformTenantID &&
+		t.TenantID == u.TenantID && t.UserId == u.Id && t.Status == common.TokenStatusEnabled &&
+		t.ExpiredTime > time.Now().Unix() && !t.UnlimitedQuota && !t.CrossGroupRetry &&
+		t.ModelLimitsEnabled && t.ModelLimits == "skydive" && ValidateUserTokenIP(t, s.ClientIP) == nil
+}
+
 func (s SkydiveSession) cost() (int, error) {
 	if s.PerMinute < 60 || s.PerMinute > 1_000_000_000 || s.UsedMS < 0 || s.UsedMS > SkydiveMaxMS {
 		return 0, ErrTaskBillingInvalidRequest
@@ -50,7 +72,18 @@ func skyInvalidate(user int, key string) {
 	}
 }
 
-func ReserveSkydive(ctx context.Context, id string, uid, tid, rate int) error {
+// A chargeable test session needs both the wallet receipt and a usage log.
+// The option can change while an existing session is running.
+func SkydiveAccountingReady() bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return LOG_DB != nil && common.LogConsumeEnabled
+}
+
+func ReserveSkydive(ctx context.Context, id string, uid, tid, rate int, scope SkydiveScope) error {
+	if !SkydiveAccountingReady() {
+		return ErrTaskAccountingNotReady
+	}
 	r := SkydiveSession{ID: id, UserID: uid, TokenID: tid, PerMinute: rate, Expires: time.Now().Unix() + 120}
 	if _, err := r.cost(); err != nil || len(id) != 36 || uid < 1 || tid < 1 || common.BatchUpdateEnabled {
 		return ErrTaskBillingInvalidRequest
@@ -75,7 +108,7 @@ func ReserveSkydive(ctx context.Context, id string, uid, tid, rate int) error {
 		if e := lockForUpdate(tx).Where("user_id = ?", uid).First(&token, tid).Error; e != nil {
 			return e
 		}
-		if token.TenantID != u.TenantID || token.Status != common.TokenStatusEnabled || token.ExpiredTime != -1 && token.ExpiredTime <= time.Now().Unix() || token.ModelLimitsEnabled && !token.GetModelLimitsMap()["skydive"] {
+		if !scope.Allows(&u, &token) {
 			return ErrTaskBillingInvalidRequest
 		}
 		r.UseGroup = token.Group
@@ -187,7 +220,9 @@ func FinishSkydive(ctx context.Context, id string, ms int64) (SkydiveSession, bo
 		}
 		r.Closed = true
 		r.SettledAt = time.Now().Unix()
-		r.LogPending = cost > 0 && common.LogConsumeEnabled
+		// If logging was turned off after reservation, keep the marker.
+		// The recovery job will drain it when logging is enabled again.
+		r.LogPending = cost > 0
 		res := tx.Model(&r).Where("closed = ?", false).Updates(map[string]any{"closed": true, "used_ms": r.UsedMS, "charged": cost, "settled_at": r.SettledAt, "log_pending": r.LogPending})
 		if res.Error != nil {
 			return res.Error
@@ -207,6 +242,16 @@ func FinishSkydive(ctx context.Context, id string, ms int64) (SkydiveSession, bo
 				r.LogPending = false
 			}
 		}
+		// Include zero-charge releases and crash recovery. A replay of an
+		// already closed receipt does not generate another settlement.
+		event, e := common.Marshal(map[string]any{
+			"order_ref": SkydiveReference(r.ID), "used_ms": r.UsedMS,
+			"reserved_quota": r.PerMinute, "charged_quota": r.Charged,
+			"released_quota": r.PerMinute - r.Charged, "log_pending": r.LogPending,
+		})
+		if e == nil {
+			common.SysLog("skydive.settled " + string(event))
+		}
 	}
 	return r, applied && err == nil, err
 }
@@ -214,7 +259,7 @@ func FinishSkydive(ctx context.Context, id string, ms int64) (SkydiveSession, bo
 // Serialize log insertion on the receipt. A crash after a separate log DB
 // commits leaves the pending flag set. A retry checks the stable request ID.
 func recordSkydiveUsage(ctx context.Context, id string) error {
-	if LOG_DB == nil || !common.LogConsumeEnabled {
+	if !SkydiveAccountingReady() {
 		return ErrTaskAccountingNotReady
 	}
 	var log Log
@@ -294,7 +339,7 @@ func ReapSkydive(ctx context.Context, uid int) error {
 			failures = errors.Join(failures, e)
 		}
 	}
-	if uid > 0 || !common.LogConsumeEnabled {
+	if uid > 0 {
 		return failures
 	}
 	var pending []string

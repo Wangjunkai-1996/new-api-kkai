@@ -3,11 +3,18 @@ package controller
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 )
 
 var skyWorkerCheck struct {
@@ -15,6 +22,12 @@ var skyWorkerCheck struct {
 	python, path string
 	ok           bool
 	until        time.Time
+}
+
+// UID 10007 has no passwd entry in distroless. platformdirs needs a fixed
+// home even on a read-only filesystem. Never inherit service credentials.
+func skyWorkerEnv() []string {
+	return []string{"LANG=C.UTF-8", "PATH=/usr/bin:/bin", "HOME=/var/empty"}
 }
 
 // A worker can be absent even when its absolute path was configured. Check
@@ -32,7 +45,7 @@ func skyWorkerReady(ctx context.Context) bool {
 	}
 	cmd := exec.CommandContext(ctx, python, "-IBu", path, "--check")
 	cmd.Dir = "/"
-	cmd.Env = []string{"LANG=C.UTF-8", "PATH=/usr/bin:/bin"}
+	cmd.Env = skyWorkerEnv()
 	out, err := cmd.Output()
 	check.ok = err == nil && string(out) == "lease-v1\n"
 	check.python, check.path = python, path
@@ -43,29 +56,104 @@ func skyWorkerReady(ctx context.Context) bool {
 	return check.ok
 }
 
+// Managed deployments mount the internal service key only in the serving
+// container. Never copy it into the gateway process environment or a worker.
+func skyServiceConfigured() bool {
+	// Only standalone development binaries may use the in-process fixture key.
+	if common.SchemaManagementMode == common.SchemaManagementRuntime &&
+		os.Getenv(common.NodeRoleEnvironmentVariable) == "" && os.Getenv("NODE_TYPE") == "" &&
+		os.Getenv("NEWAPI_SKYDIVE_SERVICE_KEY_FILE") == "" {
+		return os.Getenv("KKAI_SKYDIVE_SERVICE_KEY") != ""
+	}
+	return os.Getenv(common.NodeRoleEnvironmentVariable) == string(common.NodeRoleServing) &&
+		os.Getenv("KKAI_SKYDIVE_LEASE_URL") == "https://lumen-d7e11.kkrich.ltd/backend-api/codex/skydive/lease" &&
+		os.Getenv("NEWAPI_SKYDIVE_SERVICE_KEY_FILE") == "/run/secrets/skydive_service_key" &&
+		os.Getenv("KKAI_SKYDIVE_SERVICE_KEY") == ""
+}
+
+func readSkyServiceKey(path string) (string, error) {
+	invalid := errors.New("Skydive service credential unavailable")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0400 || info.Size() < 16 || info.Size() > 4098 {
+		return "", invalid
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", invalid
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) || opened.Mode().Perm() != 0400 {
+		return "", invalid
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 4099))
+	if err != nil || int64(len(raw)) != info.Size() {
+		return "", invalid
+	}
+	key := string(raw)
+	if strings.HasSuffix(key, "\n") {
+		key = strings.TrimSuffix(key[:len(key)-1], "\r")
+	}
+	if len(key) < 16 || len(key) > 4096 {
+		return "", invalid
+	}
+	for _, c := range key {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return "", invalid
+		}
+	}
+	return key, nil
+}
+
 func skyPost(ctx context.Context, body []byte) (*http.Response, error) {
+	if !skyServiceConfigured() {
+		return nil, errors.New("Skydive service is not configured")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, os.Getenv("KKAI_SKYDIVE_LEASE_URL"), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("KKAI_SKYDIVE_SERVICE_KEY"))
+	key := os.Getenv("KKAI_SKYDIVE_SERVICE_KEY")
+	if path := os.Getenv("NEWAPI_SKYDIVE_SERVICE_KEY_FILE"); path != "" {
+		key, err = readSkyServiceKey(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return client.Do(req)
 }
 
 // Probe twice, at quote and again before a hold. Never send client media or
 // credentials and never rely on a successful probe to grant a lease.
-func skyReady(parent context.Context) bool {
+func skyReadiness(parent context.Context, header http.Header) int {
+	if !model.SkydiveAccountingReady() {
+		return http.StatusServiceUnavailable
+	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()
 	if !skyWorkerReady(ctx) {
-		return false
+		return http.StatusServiceUnavailable
 	}
 	resp, err := skyPost(ctx, []byte(`{"model":"skydive","probe":true}`))
 	if err != nil {
-		return false
+		return http.StatusServiceUnavailable
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusNoContent && resp.Header.Get("X-KKAI-Skydive") == "lease-v1"
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if values := resp.Header.Values("Retry-After"); len(values) == 1 {
+			if seconds, err := strconv.ParseUint(values[0], 10, 31); err == nil && seconds > 0 {
+				header.Set("Retry-After", strconv.FormatUint(seconds, 10))
+			}
+		}
+		return http.StatusTooManyRequests
+	}
+	// Worker --check is local. The remote lease protocol must also provide
+	// order correlation and the restricted admission policy before any hold.
+	if resp.StatusCode != http.StatusNoContent || len(resp.Header.Values("X-KKAI-Skydive")) != 1 || resp.Header.Get("X-KKAI-Skydive") != "lease-v2" {
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusNoContent
 }

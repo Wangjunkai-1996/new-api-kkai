@@ -32,7 +32,7 @@ func TestSkydiveMigratedGateways(t *testing.T) {
 		}
 	}
 	require.NoError(t, db.Model(&model.User{}).Where("id = ?", 101).Updates(map[string]any{"status": common.UserStatusEnabled, "quota": 2000, "group": "default", "role": common.RoleCommonUser, "auth_version": 1}).Error)
-	token := model.Token{Id: 303, UserId: 101, Key: "skyLoopback", Status: common.TokenStatusEnabled, RemainQuota: 1500, ExpiredTime: -1}
+	token := model.Token{Id: 303, UserId: 101, Key: "skyLoopback", Status: common.TokenStatusEnabled, RemainQuota: 1500, ExpiredTime: time.Now().Add(time.Hour).Unix(), ModelLimitsEnabled: true, ModelLimits: "skydive"}
 	require.NoError(t, db.Create(&token).Error)
 	before, err := Observe(ctx, db)
 	require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestSkydiveMigratedGateways(t *testing.T) {
 	dsn := postgresDSNForRole(t, os.Getenv("KKAI_IMAGE_ASYNC_POSTGRES_TEST_DSN"), "", "", schema)
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestSkydiveMigratedLoop$", "-test.timeout=43s", "-test.v")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "SKY_MIGRATED_DSN=" + dsn, "WALLET_REFUND_TRACKING_ENABLED=false"}
-	for _, k := range []string{"SKY_WINDOWS_CLIENT", "SKY_TEST_ROOT", "SKY_TEST_PYTHON", "SKY_SUB2_FIXTURE", "SKY_REDIS_ADDR", "SKY_REDIS_PASS"} {
+	for _, k := range []string{"SKY_WINDOWS_CLIENT", "SKY_TEST_ROOT", "SKY_TEST_PYTHON", "SKY_SUB2_FIXTURE", "SKY_TEST_OAUTH", "SKY_REDIS_ADDR", "SKY_REDIS_PASS"} {
 		cmd.Env = append(cmd.Env, k+"="+os.Getenv(k))
 	}
 	out, err := cmd.CombinedOutput()

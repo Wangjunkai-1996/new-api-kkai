@@ -6,6 +6,8 @@ ARG GO_IMAGE=golang:1.26.10-alpine@sha256:95086244f14745c3afe829d2d46d6d34739dc6
 ARG GO_BUILD_IMAGE=golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd
 ARG BUSYBOX_IMAGE=busybox:1.37.0-musl@sha256:6be969a074d06073a62ad8ccfd2ad6ec2790cae25d519d8df255ba24819d96f0
 ARG DISTROLESS_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:7a2bd171a18bdd39a4729600d0dca5f16e779d41156a6908b4f8a9a289e76d92
+ARG SKYDIVE_PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:b8861e6b73ceff1f683a1d3f43cbe8511ccebdec7fd3914d1eddab443ab5ed31
+ARG SKYDIVE_MEDIA=off
 ARG KKAI_SCHEMA_CONTRACT=feature
 ARG KKAI_FRONTEND_MODE=embedded
 ARG MEDIA_BUILD_PARALLELISM=2
@@ -216,7 +218,27 @@ RUN printf '%s  %s\n%s  %s\n' \
 FROM scratch AS video-media-package
 COPY --from=video-media-audit /package /package
 
-FROM ${DISTROLESS_IMAGE} AS runtime-base
+FROM ${SKYDIVE_PYTHON_IMAGE} AS skydive-package
+COPY scripts/kkai/skydive/requirements.txt /requirements.txt
+RUN --network=none --mount=type=bind,from=kkai_image,source=skydive,target=/media \
+    sh /media/package.sh
+
+FROM ${DISTROLESS_IMAGE} AS skydive-off
+
+FROM skydive-off AS skydive-on
+COPY --from=skydive-package --chown=0:0 /package/ /
+COPY --chown=0:0 --chmod=0555 scripts/kkai/skydive/realtime.py /opt/kkai/skydive/realtime.py
+ENV KKAI_SKYDIVE_PYTHON=/usr/local/bin/python3.12 \
+    KKAI_SKYDIVE_WORKER=/opt/kkai/skydive/realtime.py
+LABEL io.kkrich.skydive-worker="lease-v1"
+USER 10007:10007
+# Match skyWorkerEnv. Docker's default HOME would otherwise mask missing
+# passwd entries for this numeric user when importing the SDK.
+RUN --network=none ["/usr/local/bin/python3.12", "-IBc", \
+    "import os, sys; os.execve(sys.executable, [sys.executable, *sys.argv[1:]], {'LANG':'C.UTF-8','PATH':'/usr/bin:/bin','HOME':'/var/empty'})", \
+    "-IBu", "/opt/kkai/skydive/realtime.py", "--check"]
+
+FROM skydive-${SKYDIVE_MEDIA} AS runtime-base
 
 ARG APP_VERSION
 ARG KKAI_SCHEMA_CONTRACT

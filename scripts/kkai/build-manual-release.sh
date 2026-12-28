@@ -337,6 +337,12 @@ else
 fi
 
 build_args=(buildx build --builder "${builder}")
+if [[ -n ${KKAI_SKYDIVE_BUILD_INPUTS:-} ]]; then
+  skydive_oci="$(bash "${build_source_dir}/build/kkai-image/skydive/prepare.sh" "${builder_endpoint_host}")" ||
+    die "Skydive media input verification failed"
+  build_args+=(--build-arg SKYDIVE_MEDIA=on --build-arg SKYDIVE_PYTHON_IMAGE=python_local
+    --build-context "python_local=${skydive_oci}")
+fi
 if [[ -n "${build_cpu_quota}" ]]; then
   build_args+=(--resource "cpu-quota=${build_cpu_quota}")
 fi

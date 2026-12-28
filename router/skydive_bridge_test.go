@@ -24,6 +24,9 @@ func startSkyBridge(t *testing.T, ctx context.Context, bin, upstream string) (st
 	defer writer.Close()
 	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestSkydiveBridgeFixture$", "-test.timeout=75s", "-test.v")
 	cmd.Env = []string{"SKY_TEST_UPSTREAM=" + upstream + "/v1", "PATH=/usr/bin:/bin", "TZ=UTC"}
+	if os.Getenv("SKY_TEST_OAUTH") == "1" {
+		cmd.Env = append(cmd.Env, "SKY_TEST_OAUTH=1")
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.ExtraFiles = []*os.File{writer}
@@ -49,7 +52,7 @@ func startSkyBridge(t *testing.T, ctx context.Context, bin, upstream string) (st
 }
 
 func TestSkydiveGateways(t *testing.T) {
-	for _, scenario := range []string{"accept", "voice", "reject", "linkLoss", "noPong", "heartbeat", "workerExit", "clientExit", "billRetry", "limit"} {
+	for _, scenario := range []string{"accept", "workshop", "workshopApplied", "voice", "reject", "throttle", "linkLoss", "noPong", "heartbeat", "workerExit", "clientExit", "billRetry", "limit"} {
 		t.Run(scenario, func(t *testing.T) {
 			path := os.Getenv("SKY_SUB2_FIXTURE")
 			if path == "" {
