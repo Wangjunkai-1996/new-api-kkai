@@ -111,11 +111,10 @@ func cashoutOpeningReady(c *gin.Context) bool {
 	if common.IsStandbyReadonly() || !service.CashoutReadSchemaReady(c.Request.Context(), model.DB) {
 		return false
 	}
-	days, err := strconv.Atoi(os.Getenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS"))
-	if err != nil || days < 1 || days > 36500 {
+	if _, err := service.CashoutProfileRetentionDays(); err != nil {
 		return false
 	}
-	_, err = service.NewCashoutAssets()
+	_, err := service.NewCashoutAssets()
 	return err == nil
 }
 

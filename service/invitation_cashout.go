@@ -154,6 +154,12 @@ func CashoutPayoutAccount(channel string) string {
 		return ""
 	}
 	value := os.Getenv(key)
+	// The ledger scopes transaction IDs by channel and account. Keep existing
+	// deployments in their original scope, and use one stable scope per
+	// channel for manual payouts without a configured account.
+	if value == "" {
+		return channel
+	}
 	if !cashoutAccountID.MatchString(value) {
 		return ""
 	}

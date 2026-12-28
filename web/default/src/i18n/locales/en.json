@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Allow admins to claim payments": "Allow admins to claim payments",
+    "Application interval (hours)": "Application interval (hours)",
+    "Check the collection privacy notice.": "Check the collection privacy notice.",
+    "Daily limit per user (CNY)": "Daily limit per user (CNY)",
+    "Maximum per cashout (CNY)": "Maximum per cashout (CNY)",
+    "Minimum cashout (CNY)": "Minimum cashout (CNY)",
+    "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.": "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.",
+    "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.": "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.",
     "Checking cashout payment": "Checking cashout payment",
     "A reviewer is checking the original cashout payment. Updates will appear here.": "A reviewer is checking the original cashout payment. Updates will appear here.",
     "Use at least two letters and up to 64 characters. Do not include numbers.": "Use at least two letters and up to 64 characters. Do not include numbers.",

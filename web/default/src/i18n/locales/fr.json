@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Allow admins to claim payments": "Autoriser les administrateurs à prendre en charge les paiements",
+    "Application interval (hours)": "Délai entre les demandes (heures)",
+    "Check the collection privacy notice.": "Vérifiez la notice de confidentialité des données de paiement.",
+    "Daily limit per user (CNY)": "Plafond journalier par personne (CNY)",
+    "Maximum per cashout (CNY)": "Plafond par retrait (CNY)",
+    "Minimum cashout (CNY)": "Retrait minimum (CNY)",
+    "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.": "Utilisez deux décimales au maximum. Le minimum doit être positif. Le plafond par retrait doit couvrir ce minimum et le plafond journalier doit couvrir celui par retrait.",
+    "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.": "Nous utilisons votre nom et votre code QR pour vérifier et verser votre remise, rapprocher les paiements et régler les litiges. Seul le personnel autorisé peut consulter ces données. Utilisez votre propre code valide. Vous pouvez aussi transférer la remise vers votre solde ou ouvrir un ticket pour contacter le support.",
     "Checking cashout payment": "Vérification du paiement du retrait",
     "A reviewer is checking the original cashout payment. Updates will appear here.": "Un agent vérifie le paiement initial du retrait. Le suivi sera affiché ici.",
     "Use at least two letters and up to 64 characters. Do not include numbers.": "Entrez au moins deux lettres, sans chiffres, dans la limite de 64 caractères.",

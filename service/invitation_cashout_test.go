@@ -126,3 +126,31 @@ func TestCashoutRefundRequiresZeroWalletImpact(t *testing.T) {
 		})
 	}
 }
+
+func TestCashoutManualPayoutDefaults(t *testing.T) {
+	t.Setenv("INVITATION_CASHOUT_WECHAT_ACCOUNT", "")
+	t.Setenv("INVITATION_CASHOUT_ALIPAY_ACCOUNT", "")
+	wechat, alipay := CashoutPayoutAccount("wechat"), CashoutPayoutAccount("alipay")
+	require.NotEmpty(t, wechat)
+	require.NotEmpty(t, alipay)
+	assert.NotEqual(t, wechat, alipay)
+	assert.Empty(t, CashoutPayoutAccount("unknown"))
+	t.Setenv("INVITATION_CASHOUT_WECHAT_ACCOUNT", "finance-a")
+	assert.Equal(t, "finance-a", CashoutPayoutAccount("wechat"))
+	assert.Equal(t, alipay, CashoutPayoutAccount("alipay"))
+	t.Setenv("INVITATION_CASHOUT_WECHAT_ACCOUNT", "invalid alias")
+	assert.Empty(t, CashoutPayoutAccount("wechat"))
+}
+
+func TestCashoutProfileRetentionDays(t *testing.T) {
+	for setting, want := range map[string]int{"": 30, "90": 90, "0": 0, "36501": 0, "invalid": 0} {
+		t.Setenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS", setting)
+		days, err := CashoutProfileRetentionDays()
+		if want == 0 {
+			require.ErrorIs(t, err, ErrCashoutAssetInvalid)
+		} else {
+			require.NoError(t, err)
+		}
+		assert.Equal(t, want, days)
+	}
+}

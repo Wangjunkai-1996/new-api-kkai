@@ -124,15 +124,6 @@ export const cashoutCreatedSchema = z.object({
   cashMinor: version,
 })
 
-const accountSchema = z.union([
-  id,
-  z.object({
-    id: id.optional(),
-    accountId: id.optional(),
-    label: id.optional(),
-    name: id.optional(),
-  }),
-])
 export const cashoutDetailSchema = cashoutRowSchema.extend({
   version,
   createdAt: timestamp,
@@ -151,8 +142,6 @@ export const cashoutDetailSchema = cashoutRowSchema.extend({
   allowedActions: z.array(z.string()).optional(),
   closePending: z.boolean().optional(),
   attemptId: z.string().nullish(),
-  account: accountSchema.or(z.literal('')).nullish(),
-  accountId: id.nullish(),
   proofId: z.string().nullish(),
   proofVersion: minor.nullish(),
   receiptVersion: minor.nullish(),
@@ -192,7 +181,6 @@ export const cashoutFeedbackSchema = z.object({
 })
 export const cashoutCollectionSchema = z.object({
   payeeName: id,
-  account: accountSchema,
   expiresAt: timestamp.optional(),
 })
 export const cashoutAttemptSchema = cashoutDetailSchema.partial().extend({

@@ -276,11 +276,12 @@ func TestCashoutAssetsRetentionRequiresApprovedLedgerDecision(t *testing.T) {
 
 	t.Setenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS", "")
 	t.Setenv("INVITATION_CASHOUT_URL", "")
-	require.NoError(t, RunCashoutAssetCleanup(ctx))
+	require.ErrorIs(t, RunCashoutAssetCleanup(ctx), ErrCashoutUnavailable)
 	_, err = store.Read(ctx, p.ID, CashoutCollectionQR, "", "", 71)
 	require.NoError(t, err)
-	t.Setenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS", "30")
-	require.ErrorIs(t, RunCashoutAssetCleanup(ctx), ErrCashoutUnavailable)
+	t.Setenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS", "0")
+	require.ErrorIs(t, RunCashoutAssetCleanup(ctx), ErrCashoutAssetInvalid)
+	t.Setenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS", "")
 	_, err = store.Read(ctx, p.ID, CashoutCollectionQR, "", "", 71)
 	require.NoError(t, err)
 	const secret = "cashout-retention-test-secret-000000000000"

@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Allow admins to claim payments": "管理者による支払いの引き受けを許可",
+    "Application interval (hours)": "申請間隔（時間）",
+    "Check the collection privacy notice.": "受取情報のプライバシーに関する説明を確認してください。",
+    "Daily limit per user (CNY)": "1人あたりの1日の上限（元）",
+    "Maximum per cashout (CNY)": "1回の上限（元）",
+    "Minimum cashout (CNY)": "最低出金額（元）",
+    "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.": "小数点以下は2桁までです。最低額は0より大きく、1回の上限は最低額以上、1日の上限は1回の上限以上にしてください。",
+    "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.": "還元金の確認と支払い、入出金の照合、トラブル対応のため、受取人の氏名と受取用QRコードを使用します。閲覧できるのは権限のある担当者のみです。ご本人の有効なコードをお使いください。残高への振替も可能です。ご不明な点はチケットでお問い合わせください。",
     "Checking cashout payment": "出金の支払いを確認中",
     "A reviewer is checking the original cashout payment. Updates will appear here.": "担当者が出金時の支払い記録を確認しています。結果はここに表示されます。",
     "Use at least two letters and up to 64 characters. Do not include numbers.": "氏名は数字を含めず、漢字や仮名、アルファベットを2文字以上、全体で64文字以内にしてください。",

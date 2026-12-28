@@ -28,6 +28,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { CashoutAdminDialog } from '../cashout/admin-dialog'
 import { CashoutEvidence } from '../cashout/admin-evidence'
+import { AdminCashoutPolicy } from '../cashout/admin-policy'
 import { AdminCashoutReceipt } from '../cashout/admin-receipt'
 import {
   cashoutAdminPath,
@@ -766,6 +767,7 @@ test.each(['paid', 'uncertain', 'disconnected'])(
     }
     const qr = await screen.findByAltText('Collection QR code')
     expect(screen.getByText(/李华/)).toBeInTheDocument()
+    expect(screen.queryByText('Payment account')).not.toBeInTheDocument()
     fireEvent.load(qr)
     if (outcome === 'uncertain') {
       await user.click(
@@ -1018,3 +1020,161 @@ test.each([{ state: 'pending' }, {}])(
     ).toBe('waiting-1')
   }
 )
+
+const freshPolicy = {
+  policyVersion: '1',
+  rebateCashoutEnabled: false,
+  cashoutClaimEnabled: false,
+  wechatCashoutEnabled: false,
+  alipayCashoutEnabled: false,
+  installedChannels: ['wechat', 'alipay'],
+  separateApproval: true,
+  minMinor: 0,
+  maxMinor: 0,
+  dailyMinor: 0,
+  intervalSeconds: 0,
+  notice: '',
+  noticeVersion: '',
+}
+
+test('first setup pre-fills a valid policy without opening applications or payment claims', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'get').mockResolvedValue(success(freshPolicy))
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue(success({ ...freshPolicy, policyVersion: '2' }))
+  mount(<AdminCashoutPolicy />)
+  await user.click(screen.getByRole('button', { name: 'Cashout settings' }))
+  expect(await screen.findByLabelText('Minimum cashout (CNY)')).toHaveValue(
+    '20'
+  )
+  expect(screen.getByLabelText('Maximum per cashout (CNY)')).toHaveValue('2000')
+  expect(screen.getByLabelText('Daily limit per user (CNY)')).toHaveValue(
+    '2000'
+  )
+  expect(screen.getByLabelText('Application interval (hours)')).toHaveValue(
+    '24'
+  )
+  expect(
+    screen.getByLabelText('Allow new cashout applications')
+  ).not.toBeChecked()
+  expect(
+    screen.getByLabelText('Allow admins to claim payments')
+  ).not.toBeChecked()
+  expect(screen.queryByLabelText('Notice version')).not.toBeInTheDocument()
+  expect(post).not.toHaveBeenCalled()
+  const save = screen.getByRole('button', { name: 'Save' })
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(save)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post.mock.calls[0][1]).toEqual({
+    expectedVersion: 1,
+    rebateCashoutEnabled: false,
+    cashoutClaimEnabled: false,
+    wechatCashoutEnabled: true,
+    alipayCashoutEnabled: true,
+    separateApproval: false,
+    minMinor: 2000,
+    maxMinor: 200000,
+    dailyMinor: 200000,
+    intervalSeconds: 86400,
+    notice: expect.stringContaining('QR code'),
+    noticeVersion: 'v1',
+  })
+})
+
+test('custom policy amounts round-trip exactly and editing the notice advances its version', async () => {
+  const user = userEvent.setup()
+  const saved = {
+    ...freshPolicy,
+    policyVersion: '8',
+    minMinor: 101,
+    maxMinor: 120001,
+    dailyMinor: 233333,
+    intervalSeconds: 301,
+    notice: 'Custom policy',
+    noticeVersion: 'v2',
+    wechatCashoutEnabled: true,
+  }
+  vi.spyOn(api, 'get').mockResolvedValue(success(saved))
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue(success({ ...saved, policyVersion: '9' }))
+  mount(<AdminCashoutPolicy />)
+  await user.click(screen.getByRole('button', { name: 'Cashout settings' }))
+  const min = await screen.findByLabelText('Minimum cashout (CNY)')
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(min).toHaveValue('1.01')
+  expect(
+    screen.getByLabelText('Require separate reviewers and payers')
+  ).toBeChecked()
+  expect(screen.getByLabelText('Alipay')).not.toBeChecked()
+  expect(save).toBeDisabled()
+  for (const value of ['0', '2000', '0.001', '1e3', '90071992547409.92']) {
+    fireEvent.change(min, { target: { value } })
+    await waitFor(() => expect(save).toBeDisabled())
+  }
+  fireEvent.change(min, { target: { value: '19.99' } })
+  await user.click(screen.getByText('Collection privacy notice'))
+  const notice = screen.getByLabelText('Collection privacy notice')
+  expect(notice).toHaveValue('Custom policy')
+  await user.type(notice, ' updated')
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(save)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post.mock.calls[0][1]).toMatchObject({
+    expectedVersion: 8,
+    minMinor: 1999,
+    maxMinor: 120001,
+    dailyMinor: 233333,
+    intervalSeconds: 301,
+    separateApproval: true,
+    notice: 'Custom policy updated',
+    noticeVersion: 'v3',
+  })
+})
+
+test('enabling cashouts requires an available channel and preserves an unchanged notice', async () => {
+  const user = userEvent.setup()
+  const policy = {
+    ...freshPolicy,
+    policyVersion: '5',
+    noticeVersion: 'existing',
+    notice: 'Already approved',
+    minMinor: 100,
+    maxMinor: 10000,
+    dailyMinor: 10000,
+    installedChannels: ['wechat'],
+  }
+  vi.spyOn(api, 'get').mockResolvedValue(success(policy))
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue(success({ ...policy, policyVersion: '6' }))
+  mount(<AdminCashoutPolicy />)
+  await user.click(screen.getByRole('button', { name: 'Cashout settings' }))
+  await user.click(
+    await screen.findByLabelText('Allow new cashout applications')
+  )
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(save).toBeDisabled()
+  await user.click(screen.getByLabelText('Alipay'))
+  expect(save).toBeDisabled()
+  await user.click(screen.getByLabelText('Alipay'))
+  await user.click(screen.getByLabelText('WeChat Pay'))
+  fireEvent.change(screen.getByLabelText('Application interval (hours)'), {
+    target: { value: '1.5' },
+  })
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(save)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  expect(post.mock.calls[0][1]).toMatchObject({
+    expectedVersion: 5,
+    noticeVersion: 'existing',
+    notice: 'Already approved',
+    intervalSeconds: 5400,
+    rebateCashoutEnabled: true,
+    cashoutClaimEnabled: false,
+    wechatCashoutEnabled: true,
+    alipayCashoutEnabled: false,
+  })
+})

@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Allow admins to claim payments": "Разрешить администраторам брать платежи в работу",
+    "Application interval (hours)": "Интервал между заявками (часы)",
+    "Check the collection privacy notice.": "Проверьте уведомление о конфиденциальности данных получателя.",
+    "Daily limit per user (CNY)": "Дневной лимит на пользователя (CNY)",
+    "Maximum per cashout (CNY)": "Лимит на один вывод (CNY)",
+    "Minimum cashout (CNY)": "Минимальная сумма вывода (CNY)",
+    "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.": "Используйте до двух знаков после запятой. Минимум должен быть больше нуля. Разовый лимит должен быть не ниже минимума, а дневной — не ниже разового.",
+    "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.": "Мы используем имя получателя и QR-код для проверки и выплаты вознаграждений, сверки платежей и разрешения споров. Доступ к данным есть только у уполномоченных сотрудников. Используйте свой действующий код. Вы также можете перевести вознаграждение на баланс или обратиться в поддержку через заявку.",
     "Checking cashout payment": "Проверка выплаты",
     "A reviewer is checking the original cashout payment. Updates will appear here.": "Сотрудник проверяет исходный платёж по заявке на вывод. Обновления появятся здесь.",
     "Use at least two letters and up to 64 characters. Do not include numbers.": "Укажите не менее двух букв и не более 64 символов, без цифр.",

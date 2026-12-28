@@ -54,6 +54,20 @@ var cashoutRetentionCursor struct {
 	afterID string
 }
 
+// CashoutProfileRetentionDays applies only to terminal, unpaid profiles
+// that the ledger has explicitly approved for removal.
+func CashoutProfileRetentionDays() (int, error) {
+	setting := strings.TrimSpace(os.Getenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS"))
+	if setting == "" {
+		return 30, nil
+	}
+	days, err := strconv.Atoi(setting)
+	if err != nil || days < 1 || days > 36500 {
+		return 0, ErrCashoutAssetInvalid
+	}
+	return days, nil
+}
+
 func RunCashoutAssetCleanup(ctx context.Context) error {
 	if strings.TrimSpace(os.Getenv("KKAI_CASHOUT_ASSET_DIR")) == "" {
 		return nil
@@ -65,13 +79,9 @@ func RunCashoutAssetCleanup(ctx context.Context) error {
 	if _, err := s.CleanupExpired(ctx, 100); err != nil {
 		return err
 	}
-	setting := strings.TrimSpace(os.Getenv("KKAI_CASHOUT_PROFILE_RETENTION_DAYS"))
-	if setting == "" {
-		return nil
-	}
-	days, err := strconv.Atoi(setting)
-	if err != nil || days < 1 || days > 36500 {
-		return ErrCashoutAssetInvalid
+	days, err := CashoutProfileRetentionDays()
+	if err != nil {
+		return err
 	}
 	ledger, err := NewCashoutLedger()
 	if err != nil {

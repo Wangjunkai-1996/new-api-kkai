@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Allow admins to claim payments": "Cho phép quản trị viên nhận xử lý thanh toán",
+    "Application interval (hours)": "Khoảng cách giữa các yêu cầu (giờ)",
+    "Check the collection privacy notice.": "Kiểm tra thông báo bảo mật thông tin nhận tiền.",
+    "Daily limit per user (CNY)": "Hạn mức mỗi người mỗi ngày (CNY)",
+    "Maximum per cashout (CNY)": "Hạn mức mỗi lần rút (CNY)",
+    "Minimum cashout (CNY)": "Số tiền rút tối thiểu (CNY)",
+    "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.": "Dùng tối đa hai chữ số thập phân. Mức tối thiểu phải lớn hơn 0. Hạn mức mỗi lần không được thấp hơn mức tối thiểu và hạn mức ngày không được thấp hơn hạn mức mỗi lần.",
+    "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.": "Chúng tôi dùng tên và mã QR nhận tiền của bạn để xác minh, chi trả hoa hồng, đối soát và giải quyết tranh chấp. Chỉ nhân viên được ủy quyền mới có thể xem thông tin này. Hãy dùng mã hợp lệ của chính bạn. Bạn cũng có thể chuyển hoa hồng vào số dư hoặc gửi phiếu hỗ trợ.",
     "Checking cashout payment": "Đang kiểm tra khoản chi trả",
     "A reviewer is checking the original cashout payment. Updates will appear here.": "Nhân viên đang kiểm tra giao dịch chi trả ban đầu. Kết quả sẽ được cập nhật tại đây.",
     "Use at least two letters and up to 64 characters. Do not include numbers.": "Sử dụng ít nhất hai chữ cái và tối đa 64 ký tự. Không dùng chữ số.",

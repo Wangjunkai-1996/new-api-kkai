@@ -23,7 +23,7 @@ import { useId, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { z } from 'zod'
+import type { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -36,43 +36,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 
+import {
+  configuredPolicySchema,
+  policySchema,
+  cashoutPolicyForm,
+} from '../lib/cashout-policy'
 import { cashoutAdminPath, readCashout } from './api'
 import {
   invitationKey,
   useCashoutActor,
   useCashoutCommand,
 } from './use-command'
-
-const policySchema = z.object({
-  rebateCashoutEnabled: z.boolean(),
-  wechatCashoutEnabled: z.boolean(),
-  alipayCashoutEnabled: z.boolean(),
-  cashoutClaimEnabled: z.boolean(),
-  separateApproval: z.boolean(),
-  policyVersion: z.string().regex(/^[1-9]\d*$/),
-  noticeVersion: z.string(),
-  notice: z.string(),
-  minMinor: z.number().int().nonnegative(),
-  maxMinor: z.number().int().nonnegative(),
-  dailyMinor: z.number().int().nonnegative(),
-  intervalSeconds: z.number().int().nonnegative(),
-})
-const configuredPolicySchema = policySchema.extend({
-  installedChannels: z.array(z.enum(['wechat', 'alipay'])).optional(),
-})
-const editedPolicy = policySchema.refine(
-  (value) =>
-    value.minMinor > 0 &&
-    value.maxMinor >= value.minMinor &&
-    value.dailyMinor >= value.maxMinor &&
-    /^[a-zA-Z0-9_-]{1,64}$/.test(value.noticeVersion) &&
-    value.notice.trim().length > 0 &&
-    new TextEncoder().encode(value.notice).length <= 8000 &&
-    Number.isSafeInteger(Number(value.policyVersion)) &&
-    (!(value.rebateCashoutEnabled || value.cashoutClaimEnabled) ||
-      value.wechatCashoutEnabled ||
-      value.alipayCashoutEnabled)
-)
 
 const path = `${cashoutAdminPath}/policy`
 
@@ -94,7 +68,7 @@ export function AdminCashoutPolicy() {
         {t('Cashout settings')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className='sm:max-w-xl'>
+        <DialogContent className='max-h-[90dvh] overflow-y-auto sm:max-w-xl'>
           <DialogHeader>
             <DialogTitle>{t('Cashout settings')}</DialogTitle>
           </DialogHeader>
@@ -123,50 +97,50 @@ function CashoutPolicyForm(props: {
 }) {
   const { t } = useTranslation()
   const id = useId()
-  const { installedChannels = [], ...initialPolicy } = props.policy
   const command = useCashoutCommand({
     admin: true,
     id: 'policy',
     onRefresh: props.onClose,
     onForbidden: props.onClose,
   })
-  const form = useForm<z.infer<typeof policySchema>>({
-    resolver: zodResolver(editedPolicy),
+  const { defaults, schema, firstSetup } = cashoutPolicyForm(
+    props.policy,
+    t(
+      'We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.'
+    )
+  )
+  const form = useForm({
+    resolver: zodResolver(schema),
     mode: 'onChange',
-    defaultValues: initialPolicy,
+    defaultValues: defaults,
   })
   const values = useWatch({ control: form.control })
-  const sameVersion =
-    values.notice !== props.policy.notice &&
-    values.noticeVersion === props.policy.noticeVersion
+  const channels = props.policy.installedChannels ?? []
   const unavailable =
     (values.cashoutClaimEnabled || values.rebateCashoutEnabled) &&
-    ((values.alipayCashoutEnabled && !installedChannels.includes('alipay')) ||
-      (values.wechatCashoutEnabled && !installedChannels.includes('wechat')))
+    ((!values.alipayCashoutEnabled && !values.wechatCashoutEnabled) ||
+      (values.alipayCashoutEnabled && !channels.includes('alipay')) ||
+      (values.wechatCashoutEnabled && !channels.includes('wechat')))
   const switches = {
     rebateCashoutEnabled: t('Allow new cashout applications'),
+    cashoutClaimEnabled: t('Allow admins to claim payments'),
     wechatCashoutEnabled: t('WeChat Pay'),
     alipayCashoutEnabled: t('Alipay'),
-    cashoutClaimEnabled: t('Allow new payment claims'),
     separateApproval: t('Require separate reviewers and payers'),
   }
   const numbers = {
-    minMinor: t('Minimum (fen)'),
-    maxMinor: t('Maximum per cashout (fen)'),
-    dailyMinor: t('Daily maximum (fen)'),
-    intervalSeconds: t('Application interval (seconds)'),
+    minimum: t('Minimum cashout (CNY)'),
+    maximum: t('Maximum per cashout (CNY)'),
+    daily: t('Daily limit per user (CNY)'),
+    hours: t('Application interval (hours)'),
   }
+  const { isDirty, isValid, errors } = form.formState
   return (
     <form
-      className='grid gap-3'
+      className='grid gap-4'
       onSubmit={form.handleSubmit(async (policy) => {
-        if (unavailable || sameVersion) return
-        const { policyVersion, ...values } = policy
-        const saved = await command.send(
-          path,
-          { ...values, expectedVersion: Number(policyVersion) },
-          policySchema
-        )
+        if (unavailable || (!firstSetup && !isDirty)) return
+        const saved = await command.send(path, policy, policySchema)
         if (saved) {
           toast.success(t('Cashout settings saved'))
           props.onClose()
@@ -178,61 +152,63 @@ function CashoutPolicyForm(props: {
         disabled={command.blocked}
       >
         {(Object.keys(switches) as (keyof typeof switches)[]).map((field) => (
-          <label key={field} className='flex items-center gap-2'>
+          <label
+            key={field}
+            className='flex items-center gap-2 last:col-span-full'
+          >
             <input type='checkbox' {...form.register(field)} />
             {switches[field]}
           </label>
         ))}
+      </fieldset>
+      {unavailable && (
+        <p role='alert'>{t('No cashout channel is currently available.')}</p>
+      )}
+      <fieldset className='grid grid-cols-2 gap-3' disabled={command.blocked}>
         {(Object.keys(numbers) as (keyof typeof numbers)[]).map((field) => (
           <div key={field} className='grid gap-1'>
             <Label htmlFor={id + field}>{numbers[field]}</Label>
             <Input
-              type='number'
+              type='text'
+              inputMode='decimal'
               id={id + field}
-              step={1}
-              min={field === 'intervalSeconds' ? 0 : 1}
+              aria-invalid={Boolean(errors[field])}
               required
-              {...form.register(field, { valueAsNumber: true })}
+              {...form.register(field)}
             />
           </div>
         ))}
       </fieldset>
-      <Label htmlFor={`${id}-version`}>{t('Notice version')}</Label>
-      <Input
-        id={`${id}-version`}
-        required
-        maxLength={64}
-        disabled={command.blocked}
-        {...form.register('noticeVersion')}
-      />
-      <Label htmlFor={`${id}-notice`}>{t('Collection privacy notice')}</Label>
-      <Textarea
-        id={`${id}-notice`}
-        required
-        disabled={command.blocked}
-        {...form.register('notice')}
-      />
-      {sameVersion && (
-        <p role='alert'>
-          {t('Update the notice version when changing its contents.')}
-        </p>
-      )}
-      {(!form.formState.isValid || unavailable) && (
-        <p role='alert'>
+      {(errors.minimum || errors.maximum || errors.daily || errors.hours) && (
+        <p role='alert' className='text-destructive text-sm'>
           {t(
-            'Enable a supported channel and provide a notice, a version and valid cashout limits.'
+            'Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.'
           )}
         </p>
+      )}
+      <details>
+        <summary className='cursor-pointer text-sm font-medium'>
+          {t('Collection privacy notice')}
+        </summary>
+        <Textarea
+          className='mt-2 min-h-32'
+          aria-label={t('Collection privacy notice')}
+          aria-invalid={Boolean(errors.notice)}
+          disabled={command.blocked}
+          {...form.register('notice')}
+        />
+      </details>
+      {errors.notice && (
+        <p role='alert'>{t('Check the collection privacy notice.')}</p>
       )}
       {command.message}
       <Button
         type='submit'
         disabled={
-          !form.formState.isValid ||
-          !form.formState.isDirty ||
+          !isValid ||
+          (!firstSetup && !isDirty) ||
           command.blocked ||
-          unavailable ||
-          sameVersion
+          unavailable
         }
       >
         {t('Save')}

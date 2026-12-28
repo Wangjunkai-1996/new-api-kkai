@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
+import { cashoutPaidMinor, cashoutYuan } from '../lib/cashout-amount'
 import type { CashoutDetail } from './api'
 import { PrivateImage } from './image'
 import { formatCashoutAmount } from './status'
@@ -34,7 +35,7 @@ import { formatCashoutAmount } from './status'
 const receiptSchema = z.object({
   transactionId: z.string().trim().min(1).max(128),
   receiptNo: z.string().trim().min(1).max(128),
-  amount: z.string().regex(/^(0|[1-9]\d{0,13})(?:\.\d{1,2})?$/),
+  amount: cashoutYuan,
   paidAt: z
     .string()
     .refine(
@@ -43,13 +44,6 @@ const receiptSchema = z.object({
     ),
   accountConfirmed: z.boolean().refine((value) => value),
 })
-
-function cashoutPaidMinor(value: string): number | undefined {
-  if (!receiptSchema.shape.amount.safeParse(value).success) return
-  const [whole, cents = ''] = value.split('.')
-  const amount = Number(whole) * 100 + Number(cents.padEnd(2, '0'))
-  return amount > 0 && Number.isSafeInteger(amount) ? amount : undefined
-}
 
 export function AdminCashoutReceipt(props: {
   detail: CashoutDetail

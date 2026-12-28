@@ -20,12 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { toIntlLocale } from '@/i18n/languages'
 
 import { formatInvitationDate } from '../format'
-import {
-  CashoutError,
-  type CashoutDetail,
-  type CashoutChannel,
-  type CashoutStatus,
-} from './api'
+import { CashoutError, type CashoutChannel, type CashoutStatus } from './api'
 
 export const cashoutStatusLabels = {
   pending_review: 'Awaiting Review',
@@ -121,8 +116,3 @@ export function cashoutErrorLabel(error: unknown) {
   }
   return 'The cashout request could not be completed.'
 }
-
-export const accountLabel = (account: CashoutDetail['account']) =>
-  typeof account === 'string'
-    ? account
-    : account?.label || account?.name || account?.id || account?.accountId

@@ -1,5 +1,13 @@
 {
   "translation": {
+    "Allow admins to claim payments": "允許管理員接單付款",
+    "Application interval (hours)": "申請間隔（小時）",
+    "Check the collection privacy notice.": "請檢查收款資料隱私告知內容。",
+    "Daily limit per user (CNY)": "每人每日上限（元）",
+    "Maximum per cashout (CNY)": "單筆上限（元）",
+    "Minimum cashout (CNY)": "起提金額（元）",
+    "Use up to two decimals. The minimum must be positive, the per-payment limit at least the minimum, and the daily limit at least the per-payment limit.": "最多保留兩位小數。起提金額須大於零，單筆上限不能低於起提金額，每日上限不能低於單筆上限。",
+    "We use your payee name and payment QR code to verify and pay your rebate, reconcile payments and resolve disputes. Only authorized staff can access these details. Please use your own valid code. You can transfer rebates to your balance instead or contact support through a ticket.": "我們會使用收款人姓名及收款碼核實並支付返利、核對帳單和處理爭議。僅授權人員可查看這些資料。請使用本人有效的微信或支付寶收款碼。你也可以選擇將返利轉入餘額。如有疑問，請提交工單。",
     "Checking cashout payment": "正在核對提現付款",
     "A reviewer is checking the original cashout payment. Updates will appear here.": "工作人員正在核對這筆提現的原始付款紀錄，核對結果會在這裡更新。",
     "Use at least two letters and up to 64 characters. Do not include numbers.": "姓名至少包含兩個漢字或字母，最多 64 個字元，不能含數字。",

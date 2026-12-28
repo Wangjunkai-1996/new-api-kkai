@@ -35,16 +35,16 @@
 | NewAPI | `INVITATION_CASHOUT_URL` | 指向受信内网账本，固定路径 `/private/api/internal/cashouts`，独立于公开 API 前缀。使用受保护传输，不经公开前端转发 |
 | 两端 | `INVITATION_CASHOUT_SECRET` 或同名 `_FILE` | 相同的独立签名密钥，32 至 4096 字节，无空白。Rust 文件必须直接位于 `/run/secrets`。不要混用退款密钥 |
 | Invitations | `INVITATION_CASHOUT_LEDGER_KEY` 或 `_FILE` | 独立 32 字节密钥的 64 位十六进制表示。用于回单加密和流水索引，已绑定指纹后不可直接替换 |
-| NewAPI | `INVITATION_CASHOUT_WECHAT_ACCOUNT`、`INVITATION_CASHOUT_ALIPAY_ACCOUNT` | 每渠道指定一个稳定的付款账户别名。相同实际账户须保持相同别名，所有服务实例配置一致 |
+| NewAPI | `INVITATION_CASHOUT_WECHAT_ACCOUNT`、`INVITATION_CASHOUT_ALIPAY_ACCOUNT` | 可选。未配置时按微信、支付宝分别自动去重，无需在管理端填写账户标识。已有别名沿用原值，避免改变历史流水去重范围，各实例应保持一致 |
 | NewAPI | `KKAI_CASHOUT_ASSET_DIR`、`KKAI_CASHOUT_ASSET_KEY_ID`、`KKAI_CASHOUT_ASSET_KEYS` 或其 `_FILE` | 专用私有绝对目录，权限 `0700`，无符号链接。多实例共享持久化 POSIX 文件系统，支持锁、原子替换与 fsync。密钥表可用逗号分隔的 `id:base64(32字节)`，保留读取历史文件所需旧密钥 |
-| NewAPI | `KKAI_CASHOUT_PROFILE_RETENTION_DAYS` | 1 至 36500 的整数，按批准期限设置。每 15 分钟由持有租约的任务处理过期草稿及账本确认可清除的撤回、驳回资料 |
+| NewAPI | `KKAI_CASHOUT_PROFILE_RETENTION_DAYS` | 默认 30 天，可覆盖为 1 至 36500 的整数。每 15 分钟清理过期草稿，并按配置期限处理账本确认可清除、无付款尝试的撤回或驳回资料。此期限不适用于付款截图、回单、已付或待核对订单 |
 
 - Invitations 迁移 `migrations/202612270001_rebate_cashouts.sql`，配套 `src/db/cashout_catalog.rs`、启动预检及新旧写路径保护。NewAPI 依赖原工单、验证会话、实付收据和退款服务。另有[可选扩展](../../../pkg/kkaimigrate/schema_invitation_cashout.go)创建 `invitation_cashout_feedback`，通过 [迁移工具](../../../cmd/kkai-migrate/invitation_cashout.go) 的 `--invitation-cashout-expand` 指定 `plan`、`check` 或 `apply`，要求 `--json`，写入另需专用控制器证明 `/run/invitation-cashout-expansion/proof.json`。生产迁移需另行授权。
 - [网关签名](../../../service/invitation_cashout.go)对固定受众与协议、时间、随机数和原始请求体做 HMAC-SHA256。请求头为 `X-Cashout-Time`、`X-Cashout-Nonce`、`X-Cashout-Signature`。服务时钟须同步，允许偏差 60 秒。重试更换传输随机数，业务操作号不变。
 - 仅主站交互会话。后台 `invitation_cashout` 下有 `read`、`review`、`pay`、`reconcile`、`audit`、`configure` 六项权限。办理订单需读取权限及对应动作权限，配置独立授权。领单、结算、未付关闭及重发使用 `admin.invitation.cashout` 作用域和 `X-Security-Proof`。授权不得放入 URL。
 - 原件查证通过 `POST /:id/audit-access` 登记原因，审计令牌有效 1 分钟，读取使用 `X-Cashout-Audit`。已付后重制需审计及核对权限，并提交 `auditToken`。预览当前副本返回 `X-Cashout-Preview`，结算或重发提交一次性 `previewToken`，有效 5 分钟，绑定会话及证据版本。
 - 上传限一张 PNG/JPEG，最多 5,000,000 字节，边长不超过 4096，最多 600 万像素。渠道单码仅接受[当前校验规则](../../../service/invitation_cashout_assets_image.go)中的微信 `wxp://f2f0…` 和支付宝 `https://qr.alipay.com/fkx…`。实际渠道样本适用范围、告知内容和保存期限须在开放前核定。
-- 在原审批卡的提现设置中填写告知及版本、起提分、单笔及每日上限、间隔秒数和审核分离策略。新申请和新领单分开控制。停用时保留查证、补证和历史访问所需的服务与密钥。出现现金记录后仅可回退至能识别这些记录的版本。
+- 普通用户返利审批的「提现设置」首次预填 20 元起提、单笔 2,000 元、每人每日 2,000 元、间隔 24 小时。已支持的渠道预选，默认可由同一经办人审核和付款，申请人仍不得自审自付。隐私告知可展开编辑，首次保存为 v1，改文案时自动更新版本。金额按元输入，最多两位小数，间隔按小时输入。接口继续使用整数分和秒。已保存的设置优先，打开弹窗不写入。新申请和管理员接单付款分开控制，首次均关闭。停用时保留查证、补证和历史访问所需的服务与密钥。出现现金记录后仅可回退至能识别这些记录的版本。
 
 ## 本地验证
 

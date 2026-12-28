@@ -48,7 +48,6 @@ import {
 } from './api'
 import { PrivateImage } from './image'
 import {
-  accountLabel,
   cashoutChannelLabels,
   cashoutStatusLabels,
   formatCashoutAmount,
@@ -306,12 +305,6 @@ export function CashoutAdminDialog(props: { id: string; onClose: () => void }) {
                   <>
                     <dt>{t('Eligible records')}</dt>
                     <dd>{detail.recordCount}</dd>
-                  </>
-                )}
-                {accountLabel(detail.account) && (
-                  <>
-                    <dt>{t('Payment account')}</dt>
-                    <dd>{accountLabel(detail.account)}</dd>
                   </>
                 )}
                 {detail.paidAt && (

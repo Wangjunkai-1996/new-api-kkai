@@ -23,11 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 
 import { cashoutCollectionSchema, readCashout, type CashoutDetail } from './api'
-import {
-  accountLabel,
-  formatCashoutAmount,
-  cashoutChannelLabels,
-} from './status'
+import { formatCashoutAmount, cashoutChannelLabels } from './status'
 import { usePrivateImage } from './use-private-image'
 
 export function AdminCollection(props: {
@@ -71,8 +67,7 @@ export function AdminCollection(props: {
     const handle = window.setTimeout(onHide, Math.max(0, timeout))
     return () => window.clearTimeout(handle)
   }, [expiresAt, onHide])
-  const authorized =
-    collection && accountLabel(collection.account) && !image.failed && !failed
+  const authorized = collection && !image.failed && !failed
   return (
     <div className='grid min-w-0 gap-3 rounded-lg border p-3'>
       {(failed || image.failed) && (
@@ -84,9 +79,6 @@ export function AdminCollection(props: {
       )}
       {authorized && image.url && (
         <>
-          <p className='font-medium'>
-            {t('Payment account')} · {accountLabel(collection.account)}
-          </p>
           <p className='text-center font-medium'>
             {t(cashoutChannelLabels[props.detail.channel])} ·{' '}
             {collection.payeeName}
