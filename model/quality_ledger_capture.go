@@ -157,28 +157,44 @@ func qualityDebitTokenTx(tx *gorm.DB, c *QualityCharge, delta int64, reserve boo
 	c.recordToken(&token)
 	// A key reset must neither enlarge its new allowance nor roll back
 	// the independent wallet/subscription credit.
-	if delta < 0 && (c.KeyReviewReason != "" || int64(token.UsedQuota) < max(c.KeyUsedQuota, -delta) || int64(token.RemainQuota) > math.MaxInt32+delta) {
+	if delta < 0 && (c.KeyReviewReason != "" || int64(token.UsedQuota) < max(c.KeyUsedQuota, -delta) || int64(token.RemainQuota) > math.MaxInt+delta) {
 		c.KeyReviewReason = "limit_changed"
 		return nil
 	}
 	if delta == 0 {
 		return nil
 	}
-	remain := int64(token.RemainQuota) - delta
-	used := int64(token.UsedQuota) + delta
-	if remain < math.MinInt32 || remain > math.MaxInt32 || used < 0 || used > math.MaxInt32 {
+	// The per-request cap does not bound lifetime BIGINT counters. Unlimited
+	// keys also accumulate a negative remaining balance. Check before adding.
+	remain, used := int64(token.RemainQuota), int64(token.UsedQuota)
+	if delta > 0 && (used > math.MaxInt-delta || remain < math.MinInt+delta) {
 		return ErrQualityReview
 	}
-	token.RemainQuota = int(remain)
-	token.UsedQuota = int(used)
+	if used < 0 || used+delta < 0 {
+		return ErrQualityReview
+	}
+	token.RemainQuota = int(remain - delta)
+	token.UsedQuota = int(used + delta)
 	token.AccessedTime = common.GetTimestamp()
 	c.KeyChargedQuota += delta
 	c.KeyUsedQuota += delta
 	return tx.Save(&token).Error
 }
 
+func qualityTokenBudget(token *Token) (int64, bool) {
+	used, remain := int64(token.UsedQuota), int64(token.RemainQuota)
+	if used < 0 || remain > math.MaxInt64-used {
+		return 0, false
+	}
+	return used + remain, true
+}
+
 func (c *QualityCharge) recordToken(token *Token) {
-	budget := int64(token.UsedQuota) + int64(token.RemainQuota)
+	budget, ok := qualityTokenBudget(token)
+	if !ok {
+		c.KeyReviewReason = "limit_changed"
+		return
+	}
 	if c.KeyBudgetKnown && (c.KeyUnlimited != token.UnlimitedQuota || !token.UnlimitedQuota && c.KeyBudget != budget) {
 		c.KeyReviewReason = "limit_changed"
 		return
