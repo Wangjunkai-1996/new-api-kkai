@@ -98,6 +98,20 @@ class ReleasePlanTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "未提交"):
                 check(infra, old, True)
 
+    def test_inherited_skydive_build_inputs_are_reported_without_private_paths(self):
+        self.write("router/api.go", "new API")
+        self.commit()
+        def check(value):
+            return self.plan(FRONTEND_BASE=self.base, BACKEND_BASE=self.base,
+                             KKAI_SKYDIVE_BUILD_INPUTS=value)["preflight"]
+        self.assertIn("不含 Skydive", str(check("")["notes"]))
+        self.assertIn("KKAI_SKYDIVE_BUILD_INPUTS", str(check("relative")["problems"]))
+        directory = self.root / "private-inputs"
+        directory.mkdir()
+        selected = check(str(directory))
+        self.assertIn("lease-v1", str(selected["notes"]))
+        self.assertNotIn(str(directory), str(selected))
+
     def test_independent_baselines_do_not_repeat_released_components(self):
         self.write("router/api.go", "new API")
         api = self.commit()
