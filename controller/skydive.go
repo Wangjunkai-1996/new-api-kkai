@@ -108,8 +108,8 @@ func SkydiveConfig(c *gin.Context) {
 	}
 	// Existing PCM clients can ignore this additive transport capability.
 	c.Header("X-KKAI-Skydive-Audio", "opus-mono-20ms")
-	if skyBoundAllowed(c) && skyVideoReady(ctx, skyBoundProfile) {
-		c.Header("X-KKAI-Skydive-Video", skyBoundProfile)
+	if skyBoundAllowed(c) && skyVideoReady(ctx, c.GetHeader("X-KKAI-Client")) {
+		c.Header("X-KKAI-Skydive-Video", c.GetHeader("X-KKAI-Client"))
 	} else if skyRTCAllowed(c) && skyVideoReady(ctx, skyRTCProfile) {
 		c.Header("X-KKAI-Skydive-Video", skyRTCProfile)
 	} else if skyVideoEnabled(c) && skyVideoReady(ctx, skyH264Profile) {
@@ -213,7 +213,7 @@ func SkydiveConnect(c *gin.Context) {
 		skyRejectBeforeReserve(c, id, status)
 		return
 	}
-	if (profile == skyH264Profile || profile == skyRTCProfile || profile == skyBoundProfile) && !skyVideoReady(ctx, profile) {
+	if (profile == skyH264Profile || profile == skyRTCProfile || skyBoundTransport(profile)) && !skyVideoReady(ctx, profile) {
 		skyRejectBeforeReserve(c, id, http.StatusServiceUnavailable)
 		return
 	}
@@ -391,11 +391,11 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = time.Second
 	cmd.Env = skyWorkerEnv()
-	bound := profile == skyBoundProfile
+	bound := skyBoundTransport(profile)
 	rtc := profile == skyRTCProfile || bound
 	probe := profile == skyH264Profile || rtc
 	if bound {
-		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_BOUND=1")
+		cmd.Env = skyBoundEnv(cmd.Env, profile)
 	} else if rtc {
 		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_LOCAL=1")
 	}
@@ -750,6 +750,10 @@ func serveSkydive(parent context.Context, ws *websocket.Conn, id, profile string
 				}
 			case "video_keyframe":
 				if !probe || start.IsZero() || time.Since(start) >= 60*time.Second {
+					return
+				}
+			case "computer.ink", "computer.annotations.clear":
+				if profile != skyInkProfile || start.IsZero() || time.Since(start) >= 60*time.Second {
 					return
 				}
 			case "computer.text", "computer.label", "computer.move", "computer.click", "computer.scroll", "label", "received", "withdraw", "unsupported":
