@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"gorm.io/gorm"
@@ -37,6 +38,13 @@ func (s *RiskActionService) Apply(ctx context.Context, input RiskActionInput) (*
 
 	result := &RiskActionResult{}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if normalized.cyberEscalation {
+			enabled, err := model.LockKKAIRiskUser(tx, normalized.UserID)
+			if err != nil {
+				return err
+			}
+			normalized.cyberEscalation = enabled
+		}
 		now := s.now().Unix()
 		incident := newKKAIPolicyIncident(normalized, now)
 		created, err := createKKAIPolicyIncident(tx, incident)
@@ -47,7 +55,7 @@ func (s *RiskActionService) Apply(ctx context.Context, input RiskActionInput) (*
 			return loadKKAIRiskActionReplay(tx, normalized, result)
 		}
 
-		actions, actionResults, err := applyKKAIRiskMutations(tx, normalized, result)
+		actions, actionResults, err := applyKKAIRiskMutations(tx, normalized, incident, result)
 		if err != nil {
 			return err
 		}
@@ -64,6 +72,11 @@ func (s *RiskActionService) Apply(ctx context.Context, input RiskActionInput) (*
 		return &RiskActionResult{CooldownIdentityValidated: result.CooldownIdentityValidated}, err
 	}
 	s.invalidateCommittedRiskCaches(ctx, normalized.UserID, normalized.Actions, result)
+	if normalized.cyberEscalation && result.UserDisabled && !result.Replayed && common.RedisEnabled {
+		if err := model.PublishUserAuthCache(normalized.UserID); err != nil {
+			logger.LogWarn(ctx, "KKAI failed to refresh suspended user cache: "+err.Error())
+		}
+	}
 	return result, nil
 }
 

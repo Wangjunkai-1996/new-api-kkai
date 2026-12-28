@@ -313,6 +313,23 @@ describe('request policy settings', () => {
     expect(api.put).not.toHaveBeenCalled()
   })
 
+  it('explains the suspension threshold and saves only the Cyber switch', async () => {
+    await renderPolicies('/system-settings/request-policies/health')
+    const toggle = await screen.findByRole('switch', {
+      name: 'Cyber cooldowns and account suspension',
+    })
+    expect(toggle).toBeChecked()
+    expect(screen.getByText(/10 in 24 hours suspend the account/)).toBeVisible()
+    await userEvent.click(toggle)
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledExactlyOnceWith(
+        '/api/option/request_policy',
+        { options: { CyberPolicyKeyCooldownEnabled: 'false' } }
+      )
+    )
+  })
+
   it('turning scheduled checks off explains recovery without changing the recovery setting', async () => {
     await renderPolicies('/system-settings/request-policies/health')
     await userEvent.click(

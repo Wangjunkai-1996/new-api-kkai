@@ -34,14 +34,14 @@ func (s *fakeKKAIPolicyKeyCooldownStore) Check(_ context.Context, key string) (K
 	return s.checkState, s.checkErr
 }
 
-func (s *fakeKKAIPolicyKeyCooldownStore) Record(ctx context.Context, key string, eventDigest string) (KKAIPolicyKeyCooldownState, error) {
+func (s *fakeKKAIPolicyKeyCooldownStore) Record(ctx context.Context, key string, eventDigest string, seconds int) (KKAIPolicyKeyCooldownState, error) {
 	s.recordKeys = append(s.recordKeys, key)
 	s.eventDigests = append(s.eventDigests, eventDigest)
 	s.recordCtxErr = append(s.recordCtxErr, ctx.Err())
 	_, hasDeadline := ctx.Deadline()
 	s.recordCtxHasDeadline = append(s.recordCtxHasDeadline, hasDeadline)
 	if s.recordErr == nil && s.recordState == (KKAIPolicyKeyCooldownState{}) {
-		return KKAIPolicyKeyCooldownState{Blocked: true, RetryAfter: 60, Strike: 1}, nil
+		return KKAIPolicyKeyCooldownState{Blocked: true, RetryAfter: seconds, Strike: 1}, nil
 	}
 	return s.recordState, s.recordErr
 }
@@ -75,7 +75,7 @@ func newKKAIPolicyCooldownTestContext(userID, tokenID int, sessionID string) *gi
 	return ctx
 }
 
-func TestKKAIPolicyKeyCooldownScopesToUserTokenAndConversation(t *testing.T) {
+func TestKKAIPolicyKeyCooldownScopesToUserAndTokenAcrossConversations(t *testing.T) {
 	originalSecret := common.CryptoSecret
 	common.CryptoSecret = "key-cooldown-test-secret"
 	t.Cleanup(func() { common.CryptoSecret = originalSecret })
@@ -83,19 +83,17 @@ func TestKKAIPolicyKeyCooldownScopesToUserTokenAndConversation(t *testing.T) {
 	ctx := newKKAIPolicyCooldownTestContext(7, 42, "conversation-a")
 	key, ok := KKAIPolicyKeyCooldownRedisKey(ctx)
 	require.True(t, ok)
-	expected := kkaiPolicyKeyCooldownKeyPrefix + common.GenerateHMAC(
-		kkaiPolicyKeyCooldownScopeDomain+"\x00user_id\x007\x00token_id\x0042\x00session_id\x00conversation-a",
-	)
-	assert.Equal(t, expected, key)
-	assert.Len(t, key, len(kkaiPolicyKeyCooldownKeyPrefix)+64)
-
 	sameKey, ok := KKAIPolicyKeyCooldownRedisKey(ctx)
 	require.True(t, ok)
 	assert.Equal(t, key, sameKey)
 	ctx.Request.Header.Set("X-Session-Id", "conversation-b")
 	otherKey, ok := KKAIPolicyKeyCooldownRedisKey(ctx)
 	require.True(t, ok)
-	assert.NotEqual(t, key, otherKey)
+	assert.Equal(t, key, otherKey)
+	ctx.Request.Header.Del("X-Session-Id")
+	withoutSession, ok := KKAIPolicyKeyCooldownRedisKey(ctx)
+	require.True(t, ok)
+	assert.Equal(t, key, withoutSession)
 
 	for _, other := range []*gin.Context{
 		newKKAIPolicyCooldownTestContext(8, 42, "conversation-a"),
@@ -108,7 +106,6 @@ func TestKKAIPolicyKeyCooldownScopesToUserTokenAndConversation(t *testing.T) {
 	for _, invalid := range []*gin.Context{
 		newKKAIPolicyCooldownTestContext(0, 42, "conversation-a"),
 		newKKAIPolicyCooldownTestContext(7, 0, "conversation-a"),
-		newKKAIPolicyCooldownTestContext(7, 42, ""),
 	} {
 		_, valid := KKAIPolicyKeyCooldownRedisKey(invalid)
 		assert.False(t, valid)
@@ -166,7 +163,7 @@ func TestRecordKKAIPolicyKeyCooldownHashesEventAndIgnoresOtherContext(t *testing
 	_, err = RecordKKAIPolicyKeyCooldown(ctx, store, "third-event")
 	require.NoError(t, err)
 	require.Len(t, store.recordKeys, 3)
-	assert.NotEqual(t, store.recordKeys[0], store.recordKeys[2])
+	assert.Equal(t, store.recordKeys[0], store.recordKeys[2])
 }
 
 func TestRecordKKAIPolicyKeyCooldownWithoutTokenFailsOpen(t *testing.T) {
@@ -183,8 +180,8 @@ func TestRecordKKAIPolicyKeyCooldownWithoutTokenFailsOpen(t *testing.T) {
 	common.SetContextKey(ctx, constant.ContextKeyTokenId, 42)
 	state, err = RecordKKAIPolicyKeyCooldown(ctx, store, "event-2")
 	require.NoError(t, err)
-	assert.Equal(t, KKAIPolicyKeyCooldownState{}, state)
-	assert.Empty(t, store.recordKeys)
+	assert.True(t, state.Blocked)
+	assert.Len(t, store.recordKeys, 1)
 }
 
 func TestRedisKKAIPolicyKeyCooldownStoreUsesAtomicScriptWithoutRawEvent(t *testing.T) {
@@ -194,7 +191,7 @@ func TestRedisKKAIPolicyKeyCooldownStoreUsesAtomicScriptWithoutRawEvent(t *testi
 	store := newRedisKKAIPolicyKeyCooldownStore(client)
 	eventDigest := common.GenerateHMAC("event-digest")
 
-	state, err := store.Record(context.Background(), "kkai:policy:key-cooldown:v3:digest", eventDigest)
+	state, err := store.Record(context.Background(), "kkai:policy:key-cooldown:v4:{user}:digest", eventDigest, 60)
 	require.NoError(t, err)
 	assert.True(t, state.Blocked)
 	assert.Equal(t, 60, state.RetryAfter)
@@ -202,9 +199,9 @@ func TestRedisKKAIPolicyKeyCooldownStoreUsesAtomicScriptWithoutRawEvent(t *testi
 	assert.Contains(t, client.script, `redis.call("TIME")`)
 	assert.Contains(t, client.script, "HEXISTS")
 	assert.Contains(t, client.script, "proposed_blocked_until")
-	assert.Contains(t, client.script, "if proposed_blocked_until > blocked_until then")
-	assert.Equal(t, []string{"kkai:policy:key-cooldown:v3:digest"}, client.keys)
-	assert.Equal(t, []interface{}{"record", eventDigest}, client.args)
+
+	assert.Equal(t, []string{"kkai:policy:key-cooldown:v4:{user}:digest", "kkai:policy:key-cooldown:v4:{user}:all"}, client.keys)
+	assert.Equal(t, []interface{}{"record", eventDigest, 60}, client.args)
 	assert.NotContains(t, client.args, "event-digest")
 }
 
@@ -244,7 +241,7 @@ func TestRedisKKAIPolicyKeyCooldownStorePropagatesFailure(t *testing.T) {
 	expected := errors.New("redis unavailable")
 	store := newRedisKKAIPolicyKeyCooldownStore(&fakeKKAIPolicyKeyCooldownRedisClient{err: expected})
 
-	_, err := store.Check(context.Background(), "kkai:policy:key-cooldown:v3:digest")
+	_, err := store.Check(context.Background(), "kkai:policy:key-cooldown:v4:{user}:digest")
 	require.ErrorIs(t, err, expected)
 }
 
@@ -258,7 +255,7 @@ func TestParseKKAIPolicyKeyCooldownResultRejectsInvalidData(t *testing.T) {
 		[]interface{}{int64(2), int64(60), int64(1), int64(1)},
 		[]interface{}{int64(1), int64(0), int64(1), int64(1)},
 		[]interface{}{int64(1), int64(60), int64(0), int64(1)},
-		[]interface{}{int64(1), int64(61), int64(1), int64(1)},
+		[]interface{}{int64(1), int64(3601), int64(1), int64(1)},
 		[]interface{}{int64(0), int64(1), int64(1), int64(1)},
 		[]interface{}{int64(0), int64(0), int64(2), int64(1)},
 		[]interface{}{int64(0), int64(0), int64(1), int64(-1)},

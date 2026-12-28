@@ -12,6 +12,17 @@ import (
 
 var ErrKKAIRiskFingerprintMismatch = errors.New("KKAI risk fingerprint mismatch")
 
+// LockKKAIRiskUser serializes policy decisions across channels and API keys
+// before incident IDs are assigned. A disabled user's in-flight requests are
+// audited but must not begin a new strike window.
+func LockKKAIRiskUser(tx *gorm.DB, userID int) (bool, error) {
+	var user User
+	if err := lockForUpdate(tx).Select("id", "status").Where("id = ?", userID).First(&user).Error; err != nil {
+		return false, err
+	}
+	return user.Status == common.UserStatusEnabled, nil
+}
+
 func ValidateKKAIRiskToken(tx *gorm.DB, tokenID int, userID int, fingerprint string) error {
 	var token Token
 	query := lockForUpdate(tx).Where("id = ?", tokenID)

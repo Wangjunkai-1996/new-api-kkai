@@ -257,9 +257,7 @@ func TestKKAIPolicyGuardRecordsKeyCooldownAfterSuccessfulBearerApply(t *testing.
 	detected, err = replayGuard.HandleAPIError(replayContext, channel, apiErr)
 	require.NoError(t, err)
 	require.True(t, detected)
-	require.Len(t, replayCooldown.recordKeys, 1)
-	assert.True(t, KKAIPolicyKeyCooldownApplied(replayContext))
-	assert.Equal(t, cooldown.eventDigests, replayCooldown.eventDigests)
+	assert.Empty(t, replayCooldown.recordKeys, "a replay must not extend an expired cooldown")
 }
 
 func TestKKAIPolicyGuardCooldownSwitchDisablesOnlyCooldown(t *testing.T) {
@@ -361,7 +359,6 @@ func TestKKAIPolicyGuardDoesNotRecordCooldownForOtherAttributionOrMissingToken(t
 		{name: "upstream key", message: "API key has been disabled"},
 		{name: "ambiguous", message: "cyber_policy; API key has been disabled"},
 		{name: "missing token", message: "cyber_policy", mutate: func(c *gin.Context) { c.Set("token_id", 0) }},
-		{name: "missing conversation", message: "cyber_policy", mutate: func(c *gin.Context) { c.Request.Header.Del("X-Session-Id") }},
 		{name: "missing upstream identity", message: "cyber_policy", mutate: func(c *gin.Context) { c.Set("token_id", 11) }},
 	}
 
@@ -501,7 +498,7 @@ func TestKKAIPolicyGuardAuditsConfirmedBearerAfterRequestCancellation(t *testing
 	var incident model.KKAIPolicyIncident
 	require.NoError(t, db.Where("request_id = ?", "req-policy-1").First(&incident).Error)
 	assert.Equal(t, RiskDecisionReject, incident.Decision)
-	assert.Equal(t, "record_incident", incident.ActionTaken)
+	assert.Equal(t, "key_cooldown_60s", incident.ActionTaken)
 	assert.False(t, incident.TokenDisabled)
 	assert.False(t, incident.UserDisabled)
 	assert.False(t, incident.ChannelDisabled)

@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	kkaiPolicyKeyCooldownKeyPrefix   = "kkai:policy:key-cooldown:v3:"
-	kkaiPolicyKeyCooldownScopeDomain = "kkai-key-cooldown-scope-v3"
+	kkaiPolicyKeyCooldownKeyPrefix   = "kkai:policy:key-cooldown:v4:"
+	kkaiPolicyKeyCooldownScopeDomain = "kkai-key-cooldown-scope-v4"
 	kkaiPolicyKeyCooldownEventDomain = "kkai-key-cooldown-event-v1"
 	kkaiPolicyKeyCooldownTimeout     = 150 * time.Millisecond
 	kkaiPolicyKeyCooldownMaxStrike   = 1
-	kkaiPolicyKeyCooldownMaxSeconds  = 60
-	kkaiPolicyEmergencyCooldown      = time.Minute
+	kkaiPolicyKeyCooldownMaxSeconds  = 3600
 )
 
 var kkaiPolicyEmergencyCooldowns = struct {
@@ -38,7 +37,7 @@ type KKAIPolicyKeyCooldownState struct {
 
 type KKAIPolicyKeyCooldownStore interface {
 	Check(context.Context, string) (KKAIPolicyKeyCooldownState, error)
-	Record(context.Context, string, string) (KKAIPolicyKeyCooldownState, error)
+	Record(context.Context, string, string, int) (KKAIPolicyKeyCooldownState, error)
 }
 
 func KKAIPolicyClientSessionID(c *gin.Context) string {
@@ -70,12 +69,19 @@ func KKAIPolicyKeyCooldownRedisKey(c *gin.Context) (string, bool) {
 	}
 	userID := common.GetContextKeyInt(c, constant.ContextKeyUserId)
 	tokenID := common.GetContextKeyInt(c, constant.ContextKeyTokenId)
-	sessionID := KKAIPolicyClientSessionID(c)
-	if userID <= 0 || tokenID <= 0 || sessionID == "" {
+	if userID <= 0 || tokenID <= 0 {
 		return "", false
 	}
-	material := fmt.Sprintf("%s\x00user_id\x00%d\x00token_id\x00%d\x00session_id\x00%s", kkaiPolicyKeyCooldownScopeDomain, userID, tokenID, sessionID)
-	return kkaiPolicyKeyCooldownKeyPrefix + common.GenerateHMAC(material), true
+	// Both scopes share a Redis Cluster slot. Conversation headers are
+	// forwarded for attribution only and never participate in these keys.
+	user := common.GenerateHMAC(fmt.Sprintf("%s\x00user\x00%d", kkaiPolicyKeyCooldownScopeDomain, userID))
+	token := common.GenerateHMAC(fmt.Sprintf("%s\x00token\x00%d\x00%d", kkaiPolicyKeyCooldownScopeDomain, userID, tokenID))
+	return kkaiPolicyKeyCooldownKeyPrefix + "{" + user + "}:" + token, true
+}
+
+func userCooldownKey(key string) string {
+	scope, _, _ := strings.Cut(key, "}:")
+	return scope + "}:all"
 }
 
 func KKAIPolicyKeyCooldownEventDigest(eventID string) (string, bool) {
@@ -91,10 +97,10 @@ func RecordKKAIPolicyKeyCooldown(c *gin.Context, store KKAIPolicyKeyCooldownStor
 	if c != nil && c.Request != nil {
 		parent = context.WithoutCancel(c.Request.Context())
 	}
-	return recordKKAIPolicyKeyCooldown(parent, c, store, eventID)
+	return recordKKAIPolicyKeyCooldown(parent, c, store, eventID, 60)
 }
 
-func recordKKAIPolicyKeyCooldown(parent context.Context, c *gin.Context, store KKAIPolicyKeyCooldownStore, eventID string) (KKAIPolicyKeyCooldownState, error) {
+func recordKKAIPolicyKeyCooldown(parent context.Context, c *gin.Context, store KKAIPolicyKeyCooldownStore, eventID string, seconds int) (KKAIPolicyKeyCooldownState, error) {
 	if c == nil {
 		return KKAIPolicyKeyCooldownState{}, nil
 	}
@@ -114,12 +120,16 @@ func recordKKAIPolicyKeyCooldown(parent context.Context, c *gin.Context, store K
 	}
 	ctx, cancel := context.WithTimeout(parent, kkaiPolicyKeyCooldownTimeout)
 	defer cancel()
-	return store.Record(ctx, key, eventDigest)
+	return store.Record(ctx, key, eventDigest, seconds)
 }
 
 // RecordKKAIPolicyEmergencyKeyCooldown applies a one-minute process-local
-// fallback for the same conversation when Redis cannot record the cooldown.
+// fallback for the same API key when Redis cannot record the cooldown.
 func RecordKKAIPolicyEmergencyKeyCooldown(c *gin.Context, now time.Time) KKAIPolicyKeyCooldownState {
+	return recordEmergencyCooldown(c, now, 60)
+}
+
+func recordEmergencyCooldown(c *gin.Context, now time.Time, seconds int) KKAIPolicyKeyCooldownState {
 	if c == nil {
 		return KKAIPolicyKeyCooldownState{}
 	}
@@ -130,7 +140,10 @@ func RecordKKAIPolicyEmergencyKeyCooldown(c *gin.Context, now time.Time) KKAIPol
 	if now.IsZero() {
 		now = time.Now()
 	}
-	blockedUntil := now.Add(kkaiPolicyEmergencyCooldown)
+	if seconds > 60 {
+		key = userCooldownKey(key)
+	}
+	blockedUntil := now.Add(time.Duration(seconds) * time.Second)
 
 	kkaiPolicyEmergencyCooldowns.Lock()
 	sweepExpiredKKAIPolicyEmergencyCooldowns(now)
@@ -154,6 +167,9 @@ func CheckKKAIPolicyEmergencyKeyCooldown(key string, now time.Time) KKAIPolicyKe
 	kkaiPolicyEmergencyCooldowns.Lock()
 	sweepExpiredKKAIPolicyEmergencyCooldowns(now)
 	blockedUntil, ok := kkaiPolicyEmergencyCooldowns.blockedUntil[key]
+	if userUntil := kkaiPolicyEmergencyCooldowns.blockedUntil[userCooldownKey(key)]; userUntil.After(now) && userUntil.After(blockedUntil) {
+		blockedUntil, ok = userUntil, true
+	}
 	if ok && !blockedUntil.After(now) {
 		delete(kkaiPolicyEmergencyCooldowns.blockedUntil, key)
 		ok = false

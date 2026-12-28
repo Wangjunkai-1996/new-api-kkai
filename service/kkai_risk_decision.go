@@ -19,8 +19,8 @@ func DecideKKAIRiskStreamEvent(event RiskStreamEvent) (string, RiskDurableAction
 
 	switch causality {
 	case KKAIPolicyCausalityClientToken:
-		// Upstream Cyber policy incidents are warning-only: reject and audit the
-		// request, then let the local guard apply a short per-key cooldown.
+		// Stream recommendations cannot authorize penalties. The synchronous
+		// guard derives them from verified local incident history.
 		if event.Source == RiskSourceUpstreamPolicy {
 			return RiskDecisionReject, RiskDurableActions{}, nil
 		}

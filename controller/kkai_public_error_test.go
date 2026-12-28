@@ -47,7 +47,7 @@ func TestKKAIPublicOpenAIErrorDoesNotClaimKeyCooldownWithoutKey(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, status)
 	assert.Equal(t, service.KKAIPolicyMessageForCyberWithoutKey(), publicErr.Message)
 	assert.NotContains(t, publicErr.Message, "API Key")
-	assert.NotContains(t, publicErr.Message, "封禁账号")
+	assert.Contains(t, publicErr.Message, "账号封禁")
 }
 
 func newControllerUpstreamPolicyError(message string, code types.ErrorCode, statusCode int) *types.NewAPIError {
@@ -71,7 +71,7 @@ func TestKKAIPublicOpenAIErrorRedactsClientPolicyIncident(t *testing.T) {
 	status, publicErr := kkaiPublicOpenAIError(ctx, apiErr)
 	require.Equal(t, http.StatusForbidden, status)
 	assert.Equal(t, service.KKAIPolicyMessageForCyberWithoutKey(), publicErr.Message)
-	assert.NotContains(t, publicErr.Message, "封禁账号")
+	assert.Contains(t, publicErr.Message, "账号封禁")
 	assert.Equal(t, types.ErrorCodeRequestPolicyWarning, publicErr.Code)
 	assert.Empty(t, ctx.Writer.Header().Get("Retry-After"))
 	assert.NotContains(t, publicErr.Message, "cyber_policy")

@@ -30,6 +30,8 @@ type RiskDurableActions struct {
 }
 
 type RiskActionInput struct {
+	// Only the synchronous relay guard sets this. Never deserialize from a stream.
+	cyberEscalation        bool
 	EventID                string
 	Source                 string
 	OccurredAt             int64
@@ -48,6 +50,7 @@ type RiskActionInput struct {
 }
 
 type RiskActionResult struct {
+	CooldownSeconds           int
 	IncidentID                int64
 	Replayed                  bool
 	CooldownIdentityValidated bool

@@ -1577,11 +1577,14 @@ func TestResponsesWSRequestRunnerChecksKKAICooldownPerTurn(t *testing.T) {
 	assert.Equal(t, types.ErrorCodeKeyCooldown, rejection.GetErrorCode())
 	assert.Equal(t, 1, calls, "a connected websocket must recheck cooldown before every generation")
 	otherRunner, otherRequest := newResponsesWSTestRunner(t, token, "conversation-b")
-	require.Nil(t, otherRunner(otherRequest, "other-conversation", handle))
-	assert.Equal(t, 2, calls, "the same token can continue in another conversation")
+	rejection = otherRunner(otherRequest, "other-conversation", handle)
+	require.NotNil(t, rejection)
+	assert.Equal(t, types.ErrorCodeKeyCooldown, rejection.GetErrorCode())
 	noSessionRunner, noSessionRequest := newResponsesWSTestRunner(t, token)
-	require.Nil(t, noSessionRunner(noSessionRequest, "no-conversation-id", handle))
-	assert.Equal(t, 3, calls, "a missing conversation header cannot inherit another session's block")
+	rejection = noSessionRunner(noSessionRequest, "no-conversation-id", handle)
+	require.NotNil(t, rejection)
+	assert.Equal(t, types.ErrorCodeKeyCooldown, rejection.GetErrorCode())
+	assert.Equal(t, 1, calls, "a token cooldown applies to every conversation")
 }
 
 func TestResponsesWebSocketRedactsUpstreamError(t *testing.T) {

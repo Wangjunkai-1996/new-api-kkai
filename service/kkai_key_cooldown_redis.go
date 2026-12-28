@@ -31,24 +31,24 @@ func newRedisKKAIPolicyKeyCooldownStore(client kkaiPolicyKeyCooldownRedisClient)
 }
 
 func (s *redisKKAIPolicyKeyCooldownStore) Check(ctx context.Context, key string) (KKAIPolicyKeyCooldownState, error) {
-	return s.eval(ctx, key, "check", "")
+	return s.eval(ctx, key, "check", "", 0)
 }
 
-func (s *redisKKAIPolicyKeyCooldownStore) Record(ctx context.Context, key string, eventDigest string) (KKAIPolicyKeyCooldownState, error) {
+func (s *redisKKAIPolicyKeyCooldownStore) Record(ctx context.Context, key string, eventDigest string, seconds int) (KKAIPolicyKeyCooldownState, error) {
 	if eventDigest == "" {
 		return KKAIPolicyKeyCooldownState{}, ErrKKAIPolicyKeyCooldownInvalidEvent
 	}
-	return s.eval(ctx, key, "record", eventDigest)
+	return s.eval(ctx, key, "record", eventDigest, seconds)
 }
 
-func (s *redisKKAIPolicyKeyCooldownStore) eval(ctx context.Context, key string, operation string, eventDigest string) (KKAIPolicyKeyCooldownState, error) {
+func (s *redisKKAIPolicyKeyCooldownStore) eval(ctx context.Context, key string, operation string, eventDigest string, seconds int) (KKAIPolicyKeyCooldownState, error) {
 	if s == nil || s.client == nil || key == "" {
 		return KKAIPolicyKeyCooldownState{}, ErrKKAIPolicyKeyCooldownUnavailable
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	result, err := s.client.Eval(ctx, kkaiPolicyKeyCooldownLua, []string{key}, operation, eventDigest).Result()
+	result, err := s.client.Eval(ctx, kkaiPolicyKeyCooldownLua, []string{key, userCooldownKey(key)}, operation, eventDigest, seconds).Result()
 	if err != nil {
 		return KKAIPolicyKeyCooldownState{}, err
 	}
@@ -134,47 +134,34 @@ func kkaiPolicyNonNegativeInt(value int64) int {
 }
 
 const kkaiPolicyKeyCooldownLua = `
-local key = KEYS[1]
 local operation = ARGV[1]
 local event_digest = ARGV[2] or ""
+local seconds = tonumber(ARGV[3])
 local redis_time = redis.call("TIME")
 local now = tonumber(redis_time[1]) * 1000 + math.floor(tonumber(redis_time[2]) / 1000)
+local key_until = tonumber(redis.call("HGET", KEYS[1], "blocked_until") or "0")
+local user_until = tonumber(redis.call("HGET", KEYS[2], "blocked_until") or "0")
+local blocked_until = math.max(key_until, user_until)
 
-local blocked_until = tonumber(redis.call("HGET", key, "blocked_until") or "0")
-local strikes = tonumber(redis.call("HGET", key, "strikes") or "0")
-local function current_state()
-    if blocked_until > now then
-        return {1, math.floor((blocked_until - now + 999) / 1000), strikes, blocked_until}
+if operation == "record" then
+    if event_digest == "" or (seconds ~= 60 and seconds ~= 600 and seconds ~= 3600) then
+        return redis.error_reply("invalid key cooldown operation")
     end
-    return {0, 0, strikes, blocked_until}
-end
-
-if operation == "check" then
-    return current_state()
-end
-
-if operation ~= "record" or event_digest == "" then
+    local key = seconds == 60 and KEYS[1] or KEYS[2]
+    local event_field = "event:" .. event_digest
+    if redis.call("HEXISTS", key, event_field) == 0 then
+        local proposed_blocked_until = now + seconds * 1000
+        local previous = seconds == 60 and key_until or user_until
+        redis.call("HSET", key, event_field, 1, "blocked_until", math.max(previous, proposed_blocked_until))
+        redis.call("EXPIRE", key, 86400)
+        blocked_until = math.max(blocked_until, proposed_blocked_until)
+    end
+elseif operation ~= "check" then
     return redis.error_reply("invalid key cooldown operation")
 end
 
-local event_field = "event:" .. event_digest
-if redis.call("HEXISTS", key, event_field) == 1 then
-    return current_state()
+if blocked_until > now then
+    return {1, math.floor((blocked_until - now + 999) / 1000), 1, blocked_until}
 end
-redis.call("HSET", key, event_field, 1)
-
-strikes = 1
-local proposed_blocked_until = now + 60000
-if proposed_blocked_until > blocked_until then
-    blocked_until = proposed_blocked_until
-end
-
-redis.call("HSET", key,
-    "strikes", strikes,
-	"blocked_until", blocked_until)
-local ttl = redis.call("TTL", key)
-if ttl < 86400 then
-    redis.call("EXPIRE", key, 86400)
-end
-return current_state()
+return {0, 0, 0, blocked_until}
 `

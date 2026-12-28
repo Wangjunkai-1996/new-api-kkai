@@ -47,12 +47,10 @@ verified user and token identity, not a signed identity claim. Requests without
 an explicit conversation header cannot acquire a persistent Cyber session block.
 `prompt_cache_key` and request text are not conversation identifiers.
 
-NewAPI's 60-second Cyber cooldown uses the same original client conversation
-header, scoped with the authenticated user and token IDs. Requests without a
-valid explicit conversation header have no persistent NewAPI cooldown. Older
-token-wide cooldown keys are not read. WebSocket `response.create` turns reuse
-the handshake's conversation header; a handshake without one cannot acquire a
-persistent cooldown.
+NewAPI independently enforces Cyber cooldowns using the authenticated user
+and API key. Changing or omitting a conversation header does not change these
+restrictions. Each WebSocket `response.create` turn checks them again.
+See [Cyber cooldowns and account review](policy-incident-verification.md#cyber-cooldowns-and-account-review).
 
 ## Receiver Contract
 

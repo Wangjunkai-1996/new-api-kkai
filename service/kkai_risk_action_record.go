@@ -59,6 +59,8 @@ func persistKKAIRiskActionResult(
 	return tx.Model(&model.KKAIPolicyIncident{}).
 		Where("id = ?", incident.ID).
 		Updates(map[string]any{
+			"decision":             incident.Decision,
+			"metadata":             incident.Metadata,
 			"action_taken":         incident.ActionTaken,
 			"action_result":        incident.ActionResult,
 			"token_disabled":       incident.TokenDisabled,

@@ -22,8 +22,9 @@ const (
 	KKAIPolicyCausalityContextKey  = "kkai_policy_causality"
 	kkaiPolicyNoRetryContextKey    = "kkai_policy_no_retry"
 	kkaiPolicyHandledContextKey    = "kkai_policy_handled"
+	kkaiPolicySuspendedContextKey  = "kkai_policy_suspended"
 	kkaiPolicyCooldownContextKey   = "kkai_policy_key_cooldown_applied"
-	kkaiPolicyRuleVersion          = "kkai-upstream-policy-v3"
+	kkaiPolicyRuleVersion          = "kkai-upstream-policy-v4"
 	kkaiPolicyClientAuthBearer     = "bearer_token"
 	kkaiPolicyClientAuthPlayground = "playground_session"
 	kkaiPolicyEnforcementTimeout   = 5 * time.Second
@@ -88,7 +89,7 @@ func (g *KKAIPolicyIncidentGuard) handle(c *gin.Context, channel types.ChannelEr
 	clientCooldownAllowed := common.CyberPolicyKeyCooldownEnabled &&
 		classification.Causality == KKAIPolicyCausalityClientToken &&
 		clientAuthMode == kkaiPolicyClientAuthBearer && channel.ChannelId > 0 &&
-		userID > 0 && tokenID > 0 && KKAIPolicyClientSessionID(c) != "" &&
+		userID > 0 && tokenID > 0 &&
 		tokenFingerprint != "" && upstreamKeyFingerprint != ""
 	policyActionCtx, cancel := context.WithTimeout(
 		context.WithoutCancel(kkaiPolicyContext(c)),
@@ -137,6 +138,7 @@ func (g *KKAIPolicyIncidentGuard) handle(c *gin.Context, channel types.ChannelEr
 		return true, ErrRiskActionInvalidInput
 	}
 	result, err := g.applier.Apply(policyActionCtx, RiskActionInput{
+		cyberEscalation:        clientCooldownAllowed,
 		EventID:                event.EventID,
 		Source:                 event.Source,
 		OccurredAt:             event.OccurredAt,
@@ -153,14 +155,20 @@ func (g *KKAIPolicyIncidentGuard) handle(c *gin.Context, channel types.ChannelEr
 		Metadata:               event.Metadata,
 		Actions:                actions,
 	})
-	if clientCooldownAllowed && result != nil && result.CooldownIdentityValidated {
-		cooldownState, cooldownErr := recordKKAIPolicyKeyCooldown(policyActionCtx, c, g.cooldown, eventID)
+	if result != nil && result.UserDisabled && c != nil {
+		c.Set(kkaiPolicySuspendedContextKey, true)
+	} else if clientCooldownAllowed && result != nil && result.CooldownIdentityValidated && !result.Replayed {
+		seconds := result.CooldownSeconds
+		if seconds == 0 {
+			seconds = 60
+		}
+		cooldownState, cooldownErr := recordKKAIPolicyKeyCooldown(policyActionCtx, c, g.cooldown, eventID, seconds)
 		if cooldownErr != nil {
-			cooldownState = RecordKKAIPolicyEmergencyKeyCooldown(c, now)
+			cooldownState = recordEmergencyCooldown(c, g.now(), seconds)
 			logger.LogWarn(policyActionCtx, "KKAI key cooldown record failed: "+cooldownErr.Error())
 		}
 		if c != nil && cooldownState.Blocked {
-			c.Set(kkaiPolicyCooldownContextKey, true)
+			c.Set(kkaiPolicyCooldownContextKey, cooldownState.RetryAfter)
 		}
 	}
 	if err != nil {
@@ -188,7 +196,7 @@ func ShouldSkipRetryAfterKKAIPolicy(c *gin.Context) bool {
 }
 
 func KKAIPolicyKeyCooldownApplied(c *gin.Context) bool {
-	return c != nil && c.GetBool(kkaiPolicyCooldownContextKey)
+	return c != nil && c.GetInt(kkaiPolicyCooldownContextKey) > 0
 }
 
 func kkaiPolicyEventID(c *gin.Context, channelID int, now time.Time) string {

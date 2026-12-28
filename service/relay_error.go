@@ -217,6 +217,10 @@ func recordRelayFailure(c *gin.Context, channelError types.ChannelError, err *ty
 			model.RecordCancelledLog(c, userId, channelError.ChannelId, modelName, tokenName, "request cancelled", tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 		} else {
 			var content any = message
+			// Show the same safe action as the client, never the upstream text.
+			if policyDetected && c.GetString(KKAIPolicyCausalityContextKey) == KKAIPolicyCausalityClientToken {
+				content = fmt.Sprintf("status_code=%d, %s", err.StatusCode, KKAIPolicyMessageForCyber(c))
+			}
 			if imageAttempt || IsImageChatRejection(c, err) {
 				description, coarse := PublicImageError(c, err, policyDetected)
 				if description != nil {

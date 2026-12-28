@@ -33,22 +33,23 @@ upstream baseline.
 
 | Causality | Default decision | Durable action |
 | --- | --- | --- |
-| `client_token` | `reject` | Record the incident and, when an explicit conversation ID is present, apply a 60-second conversation cooldown; never disable the token, user, or channel |
+| `client_token` | `reject` | Apply the verified bearer policy below. Only its review threshold may suspend a user. |
 | `upstream_key` | `reject` | Record only; shared channel remains enabled |
 | `ambiguous` | `reject` | Record only; token, user, and channel remain enabled |
 
-Every `upstream_policy` event is non-disabling. Durable disable flags are rejected
-at both the decision and transaction-input boundaries. Confirmed bearer-token Cyber
-incidents with a valid explicit conversation ID receive a fixed 60-second
-cooldown after token and channel identity validation. Official generic channel
-auto-ban is skipped for classified policy incidents so it cannot bypass this rule.
+External recommendations cannot authorize disabling a user, token or channel.
+Only the synchronous guard can escalate confirmed Cyber incidents, after the
+transaction verifies token ownership and both key fingerprints. The generic
+channel auto-ban path remains disabled for classified policy incidents.
 
 ## Public Contract
 
 - A client-attributed Cyber warning is recognized when a concrete upstream HTTP
   status accompanies the exact structured `cyber_policy` code. Before response
   headers are committed, the triggering request returns HTTP 403 with code
-  `request_policy_warning`, uses neutral guidance, and is not retried.
+  `request_policy_warning`, warns about suspension, and is not retried.
+  The public message describes the applied restriction or pending review.
+  Text relay error logs show this generated message without provider text.
   If an SSE response or WebSocket upgrade has already started, HTTP status is
   immutable; the relay terminates the active stream with the equivalent
   `request_policy_warning` error frame instead.
@@ -65,39 +66,46 @@ auto-ban is skipped for classified policy incidents so it cannot bypass this rul
 - OpenAI-compatible responses include the incident case ID in safe metadata;
   all protocols retain the normal request ID correlation in server logs.
 
-## Conversation Cooldown
+## Cyber cooldowns and account review
 
-- Cooldown scope requires the authenticated positive user and token IDs plus a
-  valid explicit conversation header from the original client request. Redis
-  keys use a versioned, domain-separated HMAC. IP address, request content,
-  message history, and `prompt_cache_key` are never part of the scope. The old
-  token-wide v2 Redis keys are not read.
-- An identity-validated `client_token` Cyber incident records a fixed 60-second
-  cooldown only when that conversation ID is present, even if a later
-  audit/outbox write fails. Without one, only the triggering request is
-  rejected. Every later confirmed incident resets the cooldown to 60 seconds;
-  it never escalates automatically and never disables the user or key.
-- `CyberPolicyKeyCooldownEnabled` controls only the 60-second conversation
-  cooldown and is enabled by default. Disabling it immediately bypasses
-  cooldown reads and writes; Cyber requests are still rejected with HTTP 403
-  and incidents are still audited.
-- The same incident event is idempotent. Requests made while blocked do not create
-  incidents or extend the cooldown.
-- Cooldown checks run after token authentication and before request rate limiting
-  or channel distribution. A blocked request returns HTTP 403, code
-  `key_cooldown`, and an integer `Retry-After` containing the actual remaining
-  seconds. The 403 marks this as a Cyber access-policy refusal, so clients
-  using the usual 429 retry policy do not mistake the cooldown for a transport
-  rate limit and retry it repeatedly. It does not select a channel, reach a
-  provider, or pre-consume quota.
-- Redis Lua performs check and record transitions atomically using Redis time so
-  all instances observe one state. Redis unavailability is logged and fails closed
-  with a local one-minute emergency cooldown for the same conversation.
-  No cooldown state is written to business database tables, and Redis stores no
-  raw token, provider key, request body, credential, or raw event ID.
-- Signed asynchronous Risk Stream events are audit inputs and do not establish
-  request-local cooldown state. The synchronous relay guard owns Cyber cooldowns
-  after validating the authenticated bearer token and selected upstream key.
+The default-on `CyberPolicyKeyCooldownEnabled` switch controls both temporary
+restrictions and new suspensions. When off, requests are still rejected and
+audited. Disabling it does not restore a suspended account, delete earlier
+strikes or clear existing timers.
+
+| Verified violations across a user's API keys | Strongest applicable action |
+| --- | --- |
+| First or below escalation thresholds | Pause the triggering key across all conversations for 60 seconds |
+| 3 in 10 minutes | Pause all keys for 10 minutes |
+| 5 in 1 hour | Pause all keys for 1 hour |
+| 10 in 24 hours | Suspend the account until an administrator reviews and re-enables it |
+
+- The transaction locks the user before inserting an incident. Count the current
+  event plus the last nine eligible v4 actions for that user inside the rolling
+  window, excluding the lower boundary. Older versions, audit-only events,
+  uncertain attribution, signed stream messages, replays and local cooldown
+  refusals do not add strikes. No new schema is required.
+- The suspension transaction updates the user status and authentication version,
+  audit decision and outbox together. It leaves individual keys and channels
+  intact. Review the incident history before using the existing admin user
+  enable action. Earlier incidents remain in the audit trail and the suspension
+  marks a counting boundary. Admin and root accounts retain their suspension
+  exemption and receive an hour of cooldown at that threshold.
+- The key and account scopes use separate HMAC identifiers within one Redis
+  cluster slot. Neither a conversation header nor request content is required.
+  Each check uses the later expiry. A shorter penalty cannot reduce an active
+  longer one. Redis stores opaque event digests and expiry times only.
+- Checks run after authentication and before dispatch, rate limiting or quota
+  reservation, including each Responses WebSocket turn. A blocked request
+  returns HTTP 403 with `key_cooldown` and an integer `Retry-After`. The
+  restriction is not extended by these requests.
+- A Redis check failure fails closed. A failed cooldown write falls back to
+  the same scope and duration in the local process only. If the audit
+  transaction rolls back after identity validation, only the basic 60-second
+  key restriction is applied. A failed transaction cannot suspend the account.
+- During a mixed-version rollout only v4 instances enforce the new timers.
+  Previous binaries use different Redis keys. A database suspension survives
+  rollback and requires manual review.
 
 ## Structure
 

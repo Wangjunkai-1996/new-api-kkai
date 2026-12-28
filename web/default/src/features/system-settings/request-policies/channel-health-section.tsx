@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMemo, useRef, useEffect } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -250,8 +250,22 @@ export function ChannelHealthSection({
     baselineRef.current = normalizeDefaults(defaultValues)
   }, [defaultValues])
 
-  const autoDisableStatusCodes = form.watch('AutomaticDisableStatusCodes')
-  const channelTestMode = form.watch('monitor_setting.channel_test_mode')
+  const [
+    autoDisableStatusCodes,
+    channelTestMode,
+    autoDisableEnabled,
+    autoEnableEnabled,
+    autoTestEnabled,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'AutomaticDisableStatusCodes',
+      'monitor_setting.channel_test_mode',
+      'AutomaticDisableChannelEnabled',
+      'AutomaticEnableChannelEnabled',
+      'monitor_setting.auto_test_channel_enabled',
+    ],
+  })
   let channelTestModeDescription: string
   switch (channelTestMode) {
     case 'auto_ban_only':
@@ -300,7 +314,7 @@ export function ChannelHealthSection({
       <div className='text-muted-foreground space-y-1 text-sm'>
         <p>{t('Source: global settings. Changes take effect after saving.')}</p>
         <p>
-          {form.watch('AutomaticDisableChannelEnabled')
+          {autoDisableEnabled
             ? t(
                 'Channels must also enable Auto Ban before automatic disabling can take effect.'
               )
@@ -308,19 +322,18 @@ export function ChannelHealthSection({
                 'With these settings, automatic disabling is off for all channels.'
               )}
         </p>
-        {form.watch('AutomaticEnableChannelEnabled') &&
-          !form.watch('monitor_setting.auto_test_channel_enabled') && (
-            <p>
-              {t(
-                'Scheduled recovery is off. Bulk channel tests can still re-enable automatically disabled channels.'
-              )}
-            </p>
-          )}
+        {autoEnableEnabled && !autoTestEnabled && (
+          <p>
+            {t(
+              'Scheduled recovery is off. Bulk channel tests can still re-enable automatically disabled channels.'
+            )}
+          </p>
+        )}
       </div>
       <Form {...form}>
-        <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
+        <SettingsForm onSubmit={(event) => form.handleSubmit(onSubmit)(event)}>
           <SettingsPageFormActions
-            onSave={form.handleSubmit(onSubmit)}
+            onSave={() => form.handleSubmit(onSubmit)()}
             isSaving={form.formState.isSubmitting}
           />
 
@@ -502,10 +515,12 @@ export function ChannelHealthSection({
                 render={({ field }) => (
                   <SettingsSwitchItem>
                     <SettingsSwitchContent>
-                      <FormLabel>{t('API key cooldown')}</FormLabel>
+                      <FormLabel>
+                        {t('Cyber cooldowns and account suspension')}
+                      </FormLabel>
                       <FormDescription>
                         {t(
-                          'Apply a 60-second API key cooldown after a Cyber policy rejection'
+                          'Confirmed violations pause the API key for 60 seconds. Across all keys, 3 in 10 minutes pause all keys for 10 minutes, 5 in an hour pause them for an hour, and 10 in 24 hours suspend the account pending review. When off, requests are still rejected and logged.'
                         )}
                       </FormDescription>
                     </SettingsSwitchContent>

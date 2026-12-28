@@ -71,10 +71,14 @@ func TestProcessKKAIPolicyAPIErrorAuditsWithoutDisablingAfterClientDisconnect(t 
 
 	require.True(t, detected)
 	assert.True(t, service.ShouldSkipRetryAfterKKAIPolicy(c))
-	assert.False(t, service.KKAIPolicyKeyCooldownApplied(c))
+	assert.True(t, service.KKAIPolicyKeyCooldownApplied(c))
+	key, ok := service.KKAIPolicyKeyCooldownRedisKey(c)
+	require.True(t, ok)
+	t.Cleanup(func() { service.CheckKKAIPolicyEmergencyKeyCooldown(key, time.Now().Add(2*time.Minute)) })
 	status, publicErr := kkaiPublicOpenAIError(c, apiErr)
 	assert.Equal(t, http.StatusForbidden, status)
-	assert.Equal(t, service.KKAIPolicyMessageForCyberWithoutKey(), publicErr.Message)
+	assert.Contains(t, publicErr.Message, "API Key 将冷却 60 秒")
+	assert.Contains(t, publicErr.Message, "账号封禁")
 	require.NoError(t, db.First(&token, token.Id).Error)
 	assert.Equal(t, common.TokenStatusEnabled, token.Status)
 	require.NoError(t, db.First(&user, user.Id).Error)
@@ -87,7 +91,7 @@ func TestProcessKKAIPolicyAPIErrorAuditsWithoutDisablingAfterClientDisconnect(t 
 	var incident model.KKAIPolicyIncident
 	require.NoError(t, db.First(&incident).Error)
 	assert.Equal(t, service.RiskDecisionReject, incident.Decision)
-	assert.Equal(t, "record_incident", incident.ActionTaken)
+	assert.Equal(t, "key_cooldown_60s", incident.ActionTaken)
 	assert.False(t, incident.TokenDisabled)
 	assert.False(t, incident.UserDisabled)
 }

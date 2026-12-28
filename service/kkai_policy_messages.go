@@ -4,25 +4,43 @@ import (
 	"fmt"
 
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/gin-gonic/gin"
 )
 
 func KKAIPolicyMessageForKeyword() string {
 	return "提示：本次请求包含暂不支持的内容，已停止处理。请修改相关内容后重试。本次拦截仅针对当前请求，不会停用你的账号或 API Key。"
 }
 
-func KKAIPolicyMessageForCyber() string {
-	return "本次请求未通过上游安全检查，已停止处理。当前会话将暂停使用 60 秒，请稍后调整请求内容再试。"
+const cyberWarning = "安全警告：本次请求已触发安全策略，涉嫌违规或滥用，已停止处理。"
+const cyberBanNotice = "请立即停止相关行为，继续违规将导致账号封禁。"
+
+func KKAIPolicyMessageForCyber(c *gin.Context) string {
+	if c == nil {
+		return KKAIPolicyMessageForCyberWithoutKey()
+	}
+	if c.GetBool(kkaiPolicySuspendedContextKey) {
+		return cyberWarning + "因多次违规，账号已暂停使用，请联系管理员进行人工复核。"
+	}
+	seconds := c.GetInt(kkaiPolicyCooldownContextKey)
+	switch {
+	case seconds > 60:
+		return cyberWarning + fmt.Sprintf("当前账号下所有 API Key 已冷却，剩余 %d 秒。", seconds) + cyberBanNotice
+	case seconds > 0:
+		return cyberWarning + fmt.Sprintf("当前 API Key 将冷却 %d 秒。", seconds) + cyberBanNotice
+	default:
+		return KKAIPolicyMessageForCyberWithoutKey()
+	}
 }
 
 func KKAIPolicyMessageForCyberWithoutKey() string {
-	return "本次请求未通过上游安全检查，已停止处理。请调整请求内容后再试。"
+	return cyberWarning + cyberBanNotice
 }
 
 func KKAIPolicyMessageForKeyCooldown(retryAfter int) string {
 	if retryAfter < 1 {
 		retryAfter = 1
 	}
-	return fmt.Sprintf("当前会话暂时无法继续，请在 %d 秒后重试。", retryAfter)
+	return fmt.Sprintf("安全警告：请求仍在冷却中，请在 %d 秒后重试。", retryAfter) + cyberBanNotice
 }
 
 func KKAIPolicyMessageForKeyCooldownUnavailable() string {

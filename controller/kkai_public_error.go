@@ -154,7 +154,7 @@ func kkaiPublicTaskErrorResult(c *gin.Context, taskErr *dto.TaskError) (*dto.Tas
 		if causality == service.KKAIPolicyCausalityClientToken {
 			publicErr.StatusCode = http.StatusForbidden
 			publicErr.Code = string(types.ErrorCodeRequestPolicyWarning)
-			publicErr.Message = kkaiPublicCyberMessage(c)
+			publicErr.Message = service.KKAIPolicyMessageForCyber(c)
 			return &publicErr, false
 		}
 		publicErr.StatusCode = http.StatusServiceUnavailable
@@ -203,7 +203,7 @@ func kkaiPublicLocalPolicyOpenAIError(code types.ErrorCode) (int, types.OpenAIEr
 func kkaiPublicPolicyOpenAIError(c *gin.Context, causality string) (int, types.OpenAIError) {
 	if causality == service.KKAIPolicyCausalityClientToken {
 		return http.StatusForbidden, types.OpenAIError{
-			Message:  kkaiPublicCyberMessage(c),
+			Message:  service.KKAIPolicyMessageForCyber(c),
 			Type:     string(types.ErrorTypeNewAPIError),
 			Code:     types.ErrorCodeRequestPolicyWarning,
 			Metadata: kkaiPolicyCaseMetadata(c),
@@ -215,13 +215,6 @@ func kkaiPublicPolicyOpenAIError(c *gin.Context, causality string) (int, types.O
 		Code:     kkaiUpstreamUnavailableCode,
 		Metadata: kkaiPolicyCaseMetadata(c),
 	}
-}
-
-func kkaiPublicCyberMessage(c *gin.Context) string {
-	if service.KKAIPolicyKeyCooldownApplied(c) {
-		return service.KKAIPolicyMessageForCyber()
-	}
-	return service.KKAIPolicyMessageForCyberWithoutKey()
 }
 
 func kkaiGenericUpstreamError() types.OpenAIError {

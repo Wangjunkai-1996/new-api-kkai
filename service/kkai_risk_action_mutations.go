@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func applyKKAIRiskMutations(tx *gorm.DB, input *normalizedRiskAction, result *RiskActionResult) ([]string, []string, error) {
+func applyKKAIRiskMutations(tx *gorm.DB, input *normalizedRiskAction, incident *model.KKAIPolicyIncident, result *RiskActionResult) ([]string, []string, error) {
 	cooldownAllowed, _ := input.Metadata["client_token_cooldown_allowed"].(bool)
 	if input.Source == RiskSourceUpstreamPolicy && cooldownAllowed {
 		if err := validateRiskChannelIdentity(tx, input.ChannelID, input.UpstreamKeyFingerprint); err != nil {
@@ -17,6 +17,15 @@ func applyKKAIRiskMutations(tx *gorm.DB, input *normalizedRiskAction, result *Ri
 			return nil, nil, err
 		}
 		result.CooldownIdentityValidated = true
+		if input.cyberEscalation && input.RuleVersion == kkaiPolicyRuleVersion {
+			action, err := applyCyberEscalation(tx, input, incident, result)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !input.Actions.DisableUser {
+				return []string{action}, []string{"scheduled"}, nil
+			}
+		}
 	}
 	actions := make([]string, 0, 3)
 	results := make([]string, 0, 3)
@@ -33,6 +42,11 @@ func applyKKAIRiskMutations(tx *gorm.DB, input *normalizedRiskAction, result *Ri
 		changed, skipped, err := disableRiskUser(tx, input.UserID)
 		if err != nil {
 			return nil, nil, err
+		}
+		if changed && input.cyberEscalation {
+			if _, err := model.IncrementUserAuthVersionWithTx(tx, input.UserID); err != nil {
+				return nil, nil, err
+			}
 		}
 		result.UserDisabled = changed
 		result.UserDisableSkipped = skipped

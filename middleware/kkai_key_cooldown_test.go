@@ -31,7 +31,7 @@ func (s *fakeMiddlewareKeyCooldownStore) Check(_ context.Context, key string) (s
 	return s.state, s.err
 }
 
-func (s *fakeMiddlewareKeyCooldownStore) Record(context.Context, string, string) (service.KKAIPolicyKeyCooldownState, error) {
+func (s *fakeMiddlewareKeyCooldownStore) Record(context.Context, string, string, int) (service.KKAIPolicyKeyCooldownState, error) {
 	s.recordCalls++
 	return service.KKAIPolicyKeyCooldownState{}, nil
 }
@@ -91,6 +91,7 @@ func TestKKAIPolicyKeyCooldownBlocksBeforeDownstreamWork(t *testing.T) {
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 	assert.Equal(t, string(types.ErrorCodeKeyCooldown), response.Error.Code)
 	assert.Contains(t, response.Error.Message, "37 秒")
+	assert.Contains(t, response.Error.Message, "账号封禁")
 	assert.NotContains(t, response.Error.Message, "上游")
 	assert.NotContains(t, response.Error.Message, "渠道 Key")
 	assert.Contains(t, response.Error.Message, "req-key-cooldown")
@@ -195,11 +196,11 @@ func TestKKAIPolicyKeyCooldownRetryAfterHasMinimumOneSecond(t *testing.T) {
 	assert.Equal(t, strconv.Itoa(1), recorder.Header().Get("Retry-After"))
 }
 
-func TestKKAIPolicyKeyCooldownWithoutConversationDoesNotCheckRedis(t *testing.T) {
-	store := &fakeMiddlewareKeyCooldownStore{err: errors.New("redis unavailable")}
+func TestKKAIPolicyKeyCooldownAlsoBlocksWithoutConversation(t *testing.T) {
+	store := &fakeMiddlewareKeyCooldownStore{state: service.KKAIPolicyKeyCooldownState{Blocked: true, RetryAfter: 600}}
 	recorder, reached := runKeyCooldownMiddleware(t, 42, "", store)
-
-	assert.Equal(t, http.StatusNoContent, recorder.Code)
-	assert.True(t, reached)
-	assert.Empty(t, store.checkKeys)
+	assert.Equal(t, http.StatusForbidden, recorder.Code)
+	assert.Equal(t, "600", recorder.Header().Get("Retry-After"))
+	assert.False(t, reached)
+	assert.Len(t, store.checkKeys, 1)
 }
