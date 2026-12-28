@@ -132,3 +132,60 @@ func TestQualityFundingDisabledBypassesStorage(t *testing.T) {
 	require.Nil(t, a)
 	ledgerAmounts(t, db, 100, 100, 0)
 }
+
+// A successful upstream response can outlive a rolled-back debit. Operators
+// need one durable review even when no group has been activated yet.
+func TestQualityLedgerFailedSettlementReview(t *testing.T) {
+	for _, group := range []string{"g1", "unconfigured"} {
+		t.Run(group, func(t *testing.T) {
+			db, o := ledgerFixture(t)
+			o.CrossGroup = true
+			o.GroupKey = group
+			c, _, err := StartQualityReservation(o, "wallet", 0)
+			require.NoError(t, err)
+			a, err := BeginQualityAttempt(o, "wallet", 0)
+			require.NoError(t, err)
+			require.NoError(t, FinishQualityAttempt(a, 1000, false))
+			other := o
+			other.UserID++
+			_, err = SettleQualityReservation(c.ChargeID, 5, other)
+			require.ErrorIs(t, err, ErrQualityReview)
+			var count int64
+			require.NoError(t, db.Model(&QualityReview{}).Count(&count).Error)
+			require.Zero(t, count)
+
+			fail := errors.New("injected debit failure")
+			const hook = "quality:fail-wallet-receipt"
+			require.NoError(t, db.Callback().Create().Before("gorm:create").Register(hook, func(tx *gorm.DB) {
+				if _, ok := tx.Statement.Dest.(*QualityBillingReceipt); ok {
+					tx.AddError(fail)
+				}
+			}))
+			for range 2 {
+				_, err = SettleQualityReservation(c.ChargeID, 5, o)
+				require.ErrorIs(t, err, fail)
+			}
+			ledgerAmounts(t, db, 100, 100, 0)
+			var reviews []QualityReview
+			require.NoError(t, db.Find(&reviews).Error)
+			require.Len(t, reviews, 1)
+			r := reviews[0]
+			require.Equal(t, c.ChargeID, r.ChargeID)
+			require.Equal(t, a.GroupUID, r.GroupUID)
+			require.EqualValues(t, 1000, r.StartAtMS)
+			require.Equal(t, "open", r.State)
+			require.Equal(t, "debit_settlement_failed", r.Reason)
+			require.NoError(t, db.Callback().Create().Remove(hook))
+			_, err = SettleQualityReservation(c.ChargeID, 5, o)
+			require.NoError(t, err)
+			ledgerAmounts(t, db, 95, 95, 5)
+			// A rejected replay after a real settlement is not an unpaid debit.
+			require.NoError(t, db.Model(&QualityReview{}).Where("id=?", r.ID).UpdateColumn("state", "recheck").Error)
+			_, err = SettleQualityReservation(c.ChargeID, 6, o)
+			require.ErrorIs(t, err, ErrQualityReview)
+			require.NoError(t, db.Model(&QualityReview{}).Where("state=?", "open").Count(&count).Error)
+			require.Zero(t, count)
+			ledgerAmounts(t, db, 95, 95, 5)
+		})
+	}
+}
