@@ -29,6 +29,20 @@ import (
 )
 
 // Optional desktop client + SDK media test. Both peers are restricted to 127.0.0.1.
+func TestSkydiveWindowRTC(t *testing.T) {
+	if os.Getenv("SKY_RTC_ROOT") == "" {
+		t.Skip("isolated window client required")
+	}
+	t.Setenv("SKY_TEST_ROOT", os.Getenv("SKY_RTC_ROOT"))
+	if os.Getenv("SKY_TEST_BOUND") == "1" {
+		t.Setenv("KKAI_SKYDIVE_ADMISSION_UNTIL", strconv.FormatInt(time.Now().Unix()+240, 10))
+	} else {
+		t.Setenv("KKAI_SKYDIVE_RTC_LOCAL", "1")
+	}
+	require.Empty(t, os.Getenv("SKY_WINDOWS_CLIENT"))
+	runMedia(t, "rtc", "")
+}
+
 func TestSkydiveVideoLoop(t *testing.T) {
 	if os.Getenv("SKY_PROBE_ROOT") == "" {
 		t.Skip("requires isolated AVC client and fixture")
@@ -355,6 +369,13 @@ func runMedia(t *testing.T, scenario, bridge string) {
 				assert.Equal(t, 1, counts["proposals"])
 				assert.Equal(t, 1, counts["windows"])
 				assert.Positive(t, counts["stamped"])
+			}
+			if scenario == "rtc" {
+				for _, k := range []string{"red", "blue", "tail", "mapped", "closed"} {
+					assert.Equal(t, 1, counts[k], k)
+				}
+				assert.GreaterOrEqual(t, counts["video"], 30)
+				assert.GreaterOrEqual(t, counts["audio"], 240)
 			}
 			if scenario == "h264" {
 				for _, k := range []string{"video", "stamped", "slices", "pixels"} {

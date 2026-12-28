@@ -227,7 +227,7 @@ FROM ${DISTROLESS_IMAGE} AS skydive-off
 
 FROM skydive-off AS skydive-on
 COPY --from=skydive-package --chown=0:0 /package/ /
-COPY --chown=0:0 --chmod=0555 scripts/kkai/skydive/realtime.py scripts/kkai/skydive/encoded.py /opt/kkai/skydive/
+COPY --chown=0:0 --chmod=0555 scripts/kkai/skydive/realtime.py scripts/kkai/skydive/encoded.py scripts/kkai/skydive/ingress.py /opt/kkai/skydive/
 ENV KKAI_SKYDIVE_PYTHON=/usr/local/bin/python3.12 \
     KKAI_SKYDIVE_WORKER=/opt/kkai/skydive/realtime.py
 LABEL io.kkrich.skydive-worker="lease-v1"

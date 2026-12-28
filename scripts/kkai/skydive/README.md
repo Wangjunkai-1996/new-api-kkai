@@ -45,3 +45,23 @@
 3. 媒体进程校验解码，删除源附加信息并插入 SDK 时间标记，重新封装原图像切片。仅在封包成功后确认有效图像，网关按原始接收时间更新画面活性。该确认不代表对端已解码。SDK 内部接口依赖随受管构建锁定的版本，升级须重新联测。
 4. 只允许文字或标签提议。带引用的答复附 source_seq，仅表示引用的输入帧号。不得作为坐标操作许可。UI 进度标签不保证有源帧引用。响应晚到、失去映射和其他动作一律不执行。此阶段支持的入口仍为有序 WebSocket，独立 WebRTC 入口只在双段实验里验证，未代替用户端连接。
 5. 本地验收使用 phase2 目录下的隔离测试和 Mac 配套夹具。TestSkydiveVideoLoop 要求 SKY_PROBE_ROOT 指向包含 Mac/loop-check、Worker、raw 的临时目录，SKY_TEST_PYTHON 指向已核验 SDK 环境。不得将模拟对端、测试脚本、输入或用户凭据装入运行镜像。
+
+### Mac 单窗双轨开发验证
+
+`mac-rtc-local-v2` 仅用于本机独立开发。测试程序在单个回环测试进程设置 `KKAI_SKYDIVE_RTC_LOCAL=1`，复用原订单、鉴权和关闭逻辑。网关按实际对端、客户端声明和进程角色复核能力，只接受一次只读协商。控制走 WebSocket，H.264 和单声道 Opus 走独立 RTP 轨。生产节点未开放该入口，受管进程不能使用本机直连模式。不要把回环监听器接到公网反向代理。
+
+在有屏幕录制许可的 Apple Silicon Mac 上，准备 macOS 26、Swift 工具链、项目 Go 依赖缓存、Python 3.12 虚拟环境、同目录 requirements.txt 及项目已审核的 SDK 0.1.2。以下命令从仓库根目录运行，BUNDLE 为第二批解压目录。测试只采集自建窗口，用三段合成音驱动语音回调，不读取真实 Key 或打开麦克风。
+
+```sh
+LAB=scripts/kkai/skydive/phase2
+SKY_FIXTURES="$BUNDLE/fixtures" python3 -B "$LAB/ingress_checks.py" -v
+python3 -B "$LAB/run_window.py" "$BUNDLE/Stream"
+```
+
+可用 `--mode clean`、`--mode impaired`、`--mode blackout` 单独验证正常、视频延迟与丢包、视频彻底中断。测试服务使用 SQLite 及本机模拟上游。验收检查真实接收的画面变化、语音尾段、可引用帧、连接数、租约数、订单关闭和账本。只有完成解码检查与出站分包校验的视频帧能推进计量。音频帧数为最近一次视频确认时的接收快照。运行版本依赖 aiortc 的收发内部接口，升级前需复核。
+
+### 限时双轨候选
+
+仅限原限时令牌及原鉴权、报价和订单使用 `mac-rtc-bound-v2`。Mac 和媒体进程各自把 ICE 限制在本进程侧的回环地址。首跳的 WebRTC 数据报借用这一张订单的 WebSocket 传递，双方只向各自生成的 ICE 端口写入，禁止按对端提供的目标地址转发。连接和订单共用生命周期。候选只经手册规定的专用隧道访问，无新增端口。公网直连 UDP、TURN、真实网络间独立的拥塞控制仍需单独验证。
+
+在上一节的测试命令追加 `--bound --mode impaired` 可使用一次性本地模拟订单复测。只会注入视频侧发送延迟、丢包和限速，SDK 出站保留第一批压缩帧校验。声音经过单独的 Opus 轨，确认中 decoded 与 audible 为已解码帧、达到幅度阈值的帧计数，不证明上游听清了说话内容。
