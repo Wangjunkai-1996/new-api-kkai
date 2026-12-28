@@ -249,3 +249,45 @@ func TestSkydiveCheckpointReplay(t *testing.T) {
 	require.NoError(t, DB.Model(&row).Update("closed", true).Error)
 	require.ErrorIs(t, MeterSkydive(ctx, row.ID, 60000), ErrTaskBillingStateConflict)
 }
+
+func TestSkydiveTimedOrdinaryKey(t *testing.T) {
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
+	require.NoError(t, DB.AutoMigrate(&SkydiveSession{}))
+	truncateTables(t)
+	user := User{Username: "limited-key", Group: "lab", Quota: 1200, Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(&user).Error)
+	key := Token{UserId: user.Id, Key: "ordinary", RemainQuota: 900, Status: common.TokenStatusEnabled, ExpiredTime: -1}
+	require.NoError(t, DB.Create(&key).Error)
+	scope := SkydiveScope{UserGroup: user.Group, Key: key.Key, ClientIP: "127.0.0.1", PinnedTokenID: key.Id}
+	now := time.Now().Unix()
+	const id = "5504e364-b267-4d7d-9ea1-a6488fa8cdcf"
+	for _, deadline := range []int64{0, now, now + 90000} {
+		scope.AdmissionUntil = deadline
+		require.ErrorIs(t, ReserveSkydive(t.Context(), id, user.Id, key.Id, 600, scope), ErrTaskBillingInvalidRequest)
+	}
+	scope.AdmissionUntil = now + 120
+	scope.PinnedTokenID++
+	require.ErrorIs(t, ReserveSkydive(t.Context(), id, user.Id, key.Id, 600, scope), ErrTaskBillingInvalidRequest)
+	scope.PinnedTokenID = key.Id
+	for _, mutation := range []struct {
+		field         string
+		deny, restore any
+	}{
+		{"expired_time", now - 1, -1}, {"allow_ips", "192.0.2.1", ""}, {"unlimited_quota", true, false},
+		{"cross_group_retry", true, false}, {"model_limits_enabled", true, false},
+	} {
+		require.NoError(t, DB.Model(&Token{}).Where("id = ?", key.Id).Update(mutation.field, mutation.deny).Error)
+		require.ErrorIs(t, ReserveSkydive(t.Context(), id, user.Id, key.Id, 600, scope), ErrTaskBillingInvalidRequest, mutation.field)
+		require.NoError(t, DB.Model(&Token{}).Where("id = ?", key.Id).Update(mutation.field, mutation.restore).Error)
+	}
+	require.NoError(t, ReserveSkydive(t.Context(), id, user.Id, key.Id, 600, scope))
+	var after Token
+	require.NoError(t, DB.First(&after, key.Id).Error)
+	assert.Equal(t, 300, after.RemainQuota)
+	r, _, err := FinishSkydive(t.Context(), id, 0)
+	require.NoError(t, err)
+	assert.True(t, r.Closed)
+	assert.Zero(t, r.Charged)
+	require.NoError(t, DB.First(&after, key.Id).Error)
+	assert.Equal(t, 900, after.RemainQuota)
+}

@@ -39,14 +39,24 @@ func SkydiveReference(id string) string {
 // moved or widened while the media worker and lease service are being probed.
 type SkydiveScope struct {
 	UserGroup, TokenGroup, Key, ClientIP string
+	AdmissionUntil                       int64
+	PinnedTokenID                        int
 }
 
 func (s SkydiveScope) Allows(u *User, t *Token) bool {
-	return s.Key != "" && t.Key == s.Key && s.UserGroup == u.Group && s.TokenGroup == t.Group &&
+	now := time.Now().Unix()
+	// Ordinary, quota-limited keys require a separate, time-bounded grant.
+	// Recheck the grant and the key's own model policy inside the wallet lock.
+	allowed := t.ExpiredTime > now && t.ModelLimitsEnabled && t.ModelLimits == "skydive"
+	if s.AdmissionUntil != 0 {
+		allowed = s.PinnedTokenID > 0 && t.Id == s.PinnedTokenID && s.AdmissionUntil > now &&
+			s.AdmissionUntil <= now+86400 && (t.ExpiredTime == -1 || t.ExpiredTime > now) &&
+			(!t.ModelLimitsEnabled || t.GetModelLimitsMap()["skydive"])
+	}
+	return allowed && s.Key != "" && t.Key == s.Key && s.UserGroup == u.Group && s.TokenGroup == t.Group &&
 		u.Status == common.UserStatusEnabled && u.TenantID == PlatformTenantID &&
 		t.TenantID == u.TenantID && t.UserId == u.Id && t.Status == common.TokenStatusEnabled &&
-		t.ExpiredTime > time.Now().Unix() && !t.UnlimitedQuota && !t.CrossGroupRetry &&
-		t.ModelLimitsEnabled && t.ModelLimits == "skydive" && ValidateUserTokenIP(t, s.ClientIP) == nil
+		!t.UnlimitedQuota && !t.CrossGroupRetry && ValidateUserTokenIP(t, s.ClientIP) == nil
 }
 
 func (s SkydiveSession) cost() (int, error) {

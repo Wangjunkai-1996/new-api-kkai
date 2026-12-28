@@ -5,7 +5,7 @@
 ## 运行条件
 
 - 先完成独立 skydive-v1 迁移。配置恢复或用户分组后，启动会核验表与回执。启用前确认 writer 已运行带领导租约的恢复任务，结清会话前保留该任务与用户分组。
-- 桌面端只使用普通 KKAI Key。NewAPI 通过 `KKAI_SKYDIVE_GROUP` 指定固定分组，通过 `KKAI_SKYDIVE_TOKEN_ID` 指定唯一限额令牌的正十进制 ID，禁止跨组重试。此版本要求令牌有到期时间且仅允许 skydive。首次发布只启用恢复和查单。
+- 桌面端只使用普通 KKAI Key。NewAPI 通过 `KKAI_SKYDIVE_GROUP` 指定固定分组，通过 `KKAI_SKYDIVE_TOKEN_ID` 指定唯一限额令牌的正十进制 ID，禁止跨组重试。没有 `KKAI_SKYDIVE_ADMISSION_UNTIL` 时，令牌须有到期时间且仅允许 skydive。限时模式接受原有的限额普通 Key，截止时间是未来 24 小时内的十位 Unix 秒。原模型限制已启用时须包含 skydive。用户、平台租户、令牌、组、IP、余额和有效期在预留事务内重新检查。截止时间只禁止新单，已有会话仍受原期限限制。
 - 受管生产环境只在 serving 挂载 `NEWAPI_SKYDIVE_SERVICE_KEY_FILE=/run/secrets/skydive_service_key`，权限 0400。租约地址固定为受管 Sub2API HTTPS 入口。内部服务 Key 与桌面测试 Key 分离，禁止随客户端、参数、镜像或子进程分发。`KKAI_SKYDIVE_SERVICE_KEY` 仅兼容未设置节点角色的本地测试程序。生产候选槽连接生产写库，在真实业务验证授权和技术门禁满足后才能使用。
 - `KKAI_SKYDIVE_QUOTA_PER_MINUTE` 按已核定的每分钟整数额度配置。正式费率须独立批准。禁止批量额度更新。消费日志须启用并配置日志库。中途关闭消费日志时，已扣额度的订单保留待补写标记。恢复后按原单补记一次，核对实际消费记录和标记清除情况。
 - Sub2API 文本角色固定内部服务 Key ID（`KKAI_SKYDIVE_INTERNAL_KEY_ID`）与独占组 ID（`KKAI_SKYDIVE_GROUP_ID`）。内部服务用户须获专组访问权。使用活跃的 OpenAI standard 独占组，开启 AllowLive、仅允许 skydive 模型、无模型路由、利润控制或回退组。上游使用获准的 Plus 或 Team 订阅主账号，保留原分组优先级、并发、出口和额度策略。固定账号时，`KKAI_SKYDIVE_ACCOUNT_ID` 为指定非影子账号的正整数 ID，须明确设置布尔值 `skydive_enabled=true`。组内调度须先核验控制器的 `text-skydive-auto` 能力和现役文本版本，再显式设置 `KKAI_SKYDIVE_ACCOUNT_ID=auto`。专组须强制 OAuth 与隐私设置，且至少有一个合格订阅成员。组内调度允许省略 `skydive_enabled`，明确禁用或值不合法的账号、影子账号和合成测试账号均不可用。服务端在发起信令前复核当前成员关系，每次租约只使用一个账号，遇上游限流不重发。NewAPI 的 `KKAI_SKYDIVE_GROUP` 仍须是用户侧的固定分组。

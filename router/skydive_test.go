@@ -159,6 +159,19 @@ for line in sys.stdin:
 	require.Equal(t, 503, check("config", "skyKey"))
 	t.Setenv("KKAI_SKYDIVE_WORKER", f)
 	require.Equal(t, 200, check("config", "skyKey"))
+	t.Run("temporary admission preserves ordinary key limits", func(t *testing.T) {
+		t.Setenv("KKAI_SKYDIVE_ADMISSION_UNTIL", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+		t.Setenv("KKAI_SKYDIVE_TOKEN_ID", ids["wideKey"])
+		assert.Equal(t, 200, check("config", "wideKey"))
+		assert.Equal(t, 403, check("config", "otherKey"))
+		t.Setenv("KKAI_SKYDIVE_TOKEN_ID", ids["blockedKey"])
+		assert.Equal(t, 403, check("config", "blockedKey"))
+		t.Setenv("KKAI_SKYDIVE_TOKEN_ID", ids["skyKey"])
+		for _, invalid := range []string{"", "0", "0123456789", strconv.FormatInt(time.Now().Unix(), 10), strconv.FormatInt(time.Now().Add(25*time.Hour).Unix(), 10)} {
+			t.Setenv("KKAI_SKYDIVE_ADMISSION_UNTIL", invalid)
+			assert.Equal(t, 404, check("config", "skyKey"))
+		}
+	})
 	id := uuid.NewString()
 	dialer := websocket.DefaultDialer
 	dial := func(price string, profiles ...string) (*websocket.Conn, *http.Response) {

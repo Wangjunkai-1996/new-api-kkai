@@ -40,12 +40,27 @@ func skydiveAccess(c *gin.Context) int {
 		c.AbortWithStatus(404)
 		return 0
 	}
+	if deadline, ok := os.LookupEnv("KKAI_SKYDIVE_ADMISSION_UNTIL"); ok {
+		until, parseErr := strconv.ParseInt(deadline, 10, 64)
+		now := time.Now().Unix()
+		if parseErr != nil || len(deadline) != 10 || strconv.FormatInt(until, 10) != deadline || until <= now || until > now+86400 {
+			c.AbortWithStatus(http.StatusNotFound)
+			return 0
+		}
+		c.Set("skydive_until", until)
+		c.Set("skydive_token_id", tid)
+	}
 	rawLimits, _ := c.Get("token_model_limit")
 	limits, _ := rawLimits.(map[string]bool)
+	limited := c.GetBool("token_model_limit_enabled")
+	modelsAllowed := limited && len(limits) == 1 && limits["skydive"]
+	if c.GetInt64("skydive_until") != 0 {
+		modelsAllowed = !limited || limits["skydive"]
+	}
 	if c.GetInt("id") < 1 || c.GetInt("token_id") != tid || c.Request.URL.RawQuery != "" ||
 		common.GetContextKeyInt64(c, constant.ContextKeyUserTenantID) != model.PlatformTenantID ||
 		common.GetContextKeyString(c, constant.ContextKeyUsingGroup) != group ||
-		!c.GetBool("token_model_limit_enabled") || len(limits) != 1 || !limits["skydive"] || c.GetBool("token_unlimited_quota") {
+		!modelsAllowed || c.GetBool("token_unlimited_quota") {
 		c.AbortWithStatus(403)
 		return 0
 	}
@@ -57,6 +72,7 @@ func skyScope(c *gin.Context) model.SkydiveScope {
 		UserGroup:  common.GetContextKeyString(c, constant.ContextKeyUserGroup),
 		TokenGroup: common.GetContextKeyString(c, constant.ContextKeyTokenGroup),
 		Key:        c.GetString("token_key"), ClientIP: c.ClientIP(),
+		AdmissionUntil: c.GetInt64("skydive_until"), PinnedTokenID: c.GetInt("skydive_token_id"),
 	}
 }
 
