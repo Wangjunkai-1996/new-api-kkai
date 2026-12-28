@@ -133,10 +133,17 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 		return nil
 	}
 
+	if handled, err := settleQualityFallback(ctx, relayInfo, actualQuota); handled || err != nil {
+		return err
+	}
 	// 回退：无 BillingSession 时使用旧路径
 	quotaDelta := actualQuota - relayInfo.FinalPreConsumedQuota
 	if quotaDelta != 0 {
-		return PostConsumeQuota(relayInfo, quotaDelta, relayInfo.FinalPreConsumedQuota, true)
+		err := PostConsumeQuota(relayInfo, quotaDelta, relayInfo.FinalPreConsumedQuota, true)
+		if err == nil && model.QualityReady() && !relayInfo.IsChannelTest {
+			model.RecordQualityCoverageGap(qualityBillingOrigin(relayInfo), relayInfo.BillingSource, int64(relayInfo.SubscriptionId), int64(actualQuota))
+		}
+		return err
 	}
 	return nil
 }

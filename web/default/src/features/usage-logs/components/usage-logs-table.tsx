@@ -28,6 +28,8 @@ import {
   useDataTable,
 } from '@/components/data-table'
 import { getMembershipSelf } from '@/features/membership/api'
+import { useQualityIdentity } from '@/features/quality/api'
+import { qualitySearch } from '@/features/quality/schema'
 import { useSiteConfig } from '@/features/site-config'
 import {
   getAdminPlans,
@@ -101,7 +103,11 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
     viewAccess,
   } = useLogsViewScope()
   const isMobile = useMediaQuery('(max-width: 640px)')
-  const searchParams = route.useSearch()
+  const identity = useQualityIdentity()
+  const searchParams = { ...route.useSearch() }
+  for (const key of Object.keys(qualitySearch.shape)) {
+    delete searchParams[key as keyof typeof qualitySearch.shape]
+  }
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { data: site } = useSiteConfig()
   const platformSite = site?.tenant_id === 0
@@ -197,6 +203,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
       columnFilters,
       searchParams,
       t,
+      identity,
     ],
     queryFn: async () => {
       const result = await fetchLogsByCategory({
@@ -227,6 +234,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
       if (
         previousQuery?.queryKey[1] === logCategory &&
         previousQuery.queryKey[2] === viewAccess &&
+        previousQuery.queryKey[8] === identity &&
         (previousQuery.queryKey[6] as typeof searchParams)?.billing_source ===
           searchParams.billing_source
       ) {

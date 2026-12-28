@@ -26,6 +26,7 @@ import { SectionPageLayout } from '@/components/layout/components/section-page-l
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ReceiptLink } from '@/features/quality/receipt-link'
 import { WalletUsageDetails } from '@/features/wallet/components/wallet-usage-details'
 import { useWalletBalance } from '@/features/wallet/hooks/use-wallet-balance'
 import { useWalletUsageOverview } from '@/features/wallet/hooks/use-wallet-usage-overview'
@@ -141,6 +142,7 @@ export function MembershipCenter(props: {
         <span className='text-2xl font-semibold'>{t('Membership center')}</span>
       </SectionPageLayout.Title>
       <SectionPageLayout.Actions>
+        <ReceiptLink />
         {view === 'overview' && (
           <a
             href='#membership-billing-guide'

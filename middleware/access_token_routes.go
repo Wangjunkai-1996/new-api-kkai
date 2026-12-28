@@ -41,6 +41,33 @@ func accessTokenScopeRule(scope string) accessTokenRouteRule {
 // Casbin-guarded routes declare themselves through
 // DeclareAccessTokenPermissionRoute when they are registered.
 var accessTokenRouteRules = map[string]accessTokenRouteRule{
+	// Personal receipts and financial controls require an interactive session.
+	"GET /api/quality/self/probes/:id":               accessTokenSessionRule,
+	"GET /api/quality/self/charges":                  accessTokenSessionRule,
+	"GET /api/quality/self/charges/:id":              accessTokenSessionRule,
+	"GET /api/quality/self/statements":               accessTokenSessionRule,
+	"GET /api/quality/self/statements/:id":           accessTokenSessionRule,
+	"GET /api/quality/self/notifications":            accessTokenSessionRule,
+	"PUT /api/quality/self/notifications/:id/read":   accessTokenSessionRule,
+	"GET /api/admin/quality/mail":                    accessTokenSessionRule,
+	"POST /api/admin/quality/mail":                   accessTokenSessionRule,
+	"GET /api/admin/quality/groups":                  accessTokenSessionRule,
+	"GET /api/admin/quality/settings":                accessTokenSessionRule,
+	"GET /api/admin/quality/events":                  accessTokenSessionRule,
+	"GET /api/admin/quality/events/:id":              accessTokenSessionRule,
+	"GET /api/admin/quality/reviews/:id":             accessTokenSessionRule,
+	"GET /api/admin/quality/reviews":                 accessTokenSessionRule,
+	"GET /api/admin/quality/batches":                 accessTokenSessionRule,
+	"GET /api/admin/quality/batches/:id":             accessTokenSessionRule,
+	"GET /api/admin/quality/simulations":             accessTokenSessionRule,
+	"GET /api/admin/quality/simulations/:id":         accessTokenSessionRule,
+	"PUT /api/admin/quality/groups/:id":              accessTokenSessionRule,
+	"PUT /api/admin/quality/settings":                accessTokenSessionRule,
+	"POST /api/admin/quality/simulations":            accessTokenSessionRule,
+	"POST /api/admin/quality/simulations/:id/verify": accessTokenSessionRule,
+	"POST /api/admin/quality/batches/:id/retry":      accessTokenSessionRule,
+	"POST /api/admin/quality/reviews/:id/resolve":    accessTokenSessionRule,
+
 	// router/api-router.go: top level
 	"GET /api/models":                     accessTokenScopeRule("profile:read"),
 	"GET /api/status/test":                accessTokenScopeRule("log:read"),

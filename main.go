@@ -364,6 +364,9 @@ func InitResources() error {
 			return fmt.Errorf("tenant routing requires the completed online schema contract: %w", err)
 		}
 	}
+	if err = model.InitQuality(model.DB); err != nil {
+		return fmt.Errorf("quality schema is not ready: %w", err)
+	}
 	if model.MembershipEnabled() {
 		if err = kkaimigrate.CheckMembershipSchema(context.Background(), model.DB); err != nil {
 			return fmt.Errorf("membership enabled without its verified schema: %w", err)

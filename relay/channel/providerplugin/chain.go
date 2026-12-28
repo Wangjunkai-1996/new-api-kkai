@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -290,11 +291,19 @@ func (a *Adaptor) openWebSocket(c *gin.Context, info *relaycommon.RelayInfo, con
 	// timeout passes or the conversion ends.
 	converter := a.newStreamConverter(c, info, converted.State, session, session)
 	converter.source = &webSocketSource{session: session, touch: converter.touch, limit: streamLineLimit()}
+	attempt, err := service.BeginQualityDispatch(info)
+	if err != nil {
+		_ = session.Close()
+		return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	}
 	for _, message := range request.Messages {
 		if err = writeWebSocketMessage(session, message); err != nil {
 			_ = session.Close()
 			return nil, types.NewError(fmt.Errorf("upstream WebSocket write failed: %w", err), types.ErrorCodeDoRequestFailed)
 		}
+	}
+	if len(request.Messages) > 0 {
+		service.FinishQualityFrame(attempt, len(request.Messages) > 1)
 	}
 	return converter.respond(c, http.Header{})
 }

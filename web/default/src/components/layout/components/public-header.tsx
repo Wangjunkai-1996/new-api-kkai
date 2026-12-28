@@ -316,6 +316,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                   onReadAnnouncement={notifications.markAnnouncementRead}
                   loading={notifications.loading}
                   requestUpdates={notifications.requestUpdates}
+                  refundUpdates={notifications.refundUpdates}
                 />
               )}
 

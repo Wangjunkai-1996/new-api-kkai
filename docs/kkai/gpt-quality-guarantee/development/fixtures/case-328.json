@@ -1,0 +1,187 @@
+{
+  "description": "离线验收样例，全部为虚构记录。时区 Asia/Shanghai。每行的 expected 是断言，不作为账务输入。",
+  "day": "2026-12-26",
+  "tenant_id": 0,
+  "user_id": 501,
+  "group_uid": "g_fast",
+  "quota_per_unit": 500000,
+  "policy_version": "3",
+  "effective_at_ms": 1798214400000,
+  "probe_model": "GPT-5.5",
+  "probes": [
+    {
+      "probe_id": "p1",
+      "checked_at_ms": 1798250100000,
+      "answer": "21",
+      "completed": true,
+      "expected_status": "passed"
+    },
+    {
+      "probe_id": "p2",
+      "checked_at_ms": 1798250400000,
+      "answer": "23",
+      "completed": true,
+      "expected_status": "suspected"
+    },
+    {
+      "probe_id": "p3",
+      "checked_at_ms": 1798250700000,
+      "answer": "29",
+      "completed": true,
+      "expected_status": "degraded"
+    },
+    {
+      "probe_id": "p4",
+      "checked_at_ms": 1798251000000,
+      "answer": "29",
+      "completed": true,
+      "expected_status": "degraded"
+    },
+    {
+      "probe_id": "p5",
+      "checked_at_ms": 1798251300000,
+      "answer": "正确答案是 21，并非 29",
+      "completed": true,
+      "expected_status": "passed"
+    },
+    {
+      "probe_id": "p6",
+      "checked_at_ms": 1798251600000,
+      "answer": null,
+      "completed": false,
+      "expected_status": "failed"
+    }
+  ],
+  "charges": [
+    {
+      "charge_id": "c1",
+      "request_id": "demo-1",
+      "sent_at_ms": 1798250699000,
+      "model": "GPT-5.5",
+      "source": "wallet",
+      "route": "direct",
+      "charged_quota": 175000,
+      "other_refunded_quota": 0,
+      "expected": {
+        "state_before": "excluded",
+        "state_after": "excluded",
+        "reason": "before_start",
+        "refunded_quota": 0,
+        "net_quota": 175000
+      }
+    },
+    {
+      "charge_id": "c2",
+      "request_id": "demo-2",
+      "sent_at_ms": 1798250700000,
+      "model": "GPT-5.4",
+      "source": "membership",
+      "route": "auto",
+      "charged_quota": 550000,
+      "other_refunded_quota": 0,
+      "expected": {
+        "state_before": "pending",
+        "state_after": "credited",
+        "reason": null,
+        "refunded_quota": 550000,
+        "net_quota": 0
+      }
+    },
+    {
+      "charge_id": "c3",
+      "request_id": "demo-3",
+      "sent_at_ms": 1798250892000,
+      "model": "GPT-5.5",
+      "source": "wallet",
+      "route": "custom",
+      "charged_quota": 390000,
+      "other_refunded_quota": 0,
+      "expected": {
+        "state_before": "pending",
+        "state_after": "credited",
+        "reason": null,
+        "refunded_quota": 390000,
+        "net_quota": 0
+      }
+    },
+    {
+      "charge_id": "c4",
+      "request_id": "demo-4",
+      "sent_at_ms": 1798251218000,
+      "model": "GPT-5.3",
+      "source": "membership",
+      "route": "direct",
+      "charged_quota": 700000,
+      "other_refunded_quota": 0,
+      "expected": {
+        "state_before": "pending",
+        "state_after": "credited",
+        "reason": null,
+        "refunded_quota": 700000,
+        "net_quota": 0
+      }
+    },
+    {
+      "charge_id": "c5",
+      "request_id": "demo-5",
+      "sent_at_ms": 1798251267000,
+      "model": "Claude",
+      "source": "wallet",
+      "route": "direct",
+      "charged_quota": 315000,
+      "other_refunded_quota": 0,
+      "expected": {
+        "state_before": "excluded",
+        "state_after": "excluded",
+        "reason": "non_gpt",
+        "refunded_quota": 0,
+        "net_quota": 315000
+      }
+    },
+    {
+      "charge_id": "c6",
+      "request_id": "demo-6",
+      "sent_at_ms": 1798251300000,
+      "model": "GPT-5.5",
+      "source": "wallet",
+      "route": "direct",
+      "charged_quota": 210000,
+      "other_refunded_quota": 0,
+      "expected": {
+        "state_before": "excluded",
+        "state_after": "excluded",
+        "reason": "at_or_after_end",
+        "refunded_quota": 0,
+        "net_quota": 210000
+      }
+    }
+  ],
+  "expected": {
+    "event_id": "e_1",
+    "start_at_ms": 1798250700000,
+    "end_at_ms": 1798251300000,
+    "statement_id": "st_1",
+    "due_at_ms": 1798304400000,
+    "credited_at_ms": 1798304880000,
+    "before": {
+      "state": "pending",
+      "pending_quota": 1640000,
+      "refunded_quota": 0
+    },
+    "after": {
+      "state": "credited",
+      "pending_quota": 0,
+      "refunded_quota": 1640000,
+      "wallet": 390000,
+      "membership": 1250000,
+      "credited_count": 3,
+      "notification_count": 1
+    },
+    "expired_membership": {
+      "wallet": 1640000,
+      "membership": 0
+    },
+    "rerun_additional_quota": 0,
+    "simulation_credited_quota": 0
+  }
+}

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import type { TFunction } from 'i18next'
 import { Bell, Inbox, Megaphone, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -66,6 +67,7 @@ interface NotificationPopoverProps {
   unreadAnnouncements: AnnouncementItem[]
   onReadAnnouncement: (item: AnnouncementItem) => void
   loading: boolean
+  refundUpdates?: number
   requestUpdates: RequestUpdates
   className?: string
 }
@@ -209,6 +211,7 @@ export function NotificationPopover({
   onReadAnnouncement,
   loading,
   requestUpdates,
+  refundUpdates,
   className,
 }: NotificationPopoverProps) {
   const { t } = useTranslation()
@@ -273,6 +276,21 @@ export function NotificationPopover({
             <X aria-hidden />
           </Button>
         </PopoverHeader>
+        {refundUpdates !== undefined && (
+          <Link
+            className='bg-muted/60 hover:bg-muted mx-4 my-1 flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium'
+            to='/usage-logs'
+            search={{ quality: 'notifications' }}
+            onClick={() => onOpenChange(false)}
+          >
+            {t('GPT refunds')}
+            {refundUpdates > 0 && (
+              <Badge>
+                {t('Unread')} · {refundUpdates}
+              </Badge>
+            )}
+          </Link>
+        )}
 
         <Tabs
           className='gap-0'

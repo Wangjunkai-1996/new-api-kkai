@@ -593,6 +593,9 @@ func AdjustTaskBillingWithAudit(ctx context.Context, taskID int64, targetQuota i
 			}
 			return tx.Save(task).Error
 		}
+		if err := qualityTaskAdjustmentTx(tx, task, fundingDelta, tokenDelta); err != nil {
+			return err
+		}
 		if err := adjustTaskFunding(tx, task, fundingDelta, "adjust"); err != nil {
 			return err
 		}
@@ -715,6 +718,9 @@ func refundTaskBillingTx(tx *gorm.DB, task *Task, reason string) error {
 	task.PrivateData.TokenBilling = false
 	task.PrivateData.TargetQuota = nil
 	task.PrivateData.BillingState = TaskBillingStateRefunded
+	if err := captureQualityTaskTx(tx, task, true); err != nil {
+		return err
+	}
 	if err := persistTaskBillingMutation(tx, task); err != nil {
 		return err
 	}
@@ -829,6 +835,11 @@ func CompleteTaskBillingRecovery(ctx context.Context, taskID int64) error {
 			}
 		}
 		task.PrivateData.BillingState = TaskBillingStateCompleted
+		if task.Status == TaskStatusSuccess {
+			if err := captureQualityTaskTx(tx, task, false); err != nil {
+				return err
+			}
+		}
 		return tx.Save(task).Error
 	})
 	if err == nil && refunded {

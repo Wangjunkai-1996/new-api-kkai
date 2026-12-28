@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { Clock3, Layers2, ListFilter, RefreshCw, Search, X } from 'lucide-react'
 import { useEffect, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -45,6 +44,10 @@ type ToolbarProps = {
   onRefresh: () => void
   counts: GroupStatusCounts
   matched: number
+  covered?: boolean
+  eligible?: number
+  onCoveredChange?: (active: boolean) => void
+  showCoverage?: boolean
   showFilters: boolean
   query: string
   onQueryChange: (value: string) => void
@@ -107,6 +110,7 @@ export function GroupStatusToolbar({ searchRef, ...props }: ToolbarProps) {
   ] as const
   const searchLabel = t('Search group names, IDs or descriptions')
   const filtered =
+    props.covered ||
     props.query.trim() !== '' ||
     props.status !== 'all' ||
     props.family !== 'all'
@@ -192,6 +196,16 @@ export function GroupStatusToolbar({ searchRef, ...props }: ToolbarProps) {
                 {label} <b>{props.counts[value]}</b>
               </Button>
             ))}
+            {props.showCoverage && (
+              <Button
+                variant='ghost'
+                size='sm'
+                aria-pressed={props.covered}
+                onClick={() => props.onCoveredChange?.(!props.covered)}
+              >
+                {t('GPT protection')} <b>{props.eligible}</b>
+              </Button>
+            )}
           </div>
           <div className='gs-search-filters'>
             <div className='gs-search-field'>

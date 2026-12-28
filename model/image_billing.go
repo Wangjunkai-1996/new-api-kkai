@@ -296,6 +296,9 @@ func SettleImageGenerationBillingTx(tx *gorm.DB, generationID int64, targetQuota
 	generation.BillingState = ImageGenerationBillingStateSettled
 	generation.ReservedQuota = targetQuota
 	generation.FinalQuota = targetQuota
+	if err := captureQualityImageTx(tx, generation, false); err != nil {
+		return nil, err
+	}
 	generation.HeartbeatAt = now
 	generation.UpdatedAt = now
 	if err := persistImageGenerationBillingMutation(tx, generation); err != nil {
@@ -403,6 +406,9 @@ func RefundImageGenerationBillingTx(tx *gorm.DB, generationID int64, expectedSta
 	generation.BillingState = ImageGenerationBillingStateRefunded
 	generation.ReservedQuota = 0
 	generation.FinalQuota = 0
+	if err := captureQualityImageTx(tx, generation, true); err != nil {
+		return nil, err
+	}
 	generation.HeartbeatAt = now
 	generation.UpdatedAt = now
 	if err := persistImageGenerationBillingMutation(tx, generation); err != nil {

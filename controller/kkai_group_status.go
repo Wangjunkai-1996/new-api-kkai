@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -30,7 +31,9 @@ func GetKKAIGroupStatus(c *gin.Context) {
 	for _, autoGroup := range service.GetUserAutoGroups(userGroup) {
 		autoGroupProfiles[autoGroup] = service.GetUserAutoGroupCandidates(userGroup, autoGroup)
 	}
+	scope, ok := middleware.GetTenantScope(c)
 	result, err := service.GetKKAIGroupStatuses(service.KKAIGroupStatusRequest{
+		IncludeQuality:    ok && scope.TenantID == model.PlatformTenantID,
 		UserGroup:         userGroup,
 		UsableGroups:      usableGroups,
 		AutoGroups:        setting.GetAutoGroups(),

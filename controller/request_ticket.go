@@ -54,8 +54,9 @@ func CreateRequestTicket(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
+		Title       string                         `json:"title"`
+		Description string                         `json:"description"`
+		Reference   *model.RequestTicketQualityRef `json:"quality_ref"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 	if err := common.DecodeJsonSingle(c.Request.Body, &input); err != nil {
@@ -63,7 +64,23 @@ func CreateRequestTicket(c *gin.Context) {
 		return
 	}
 	db := model.DB.WithContext(c.Request.Context())
-	ticket, err := model.CreateRequestTicket(db, tenantID, c.GetInt("id"), input.Title, input.Description)
+	var ticket *model.RequestTicket
+	var err error
+	if input.Reference != nil {
+		identity, session := middleware.GetSessionAuthIdentity(c)
+		if !session || identity.UserID != c.GetInt("id") || c.GetBool("use_access_token") {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_SESSION_REQUIRED", "message": "AUTH_SESSION_REQUIRED"})
+			return
+		}
+		if !model.QualityReady() {
+			requestTicketError(c, gorm.ErrRecordNotFound)
+			return
+		}
+		// Never persist free-form client text or a client-supplied account on a receipt ticket.
+		ticket, err = model.CreateQualityRequestTicket(db, tenantID, identity.UserID, *input.Reference)
+	} else {
+		ticket, err = model.CreateRequestTicket(db, tenantID, c.GetInt("id"), input.Title, input.Description)
+	}
 	if err != nil {
 		requestTicketError(c, err)
 		return

@@ -25,6 +25,7 @@ import { getCurrentHost } from '@/lib/host-scope'
 
 import { getHomePageContent } from '../api'
 import type { HomePageContentResult } from '../types'
+import { isPlatformHome } from './use-quality-promotion'
 
 const STORAGE_KEY = `home_page_content:${getCurrentHost()}`
 
@@ -34,6 +35,7 @@ const STORAGE_KEY = `home_page_content:${getCurrentHost()}`
  */
 export function useHomePageContent(enabled = true): HomePageContentResult {
   const [content, setContent] = useState<string>('')
+  const [isVerified, setIsVerified] = useState(false)
   const [isLoaded, setIsLoaded] = useState(false)
 
   useEffect(() => {
@@ -41,6 +43,7 @@ export function useHomePageContent(enabled = true): HomePageContentResult {
     let mounted = true
 
     const loadContent = async () => {
+      setIsVerified(false)
       try {
         const cached = localStorage.getItem(STORAGE_KEY)
         if (cached && mounted) {
@@ -58,6 +61,7 @@ export function useHomePageContent(enabled = true): HomePageContentResult {
 
         const nextContent = success && data ? data : ''
         setContent(nextContent)
+        setIsVerified(success === true)
         try {
           if (nextContent) {
             localStorage.setItem(STORAGE_KEY, nextContent)
@@ -84,7 +88,7 @@ export function useHomePageContent(enabled = true): HomePageContentResult {
     }
   }, [enabled])
 
-  const isUrl = isHttpUrl(content)
+  const isUrl = isHttpUrl(content) || isPlatformHome(content)
 
-  return { content, isLoaded, isUrl }
+  return { content, isLoaded, isVerified, isUrl }
 }

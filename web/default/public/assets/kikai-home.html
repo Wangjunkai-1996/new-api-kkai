@@ -2170,7 +2170,386 @@
           transform: translateY(-50%);
         }
       }
-    </style>
+
+:root {
+  --max-w: 2260px;
+  --gap: clamp(14px, 1.42vw, 32px);
+  --muted: #afc1dc;
+  --soft: #abc0da;
+}
+::selection { color:#072142; background:#92efff }
+.wrap { padding-inline:clamp(54px, 6.3vw, 146px) }
+.hero{padding:0;min-height:100svh;align-items:center}
+.heroGrid{
+  grid-template-areas:"intro shield" "intro deck";
+  grid-template-columns:minmax(0,57fr) minmax(0,43fr);
+  grid-template-rows:auto auto;
+  gap:var(--gap) clamp(34px,6.4vw,142px);
+  align-items:center;
+  padding-block:clamp(60px,8svh,132px) clamp(78px,9.8svh,160px);
+}
+.heroCopy{grid-area:intro;min-width:0}
+.heroGrid>.tilt-stage {grid-area:deck;align-self:start;min-width:0}
+.hero-logo-stage{width:min(79%,clamp(300px,34vw,750px));margin-top:0}
+.hero-sub{font-size:clamp(20px,2.08vw,43px);margin-top:clamp(12px,1.1vw,23px)}
+.heroCopy p {max-width:34em;font-size:clamp(15px,1.18vw,22px);margin-top:clamp(22px,1.8vw,36px);line-height:1.78}
+.heroCopy .actions{gap:clamp(8px,.83vw,18px);margin-top:clamp(20px,1.83vw,38px)}
+.action {padding-inline:clamp(13px,1.4vw,33px);font-size:clamp(13px,1vw,19px);height:clamp(46px,3.5vw,66px)}
+.hero .supportSignal {margin-top:clamp(20px,2vw,46px);width:min(100%,38vw)}
+.supportName{font-size:clamp(34px,3.35vw,67px)}
+.supportMeta span,.supportMeta em,.supportName span{font-size:clamp(11px,.8vw,16px)}
+.supportMeta em{color:#a3b6cd}
+.command-deck { padding:clamp(17px,1.6vw,35px) }
+.deck-header{font-size:clamp(11px,.8vw,16px);margin-bottom:clamp(12px,1.15vw,24px)}
+.deck-live {font-size:clamp(11px,.8vw,16px);color:var(--soft);letter-spacing:0}
+.deck-list{gap:clamp(7px,.72vw,15px)}
+.deck-item{padding:clamp(10px,.9vw,20px) clamp(12px,1.05vw,24px);grid-template-columns:2em minmax(0,1fr) 1em;gap:clamp(6px,.68vw,18px)}
+.deck-item strong{font-size:clamp(14px,1.1vw,21px)}
+.deck-item small,.deck-foot,.deck-num{font-size:clamp(12px,.86vw,17px)}
+.deck-item small{line-height:1.5}
+.deck-foot{gap:6px;flex-wrap:wrap}
+.scanLine{margin:clamp(12px,1vw,25px) 0}
+@media (min-width:901px) and (max-width:1200px) {
+ .heroGrid{grid-template-columns:minmax(0,55fr) minmax(0,45fr);column-gap:3.7vw}
+ .action{padding-inline:10px;gap:5px}
+ .heroCopy p{max-width:30em}
+ .hero .supportSignal{width:95%}
+ .deck-item{grid-template-columns:1.55em minmax(0,1fr) .9em;padding-inline:10px}
+}
+@media(min-width:901px) and (max-height:820px) {
+ .heroGrid{padding-block:55px 74px;row-gap:14px}
+ .hero-logo-stage{width: min(73%, 53vh)}
+ .heroCopy p {line-height:1.64}
+ .hero .supportSignal{margin-top:19px}
+ .deck-item {padding-block:9px}
+ .command-deck{padding:17px 20px}
+ .deck-list{gap:8px}
+ .deck-header{margin-bottom:12px}
+}
+@media(max-width:900px) {
+ .wrap{padding-inline:clamp(18px,5vw,42px)}
+ .hero{align-items:start}
+ .heroGrid{grid-template-areas:"intro" "shield" "actions" "support" "deck";grid-template-columns:minmax(0,1fr);gap:21px;padding-block:68px 54px}
+ .heroGrid>.heroCopy{display:contents}
+ .heroCopy>h1,.heroCopy>p{min-width:0}
+ .heroCopy .intro {grid-area:intro}
+ .hero-logo-stage {width:min(77%,430px)}
+ .hero-sub{font-size:clamp(17px,5.2vw,29px);line-height:1.36;margin-top:8px}
+ .heroCopy p{max-width:37em;font-size:clamp(14px,2.6vw,16px);line-height:1.69}
+ .heroCopy .actions{grid-area:actions;margin:0}
+ .hero .supportSignal {grid-area:support;width:100%;margin:0;padding-bottom:10px}
+ .hero .tilt-stage {grid-area:deck}
+ .deck-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .scroll-rail,.scroll-teaser{display:none}
+ .deck-item{gap:7px;grid-template-columns:1.5em minmax(0,1fr) 1em}
+}
+@media(max-width:579px){
+ .heroGrid{row-gap:17px;padding-block:58px 45px}
+ .deck-list{grid-template-columns:minmax(0,1fr)}
+ .heroCopy .actions{display:grid;grid-template-columns:1fr 1fr}
+ .heroCopy .actions .action{width:100%;justify-content:center;padding:0 6px}
+ .heroCopy .actions .action:last-child{grid-column:1/-1;height:38px}
+ .deck-foot a{white-space:nowrap}
+ .hero .supportName{font-size:31px}
+ .hero .supportMeta{margin-bottom:3px}
+ .command-deck{padding:16px}
+ .eyebrow{font-size:10px;letter-spacing:.2em}
+ .heroCopy p{font-size:14px}
+}
+@media(max-width:370px){
+ .hero .supportName{font-size:26px;gap:8px}
+ .deck-item{grid-template-columns:1.4em minmax(0,1fr) .8em;padding:10px 8px}
+}
+
+.hero .intro p{animation:heroBlurRise .72s cubic-bezier(.16,1,.3,1) .54s both}
+@media(max-width:900px) {
+ .hero .intro p{max-width:37em}
+}
+@media(min-width:580px) and (max-width:900px) {
+ .heroGrid{max-width:720px;margin-inline:auto}
+ .hero .intro p{max-width:none}
+}
+@media(max-width:370px) {
+}
+
+.section {padding-block:clamp(55px,5.4vw,120px)}
+.section-head {margin-bottom:clamp(20px,2.5vw,54px)}
+.section-desc {max-width:54em; font-size:clamp(14px,1.1vw,20px)}
+.section-title {font-size:clamp(29px,3.15vw,67px);text-wrap:balance}
+#api .nav-btn {flex:none}
+.api-grid,.quality,.policy {display:grid;grid-template-columns:minmax(0,56fr) minmax(0,44fr);gap:var(--gap)}
+.api-grid>*,.quality>* {min-width:0}
+.console-3d {align-self:stretch}
+.code-pre {min-height:0;line-height:1.63;font-size:clamp(12px,.87vw,17px);padding-block:14px}
+.failover-stage {margin:0;border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
+.api-grid .side-card {display:flex;justify-content:center;flex-direction:column;padding:clamp(19px,2vw,42px)}
+.side-card h3 {font-size:clamp(18px,1.46vw,29px)}
+.side-card p {font-size:clamp(14px,1vw,20px)}
+.quality{--pad:clamp(22px,2.1vw,44px);position:relative;isolation:isolate;grid-column:1/-1;
+  background:radial-gradient(80% 150% at 60% -45%,#0c5da955,transparent 67%),linear-gradient(111deg,#091931,#070f20 47%,#08162a);
+  border:1px solid #28557c; border-radius:22px; gap:0 var(--gap);
+  scroll-margin-top:clamp(22px,5vh,56px); font-variant-numeric:tabular-nums; color:#f2f8ff;
+}
+.quality::before{content:"";position:absolute;top:-1px;width:73%;height:1px;left:4%;background:linear-gradient(90deg,transparent,#6fe5ff,transparent)}
+.quality h3{font-size:clamp(20px,1.68vw,34px);margin:0;letter-spacing:-.014em;line-height:1.32}
+.quality h3 em{font-style:normal;color:#72efff}
+.quality p {margin:0}
+.quality .q-note{margin-top:8px;color:#bdcde2;font-size:clamp(14px,1vw,19px);line-height:1.68}
+.q-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.diagnostics,.refund{padding:var(--pad);display:flex;flex-direction:column;justify-content:center}
+.diagnostics{padding-right:calc(var(--pad) - var(--gap) / 2)}
+.refund{position:relative;padding-left:calc(var(--pad) - var(--gap) / 2)}
+.refund:before{content:"";position:absolute;left:calc(var(--gap) / -2);inset-block:var(--pad);width:1px;background:#7bb8e433}
+.example{font-size:clamp(12px,.9vw,16px);font-weight:600;color:var(--amber)}
+#probe-title:focus{outline:none}
+#probe-title:focus-visible {outline:2px solid var(--cyan);outline-offset:4px;border-radius:3px}
+.matrix{display:grid; grid-template-columns:1.05fr repeat(6,minmax(0,1fr));margin:clamp(17px,1.6vw,36px) 0 16px;gap:4px}
+.axis,.sample{min-width:0;display:grid;grid-template-rows:2.25em 2.6em 3.4em;align-items:center;text-align:center;font-size:clamp(13px,.94vw,19px);line-height:1.25}
+.axis{text-align:left;color:#afc5e1;white-space:nowrap}
+.sample{--tone:#61e2b6; border:1px solid transparent;color:#cee0f6;background:transparent;border-radius:10px;padding:3px;cursor:pointer;transition:background .15s,border .18s}
+.sample:hover{background:#ffffff0c}
+.ok{--tone:#61e2b6}.sample.warn,.warn{--tone:#f3c875}.sample.bad,.bad{--tone:#ff9489}.sample.na,.na{--tone:#a7b5ca}
+.sample.bad {background:linear-gradient(transparent, #ff7e7014)}
+.sample.bad:hover {background:#ff7e701a}
+.sample[aria-pressed="true"]{background:color-mix(in srgb,var(--tone) 11%,transparent);border-color:color-mix(in srgb,var(--tone) 67%,transparent)}
+.sample[aria-pressed="true"] time{color:white;font-weight:750}
+.sample .req{display:flex;justify-content:center;align-items:center;gap:6px;color:#c2d5e9}
+.req i {background:#61e2b6;display:inline-block;border-radius:50%;width:6px;height:6px}
+.req.failed i{background:#ff9489}
+.sample .grade {position:relative;color:var(--tone);font-weight:600;display:grid;gap:7px;justify-items:center;align-content:end}
+.grade i{display:block;width:88%;height:6px;border-radius:2px;background:var(--tone);transform-origin:left center}
+.sample.na .grade i {background:transparent;border:1px dashed var(--tone)}
+.answer{min-height:5.5em;font-size:clamp(14px,1vw,20px);line-height:1.65;border-top:1px solid #7bb8e433;padding-top:14px;color:#cae1f5}
+.answer p:first-child{display:flex;align-items:baseline;gap:4px 17px;flex-wrap:wrap}
+#pickTime{color:var(--tone);white-space:nowrap}
+#evidence{margin-top:5px;color:#b3c7de}
+.purchase{margin-top:12px;font-size:clamp(13px,.97vw,19px);color:#c7d9f4}
+.quality button{cursor:pointer}
+.settle,.q-actions>*,#close-rules {font-size:clamp(13px,.97vw,18px);color:var(--cyan);font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;background:none;min-height:42px;padding:0}
+.settle:hover,#explain:hover,#close-rules:hover{text-decoration:underline;text-underline-offset:4px}
+.sums {display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #7bb8e433;padding:14px 0;gap:5px;color:#b5cbe2}
+.sums>div:nth-child(2){text-align:center}
+.sums>div:nth-child(3){text-align:end}
+.sums strong{display:block;margin-top:6px;line-height:1.2;font-size:clamp(21px,1.7vw,34px);color:#f9fcff;letter-spacing:-.02em}
+.sums .positive,.settled #net,.settled #when {color:#65e6ba}
+.receipt-caption {font-size:clamp(12px,.9vw,17px);color:#b4c4dd}
+.q-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 20px;justify-content:space-between;margin-top:clamp(15px,1.4vw,33px)}
+.q-actions .my-groups{background:#8defff;color:#062140;padding:0 15px;border-radius:10px}
+.my-groups:hover{background:#c5faff}
+.q-actions button{color:#cce3fa}
+[aria-expanded=true] svg,.settled .settle svg{transform:rotate(180deg)}
+.settled .positive,.settled #net{animation:settled .42s ease-out}
+@keyframes settled{from{opacity:.4;transform:translateY(4px)}to{opacity:1;transform:none}}
+.policy{grid-column:1/-1;border-top:1px solid #7bb8e433; padding:var(--pad); gap:18px calc(2 * var(--pad));grid-template-columns:1fr 1fr;scroll-margin-bottom:20px}
+.policy h4{margin:0 0 6px;font-size:clamp(16px,1.18vw,22px)}
+.policy p{font-size:clamp(14px,1vw,20px);line-height:1.78;color:#c5d7ef}
+#close-rules{justify-self:start}
+[hidden]{display:none!important}
+@media(min-width:1400px){
+ .console-tabs{gap:.36vw}
+ .ctab,.copy-pill,.endpoint-row,.route-msg,.node-title,.eco-pills span,.nav-btn,.failover-head strong,.failover-head small,.sim-trigger{font-size:clamp(12px,.91vw,18px)}
+ .node-meta,.side-card-kicker,.method-tag{font-size:clamp(11px,.73vw,15px)}
+ .node-box{padding:clamp(13px,1vw,23px)}
+ .failover-stage{padding:clamp(22px,1.68vw,40px)}
+}
+@media(max-width:1190px){
+ .quality {--pad:19px}
+ .sample,.axis{font-size:12px}
+ .matrix{gap:1px}
+ .quality h3{font-size:19px}
+ .api-grid .side-card,.failover-stage{padding:18px}
+ .ctab{padding-inline:8px}
+ .node-box{padding:10px 8px}
+ .node-meta{font-size:9px}
+ .nodes-3d {gap:6px}
+ .node-title{font-size:11.5px}
+ .sample .req{gap:3px}
+ .q-actions{gap:6px}
+}
+@media(max-width:940px){
+ .quality,.api-grid {grid-template-columns:minmax(0,1fr)}
+ .quality {--pad:clamp(17px,3.6vw,28px)}
+ .diagnostics,.refund{padding:var(--pad)}
+ .refund{border-top:1px solid #7bb8e433}
+ .refund::before{display:none}
+ .axis,.sample{font-size:clamp(12px,2.1vw,14px)}
+ .matrix{gap:3px}
+ .answer{min-height:0}
+ .policy {grid-template-columns:1fr}
+ #api .section-head{gap:18px;flex-direction:column;align-items:start}
+ .nodes-3d {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+ .node-meta,.node-title{font-size:12px}
+ .failover-head{flex-wrap:wrap}
+ .q-actions>*{min-height:44px}
+}
+@media(max-width:570px){
+ .quality {--pad:16px;border-radius:16px}
+ .matrix{grid-template-columns:3.4em repeat(6,minmax(0,1fr));margin-inline:-7px;font-size:12px;gap:1px;margin-block:13px 12px}
+ .axis,.sample{font-size:11.5px;grid-template-rows:2.2em 2.25em 3.3em;line-height:1.15;padding:1px 0}
+ .sample .req i{display:none}
+ .sample .failed{color:#ff9489}
+ .axis{white-space:normal;justify-items:center}
+ .axis span{max-width:2.15em}
+ .grade i{height:5px}
+ .answer,.quality .q-note{font-size:13px}
+ .quality h3{font-size:18px}
+ .q-line{gap:5px}
+ .code-pre{font-size:11px;padding-inline:14px}
+ .endpoint-row{font-size:11px;flex-wrap:wrap;overflow-wrap:anywhere;padding:12px}
+ .console-tabs{padding:10px 6px 0}
+ .nodes-3d{grid-template-columns:1fr}
+ .node-box{padding:12px}
+ .section-kicker{font-size:10px;letter-spacing:.13em}
+ .q-actions .my-groups{padding:0 10px}
+ .q-actions > *{font-size:13px;gap:4px}
+ .sums strong{font-size:20px}
+ .purchase{margin-top:5px}
+ .answer{padding-top:11px}
+ .q-actions{margin-top:12px}
+}
+@media(max-width:359px){
+ .quality {--pad:13px}
+ .matrix{grid-template-columns:2.6em repeat(6,minmax(0,1fr))}
+ .sample time{font-size:10px}
+ .sums strong{font-size:18px}
+ .quality h3{font-size:16px}
+ .q-actions .my-groups{padding-inline:7px}
+}
+@media(prefers-reduced-motion:reduce) {
+ *,*::before,*::after {scroll-behavior:auto!important;transition:none!important;animation:none!important}
+ .reveal-3d,.scroll-rail {opacity:1}
+}
+
+.side-card p.health-tip{margin-top:12px;color:#b3c9e6}
+.purchase .q-line{column-gap:4px}
+.quality :is(button,a):focus-visible,.promise:focus-visible {outline:2px solid #9cedff;outline-offset:3px}
+@media(max-width:370px) {
+ .purchase .q-line>span{font-size:12px}
+ .settle{font-size:12px;gap:3px}
+}
+.quality .q-note,.quality #evidence,.quality .policy p,.api-grid .side-card p {text-wrap:pretty}
+@media(min-width:901px){.quality{scroll-margin-top:1vh}}
+@media(max-width:379px) {
+ .purchase .q-line>span{max-width:12.2em;text-wrap:balance}
+}
+/* Keep the two-row service list in reach on shorter tablets. */
+@media (min-width:580px) and (max-width:900px) {
+ .hero{align-items:center}
+ .heroGrid{
+    --space:clamp(12px,calc(4svh - 18px),21px);
+    row-gap:var(--space);
+    padding-block:clamp(54px,7svh,68px) clamp(24px,calc(12svh - 66px),54px);
+ }
+ .hero-logo-stage{width:min(77%,clamp(258px,calc(70svh - 265px),430px))}
+ .hero-sub{font-size:clamp(21px,calc(3svh - 1px),29px);margin-top:clamp(4px,calc(2svh - 11px),8px)}
+ .hero .intro p{font-size:clamp(14px,calc(1svh + 6.6px),16px);line-height:1.58;margin-top:calc(var(--space) + 5px)}
+ .hero .supportName{font-size:clamp(28px,3.8svh,34px)}
+ .hero .supportSignal{padding-bottom:calc(var(--space) * .5)}
+ .command-deck{padding:clamp(12px,calc(2svh - 3px),17px) 16px}
+ .deck-header{margin-bottom:calc(var(--space) * .6)}
+ .deck-item{padding:clamp(7px,calc(1.5svh - 4px),10px) 10px}
+ .command-deck .scanLine{margin:calc(var(--space) * .6) 0}
+}
+@media (min-width:480px) and (max-width:900px) {
+ .hero .intro p,.deck-item small{text-wrap:pretty}
+ .hero .intro p{max-width:41em}
+ .heroCopy .actions{display:flex;gap:8px}
+ .heroCopy .actions .action,.heroCopy .actions .action:last-child{flex:0 1 auto;width:auto;height:46px;padding-inline:clamp(8px,2vw,14px)}
+}
+@media (min-width:480px) and (max-width:579px) {
+ .heroGrid{row-gap:clamp(12px,calc(41px - 5vw),17px)}
+ .hero-logo-stage{width:min(77%,clamp(258px,calc(70svh - 265px),400px))}
+ .hero-sub{font-size:clamp(20px,3svh,25px)}
+ .command-deck{padding:13px}
+ .deck-item{padding:7px 10px}
+ .deck-header{margin-bottom:8px}
+ .command-deck .scanLine{margin:8px 0}
+}
+@media (min-width:538px) and (max-width:579px) {
+ .deck-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .deck-item{gap:5px;grid-template-columns:1.25em minmax(0,1fr) .875em}
+}
+/* Keep the hit area still while the assembly moves in the hero's camera. */
+.promise{
+  --size:clamp(122px,11.6vw,242px);
+  grid-area:shield;display:block;position:relative;align-self:end;
+  perspective:1100px;isolation:isolate;outline-offset:4px;border-radius:14px;
+}
+.assembly{
+  display:grid;grid-template-columns:var(--size) minmax(0,1fr);
+  align-items:center;gap:clamp(10px,1.4vw,26px);
+  height:calc(var(--size)*.83);padding-left:1%;
+  transform-style:preserve-3d;
+}
+.gem{display:grid;align-items:center;place-items:center;position:relative;height:100%;transform:translateZ(0)}
+.gem canvas{
+ position:absolute;width:100%;height:auto;top:50%;left:50%;transform:translate(-50%,-50%);
+ filter:drop-shadow(0 9px 12px #00214f7a);opacity:0;pointer-events:none
+}
+.gem canvas.ready{opacity:1}.gem canvas.ready + img{visibility:hidden}
+.pledge{position:relative;display:grid;gap:clamp(5px,.43vw,9px);transform:translateZ(0)}
+.pledge strong{color:rgba(235,250,255,.92);font-size:clamp(20px,1.76vw,36px);font-weight:800;line-height:1.32;letter-spacing:.005em}
+.pledge>span{color:var(--muted);font-size:clamp(13px,1.02vw,19px);line-height:1.55}
+.pledge .probe-link{font-weight:650;display:flex;align-items:center;gap:6px;color:var(--cyan);font-size:clamp(13px,.97vw,18px);margin-top:clamp(3px,.35vw,9px)}
+.probe-link svg{width:1.2em;height:1.2em;transition:transform .24s ease}
+.promise:is(:hover,:focus-visible) .probe-link{color:#acf6ff}
+.promise:is(:hover,:focus-visible) .jump-arrow{transform:translateY(3px)}
+@media (prefers-reduced-motion:no-preference){
+ .promise{animation:heroDeck3DIn .85s cubic-bezier(.16,1,.3,1) .34s backwards}
+ .pledge strong{animation:heroBlurRise .64s cubic-bezier(.16,1,.3,1) .5s backwards}
+ .pledge>span{animation:heroBlurRise .6s cubic-bezier(.16,1,.3,1) .61s backwards}
+ .pledge .probe-link{animation:heroBlurRise .6s cubic-bezier(.16,1,.3,1) .72s backwards}
+ .promise:focus-visible,.promise:focus-visible .pledge>*{animation:none}
+}
+@media(min-width:901px) and (max-width:1140px){
+ .assembly{gap:6px;padding-left:0}
+ .pledge strong{font-size:clamp(18px,2.04vw,22px)}
+ .pledge>span{font-size:clamp(12px,1.27vw,14px)}
+}
+@media(min-width:901px) and (max-height:820px){.promise{--size:clamp(118px,10.4vw,164px)}}
+@media(max-width:900px){
+ .promise{--size:clamp(100px,23vw,136px);width:100%}
+ .assembly{padding:0;gap:clamp(8px,2.4vw,20px)}
+ .pledge strong{font-size:clamp(17px,4.7vw,24px)}
+ .pledge>span,.pledge .probe-link{font-size:clamp(12px,3.25vw,14px)}
+ .pledge{gap:3px}
+ .pledge .probe-link{margin-top:2px}
+}
+@media(min-width:480px) and (max-width:900px) and (max-height:830px) {
+ .promise{--size:108px}
+ .pledge strong{font-size:20px}
+}
+@media(max-width:370px){.promise{--size:85px}.assembly{gap:6px;height:80px}.pledge strong{font-size:16px}}
+.quality.card-3d{--pad:clamp(22px,2.1vw,44px);overflow:visible;background:radial-gradient(430px circle at var(--mx) var(--my),rgba(72,168,255,.105),transparent 64%),linear-gradient(155deg,rgba(9,17,34,.89),rgba(4,8,17,.86));border-color:var(--line-strong)}
+.quality.card-3d::before{inset:0;width:auto;height:auto;border-radius:inherit;background:radial-gradient(300px circle at var(--mx) var(--my),#8ad6ff13,transparent 68%)}
+.quality .refund,.quality .diagnostics{transform:none}
+.quality.card-3d .refund{border-color:var(--line-strong)}
+.quality.card-3d h3{color:rgba(235,250,255,.92)}
+.quality.card-3d h3 em{color:var(--cyan)}
+@media(max-width:900px){.quality.card-3d{--pad:clamp(14px,4vw,23px)}}
+@media(prefers-reduced-motion:reduce){.promise .assembly,.quality .refund,.quality .diagnostics{transform:none}}
+
+.pledge::before{content:"";position:absolute;inset:-20px -18px;pointer-events:none;background:radial-gradient(ellipse closest-side,#030813ac,transparent);z-index:-1}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
+ .promise .gem{transform:translateZ(var(--lift,0px)) rotateX(var(--pitch,0deg)) rotateY(var(--yaw,0deg))}
+
+}
+/* A cached content URL must never activate the public promise. */
+html:not(.quality-enabled) :is(.promise, .quality, .quality-only) { display: none }
+html:not(.quality-enabled) .heroGrid {
+  grid-template-areas: "intro deck";
+  grid-template-rows: auto;
+}
+html:not(.quality-enabled) .heroGrid > .tilt-stage { align-self: center }
+@media (max-width:900px) {
+  html:not(.quality-enabled) .heroGrid {
+    grid-template-areas: "intro" "actions" "support" "deck";
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+ .quality.card-3d { transform:none !important }
+}
+</style>
   </head>
   <body>
     <main id="top">
@@ -2181,8 +2560,8 @@
 
         <div class="wrap">
           <div class="heroGrid">
-            <div class="heroCopy">
-              <div class="eyebrow">SIGNAL FIELD · MODEL GATEWAY · STUDIO</div>
+            <div class="heroCopy"><div class="intro">
+              <div class="eyebrow">MODEL GATEWAY · STUDIO</div>
               <h1 style="margin: 0; font-size: 1rem; line-height: 1">
                 <span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">KKAI</span>
                 <div class="hero-logo-stage">
@@ -2298,10 +2677,10 @@
                 <span class="hero-sub">多模型 API 接入 × 在线 AI 创作入口</span>
               </h1>
               <p>
-                统一协议聚合全球主流大模型，支持自定义聚合分组与故障自动切换；打开浏览器即可在线完成图片与视频创作，并配套满 ¥200 在线合并开票、工单进度追踪与微信真人售后。
+                一把密钥接入主流大模型，自由编排分组。打开浏览器即可创作图片和视频。支持满 ¥200 合并开票、工单追踪与微信真人售后。
               </p>
 
-              <div class="actions">
+              </div><div class="actions">
                 <a class="action primary" href="/keys" target="_top">
                   立即接入 API <span aria-hidden="true">→</span>
                 </a>
@@ -2328,12 +2707,24 @@
               </aside>
             </div>
 
-            <!-- 3D Perspective Floating Command Deck -->
+            <a class="promise" href="#gpt-guarantee" aria-label="GPT 降智，额度全退。仅限保障分组，按日自动退。查看检测和保障规则">
+  <span class="assembly">
+    <span class="gem" aria-hidden="true">
+      <canvas width="432" height="432"></canvas><img alt="" loading="lazy" width="432" height="432" style="position:absolute;width:100%;height:auto" src="./kikai-guardian-v3.png">
+    </span>
+    <span class="pledge">
+      <strong>GPT 降智，额度全退</strong>
+      <span>仅限保障分组 · 按日自动返还</span>
+      <span class="probe-link">查看检测与保障规则<svg class="jump-arrow" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v13m-5-5 5 5 5-5"/></svg></span>
+    </span>
+  </span>
+</a>
+<!-- 3D Perspective Floating Command Deck -->
             <div class="tilt-stage">
               <aside class="card-3d command-deck" data-tilt aria-label="核心服务直达">
                 <div class="deck-header z-pop">
                   <span>DIRECT ACCESS</span>
-                  <span class="deck-live mono"><i></i>全线路运行中</span>
+                  <span class="deck-live mono">服务直达</span>
                 </div>
 
                 <div class="deck-list z-pop">
@@ -2395,10 +2786,10 @@
                 <b>01</b> / UNIFIED MULTI-PROTOCOL API
               </div>
               <h2 class="section-title" id="api-title">
-                一把密钥，自编分组优先级与自动容灾
+                一把密钥，分组调度<span class="quality-only">与降智保障</span>
               </h2>
               <p class="section-desc">
-                同时原生兼容 OpenAI Chat、Responses、Claude Messages 与 Gemini 接口。单把密钥自由编排多个分组顺位：平时优先走低倍率线路省成本，上游波动时无缝切至备用组，只按实际服务分组结算。
+                兼容 OpenAI Chat、Responses、Claude Messages 与 Gemini。你可以自定分组优先级，查看请求表现和 GPT 推理抽测结果。
               </p>
             </div>
             <a class="nav-btn" href="/group-status" target="_top">查看实时分组健康 ↗</a>
@@ -2458,7 +2849,53 @@
 
               <pre class="code-pre mono" id="proto-code"></pre>
 
-              <div class="failover-stage">
+              </div><article class="card-3d side-card reveal-3d" data-tilt>
+                <span class="side-card-kicker mono">CUSTOM ROUTING</span>
+                <h3>告别「一个模型换一把 Key」</h3>
+                <p>
+                  拖动分组就能调整优先级。开启跨组切换后，首选组不可用时会尝试备用组。<span class="quality-only">是否享受保障，以最终计费分组为准。</span></p><p class="health-tip">可查最近 60 次请求、5 分钟至 24 小时的成功率与首字延迟。
+                </p>
+              </article><section class="quality card-3d reveal-3d" data-tilt id="gpt-guarantee" aria-labelledby="probe-title">
+  <div class="diagnostics">
+    <div class="q-line">
+      <h3 id="probe-title" tabindex="-1">分组健康与降智检测</h3>
+      <span class="example">演示数据</span>
+    </div>
+    <p class="q-note">每 5 分钟抽测 GPT-5.5，点选时间看原始回答。</p>
+    <div class="matrix" role="group" aria-label="对比普通请求与独立的降智抽测">
+      <div class="axis" aria-hidden="true"><span>时间</span><span>普通请求</span><span>降智检测</span></div>
+    </div>
+    <div class="answer" aria-live="polite" aria-atomic="true">
+      <p><b id="pickTime"></b><span id="verdict"></span></p>
+      <p id="evidence"></p>
+    </div>
+  </div>
+  <div class="refund">
+    <h3>这 10 分钟，<em>扣多少就退多少。</em></h3>
+    <p class="q-note">从 10:05 测出降智起，到 10:15 恢复前，同一保障分组内所有 GPT 型号的实扣额度全退，无需申请。</p>
+    <div class="purchase">
+      <div class="q-line"><span>示例 · 10:05:00 同组 GPT-5.4</span><button type="button" class="settle">模拟日结<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
+      <div class="sums" aria-live="polite" aria-atomic="true">
+        <div>实扣额度<strong>$1.10</strong></div>
+        <div><span id="amount-state">预计返还</span><strong class="positive">+$1.10</strong></div>
+        <div>净支出<strong id="net">$1.10</strong></div>
+      </div>
+      <div class="receipt-caption" id="when" role="status">消费当日 · 预计退回会员额度，等待日结</div>
+    </div>
+    <div class="q-actions">
+      <button id="explain" type="button" aria-expanded="false" aria-controls="full-rules">查看保障规则<svg viewBox="0 0 16 16" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6l5 5 5-5"/></svg></button>
+      <a class="my-groups" href="/group-status?quality=covered" target="_top">查看我的分组<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13L13 3M4 3h9v9"/></svg></a>
+    </div>
+  </div>
+  <div class="policy" hidden id="full-rules">
+    <div><h4>哪些消费可以退？</h4><p>认准「降智全退」标记。从分组开启保障后算起，按实际计费组判断。自动和自定义分组也一样。即使只抽测一款 GPT，保障仍覆盖组内所有 GPT 型号。其他模型和「仅检测」分组不计入。</p></div>
+    <div><h4>怎么测出降智？</h4><p>小站用糖果推理题独立抽测。完整回答里有独立数字 21 就算正常。没有 21 且最后一个数字为 29 才算明确降智。其他数字为疑似，无数字或未完成则为检测失败。抽测有间隔，可能漏掉短暂异常。</p></div>
+    <div><h4>从哪一秒开始？</h4><p>按最终计费请求发出时间核对。例子里 10:05:00 算，10:04:59 和 10:15:00 不算。疑似、检测失败和普通请求失败都不会单独开始或结束保障。首次明确降智前不追溯。</p></div>
+    <div><h4>什么时候退，退到哪里？</h4><p>按北京时间每天统一结算，跨零点分两天算。优先退回原钱包、会员或订阅。权益已过期或重置时，等额补入站内钱包。只返还站内额度，已退部分不重复计算。未完成的扣费确认后补退。</p></div>
+    <button type="button" id="close-rules">收起规则</button>
+  </div>
+</section>
+<div class="failover-stage card-3d reveal-3d">
                 <div class="failover-head">
                   <div>
                     <strong>自定义聚合分组 · 跨组容灾演练</strong>
@@ -2514,27 +2951,7 @@
                 <p class="route-msg" id="route-msg">
                   当前路由：正常命中 <b>#1 default（1.0×）</b> — 业务代码无需更换 Key 或模型名。
                 </p>
-              </div>
-            </div>
-
-            <div class="api-side-stack">
-              <article class="card-3d side-card reveal-3d" data-tilt>
-                <span class="side-card-kicker mono">CUSTOM ROUTING</span>
-                <h3>告别「一个模型换一把 Key」</h3>
-                <p>
-                  单把 API Key 自由勾选多个可用分组并拖拽优先级，开启跨组切换后，首选渠道耗尽自动切入次选组，且按最终成功服务的分组精准扣费。
-                </p>
-              </article>
-
-              <article class="card-3d side-card reveal-3d" data-tilt>
-                <span class="side-card-kicker mono">LIVE TELEMETRY</span>
-                <h3>实时分组健康度公开可查</h3>
-                <p>
-                  控制台内置 5 分钟至 24 小时成功率、TTFT 首字延迟与最近 60 次请求色条，线路稳不稳直接看实时采样，不做黑盒。
-                </p>
-              </article>
-
-              <article class="card-3d side-card reveal-3d" data-tilt>
+              </div><article class="card-3d side-card reveal-3d" data-tilt>
                 <span class="side-card-kicker mono">CLIENT ECOSYSTEM</span>
                 <h3>主流 AI 客户端开箱即用</h3>
                 <p>支持控制台一键导入配置或直接填入统一地址使用：</p>
@@ -2546,11 +2963,7 @@
                   <span>Dify</span>
                   <span>OpenWebUI</span>
                 </div>
-              </article>
-            </div>
-          </div>
-        </div>
-      </section>
+              </article></div></div></section>
 
       <!-- ── SECTION 02: 3D LAYERED CREATIVE STUDIOS ── -->
       <section class="section" id="studios" aria-labelledby="studios-title">
@@ -3091,7 +3504,8 @@
           return out
         }
 
-        const i = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+        let i = motion.matches
         const r = window.matchMedia('(hover: hover) and (pointer: fine)').matches
         const s = { active: false, inside: false, x: 0, y: 0 }
         const o = { x: 0, y: 0 }
@@ -3105,7 +3519,9 @@
           M = 0,
           T = 0,
           C = 22,
-          B = true
+          B = true,
+          expensiveFrames = 0,
+          particleStride = 1
 
         const q = (K, nt) => ({ x: (K - b) / v, y: (nt - S) / v })
         const L = (K, nt) => ({ x: b + K * v, y: S + nt * v })
@@ -3134,6 +3550,8 @@
           g = l.clientWidth
           m = l.clientHeight
           C = i ? 1000 : K ? 42 : 30
+          expensiveFrames = 0
+          particleStride = 1
           b = g * (K ? 0.52 : 0.47)
           S = m * (K ? 0.43 : 0.49)
           v = Math.min(g, m) * (K ? 0.62 : 0.72)
@@ -3211,7 +3629,8 @@
             u.fillRect(vt.x - ut, vt.y - ut, ut * 2, ut * 2)
           }
 
-          for (const vt of p) {
+          for (let index = 0; index < p.length; index += particleStride) {
+            const vt = p[index]
             const ut = vt.refX,
               pt = vt.refY
             const Wt = Math.hypot(ut - o.x, pt - o.y)
@@ -3333,35 +3752,66 @@
           u.globalCompositeOperation = 'source-over'
         }
 
+        const scheduleParticles = () => {
+          if (!i && B && !M && !document.hidden) M = requestAnimationFrame(F)
+        }
         const F = (K = 0) => {
+          M = 0
           if (B && K - T >= C) {
             T = K
+            const start = performance.now()
             W(K)
+            // Leave time for the 3D hero on slow CPUs. Keep the original
+            // density unless this background alone repeatedly exceeds 16 ms.
+            if (particleStride === 1) {
+              expensiveFrames = performance.now() - start > 16 ? expensiveFrames + 1 : 0
+              if (expensiveFrames >= 2) {
+                particleStride = 4
+                C = 60
+              }
+            }
           }
-          if (!i) M = requestAnimationFrame(F)
+          scheduleParticles()
         }
 
         Q()
         W(performance.now())
+        const syncParticles = () => {
+          cancelAnimationFrame(M)
+          M = 0
+          scheduleParticles()
+        }
         new IntersectionObserver(
           ([K]) => {
             B = K?.isIntersecting ?? true
+            syncParticles()
           },
           { threshold: 0 }
         ).observe(l)
-        window.addEventListener('resize', Q)
+        document.addEventListener('visibilitychange', syncParticles)
+        const redraw = () => {
+          Q()
+          if (i) W(performance.now())
+        }
+        motion.addEventListener?.('change', () => {
+          i = motion.matches
+          R()
+          redraw()
+          syncParticles()
+        })
+        window.addEventListener('resize', redraw)
         window.addEventListener('pointermove', P, { passive: true })
         window.addEventListener('pointerleave', R)
         window.addEventListener('blur', R)
-        if (!i) M = requestAnimationFrame(F)
+        syncParticles()
       })()
 
       // ── 2. 3D Magnetic Card Tilt + Specular Spotlight + Scroll Depth Reveal ──
       ;(function init3DMotion() {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
         const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches
 
-        if (!reduced && fine) {
+        if (fine) {
           // Release entrance animation fill-mode lock so live 3D tilt takes over immediately
           const heroDeck = document.querySelector('.hero .command-deck')
           const heroTitleWrap = document.querySelector('.hero .titleWrap')
@@ -3380,6 +3830,7 @@
           const emblemWrap = document.querySelector('.hero .titleWrap')
           if (heroEl && emblemWrap) {
             const onHeroMove = (e) => {
+              if (reduced.matches || e.pointerType === 'touch') return
               const rect = heroEl.getBoundingClientRect()
               if (e.clientY < rect.top || e.clientY > rect.bottom) {
                 emblemWrap.style.transform = ''
@@ -3395,13 +3846,24 @@
             })
           }
 
-          document.querySelectorAll('[data-tilt]').forEach((card) => {
+          const cards = document.querySelectorAll('[data-tilt]')
+          reduced.addEventListener?.('change', () => {
+            if (emblemWrap) emblemWrap.style.transform = ''
+            cards.forEach((card) => {
+              card.style.transform = ''
+              card.style.removeProperty('--mx')
+              card.style.removeProperty('--my')
+            })
+          })
+          cards.forEach((card) => {
             card.addEventListener('pointermove', (e) => {
+              if (reduced.matches || e.pointerType === 'touch') return
               const rect = card.getBoundingClientRect()
               const px = (e.clientX - rect.left) / rect.width
               const py = (e.clientY - rect.top) / rect.height
-              const rx = (0.5 - py) * 8.5
-              const ry = (px - 0.5) * 8.5
+              const range = card.classList.contains("quality") ? 2.4 : 8.5
+              const rx = (0.5 - py) * range
+              const ry = (px - 0.5) * range
               card.style.setProperty('--mx', `${px * 100}%`)
               card.style.setProperty('--my', `${py * 100}%`)
               card.style.transform = `perspective(1100px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-4px)`
@@ -3423,7 +3885,7 @@
           },
           { threshold: 0.12 }
         )
-        document.querySelectorAll('.reveal-3d').forEach((el) => io.observe(el))
+        document.querySelectorAll('.reveal-3d:not(.quality)').forEach((el) => io.observe(el))
 
         // Right-edge cosmic scroll progress rail & chapter beacon sync
         const railFill = document.getElementById('rail-fill')
@@ -3434,7 +3896,7 @@
         dots.forEach((dot) => {
           dot.addEventListener('click', () => {
             const el = document.querySelector(dot.dataset.target)
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            if (el) el.scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'start' })
           })
         })
 
@@ -3477,7 +3939,7 @@
           teaser.addEventListener('click', () => {
             const firstSection = document.getElementById('api')
             if (firstSection) {
-              firstSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              firstSection.scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'start' })
             }
           })
         }
@@ -3674,6 +4136,740 @@
           btn.textContent = copied ? '✓ 已复制：duomimii_' : '复制失败，请手动复制：duomimii_'
           setTimeout(() => (btn.textContent = '复制微信：duomimii_'), 1800)
         })
-    </script>
+</script>
+<script>
+;(function showGuaranteeExample() {
+  const el = (id) => document.getElementById(id)
+  const data = [
+    [
+      '09:55',
+      '正常',
+      'ok',
+      '21',
+      '普通请求失败，独立抽测正常。此时不触发返还。',
+    ],
+    ['10:00', '疑似', 'warn', '23', '回答有偏差，尚未达到明确降智的判定条件。'],
+    [
+      '10:05',
+      '明确降智',
+      'bad',
+      '29',
+      '请求成功，抽测答错。从这一刻起计算返还。',
+    ],
+    ['10:10', '仍在降智', 'bad', '29', '仍在同一保障时段，这段消费只退一次。'],
+    [
+      '10:15',
+      '恢复正常',
+      'ok',
+      '正确答案是 21，并非 29',
+      '含独立数字 21，判为正常。从这秒起不再计入。',
+    ],
+    [
+      '10:20',
+      '检测失败',
+      'na',
+      null,
+      '未取得完整回答，不能据此判定降智或恢复。',
+    ],
+  ]
+  const matrix = document.querySelector('.matrix')
+  const buttons = data.map(([time, label, tone], i) => {
+    const button = document.createElement('button')
+    const req = i === 0 ? '失败' : '成功'
+    button.type = 'button'
+    button.className = 'sample ' + tone
+    button.setAttribute(
+      'aria-label',
+      time + '，普通请求' + req + '，降智检测' + label
+    )
+    button.innerHTML =
+      '<time>' +
+      time +
+      '</time><span class="req ' +
+      (i === 0 ? 'failed' : '') +
+      '"><i></i>' +
+      req +
+      '</span><span class="grade"><i></i>' +
+      ['正常', '疑似', '降智', '降智', '恢复', '失败'][i] +
+      '</span>'
+    button.onclick = () => select(i)
+    button.onkeydown = (e) => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return
+      e.preventDefault()
+      let idx =
+        (i + (e.key === 'ArrowRight' ? 1 : -1) + data.length) % data.length
+      if (e.key === 'Home') idx = 0
+      if (e.key === 'End') idx = data.length - 1
+      buttons[idx].focus()
+      select(idx)
+    }
+    matrix.append(button)
+    return button
+  })
+  function select(i) {
+    const [time, label, tone, answer, detail] = data[i]
+    buttons.forEach((btn, n) =>
+      btn.setAttribute('aria-pressed', String(i === n))
+    )
+    el('pickTime').textContent = time + ' · ' + label
+    el('pickTime').className = tone
+    el('verdict').textContent = answer
+      ? '原始回答「' + answer + '」'
+      : '未取得回答'
+    el('evidence').textContent = detail
+  }
+  select(2)
+  const settle = document.querySelector('.settle')
+  const receipt = document.querySelector('.purchase')
+  const toggleSettlement = (paid) => {
+    receipt.classList.toggle('settled', paid)
+    settle.firstChild.nodeValue = paid ? '回看消费当日' : '模拟日结'
+    el('net').textContent = paid ? '$0.00' : '$1.10'
+    el('amount-state').textContent = paid ? '已返还' : '预计返还'
+    el('when').textContent = paid
+      ? '次日日结 · 已退回会员额度，净支出归零'
+      : '消费当日 · 预计退回会员额度，等待日结'
+  }
+  settle.onclick = () =>
+    toggleSettlement(!receipt.classList.contains('settled'))
+  const section = el('gpt-guarantee')
+  const explain = el('explain')
+  const rules = el('full-rules')
+  function showRules(visible) {
+    rules.hidden = !visible
+    explain.setAttribute('aria-expanded', String(visible))
+    explain.firstChild.nodeValue = visible ? '收起保障规则' : '查看保障规则'
+    if (visible) rules.scrollIntoView({ block: 'nearest' })
+    else explain.focus()
+  }
+  explain.onclick = () => showRules(rules.hidden)
+  el('close-rules').onclick = () => showRules(false)
+  section.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !rules.hidden) showRules(false)
+  })
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const promise = document.querySelector('.promise')
+  const compact = matchMedia('(max-width:900px)')
+  function matchReadingOrder() {
+    const nextItem = document.querySelector(
+      compact.matches ? '.heroCopy .actions' : '.heroGrid>.tilt-stage'
+    )
+    if (promise.nextElementSibling !== nextItem) {
+      const focused = document.activeElement === promise
+      nextItem.before(promise)
+      if (focused) promise.focus({ preventScroll: true })
+    }
+  }
+  compact.addEventListener('change', matchReadingOrder)
+  matchReadingOrder()
+  promise.addEventListener('click', (e) => {
+    if (e.altKey || e.metaKey || e.shiftKey || e.ctrlKey) return
+    e.preventDefault()
+    if (!rules.hidden) showRules(false)
+    select(2)
+    toggleSettlement(false)
+    if (location.hash !== '#gpt-guarantee') {
+      try {
+        history.pushState(null, '', '#gpt-guarantee')
+      } catch {
+        location.hash = 'gpt-guarantee'
+      }
+    }
+    el('probe-title').focus({ preventScroll: true })
+    const behavior = reduced.matches ? 'instant' : 'smooth'
+    if (innerWidth < 850 || section.offsetHeight > innerHeight - 80) {
+      // The reveal is still tilted. Use layout coordinates so the title keeps its top margin.
+      let top = 0
+      for (let node = section; node; node = node.offsetParent)
+        top += node.offsetTop
+      window.scrollTo({ top: top - Math.min(42, innerHeight * 0.05), behavior })
+    } else section.scrollIntoView({ block: 'center', behavior })
+    if (reduced.matches) return
+    const flash = () => {
+      if (!reduced.matches)
+        buttons[2].animate?.(
+          [
+            { boxShadow: '0 0 0 0 #ff8a7077' },
+            { boxShadow: '0 0 0 10px #ff8a7000' },
+          ],
+          { duration: 940, easing: 'ease-out' }
+        )
+    }
+    if ('onscrollend' in document)
+      document.addEventListener('scrollend', flash, { once: true })
+    else setTimeout(flash, 600)
+  })
+
+  let renderer
+  function setPromotion(enabled) {
+    if (
+      document.documentElement.classList.contains('quality-enabled') === enabled
+    )
+      return
+    document.documentElement.classList.toggle('quality-enabled', enabled)
+    renderer?.abort()
+    if (!enabled) {
+      section.style.transform = ''
+      section.classList.remove('in-view')
+      return
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          section.classList.add('in-view')
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.12 }
+    )
+    observer.observe(section)
+    renderer = new AbortController()
+    renderer.signal.addEventListener('abort', () => observer.disconnect(), {
+      once: true,
+    })
+    try {
+      guardian(renderer.signal)
+    } catch {
+      renderer.abort()
+      section.classList.add('in-view')
+      promise.querySelector('canvas').classList.remove('ready')
+    }
+  }
+
+  // An opaque sandbox may receive only this public, parent-sourced flag.
+  window.addEventListener('message', (event) => {
+    if (
+      window.parent === window ||
+      event.source !== window.parent ||
+      event.origin !== location.origin ||
+      event.origin === 'null'
+    )
+      return
+    const msg = event.data
+    if (
+      msg?.type !== 'kkai:quality' ||
+      typeof msg.promotion_enabled !== 'boolean'
+    )
+      return
+    setPromotion(msg.promotion_enabled)
+  })
+  window.addEventListener('pagehide', () => setPromotion(false))
+  // A small, on-demand WebGL model. All dimensions below are in shield space.
+  function guardian(signal) {
+    const link = document.querySelector('.promise')
+    const canvas = link.querySelector('canvas')
+    const gl = canvas.getContext('webgl2', {
+      alpha: true,
+      antialias: true,
+      premultipliedAlpha: false,
+    })
+    if (!gl) return
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+    const fine = matchMedia('(hover:hover) and (pointer:fine)')
+    const program = gl.createProgram()
+    signal.addEventListener('abort', () => { gl.useProgram(null); gl.deleteProgram(program) }, {
+      once: true,
+    })
+    function shader(kind, source) {
+      const s = gl.createShader(kind)
+      gl.shaderSource(s, '#version 300 es\n' + source)
+      gl.compileShader(s)
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        const failure = gl.getShaderInfoLog(s)
+        gl.deleteShader(s)
+        throw new Error(failure)
+      }
+      gl.attachShader(program, s)
+      gl.deleteShader(s)
+    }
+    shader(
+      gl.VERTEX_SHADER,
+      `
+    precision highp float;
+    layout(location=0) in vec3 point;
+    layout(location=1) in vec3 normal;
+    layout(location=2) in float material;
+    layout(location=3) in float part;
+    uniform vec4 pose;
+    uniform vec4 phase;
+    uniform float blink;
+    out vec3 N,P,Q;
+    flat out int id;
+    out float arc;
+    mat3 ry(float a){float c=cos(a),s=sin(a);return mat3(c,0,-s,0,1,0,s,0,c);}
+    mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1,0,0,0,c,s,0,-s,c);}
+    mat3 rz(float a){float c=cos(a),s=sin(a);return mat3(c,s,0,-s,c,0,0,0,1);}
+    void main(){
+      vec3 p=point;
+      id=int(material+.5);
+      Q=p;
+      arc=0.;
+      mat3 turn=rz(pose.z)*rx(pose.y)*ry(pose.x);
+      if (part<3.5){
+        if(part>0.5 && part<1.5) p.z-=phase.x*.58;
+        if(part>1.5){
+          p.z+=phase.y*.77;
+          if(part>2.5) p.y=.045+(p.y-.045)*blink;
+        }
+      }else{
+        // Elliptical orbit. The depth buffer clips the back half against the shield.
+        turn=rz(.36+pose.z*.45)*rx(.24+pose.y*.45);
+        float t=part>4.5?phase.z:p.x;
+        arc=t;
+        vec3 radial=vec3(cos(t),0.,sin(t));
+        vec3 center=vec3(1.28*cos(t),-.04,.97*sin(t));
+        if(part>4.5){p=center+vec3(p.y,p.z,p.x);}
+        else {p=center+radial*p.y+vec3(0.,p.z,0.);}
+      }
+      P=turn*p;
+      N=turn*(part<0.5 || part>1.5 ? -normal : normal);
+      float w=1.-P.z/6.8;
+      gl_Position=vec4(P.xy*pose.w,-P.z*.28,w);
+    }`
+    )
+    shader(
+      gl.FRAGMENT_SHADER,
+      `
+    precision highp float;
+    in vec3 N,P,Q;
+    flat in int id;
+    in float arc;
+    uniform vec4 phase;
+    uniform float shine;
+    out vec4 outColor;
+    float band(float x,float w){return exp(-x*x/(w*w));}
+    void main(){
+      vec3 n=normalize(N),v=normalize(vec3(0.,0.,6.8)-P);
+      vec3 r=reflect(-v,n);
+      float edge=pow(1.-max(0.,dot(n,v)),2.7);
+      float l=dot(n,normalize(vec3(-.55,.74,.62)));
+      float strips=band(r.y-.41*r.x-.58,.18)+.7*band(r.y+.47*r.x+.83,.10);
+      float key=band(r.x+.71+.38*r.y,.21)*smoothstep(-.4,.9,r.y);
+      float white=band(r.y-.32*r.x-.72,.062)+band(r.x+.89,.055)*.68;
+      float a=phase.w;
+      float sweep=band(P.x+.38*P.y-shine,.18);
+      vec3 sky=vec3(.49,.80,1.), ice=vec3(.84,.98,1.),blue=vec3(.026,.43,1.);
+      vec3 metal=mix(vec3(.015,.07,.15),vec3(.64,.85,1.),smoothstep(-.17,.91,r.y));
+      metal+=sky*(strips*.91+key)+vec3(white)+sky*edge*.78;
+      vec3 c=vec3(0.);
+      float alpha=1.;
+      if(id==0){c=metal*.96+vec3(.035,.07,.10)+sweep*.43;}
+      else if(id==1){
+        c=vec3(.006,.035,.09)+blue*(.06+.42*strips+.27*key)+sky*(white*.32+edge*.30);
+      }else if(id==2){
+        c=mix(vec3(.01,.40,.96),vec3(.31,1.,1.),clamp(.58+Q.y*.65-Q.x*.44,0.,1.))+white*.45+edge*.2+sweep*.6;
+      }else if(id==3){
+        // Convex sapphire with a narrow ridge and an internal reflected caustic.
+        float u=Q.x,y=Q.y;
+        float caustic=band(y+.77-1.18*u*u,.17);
+        float top=band(y-.73+.32*abs(u),.24);
+        float ridge=band(u,.016);
+        c=mix(vec3(.008,.04,.15),vec3(.025,.32,.68),.48+.46*y-.16*u);
+        c+=blue*(.4*caustic+.34*top+.15*(1.-smoothstep(-.06,0.,u))) + sky*(.18*strips+.06*ridge+.15*sweep);
+        c+=vec3(.08,.63,.91)*(.52*band(abs(u)-.726,.087)+.14*top);
+        c+=sky*(.19*band(y-.21-.53*u,.105)+.15*band(y-.46-.53*u,.035))*smoothstep(-.3,.52,y);
+        c+=blue*.33*band(y+.72+.34*u,.068);
+        c*=1.-.66*exp(-5.*u*u-12.*(y+.08)*(y+.08));
+      }else if(id==4){
+        c=mix(vec3(.12,.35,.65),vec3(1.),clamp(.55+.54*l+Q.y*.75,0.,1.))+sky*(.1*strips+.5*edge)+vec3(.3*white);
+      }else if(id==5){
+        c=vec3(.004,.019,.052)+vec3(.04,.1,.19)*smoothstep(.03,.3,Q.y)+sky*(.085*strips+.12*edge);
+        c+=vec3(.005,.16,.22)*band(abs(Q.x)-.15,.085)*band(Q.y-.045,.106);
+      }else if(id==6){c=vec3(.26,1.,1.)+vec3(.48,.0,.0)*max(0.,l);}
+      else if(id==7){
+        float d=mod(phase.z-arc+12.566371,6.2831853);
+        if(d>a*6.283186) discard;
+        float trail=exp(-d*1.86);
+        c=mix(vec3(.16,.65,1.),ice,trail);
+        alpha=(.49+.22*sin(arc)+.72*trail)*(.9+.1*cos(arc*3.));
+      }else {c=vec3(.32,1.,1.)+vec3(.68)*max(0.,l);alpha=a;}
+      outColor=vec4(c,alpha);
+    }`
+    )
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+      throw new Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    const loc = Object.fromEntries(
+      ['pose', 'phase', 'blink', 'shine'].map((k) => [
+        k,
+        gl.getUniformLocation(program, k),
+      ])
+    )
+    const vert = [],
+      idx = [],
+      tau = 2 * Math.PI
+    const { cos, sin, abs, pow, sign } = Math
+    const unit = ([x, y, z]) => {
+      let d = Math.hypot(x, y, z) || 1
+      return [x / d, y / d, z / d]
+    }
+    const diff = (a, b) => a.map((v, i) => v - b[i])
+    const cross = ([a, b, c], [x, y, z]) => [
+      b * z - c * y,
+      c * x - a * z,
+      a * y - b * x,
+    ]
+    function patch(nx, ny, point, mat, part, custom) {
+      let first = vert.length / 8
+      for (let j = 0; j <= ny; j++)
+        for (let i = 0; i <= nx; i++) {
+          const u = i / nx,
+            v = j / ny,
+            e = 0.0001,
+            p = point(u, v)
+          const n = custom
+            ? custom(u, v)
+            : unit(
+                cross(
+                  diff(point(u + e, v), point(u - e, v)),
+                  diff(point(u, v + e), point(u, v - e))
+                )
+              )
+          vert.push(...p, ...n, mat, part)
+          if (i < nx && j < ny) {
+            const k = first + j * (nx + 1) + i
+            idx.push(k, k + 1, k + nx + 1, k + nx + 1, k + 1, k + nx + 2)
+          }
+        }
+    }
+    // Four cubic sections along the right half, mirrored about the central rib.
+    const curves = [
+      [
+        [0, 0.946],
+        [0.09, 0.946],
+        [0.295, 0.782],
+        [0.685, 0.702],
+      ],
+      [
+        [0.685, 0.702],
+        [0.8, 0.68],
+        [0.825, 0.63],
+        [0.823, 0.524],
+      ],
+      [
+        [0.823, 0.524],
+        [0.812, -0.174],
+        [0.74, -0.542],
+        [0.084, -0.947],
+      ],
+      [
+        [0.084, -0.947],
+        [0.052, -0.966],
+        [0.035, -0.976],
+        [0, -0.976],
+      ],
+    ]
+    function contour(u) {
+      u = (u + 2) % 1
+      const t = (u < 0.5 ? u : 1 - u) * 8,
+        k = Math.min(3, Math.floor(t)),
+        s = t - k,
+        h = 1 - s
+      const [a, b, c, d] = curves[k]
+      const f = (i) =>
+        h * h * h * a[i] +
+        3 * h * h * s * b[i] +
+        3 * h * s * s * c[i] +
+        s * s * s * d[i]
+      return [f(0) * (u < 0.5 ? 1 : -1), f(1)]
+    }
+    function shell(r, z, R, Z, mat, part = 0) {
+      patch(
+        104,
+        1,
+        (u, v) => {
+          const [x, y] = contour(u),
+            scale = r + (R - r) * v
+          return [
+            x * scale,
+            y * scale,
+            z + (Z - z) * v + 0.095 * (1 - abs(x * scale)),
+          ]
+        },
+        mat,
+        part
+      )
+    }
+    // Clockwise path, outward and back to front. The rim encloses a recessed lens.
+    const rim = [
+      [0.82, -0.16],
+      [0.959, -0.16, 1],
+      [0.99, -0.133, 0],
+      [0.996, -0.112, 2],
+      [1, -0.094, 1],
+      [1, -0.042, 1],
+      [1, -0.023, 2],
+      [1, 0.059, 1],
+      [0.989, 0.096, 0],
+      [0.958, 0.134, 0],
+      [0.945, 0.14, 2],
+      [0.916, 0.14, 0],
+      [0.897, 0.123, 1],
+      [0.879, 0.09, 2],
+      [0.879, 0.045, 1],
+    ]
+    for (let i = 1; i < rim.length; i++)
+      shell(...rim[i - 1].slice(0, 2), ...rim[i])
+    shell(0.002, 0.176, 0.89, 0.067, 3, 1)
+    shell(0.839, 0.081, 0.854, 0.081, 2, 1)
+    function oval(x, y, z, w, h, d, mat, part = 2, power = 1) {
+      const p = (t) => sign(t) * pow(abs(t), power)
+      patch(
+        w < 0.09 ? 16 : 40,
+        w < 0.09 ? 9 : 18,
+        (a, b) => {
+          const t = a * tau,
+            s = (b - 0.5) * Math.PI
+          return [
+            x + w * p(cos(s)) * p(cos(t)),
+            y + h * p(sin(s)),
+            z + d * p(cos(s)) * p(sin(t)),
+          ]
+        },
+        mat,
+        part
+      )
+    }
+    const capsule = (x, y, z, w, h, d, mat) =>
+      oval(x, y, z, w, h, d, mat, 2, 0.78)
+    // Logo companion: satin ceramic casing, visor, antenna, inset lights and wink.
+    for (const side of [-1, 1])
+      capsule(side * 0.425, 0.031, 0.31, 0.055, 0.104, 0.07, 2)
+    capsule(0, 0.365, 0.298, 0.015, 0.105, 0.015, 0)
+    oval(0, 0.458, 0.298, 0.045, 0.045, 0.045, 6)
+    capsule(0, 0.041, 0.325, 0.424, 0.289, 0.151, 4)
+    capsule(0, 0.042, 0.423, 0.357, 0.207, 0.104, 5)
+    oval(-0.154, 0.045, 0.528, 0.044, 0.059, 0.018, 6, 3)
+    function stroke(x, y, w, h, r) {
+      const pt = (t) => [
+        x + w * (2 * t - 1),
+        y + h * Math.sin(t * Math.PI),
+        0.535 - 0.14 * (x + w * (2 * t - 1)) ** 2,
+      ]
+      patch(
+        14,
+        6,
+        (t, s) => {
+          const [a, b, c] = pt(t),
+            m = Math.atan2(h * Math.PI * cos(t * Math.PI), 2 * w)
+          return [
+            a - r * sin(m) * sin(tau * s),
+            b + r * cos(m) * sin(tau * s),
+            c + r * cos(tau * s),
+          ]
+        },
+        6,
+        2
+      )
+      for (let i of [0, 1]) oval(...pt(i), r, r, r, 6)
+    }
+    stroke(0.151, 0.034, 0.057, 0.048, 0.016)
+    stroke(0, -0.008, 0.042, -0.021, 0.011)
+    oval(0, 0, 0, 0.046, 0.046, 0.046, 8, 5)
+    patch(
+      120,
+      5,
+      (u, v) => [u * tau, 0.008 * cos(v * tau), 0.008 * sin(v * tau)],
+      7,
+      4,
+      () => [0, 0, 1]
+    )
+    const buf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vert), gl.STATIC_DRAW)
+    const elements = gl.createBuffer()
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW)
+    ;[3, 3, 1, 1].forEach((n, i) => {
+      gl.enableVertexAttribArray(i)
+      gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, [0, 12, 24, 28][i])
+    })
+    gl.enable(gl.DEPTH_TEST)
+    gl.enable(gl.BLEND)
+    gl.blendFuncSeparate(
+      gl.SRC_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE,
+      gl.ONE_MINUS_SRC_ALPHA
+    )
+    const limit = (t) => Math.min(1, Math.max(0, t))
+    const ease = (t) => 1 - (1 - limit(t)) ** 3
+    const smooth = (t) => {
+      t = limit(t)
+      return t * t * (3 - 2 * t)
+    }
+    let start = performance.now(),
+      intro = 0,
+      fence = null
+    let x = 0,
+      y = 0,
+      hover = 0,
+      tx = 0,
+      ty = 0,
+      target = 0,
+      pass = -5000,
+      frame = 0,
+      last = 0,
+      visible = true
+    function paint(now) {
+      frame = 0
+      if (gl.isContextLost()) return
+      const still = reduce.matches
+      if (!still && last && now - start < 335) {
+        wake()
+        return
+      }
+      if (
+        !still &&
+        fence &&
+        gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED
+      ) {
+        wake()
+        return
+      }
+      if (fence) {
+        gl.deleteSync(fence)
+        fence = null
+      }
+      const dt = Math.max(0, Math.min(48, now - last))
+      intro = last ? intro + dt : 300
+      if (still) intro = 5000
+      last = now
+      const a = still ? 1 : 1 - Math.exp(-dt / 92)
+      x += (tx - x) * a
+      y += (ty - y) * a
+      hover += (target - hover) * a
+      if (still) x = y = hover = 0
+      const age = still ? 5000 : intro
+      const elapsed = still ? 5000 : now - pass
+      const yaw =
+        -0.27 +
+        x * (0.19 + 0.48 * hover) +
+        hover * 0.245 -
+        1.04 * (1 - smooth((age - 342) / 795))
+      const pitch =
+        0.06 + y * (0.13 + 0.27 * hover) - 0.36 * (1 - ease((age - 370) / 850))
+      const t = limit((age - 640) / 1000)
+      const fly = limit(elapsed / 1120)
+      const angle = 5.91 - tau * (1 - smooth(t)) + tau * smooth(fly)
+      const tilt =
+        -0.085 + 0.13 * hover + 0.085 * x - 0.45 * (1 - ease((age - 370) / 860))
+      if (!still && hover > 0.002) {
+        link.style.setProperty('--lift', (hover * 28).toFixed(1) + 'px')
+        link.style.setProperty('--yaw', (x * hover * 5.3).toFixed(2) + 'deg')
+        link.style.setProperty('--pitch', (-y * hover * 6).toFixed(2) + 'deg')
+      } else {
+        link.style.removeProperty('--lift')
+        link.style.removeProperty('--yaw')
+        link.style.removeProperty('--pitch')
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      gl.uniform4f(
+        loc.pose,
+        yaw,
+        pitch,
+        tilt,
+        (0.54 + 0.153 * ease((age - 320) / 720)) * (1 + 0.065 * hover)
+      )
+      gl.uniform4f(
+        loc.phase,
+        1 - ease((age - 480) / 712),
+        1 - ease((age - 636) / 580),
+        angle,
+        smooth(t)
+      )
+      gl.uniform1f(
+        loc.shine,
+        elapsed < 1080 ? -1.7 + 3.4 * fly : -1.7 + 3.4 * t
+      )
+      const wink = Math.min(abs(age - 1440), abs(elapsed - 470))
+      gl.uniform1f(loc.blink, 0.14 + 0.86 * smooth(wink / 100))
+      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0)
+      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+      canvas.classList.add('ready')
+      if (
+        !still &&
+        (age < 1700 ||
+          elapsed < 1140 ||
+          Math.abs(tx - x) + Math.abs(ty - y) + Math.abs(hover - target) >
+            0.002)
+      )
+        wake()
+    }
+    function wake() {
+      if (!frame && visible && !document.hidden)
+        frame = requestAnimationFrame(paint)
+    }
+    function stop() {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+    const hero = document.querySelector('.hero')
+    function aim(e) {
+      if (reduce.matches || !fine.matches || e.pointerType === 'touch') return
+      const r = (target ? link : hero).getBoundingClientRect()
+      tx = limit((e.clientX - r.left) / r.width) * 2 - 1
+      ty = limit((e.clientY - r.top) / r.height) * 2 - 1
+      wake()
+    }
+    function activate(e) {
+      if (reduce.matches || e.pointerType === 'touch') return
+      if (!target && intro > 1420) pass = performance.now()
+      target = 1
+      if (e.type === 'focus') {
+        tx = 0.38
+        ty = -0.28
+      }
+      wake()
+    }
+    function reset() {
+      target = tx = ty = 0
+      wake()
+    }
+    hero.addEventListener('pointermove', aim, { passive: true, signal })
+    link.addEventListener('pointerenter', activate, { signal })
+    link.addEventListener('pointerleave', reset, { signal })
+    hero.addEventListener('pointerleave', reset, { signal })
+    link.addEventListener('focus', activate, { signal })
+    link.addEventListener('blur', reset, { signal })
+    window.addEventListener('blur', reset, { signal })
+    document.addEventListener(
+      'visibilitychange',
+      () => (document.hidden ? stop() : wake()),
+      { signal }
+    )
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      if (visible) wake()
+      else stop()
+    })
+    observer.observe(link)
+    reduce.addEventListener('change', reset, { signal })
+    function showFallback() {
+      visible = false
+      stop()
+      // Never let re-entry mark a lost drawing buffer as ready again.
+      observer.disconnect()
+      canvas.classList.remove('ready')
+      for (const property of ['--lift', '--yaw', '--pitch'])
+        link.style.removeProperty(property)
+    }
+    canvas.addEventListener('webglcontextlost', showFallback, { signal })
+    signal.addEventListener(
+      'abort',
+      () => {
+        showFallback()
+        if (fence) gl.deleteSync(fence)
+        gl.deleteBuffer(buf)
+        gl.deleteBuffer(elements)
+      },
+      { once: true }
+    )
+    paint(start)
+  }
+})()
+</script>
   </body>
 </html>

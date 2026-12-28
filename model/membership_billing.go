@@ -419,6 +419,9 @@ func completeMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int6
 	if err := tx.Save(&record).Error; err != nil {
 		return nil, err
 	}
+	if err := captureQualityMembershipTx(tx, &record); err != nil {
+		return nil, err
+	}
 	return &record, nil
 }
 

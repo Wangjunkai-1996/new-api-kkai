@@ -70,6 +70,45 @@ type RequestTicketNotification struct {
 	Title   string `json:"title"`
 }
 
+// RequestTicketQualityRef contains identifiers only. Ownership and the relation
+// between all three identifiers are resolved on the primary billing database.
+type RequestTicketQualityRef struct {
+	ChargeID    string `json:"charge_id"`
+	RequestID   string `json:"request_id"`
+	StatementID string `json:"statement_id,omitempty"`
+}
+
+func CreateQualityRequestTicket(db *gorm.DB, tenantID int64, userID int, ref RequestTicketQualityRef) (*RequestTicket, error) {
+	if tenantID != PlatformTenantID || userID <= 0 || ref.ChargeID == "" || ref.RequestID == "" || len(ref.ChargeID) > 64 || len(ref.RequestID) > 128 || len(ref.StatementID) > 40 || strings.ContainsAny(ref.RequestID, "\r\n\x00") {
+		return nil, ErrRequestTicketInvalid
+	}
+	var ticket *RequestTicket
+	err := db.Transaction(func(tx *gorm.DB) error {
+		reader := QualityReader{DB: tx, UserID: userID}
+		q := reader.charges().Select("i.charge_id, i.statement_id, c.request_id").Where("i.charge_id = ?", ref.ChargeID)
+		if ref.StatementID != "" {
+			q = q.Joins("JOIN quality_statements s ON s.statement_id=i.statement_id AND s.tenant_id=i.tenant_id AND s.user_id=i.user_id")
+		}
+		var owned RequestTicketQualityRef
+		if err := lockForUpdate(q).Take(&owned).Error; err != nil {
+			return err
+		}
+		// Compare in Go too: a case-insensitive DB collation must not accept a
+		// different reference. Missing, unrelated and foreign records look alike.
+		if owned != ref {
+			return gorm.ErrRecordNotFound
+		}
+		description := "请帮我核对请求 " + owned.RequestID + " 的保障时段和额度去向。\n扣费凭证：" + owned.ChargeID
+		if owned.StatementID != "" {
+			description += "\n日结单：" + owned.StatementID
+		}
+		var err error
+		ticket, err = CreateRequestTicket(tx, tenantID, userID, "核对降智保障记录", description)
+		return err
+	})
+	return ticket, err
+}
+
 func CreateRequestTicket(db *gorm.DB, tenantID int64, userID int, title, description string) (*RequestTicket, error) {
 	title, description = strings.TrimSpace(title), strings.TrimSpace(description)
 	if tenantID < 0 || userID <= 0 || !utf8.ValidString(title) || !utf8.ValidString(description) || title == "" || description == "" || utf8.RuneCountInString(title) > 80 || utf8.RuneCountInString(description) > 2000 {

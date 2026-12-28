@@ -16,10 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { useTranslation } from 'react-i18next'
 
-import { formatTimestamp } from '@/lib/format'
+import { beijing } from '@/features/quality/format'
 
 import type { GroupStatusResult } from '../types'
 
@@ -37,18 +36,19 @@ export function GroupStatusSummary(props: {
     source = t('Database + live sampling')
   }
 
-  const updated = formatTimestamp(result?.generated_at ?? 0)
+  const updated = beijing((result?.generated_at ?? 0) * 1000)
   return (
     <p className='gs-snapshot'>
       <strong title={result?.data_source}>{source}</strong>
-      {result && updated !== '-' && (
+      {result && result.generated_at > 0 && (
         <>
           <span aria-hidden='true'>·</span>
           <time
             dateTime={new Date(result.generated_at * 1000).toISOString()}
             title={updated}
           >
-            {t('Updated {{time}}', { time: updated.slice(-8) })}
+            {t('Updated {{time}}', { time: updated.slice(-8) })} ·{' '}
+            {t('Beijing time')}
           </time>
         </>
       )}

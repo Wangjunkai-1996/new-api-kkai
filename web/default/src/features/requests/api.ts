@@ -103,10 +103,17 @@ export async function getRequest(id: number): Promise<RequestDetail> {
   return requireServerSuccess(response.data).data
 }
 
-export async function submitRequest(input: {
-  title: string
-  description: string
-}): Promise<RequestDetail> {
+export type RequestTicketQualityRef = {
+  request_id: string
+  charge_id: string
+  statement_id?: string
+}
+
+export async function submitRequest(
+  input:
+    | { title: string; description: string }
+    | { quality_ref: RequestTicketQualityRef }
+): Promise<RequestDetail> {
   const response = await api.post('/api/requests', input)
   return requireServerSuccess(response.data).data
 }

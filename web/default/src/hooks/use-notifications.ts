@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
+import { useRefundNotifications } from '@/features/quality/api'
+import { useMainAccount } from '@/features/quality/hooks'
 import {
   markAllRequestNotificationsRead,
   markRequestNotificationRead,
@@ -46,6 +48,10 @@ export function useNotifications() {
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { data: site } = useSiteConfig()
   const isTenant = (site?.tenant_id ?? 0) > 0
+  const showRefunds = useMainAccount()
+  const refunds = useRefundNotifications(showRefunds)
+  const unreadRefunds =
+    showRefunds && !refunds.isError ? (refunds.data?.unread_count ?? 0) : 0
   const requestAvailability = useRequestAvailability()
   const requestsEnabled = requestAvailability.available
   const [popoverOpen, setPopoverOpen] = useState(false)
@@ -153,9 +159,13 @@ export function useNotifications() {
       feed.record([item], { read: true }),
     loading,
 
+    refundUpdates: showRefunds && !refunds.isError ? unreadRefunds : undefined,
     // Unread counts
     unreadCount:
-      Number(noticeUnread) + unreadAnnouncements.length + unreadRequestCount,
+      Number(noticeUnread) +
+      unreadAnnouncements.length +
+      unreadRequestCount +
+      unreadRefunds,
     unreadNoticeCount: Number(noticeUnread),
     unreadAnnouncementsCount: unreadAnnouncements.length,
 

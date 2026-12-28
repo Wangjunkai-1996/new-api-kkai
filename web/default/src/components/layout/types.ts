@@ -133,7 +133,11 @@ export type SidebarView = {
   /** Back-navigation descriptor; required for nested views */
   parent: SidebarViewParent
   /** Nav group builder, called per render with the active translator and badges */
-  getNavGroups: (t: TFunction, badges: SidebarBadges) => NavGroup[]
+  getNavGroups: (
+    t: TFunction,
+    badges: SidebarBadges,
+    qualityAvailable?: boolean
+  ) => NavGroup[]
 }
 
 /**

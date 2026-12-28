@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -97,6 +98,15 @@ func ClearMembershipBillingRejectedAttempt(requestID string, channelID int) erro
 		}
 		if record.Scope != MembershipBillingScopeRelay || record.State != "reserved" || record.ReviewStartedAt > 0 || record.DispatchedAt == 0 || record.ReviewChannelID != channelID {
 			return ErrMembershipConflict
+		}
+		// A rejected channel could still complete a late transport callback.
+		// Revoke its timestamp and generation in the same transaction.
+		if QualityReady() {
+			if err := tx.Model(&QualityCharge{}).
+				Where("tenant_id=0 AND user_id=? AND business_key=? AND state=?", record.UserID, "membership:"+record.RequestID, "awaiting_charge").
+				Updates(map[string]any{"attempt": gorm.Expr("attempt + 1"), "sent_at_ms": 0, "review_reason": "rejected_dispatch", "next_check_ms": 0, "updated_at_ms": time.Now().UnixMilli()}).Error; err != nil {
+				return err
+			}
 		}
 		return tx.Model(&record).Updates(map[string]any{"dispatched_at": 0, "review_channel_id": 0, "review_after": 0}).Error
 	})

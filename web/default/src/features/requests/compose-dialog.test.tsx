@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -56,26 +56,34 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function ComposeHarness() {
+function ComposeHarness({
+  reference,
+}: {
+  reference?: requestsApi.RequestTicketQualityRef
+}) {
   const [open, setOpen] = useState(true)
   return (
     <>
       <button type='button' onClick={() => setOpen(true)}>
         Open request form
       </button>
-      <RequestComposeDialog open={open} onOpenChange={setOpen} />
+      <RequestComposeDialog
+        reference={reference}
+        open={open}
+        onOpenChange={setOpen}
+      />
     </>
   )
 }
 
-function renderCompose() {
+function renderCompose(reference?: requestsApi.RequestTicketQualityRef) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   clients.push(client)
   render(
     <QueryClientProvider client={client}>
-      <ComposeHarness />
+      <ComposeHarness reference={reference} />
     </QueryClientProvider>
   )
   return client
@@ -166,4 +174,69 @@ test('a failed submission keeps the draft available for retry', async () => {
   )
   expect(screen.getByRole('button', { name: 'Send request' })).toBeEnabled()
   expect(navigate).not.toHaveBeenCalled()
+})
+
+const reference = {
+  charge_id: 'c2',
+  request_id: 'demo-2',
+  statement_id: 'st_1',
+}
+
+test('submits only the three receipt identifiers after explicit confirmation', async () => {
+  const source = { ...reference, answer: 'private', token: 'not for support' }
+  renderCompose(source)
+  const user = userEvent.setup()
+  expect(screen.getByText(/demo-2/)).toBeVisible()
+  expect(screen.getByText('st_1')).toBeVisible()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(requestsApi.submitRequest).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send request' }))
+  await waitFor(() =>
+    expect(requestsApi.submitRequest).toHaveBeenCalledExactlyOnceWith(
+      { quality_ref: reference },
+      expect.anything()
+    )
+  )
+})
+
+test('a replacement account does not inherit a draft or a late response', async () => {
+  let done: (value: RequestDetail) => void = () => {}
+  const pending = new Promise<RequestDetail>((resolve) => {
+    done = resolve
+  })
+  vi.mocked(requestsApi.submitRequest).mockReturnValueOnce(pending)
+  const client = renderCompose()
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Request title'), 'Private draft')
+  await user.type(
+    screen.getByLabelText('Request description'),
+    'Private description'
+  )
+  await user.click(screen.getByRole('button', { name: 'Send request' }))
+  await waitFor(() => expect(requestsApi.submitRequest).toHaveBeenCalledOnce())
+  act(() =>
+    useAuthStore.getState().auth.setUser({ id: 43, username: 'next', role: 1 })
+  )
+  expect(await screen.findByLabelText('Request title')).toHaveValue('')
+  expect(screen.getByLabelText('Request description')).toHaveValue('')
+  await act(async () => {
+    done(detail)
+    await pending
+  })
+  await waitFor(() => expect(client.isMutating()).toBe(0))
+  expect(navigate).not.toHaveBeenCalled()
+  expect(
+    client.getQueryData([...requestsApi.requestQueryKey(42, 'detail'), 17])
+  ).toBeUndefined()
+  expect(
+    client.getQueryData([...requestsApi.requestQueryKey(43, 'detail'), 17])
+  ).toBeUndefined()
+})
+
+test('a session switch hides an open receipt until its owner reloads it', () => {
+  renderCompose(reference)
+  expect(screen.getByText(/demo-2/)).toBeVisible()
+  act(() => useAuthStore.getState().auth.reset())
+  expect(screen.queryByText(/demo-2/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

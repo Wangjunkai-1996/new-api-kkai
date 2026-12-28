@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
@@ -117,6 +116,46 @@ test('shows every match in one list, preserves full summary counts and retains d
     )
   ).toBeVisible()
   expect(screen.getAllByRole('article')).toHaveLength(20)
+  view.unmount()
+  client.clear()
+})
+
+test('coverage intersects other filters, includes closing, and never infers eligibility from health', () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const data = snapshot(7)
+  const modes = ['covered', 'closing', 'off', 'off', 'covered', 'closing'] as const
+  modes.forEach((mode, index) => {
+    data.groups[index].quality = {
+      group_uid: String(index),
+      effective_at_ms: 1,
+      policy_version: '1',
+      mode,
+      evidence_state: 'review',
+      coverage_blocked: index >= 3,
+    }
+  })
+  client.setQueryData(groupStatusQueryOptions('now').queryKey, data)
+  const view = render(
+    <QueryClientProvider client={client}>
+      <GroupStatusPage />
+    </QueryClientProvider>
+  )
+  fireEvent.click(screen.getByRole('button', { name: /GPT protection/ }))
+  expect(screen.getAllByRole('article')).toHaveLength(2)
+  expect(screen.getByText('Full GPT refund')).toBeVisible()
+  expect(screen.getByText('GPT covered until recovery')).toBeVisible()
+  fireEvent.change(
+    screen.getByRole('textbox', {
+      name: 'Search group names, IDs or descriptions',
+    }),
+    { target: { value: 'gpt-2' } }
+  )
+  expect(screen.getByText('No matching groups')).toBeVisible()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reset filters' })[0])
+  expect(screen.getAllByRole('article')).toHaveLength(7)
+  expect(screen.getAllByText('Coverage under review')).toHaveLength(3)
   view.unmount()
   client.clear()
 })

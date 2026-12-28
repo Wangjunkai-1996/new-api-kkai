@@ -16,11 +16,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { createFileRoute } from '@tanstack/react-router'
+import z from 'zod'
 
 import { GroupStatusPage } from '@/features/group-status'
 
 export const Route = createFileRoute('/_authenticated/group-status/')({
-  component: GroupStatusPage,
+  validateSearch: z.object({
+    quality: z.literal('covered').optional().catch(undefined),
+  }),
+  component: GroupRoute,
 })
+
+function GroupRoute() {
+  const { quality } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return (
+    <GroupStatusPage
+      covered={quality === 'covered'}
+      onCoveredChange={(value) => {
+        void navigate({ search: { quality: value ? 'covered' : undefined } })
+      }}
+    />
+  )
+}

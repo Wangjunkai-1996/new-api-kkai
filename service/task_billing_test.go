@@ -78,6 +78,15 @@ func TestMain(m *testing.M) {
 		panic("failed to migrate: " + err.Error())
 	}
 
+	// Match the runtime capability under test. The disposable task fixture
+	// otherwise lacks the tables required even by wallet-only requests when
+	// membership routing is enabled for this process.
+	if model.MembershipEnabled() {
+		if err := db.AutoMigrate(model.MembershipModels()...); err != nil {
+			_ = cleanup()
+			panic("failed to initialize membership test tables: " + err.Error())
+		}
+	}
 	exitCode := m.Run()
 	if err := cleanup(); err != nil {
 		fmt.Fprintln(os.Stderr, "failed to clean up test database:", err)

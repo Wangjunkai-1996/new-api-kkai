@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
@@ -28,6 +29,20 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 		return membershipRealtimeHandler(c, info)
 	}
 
+	session, err := service.BeginQualityDispatch(info)
+	if err != nil {
+		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry()), nil
+	}
+	var turns realtimeQualityTurns
+	meter := service.QualityTurnMeter{Session: session}
+	if session != nil {
+		defer func() {
+			first, multiple := turns.summary()
+			if err := model.FinishQualityAttempt(session, first, multiple || session.ReviewReason != ""); err != nil {
+				common.SysError("quality socket dispatch pending, charge=" + session.ChargeID)
+			}
+		}()
+	}
 	info.IsStream = true
 	clientConn := info.ClientWs
 	targetConn := info.TargetWs
@@ -160,7 +175,11 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 				localUsage.InputTokenDetails.AudioTokens += audioToken
 				localUsageMu.Unlock()
 
-				err = writeTarget(message)
+				if session != nil && realtimeEvent.Type == dto.RealtimeEventTypeResponseCreate {
+					err = turns.write(func() error { return writeTarget(message) })
+				} else {
+					err = writeTarget(message)
+				}
 				if err != nil {
 					sendRealtimeRelayError(clientErrChan, fmt.Errorf("error writing to target: %v", err))
 					return
@@ -214,8 +233,22 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 
 				// quota is what a response.done was charged.
 				quota := 0
+				anonymous := false
 				if realtimeEvent.Type == dto.RealtimeEventTypeResponseDone {
-					realtimeUsage := realtimeEvent.Response.Usage
+					if session != nil && session.GPT {
+						first, identified := turns.firstCompletion(message)
+						if !first {
+							continue
+						}
+						if !identified {
+							anonymous = true
+							session.ReviewReason = "missing_response_id"
+						}
+					}
+					var realtimeUsage *dto.RealtimeUsage
+					if realtimeEvent.Response != nil {
+						realtimeUsage = realtimeEvent.Response.Usage
+					}
 					if realtimeUsage != nil {
 						usage.TotalTokens += realtimeUsage.TotalTokens
 						usage.InputTokens += realtimeUsage.InputTokens
@@ -225,17 +258,18 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 						usage.InputTokenDetails.TextTokens += realtimeUsage.InputTokenDetails.TextTokens
 						usage.OutputTokenDetails.AudioTokens += realtimeUsage.OutputTokenDetails.AudioTokens
 						usage.OutputTokenDetails.TextTokens += realtimeUsage.OutputTokenDetails.TextTokens
-						quota, err = preConsumeUsage(c, info, usage, sumUsage)
-						if err != nil {
-							sendRealtimeRelayError(targetErrChan, fmt.Errorf("error consume usage: %v", err))
-							return
-						}
-						// 本次计费完成，清除
+						quota, err = preConsumeUsage(c, info, usage, sumUsage, &meter, turns.take())
+						// sumUsage already includes this response even if the debit
+						// failed. Never append the same usage again during drain.
 						usage = &dto.RealtimeUsage{}
 
 						localUsageMu.Lock()
 						localUsage = &dto.RealtimeUsage{}
 						localUsageMu.Unlock()
+						if err != nil {
+							sendRealtimeRelayError(targetErrChan, fmt.Errorf("error consume usage: %v", err))
+							return
+						}
 					} else {
 						textToken, audioToken, err := countRealtimeTokens(*realtimeEvent, true)
 						if err != nil {
@@ -248,7 +282,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 						localUsage.InputTokens += textToken + audioToken
 						localUsage.InputTokenDetails.TextTokens += textToken
 						localUsage.InputTokenDetails.AudioTokens += audioToken
-						quota, err = preConsumeUsage(c, info, localUsage, sumUsage)
+						quota, err = preConsumeUsage(c, info, localUsage, sumUsage, &meter, turns.take())
 						localUsage = &dto.RealtimeUsage{}
 						localUsageMu.Unlock()
 						if err != nil {
@@ -303,6 +337,13 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 				case receiveChan <- message:
 				default:
 				}
+				if anonymous {
+					// Without response.id an upstream replay can have a new
+					// event_id and consume another dispatch. Deliver the result
+					// once, hold its eligibility for review and end this stream.
+					close(targetClosed)
+					return
+				}
 			}
 		}
 	})
@@ -354,12 +395,12 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	}
 
 	if usage.TotalTokens != 0 {
-		_, _ = preConsumeUsage(c, info, usage, sumUsage)
+		_, _ = preConsumeUsage(c, info, usage, sumUsage, &meter, turns.take())
 	}
 
 	localUsageMu.Lock()
 	if localUsage.TotalTokens != 0 {
-		_, _ = preConsumeUsage(c, info, localUsage, sumUsage)
+		_, _ = preConsumeUsage(c, info, localUsage, sumUsage, &meter, turns.take())
 	}
 	localUsageMu.Unlock()
 
@@ -368,7 +409,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 	return policyErr, sumUsage
 }
 
-func preConsumeUsage(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.RealtimeUsage, totalUsage *dto.RealtimeUsage) (int, error) {
+func preConsumeUsage(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.RealtimeUsage, totalUsage *dto.RealtimeUsage, meter *service.QualityTurnMeter, sentAtMS int64) (int, error) {
 	if usage == nil || totalUsage == nil {
 		return 0, fmt.Errorf("invalid usage pointer")
 	}
@@ -381,6 +422,71 @@ func preConsumeUsage(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.R
 	totalUsage.InputTokenDetails.AudioTokens += usage.InputTokenDetails.AudioTokens
 	totalUsage.OutputTokenDetails.TextTokens += usage.OutputTokenDetails.TextTokens
 	totalUsage.OutputTokenDetails.AudioTokens += usage.OutputTokenDetails.AudioTokens
-	// clear usage
+	if meter.Session != nil && meter.Session.GPT {
+		return meter.Charge(info, totalUsage, sentAtMS)
+	}
 	return service.PreWssConsumeQuota(ctx, info, usage)
+}
+
+// A single manually triggered response is unambiguous. Concurrent creates,
+// automatic VAD responses and a multi-turn closing adjustment need review.
+type realtimeQualityTurns struct {
+	mu                 sync.Mutex
+	first, last        int64
+	count, outstanding int
+	completed          map[string]struct{}
+}
+
+// Invoked only by the upstream reader, before either usage aggregation or
+// consuming a dispatch timestamp. Replays may use a new event_id.
+func (q *realtimeQualityTurns) firstCompletion(raw []byte) (first, identified bool) {
+	var envelope struct {
+		Response struct {
+			ID string `json:"id"`
+		} `json:"response"`
+	}
+	if common.Unmarshal(raw, &envelope) != nil || envelope.Response.ID == "" {
+		return true, false
+	}
+	key := envelope.Response.ID
+	if q.completed == nil {
+		q.completed = make(map[string]struct{})
+	}
+	if _, exists := q.completed[key]; exists {
+		return false, true
+	}
+	q.completed[key] = struct{}{}
+	return true, true
+}
+
+func (q *realtimeQualityTurns) write(send func() error) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if err := send(); err != nil {
+		return err
+	}
+	q.last = time.Now().UnixMilli()
+	q.count++
+	q.outstanding++
+	if q.count == 1 {
+		q.first = q.last
+	}
+	if q.outstanding > 1 {
+		q.last = 0
+	}
+	return nil
+}
+func (q *realtimeQualityTurns) take() int64 {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.outstanding == 0 {
+		return 0
+	}
+	q.outstanding--
+	return q.last
+}
+func (q *realtimeQualityTurns) summary() (int64, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.first, q.count > 1
 }

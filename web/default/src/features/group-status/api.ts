@@ -16,10 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-
 import { queryOptions } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type {
   GroupStatusResponse,
@@ -28,10 +28,13 @@ import type {
 } from './types'
 
 export async function getGroupStatus(
-  window: GroupStatusWindow
+  window: GroupStatusWindow,
+  signal?: AbortSignal
 ): Promise<GroupStatusResult> {
   const response = await api.get<GroupStatusResponse>('/api/status/groups', {
     params: { window },
+    signal,
+    disableDuplicate: true,
   })
   if (!response.data.success || !response.data.data) {
     throw new Error(response.data.message || 'Failed to load group status')
@@ -40,9 +43,19 @@ export async function getGroupStatus(
 }
 
 export function groupStatusQueryOptions(window: GroupStatusWindow) {
+  const { auth } = useAuthStore.getState()
   return queryOptions({
-    queryKey: ['kkai', 'group-status', window],
-    queryFn: () => getGroupStatus(window),
+    queryKey: [
+      'kkai',
+      'group-status',
+      window,
+      location.host,
+      auth.user?.id,
+      auth.user?.role,
+      auth.session?.sid,
+    ],
+    queryFn: ({ signal }) => getGroupStatus(window, signal),
+    gcTime: 0,
     staleTime: window === 'now' ? 10_000 : 30_000,
     refetchInterval: window === 'now' ? 15_000 : false,
     refetchIntervalInBackground: false,

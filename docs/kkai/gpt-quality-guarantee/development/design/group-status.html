@@ -1,0 +1,1493 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>我的分组 · KKAI 降智保障设计预览</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+      :root.dark {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      p,
+      h1,
+      h2,
+      h3,
+      dl,
+      dd {
+        margin: 0;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        min-width: 0;
+      }
+      button,
+      a,
+      select {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      button:hover,
+      a:hover {
+        opacity: 0.84;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      svg {
+        height: 1em;
+        width: 1em;
+        flex: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+    </style>
+    <style>
+.gs-page {
+  --gs-canvas: light-dark(#f5f5f4, #1e1e1e);
+  --gs-paper: light-dark(#fff, #282828);
+  --gs-ink: light-dark(#252525, #f3f3f3);
+  --gs-muted: light-dark(#5d605e, #b7b7b7);
+  --gs-fine: light-dark(#e7e7e5, #393939);
+  --gs-hair: light-dark(#d9dad8, #3e3e3e);
+  --gs-wash: light-dark(#f1f2f0, #2d2d2d);
+  --gs-accent: light-dark(#2768a3, #87b4ea);
+  --gs-signal: light-dark(#39875e, #4b9b71);
+  --gs-fail: light-dark(#c95050, #ed6f6d);
+  --gs-warn: light-dark(#b45309, #fbbf24);
+  --gs-nosig: light-dark(#c8ccc9, #5c605d);
+  --gs-mint: light-dark(#177348, #86e6b8);
+  container-type: inline-size;
+  color-scheme: light;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--gs-canvas);
+  color: var(--gs-ink);
+  font-variant-numeric: tabular-nums;
+}
+.dark .gs-page {
+  color-scheme: dark;
+}
+.gs-page :is(button, select, input):focus-visible {
+  outline: 2px solid var(--gs-accent);
+  outline-offset: 2px;
+}
+.gs-directory {
+  padding: clamp(16px, 1.6cqw, 28px);
+}
+.gs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  align-items: stretch;
+  gap: 16px;
+}
+.gs-footer,
+.gs-legend,
+.gs-legend span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gs-footer {
+  justify-content: space-between;
+  padding: 12px 2px 0;
+  font-size: 11px;
+  color: var(--gs-muted);
+}
+.gs-legend span {
+  gap: 4px;
+}
+.gs-legend i {
+  display: inline-block;
+  border-radius: 1px;
+}
+.gs-success-mark {
+  width: 3px;
+  height: 11px;
+  background: var(--gs-signal);
+}
+.gs-failure-mark {
+  width: 3px;
+  height: 7px;
+  background: var(--gs-fail);
+}
+.gs-empty-mark {
+  width: 5px;
+  height: 3px;
+  background: var(--gs-nosig);
+}
+@container (max-width: 580px) {
+  .gs-directory {
+    padding: 14px;
+  }
+  .gs-grid {
+    gap: 12px;
+  }
+}
+
+</style>
+    <style>
+.gs-directory-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+}
+.gs-snapshot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--gs-muted);
+}
+.gs-snapshot strong {
+  font-weight: 550;
+}
+.gs-quick-filters i {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #939794;
+}
+.gs-quick-filters [data-tone='healthy'] {
+  background: var(--gs-signal);
+}
+.gs-quick-filters [data-tone='attention'] {
+  background: #d99a42;
+}
+
+.gs-directory-heading,
+.gs-window-actions,
+.gs-quick-filters,
+.gs-search-filters,
+.gs-search-field,
+.gs-matched {
+  display: flex;
+  align-items: center;
+}
+.gs-directory-heading {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 12px;
+}
+.gs-directory-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 23px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.gs-directory-heading h1 span {
+  padding: 2px 7px;
+  border: 1px solid var(--gs-hair);
+  border-radius: 6px;
+  background: var(--gs-paper);
+  color: var(--gs-muted);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.gs-window-actions {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  gap: 5px;
+}
+.gs-window-buttons {
+  display: flex;
+  border: 1px solid var(--gs-hair);
+  border-radius: 9px;
+  background: var(--gs-paper);
+}
+.gs-window-buttons button {
+  height: auto;
+  min-height: 29px;
+  padding: 4px 10px;
+  border: 0;
+  border-inline-end: 1px solid var(--gs-hair);
+  border-radius: 0;
+  color: var(--gs-muted);
+  font-size: 12px;
+}
+.gs-window-buttons button:first-child {
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+}
+.gs-window-buttons button:last-child {
+  border-inline-end: 0;
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+.gs-window-buttons button[aria-pressed='true'] {
+  color: white;
+  background: #346fae;
+}
+.gs-refresh {
+  width: 34px;
+  height: 34px;
+  border-color: var(--gs-hair);
+  color: var(--gs-muted);
+  background: var(--gs-paper);
+}
+.gs-quick-filters {
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 9px;
+}
+.gs-quick-filters button {
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--gs-ink);
+  font-size: 12px;
+}
+.gs-quick-filters button[aria-pressed='true'] {
+  border-color: var(--gs-hair);
+  background: var(--gs-paper);
+}
+.gs-quick-filters button:hover {
+  background: var(--gs-wash);
+}
+.gs-quick-filters i {
+  height: 6px;
+  width: 6px;
+}
+.gs-quick-filters b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gs-search-filters {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.gs-search-field,
+.gs-select select {
+  min-height: 38px;
+  border: 1px solid var(--gs-hair);
+  border-radius: 8px;
+  background: var(--gs-paper);
+  color: var(--gs-muted);
+}
+.gs-search-field {
+  flex: 1 1 170px;
+  gap: 9px;
+  min-width: 0;
+  padding: 0 9px 0 12px;
+}
+.gs-search-field > svg,
+.gs-select > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke-width: 1.75;
+}
+.gs-search-field input {
+  flex: 1;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--gs-ink);
+  font-size: 13px;
+  box-shadow: none;
+}
+.gs-search-field input::placeholder {
+  color: var(--gs-muted);
+  opacity: 1;
+}
+.gs-search-field:focus-within,
+.gs-select:focus-within select {
+  border-color: var(--gs-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gs-accent) 20%, transparent);
+}
+.gs-search-field kbd {
+  padding: 0 4px;
+  border: 1px solid var(--gs-hair);
+  border-radius: 4px;
+  background: var(--gs-canvas);
+  font: 12px monospace;
+}
+.gs-select {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--gs-muted);
+}
+.gs-select > svg {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.gs-select [data-slot='native-select-wrapper'] {
+  max-width: 100%;
+}
+.gs-select select {
+  padding-inline: 34px 29px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.gs-select[data-active='true'] select {
+  border-color: color-mix(in srgb, var(--gs-accent) 42%, var(--gs-hair));
+  background: var(--gs-wash);
+  color: var(--gs-accent);
+}
+.gs-window-select {
+  display: none;
+}
+.gs-window-select select {
+  background: transparent;
+  border-color: transparent;
+  font-size: 12px;
+  padding-inline-start: 32px;
+}
+.gs-matched {
+  justify-content: space-between;
+  gap: 8px;
+  margin: -3px 1px 10px;
+  color: var(--gs-muted);
+  font-size: 12px;
+}
+.gs-matched button {
+  padding-inline: 2px;
+  color: var(--gs-accent);
+  font-size: 12px;
+}
+
+@container (max-width: 580px) {
+  .gs-directory-title {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .gs-window-select {
+    display: block;
+  }
+  .gs-window-buttons {
+    display: none;
+  }
+  .gs-quick-filters {
+    gap: 2px;
+  }
+  .gs-quick-filters button {
+    padding-inline: 5px;
+    gap: 4px;
+  }
+}
+
+@container (max-width: 560px) {
+  .gs-search-filters {
+    gap: 7px;
+  }
+  .gs-search-field {
+    flex-basis: 100%;
+  }
+  .gs-search-field input {
+    font-size: 16px;
+  }
+  .gs-search-field kbd {
+    display: none;
+  }
+  .gs-search-filters > .gs-select {
+    flex: 1 1 0;
+  }
+  .gs-search-filters [data-slot='native-select-wrapper'] {
+    width: 100%;
+  }
+}
+
+@container (max-width: 370px) {
+  .gs-directory-heading {
+    gap: 4px;
+  }
+  .gs-directory-heading h1 {
+    gap: 5px;
+    font-size: 20px;
+  }
+  .gs-window-select > svg {
+    display: none;
+  }
+  .gs-window-select select {
+    padding-inline-start: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .gs-select select,
+  .gs-search-field,
+  .gs-refresh,
+  .gs-clear-query {
+    min-height: 44px;
+  }
+  .gs-refresh,
+  .gs-clear-query {
+    min-width: 44px;
+  }
+}
+
+</style>
+    <style>
+.gs-card {
+  --status-ink: var(--gs-mint);
+  --status-bg: light-dark(#e5f3e9, #2c3631);
+  --status-border: light-dark(#d7dfda, #33423a);
+  --status-dot: var(--gs-signal);
+  --pill-ink: var(--status-ink);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--status-border);
+  border-radius: 12px;
+  background: var(--gs-paper);
+  color: var(--gs-ink);
+  font-size: 13px;
+  line-height: 1.45;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 308px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gs-card[data-status='unstable'] {
+  --status-ink: light-dark(#a46622, #eab57c);
+  --status-bg: light-dark(#fdf0d9, #3d3120);
+  --pill-ink: light-dark(#855317, #f1c17c);
+  --status-border: light-dark(#e6d7bf, #504537);
+  --status-dot: currentColor;
+}
+
+.gs-card[data-status='unavailable'] {
+  --status-ink: var(--gs-fail);
+  --status-bg: light-dark(#fbeae7, #452c2b);
+  --pill-ink: light-dark(#a0423b, #f3b0a8);
+  --status-border: light-dark(#e6cac6, #523d3c);
+  --status-dot: currentColor;
+}
+
+.gs-card[data-status='unknown'] {
+  --status-ink: var(--gs-muted);
+  --status-bg: var(--gs-wash);
+  --status-border: var(--gs-hair);
+  --status-dot: currentColor;
+}
+
+.gs-card-main {
+  flex: 1;
+  padding: 17px 18px 14px;
+}
+.gs-card-header,
+.gs-status-pill,
+.gs-card-speed dt,
+.gs-card-rates dt,
+.gs-card-footer button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gs-card-header {
+  min-height: 40px;
+  gap: 9px;
+}
+.gs-avatar {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid light-dark(#cfdfd1, #385044);
+  border-radius: 6px;
+  color: var(--gs-mint);
+  background: light-dark(#e8efe9, #2c3631);
+  font:
+    600 18px/1 Georgia,
+    serif;
+}
+
+.gs-card:is([data-status='unavailable'], [data-status='unknown']) .gs-avatar {
+  border-color: var(--gs-hair);
+  color: var(--status-ink);
+  background: var(--gs-wash);
+}
+
+.gs-card-header h3 {
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.gs-card-header p {
+  margin-top: 2px;
+  color: var(--gs-muted);
+}
+.gs-status-pill {
+  flex: none;
+  border-radius: 99px;
+  padding: 3px 8px;
+  font-size: 12px;
+  background: var(--status-bg);
+  color: var(--pill-ink);
+  font-weight: 550;
+}
+
+.gs-status-pill::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--status-dot);
+  border-radius: 50%;
+}
+.gs-card-speed {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 14px 0 10px;
+  border: 1px solid var(--gs-hair);
+  border-radius: 7px;
+  background: light-dark(#fafaf9, #292929);
+}
+
+.gs-card-speed > div {
+  min-width: 0;
+  padding: 7px 10px;
+}
+.gs-card-speed > div + div {
+  border-inline-start: 1px solid var(--gs-hair);
+}
+.gs-card-speed dt,
+.gs-card-rates dt {
+  color: var(--gs-muted);
+  overflow-wrap: anywhere;
+}
+.gs-card-speed dd {
+  margin-top: 1px;
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.gs-card-rates {
+  margin: 10px 0 12px;
+}
+.gs-card-rates > div,
+.gs-trace-heading,
+.gs-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.gs-card-rates > div + div {
+  margin-top: 4px;
+}
+.gs-card-rates dt {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.gs-period {
+  font:
+    11px/1.25 ui-monospace,
+    monospace;
+}
+.gs-success-rate {
+  color: var(--status-ink);
+  font-size: 32px;
+  font-weight: 620;
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+.gs-success-rate small {
+  margin-inline-start: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.gs-cache-rate {
+  font-size: 16px;
+  font-weight: 600;
+}
+.gs-cache-rate small {
+  font-size: 12px;
+}
+
+.gs-cache-help {
+  position: relative;
+  padding: 2px;
+  color: var(--gs-muted);
+  cursor: pointer;
+}
+.gs-cache-help::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.gs-card :is(input, button):focus-visible {
+  outline: 2px solid var(--gs-accent);
+  outline-offset: 2px;
+}
+
+.gs-cache-note,
+.gs-request-details {
+  background: var(--gs-wash);
+  color: var(--gs-muted);
+}
+.gs-cache-note {
+  margin-bottom: 9px;
+  padding: 8px;
+  border-radius: 6px;
+}
+
+.gs-trace-heading {
+  padding-top: 9px;
+  margin-bottom: 6px;
+  border-top: 1px solid var(--gs-fine);
+  color: var(--gs-muted);
+}
+.gs-trace-heading span:last-child {
+  font-size: 12px;
+  text-align: end;
+}
+.gs-trace + .gs-trace-heading,
+.gs-empty-trace + .gs-trace-heading {
+  margin-top: 12px;
+}
+.gs-trace {
+  height: 22px;
+  display: grid;
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  gap: 1px;
+  align-items: end;
+}
+.gs-trace i,
+.gs-trace button::after {
+  border-radius: 1px;
+}
+.gs-trace i,
+.gs-trace button[data-result='unknown']::after {
+  height: 22%;
+  background: var(--gs-nosig);
+}
+.gs-trace button {
+  display: flex;
+  height: 100%;
+  align-items: end;
+  cursor: pointer;
+}
+.gs-trace button::after {
+  content: '';
+  width: 100%;
+  height: 100%;
+  background: var(--gs-signal);
+}
+.gs-trace button[data-result='failure']::after {
+  height: 60%;
+  background: var(--gs-fail);
+}
+.gs-trace button[data-result='suspected']::after {
+  height: 80%;
+  background: var(--gs-warn);
+}
+.gs-empty-trace {
+  display: grid;
+  min-height: 22px;
+  place-items: center;
+  background: var(--gs-wash);
+  border-radius: 4px;
+  color: var(--gs-muted);
+}
+
+.gs-card-footer {
+  align-items: center;
+  padding-inline: 18px;
+  min-height: 36px;
+  border-top: 1px solid var(--gs-fine);
+  color: var(--gs-muted);
+}
+.gs-card-footer > span {
+  overflow-wrap: anywhere;
+}
+.gs-card-footer button {
+  flex: none;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-height: 36px;
+  font-weight: 550;
+  color: var(--gs-ink);
+  cursor: pointer;
+}
+.gs-ratio {
+  color: var(--gs-muted);
+  font-weight: 400;
+}
+.gs-ratio b {
+  color: var(--gs-ink);
+  font-size: 12px;
+  font-weight: 550;
+}
+.gs-card-footer button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.gs-request-details {
+  padding: 12px 18px;
+  border-top: 1px solid var(--gs-hair);
+  overflow-wrap: anywhere;
+}
+.gs-request-details code {
+  color: var(--gs-ink);
+}
+.gs-inspector {
+  margin-top: 8px;
+  border-top: 1px solid var(--gs-hair);
+  padding-top: 7px;
+}
+.gs-inspector input {
+  display: block;
+  width: 100%;
+  margin-block: 5px;
+  accent-color: var(--gs-accent);
+}
+.gs-inspector output {
+  display: block;
+  color: var(--gs-ink);
+  line-height: 1.5;
+}
+.gs-candy-answer {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--gs-muted);
+}
+.gs-candy-answer bdi {
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--gs-paper);
+  color: var(--gs-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12em;
+  overflow: auto;
+}
+@media (pointer: coarse) {
+  .gs-card-footer button {
+    min-height: 44px;
+  }
+}
+
+</style>
+    <style>
+      body {
+        background: light-dark(#f5f5f4, #1e1e1e);
+      }
+      .gs-page {
+        min-height: 100vh;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--gs-accent);
+        outline-offset: 3px;
+      }
+      .bar,
+      .links,
+      .flex,
+      .receiptLink {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .bar {
+        padding: 9px max(16px, 1.6cqw);
+        border-bottom: 1px solid var(--gs-fine);
+        background: light-dark(#fff, #1b1b1b);
+        font-size: 13px;
+        justify-content: space-between;
+      }
+      .links {
+        gap: 18px;
+      }
+      .bar strong {
+        font-size: 15px;
+      }
+      .bar span {
+        font-size: 12px;
+        color: var(--gs-muted);
+      }
+      .bar a,
+      .receiptLink,
+      .bar button {
+        min-height: 32px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .bar a,
+      .receiptLink {
+        color: var(--gs-accent);
+        font-weight: 550;
+      }
+      .gs-card-header .name {
+        min-width: 0;
+        flex: 1;
+      }
+      .name p {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .gs-directory-heading h1 {
+        font-weight: 650;
+      }
+      .gs-quick-filters .protected {
+        color: var(--gs-mint);
+      }
+      .gs-select select {
+        width: 100%;
+        padding-inline-end: 14px;
+      }
+      .gs-window-select select {
+        padding-inline: 10px;
+      }
+      .gs-refresh {
+        border: 1px solid var(--gs-hair);
+        border-radius: 50%;
+      }
+      .gs-search-field input:focus-visible {
+        outline: none;
+      }
+      .gs-matched {
+        margin-top: 10px;
+      }
+      .gs-trace-heading {
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .gs-trace-heading .guarantee {
+        gap: 4px;
+        color: var(--gs-mint);
+        font-weight: 600;
+        font-size: 12px;
+        line-height: 1.5;
+        position: relative;
+      }
+      .guarantee:before {
+        position: absolute;
+        content: "";
+        inset: -5px;
+      }
+      .guarantee svg,
+      .protected svg {
+        height: 15px;
+        width: 15px;
+      }
+      .gs-card-footer button {
+        gap: 5px;
+      }
+      .gs-card-header h3 {
+        letter-spacing: -0.01em;
+      }
+      #feedback {
+        font-size: 12px;
+        color: var(--gs-muted);
+      }
+      #empty {
+        padding: 24px 0;
+        color: var(--gs-muted);
+      }
+      .gs-request-details {
+        font-size: 13px;
+      }
+      .gs-request-details p {
+        margin: 3px 0;
+      }
+      .gs-request-details h3 {
+        font-size: 14px;
+        color: var(--gs-ink);
+        margin-bottom: 6px;
+      }
+      .gs-request-details .receiptLink {
+        margin: 6px 0 2px;
+        line-height: 1.5;
+        font-size: 13px;
+      }
+      .gs-inspector input {
+        margin: 5px 0;
+        min-height: 22px;
+      }
+      .gs-candy-answer bdi {
+        font-size: 14px;
+      }
+      .gs-request-details strong {
+        color: var(--gs-ink);
+      }
+      .gs-card {
+        content-visibility: visible;
+      }
+      .gs-footer {
+        line-height: 1.6;
+      }
+      .gs-legend {
+        gap: 16px;
+      }
+      .gs-legend span:before {
+        content: "";
+        border-radius: 1px;
+        background: var(--gs-signal);
+        height: 12px;
+        width: 4px;
+      }
+      .gs-legend span:nth-child(2):before {
+        height: 8px;
+        background: var(--gs-fail);
+      }
+      .gs-legend span:nth-child(3):before {
+        height: 10px;
+        background: var(--gs-warn);
+      }
+      .gs-legend span:last-child:before {
+        height: 4px;
+        background: var(--gs-nosig);
+      }
+      .gs-card-header .gs-status-pill {
+        align-self: center;
+      }
+      .gs-quick-filters {
+        column-gap: 4px;
+      }
+      @container (max-width:580px) {
+        .bar {
+          padding: 8px 14px;
+          gap: 4px 10px;
+        }
+        .bar .links {
+          gap: 14px;
+        }
+        .gs-card-main {
+          padding: 15px;
+        }
+        .gs-card-footer {
+          padding-inline: 15px;
+        }
+        .gs-quick-filters button {
+          min-height: 36px;
+        }
+        .gs-directory-title {
+          gap: 6px;
+        }
+        .gs-snapshot {
+          font-size: 11px;
+        }
+        .gs-window-actions {
+          margin-inline-start: 0;
+        }
+        .bar button,
+        .bar a {
+          min-height: 36px;
+        }
+        .gs-select select {
+          font-size: 14px;
+        }
+        .gs-request-details .receiptLink {
+          min-height: 44px;
+        }
+      }
+      @container (max-width:370px) {
+        .gs-directory-title {
+          width: 100%;
+          flex-direction: row;
+          align-items: center;
+          gap: 8px;
+        }
+        .gs-card-main {
+          padding-inline: 12px;
+        }
+        .gs-directory-heading {
+          gap: 6px;
+        }
+        .gs-card-header h3 {
+          font-size: 16px;
+        }
+        .gs-window-select select {
+          padding-left: 9px;
+        }
+        .gs-card-footer {
+          padding-inline: 12px;
+        }
+        .gs-trace-heading {
+          font-size: 12px;
+        }
+        .gs-trace-heading .guarantee {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="gs-page">
+      <header class="bar">
+        <div class="flex"><strong>KKAI</strong><span>分组状态 · 设计预览，数据均为示例</span></div>
+        <div class="links">
+          <a href="preview.html?scene=pending" id="statement">我的返还单</a
+          ><a href="preview.html#rules">保障规则</a><button id="theme">浅色外观</button>
+        </div>
+      </header>
+      <section class="gs-directory">
+        <div class="gs-directory-heading">
+          <div class="gs-directory-title">
+            <h1>我的分组 <span id="number"></span></h1>
+            <div class="gs-snapshot"><strong>采样示例</strong> · 12 月 26 日 10:24</div>
+          </div>
+          <div class="gs-window-actions">
+            <div class="gs-window-buttons" role="group" aria-label="统计时间窗口"></div>
+            <label class="gs-select gs-window-select"
+              ><select aria-label="统计时间窗口" id="time"></select
+            ></label>
+            <button
+              type="button"
+              class="gs-refresh"
+              id="reset"
+              aria-label="恢复预览默认值"
+              title="恢复预览默认值"
+            >
+              <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="gs-quick-filters" aria-label="分组快筛" role="group"></div>
+        <div class="gs-search-filters">
+          <label class="gs-search-field"
+            ><svg viewBox="0 0 24 24">
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" /></svg
+            ><input
+              id="q"
+              type="search"
+              aria-label="搜索分组"
+              placeholder="搜索分组名称或描述"
+            /><kbd>/</kbd></label
+          >
+          <label class="gs-select"
+            ><svg viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M9 19h6" /></svg
+            ><select id="status" aria-label="分组状态">
+              <option value="">全部状态</option>
+              <option>优秀</option>
+              <option>稳定</option>
+              <option>不稳定</option>
+            </select></label
+          >
+          <label class="gs-select"
+            ><svg viewBox="0 0 24 24">
+              <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" /></svg
+            ><select id="family" aria-label="模型系列">
+              <option value="">全部系列</option>
+              <option>GPT</option>
+              <option>Claude</option>
+              <option>Gemini</option>
+            </select></label
+          >
+        </div>
+        <div class="gs-grid"></div>
+        <p id="empty" hidden>没有匹配的分组。<button id="clear">重置条件</button></p>
+        <footer class="gs-footer">
+          <div class="gs-legend">
+            <span>通过</span><span>请求失败或明确降智</span><span>疑似降智</span
+            ><span>未取得结果</span>
+          </div>
+          <span id="feedback" aria-live="polite"></span>
+        </footer>
+      </section>
+    </main>
+    <script>
+      const get = (id) => document.getElementById(id);
+      const shield =
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg>';
+      const bolt =
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 3 14h7l-1 8 11-13h-7z"/></svg>';
+      const chevron = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      const data = [
+        ["GPT – 官 KEY", "官 KEY 直连，极度稳定", "3.88", "14.43", 100, "96.49", "0.25"],
+        [
+          "GPT – 企业 Fast",
+          "GPT – 企业 Fast 分组",
+          "4.49",
+          "12.01",
+          100,
+          "95.42",
+          "0.25",
+          "covered",
+        ],
+        ["Claude–特惠", "高性价比，按需使用", null, null, 100, "64.74", "0.5"],
+        ["Claude–AWS", "Claude–AWS 99% 高缓存", null, null, 100, "93.59", "0.5"],
+        ["Claude–Kiro 企业", "企业号，适合日常开发", null, null, 100, "64.08", "0.35"],
+        ["Claude–Kiro 特惠", "Kiro 特惠", "5.92", "23.53", 100, "97.87", "0.06"],
+        ["Claude–Max 0 注入", "0 注入 CCMax", "3.42", "13.57", 100, "77.4", "2.5"],
+        ["claudecode–满血企业", "保真，低注入", null, null, 100, "95.77", "1.6"],
+        ["Gemini – 特惠", "Gemini 特惠分组", null, null, 100, "3.42", "1"],
+        ["Gemini – Ultra", "Gemini 高阶分组", "42.17", "50.12", 100, "99.11", "1"],
+        [
+          "GPT – 企业专用",
+          "企业专用，支持 Fast 模式",
+          "6.36",
+          "14.25",
+          98.66,
+          "96.19",
+          "0.18",
+          "monitor",
+        ],
+        ["GPT – 智能分组", "GPT 稳定与企业专用", "4.27", "11.33", 97.33, "95.86", ""],
+        ["GPT–稳定", "Codex 日常开发", "3.59", "10.36", 96.9, "98.35", "0.12", "monitor"],
+        ["GPT–IMG", "图片分组", null, null, 96.67, "", "1"],
+        ["Claude–Vertex", "Vertex 分组", null, null, 96.67, "", "0.8"],
+        ["Claude–Max 蒸馏专属", "Claude Max 专属", null, null, 63.33, "", "0.8"],
+        ["Gemini – 生图", "图片生成分组", null, null, 70, "", "1"],
+        ["Gemini – 工作集", "团队使用", "21.4", "14.5", 100, "", "1"],
+      ].map(([name, desc, ttft, latency, success, cache, ratio, mode], id) => ({
+        id,
+        name,
+        desc,
+        ttft,
+        latency,
+        success,
+        cache,
+        ratio,
+        mode,
+        family: name.startsWith("GPT") ? "GPT" : name.startsWith("Gemini") ? "Gemini" : "Claude",
+        health: success === 100 ? "优秀" : success >= 95 ? "稳定" : "不稳定",
+      }));
+      const windows = ["当前", "15 分钟", "1 小时", "6 小时", "24 小时"];
+      const periods = ["5m", "15m", "1h", "6h", "24h"];
+      let windowIndex = 0,
+        quick = "all";
+      const matches = {
+        all: (g) => true,
+        good: (g) => g.health !== "不稳定",
+        warn: (g) => g.health === "不稳定",
+        unknown: (g) => false,
+        covered: (g) => g.mode === "covered",
+      };
+      for (const [key, label, tone] of [
+        ["all", "可见分组"],
+        ["good", "运行正常", "healthy"],
+        ["warn", "需关注", "attention"],
+        ["unknown", "暂无请求", "unknown"],
+        ["covered", "降智保障"],
+      ]) {
+        const b = document.createElement("button");
+        b.dataset.filter = key;
+        b.innerHTML =
+          (tone ? '<i data-tone="' + tone + '"></i>' : "") +
+          label +
+          " <b>" +
+          data.filter(matches[key]).length +
+          "</b>";
+        if (key === "covered") {
+          b.className = "protected";
+          b.insertAdjacentHTML("afterbegin", shield);
+        }
+        b.onclick = () => {
+          quick = key;
+          get("status").value = "";
+          render();
+        };
+        document.querySelector(".gs-quick-filters").append(b);
+      }
+      function changeWindow(i) {
+        windowIndex = i;
+        get("time").value = String(i);
+        render();
+      }
+      windows.forEach((w, i) => {
+        const b = document.createElement("button");
+        b.textContent = w;
+        b.onclick = () => changeWindow(i);
+        document.querySelector(".gs-window-buttons").append(b);
+        get("time").add(new Option(w, String(i)));
+      });
+      get("time").onchange = () => changeWindow(Number(get("time").value));
+      function sample(g, i, candy) {
+        if (!candy) {
+          const fail =
+            (g.id === 1 && i === 4) ||
+            (g.success < 100 && (17 * i + g.id) % 60 < Math.round((100 - g.success) * 0.6));
+          const time =
+            "10:" +
+            String(14 + Math.floor(i / 6)).padStart(2, "0") +
+            ":" +
+            String((i % 6) * 10).padStart(2, "0");
+          return [fail ? "failure" : "success", time + " · 请求" + (fail ? "失败" : "成功")];
+        }
+        const minutes = 620 - (59 - i) * 5;
+        const time =
+          String(Math.floor(minutes / 60)).padStart(2, "0") +
+          ":" +
+          String(minutes % 60).padStart(2, "0");
+        const result =
+          g.mode === "covered"
+            ? { 55: "suspected", 56: "failure", 57: "failure", 59: "unknown" }[i] || "success"
+            : "success";
+        const label = {
+          success: "正常",
+          failure: "明确降智",
+          suspected: "疑似降智",
+          unknown: "检测失败",
+        }[result];
+        const answer = { success: "21", failure: "29", suspected: "23", unknown: "未取得完整回答" }[
+          result
+        ];
+        return [
+          result,
+          time + " · GPT-5.5 · " + label,
+          g.mode === "covered" && i === 58 ? "正确答案是 21，并非 29" : answer,
+        ];
+      }
+      function trace(g, candy) {
+        let link = "";
+        if (candy)
+          link =
+            g.mode === "covered"
+              ? '<button class="guarantee" aria-label="查看 ' +
+                g.name +
+                ' 的降智全退保障">' +
+                shield +
+                "降智全退</button>"
+              : "<span>仅检测</span>";
+        let html =
+          '<div class="gs-trace-heading"><span>最近 60 次' +
+          (candy ? "降智检测" : "请求") +
+          "</span>" +
+          link +
+          '<span>旧 → 新</span></div><div class="gs-trace" data-type="' +
+          (candy ? "candy" : "request") +
+          '">';
+        for (let i = 0; i < 60; i++) {
+          const [status, label] = sample(g, i, candy);
+          html +=
+            '<button tabindex="-1" data-result="' +
+            status +
+            '" title="' +
+            label +
+            '" aria-label="' +
+            label +
+            '"></button>';
+        }
+        return html + "</div>";
+      }
+      function inspect(card, g, candy, i) {
+        const detail = card.querySelector(".gs-request-details");
+        for (const d of document.querySelectorAll(".gs-request-details:not([hidden])")) {
+          d.hidden = true;
+          d.parentElement.querySelector(".more").setAttribute("aria-expanded", "false");
+          d.parentElement.querySelector(".more .label").textContent = "详情";
+        }
+        const more = card.querySelector(".more");
+        more.setAttribute("aria-expanded", "true");
+        more.querySelector(".label").textContent = "收起";
+        const has = g.mode === "covered";
+        detail.hidden = false;
+        detail.innerHTML =
+          "<h3>" +
+          (candy ? "最近 60 次降智检测" : "最近 60 次请求") +
+          "</h3>" +
+          (candy && has
+            ? "<p>本组所有 GPT 模型享受降智保障。首次测出明确降智到检测恢复期间，实扣额度全额返还，每日结算。</p>"
+            : "") +
+          (candy && !has ? "<p>本组仅开启检测，未开启额度返还。</p>" : "") +
+          '<div class="gs-inspector"><input type="range" min="0" max="59" step="1" aria-label="选择记录"><output></output></div>' +
+          (candy && has
+            ? '<p><strong>10:05 – 10:15 · 已恢复</strong></p><p>你有 3 笔待日结，预计退回 $3.28 额度。</p><a class="receiptLink" href="preview.html?scene=pending">逐笔核对返还单 →</a>'
+            : "");
+        const range = detail.querySelector("input");
+        range.value = i;
+        range.oninput = () => {
+          const [, label, answer] = sample(g, range.valueAsNumber, candy);
+          range.setAttribute("aria-valuetext", label);
+          const out = detail.querySelector("output");
+          out.textContent = label;
+          if (candy) {
+            const section = document.createElement("span");
+            section.className = "gs-candy-answer";
+            section.textContent = "原始回答";
+            const text = document.createElement("bdi");
+            text.textContent = answer;
+            section.append(text);
+            out.append(section);
+          }
+        };
+        range.oninput();
+        range.focus({ preventScroll: true });
+        detail.scrollIntoView({ block: "nearest" });
+      }
+      function groupCard(g) {
+        const card = document.createElement("article");
+        card.className = "gs-card";
+        card.dataset.status = g.health === "不稳定" ? "unstable" : "healthy";
+        const rate =
+          windowIndex === 0
+            ? g.success
+            : Math.max(0, g.success - [0, 0.04, 0.09, 0.15, 0.2][windowIndex]).toFixed(2);
+        const period = windowIndex === 0 && !g.ttft ? "最近 60 次请求" : periods[windowIndex];
+        card.innerHTML =
+          '<div class="gs-card-main"><header class="gs-card-header"><span class="gs-avatar">' +
+          (g.family === "Gemini" ? "✦" : g.family[0]) +
+          "</span>" +
+          '<div class="name"><h3>' +
+          g.name +
+          '</h3><p title="' +
+          g.desc +
+          '">' +
+          g.desc +
+          '</p></div><span class="gs-status-pill">' +
+          g.health +
+          "</span></header>" +
+          '<dl class="gs-card-speed"><div><dt>' +
+          bolt +
+          "首字延迟</dt><dd>" +
+          (g.ttft ? g.ttft + "s" : "—") +
+          "</dd></div><div><dt>响应时间</dt><dd>" +
+          (g.latency ? g.latency + "s" : "—") +
+          "</dd></div></dl>" +
+          '<dl class="gs-card-rates"><div><dt>成功率 <span class="gs-period">' +
+          period +
+          '</span></dt><dd class="gs-success-rate">' +
+          rate +
+          "<small>%</small></dd></div>" +
+          '<div><dt>缓存命中率 <span class="gs-period">24h</span></dt><dd class="gs-cache-rate">' +
+          (g.cache ? g.cache + "<small>%</small>" : "—") +
+          "</dd></div></dl>" +
+          trace(g, false) +
+          (g.mode ? trace(g, true) : "") +
+          "</div>" +
+          '<footer class="gs-card-footer"><span>' +
+          (g.success === 100
+            ? "服务表现优秀"
+            : g.success >= 95
+              ? "实时请求运行正常"
+              : "请求表现不稳定") +
+          "</span>" +
+          '<button class="more" aria-controls="d' +
+          g.id +
+          '" aria-expanded="false">' +
+          (g.ratio ? '<span class="gs-ratio">倍率 <b>' + g.ratio + "×</b> · </span>" : "") +
+          '<span class="label">详情</span>' +
+          chevron +
+          "</button></footer>" +
+          '<div hidden class="gs-request-details" id="d' +
+          g.id +
+          '"></div>';
+        const guarantee = card.querySelector(".guarantee");
+        if (guarantee) guarantee.onclick = () => inspect(card, g, true, 56);
+        const more = card.querySelector(".more");
+        more.onclick = () => {
+          if (more.getAttribute("aria-expanded") === "false") {
+            inspect(card, g, !!g.mode, 59);
+            return;
+          }
+          more.setAttribute("aria-expanded", "false");
+          more.querySelector(".label").textContent = "详情";
+          card.querySelector(".gs-request-details").hidden = true;
+        };
+        card.querySelectorAll(".gs-trace").forEach((line) => {
+          line.onclick = (e) => {
+            const at = [...line.children].indexOf(e.target);
+            if (at >= 0) inspect(card, g, line.dataset.type === "candy", at);
+          };
+        });
+        return card;
+      }
+      function render() {
+        const text = get("q").value.trim().toLowerCase();
+        const status = get("status").value,
+          family = get("family").value;
+        const visible = data.filter(
+          (g) =>
+            matches[quick](g) &&
+            (!status || g.health === status) &&
+            (!family || g.family === family) &&
+            (g.name + " " + g.desc).toLowerCase().includes(text),
+        );
+        document.querySelector(".gs-grid").replaceChildren(...visible.map(groupCard));
+        document
+          .querySelectorAll("[data-filter]")
+          .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === quick)));
+        document
+          .querySelectorAll(".gs-window-buttons button")
+          .forEach((b, i) => b.setAttribute("aria-pressed", String(windowIndex === i)));
+        get("number").textContent = visible.length;
+        get("empty").hidden = visible.length !== 0;
+        get("feedback").textContent =
+          "示例数据 · 显示 " + visible.length + " / " + data.length + " 个分组";
+      }
+      function reset() {
+        get("q").value = get("status").value = get("family").value = "";
+        quick = "all";
+        changeWindow(0);
+      }
+      get("reset").onclick = get("clear").onclick = reset;
+      get("q").oninput = get("family").onchange = render;
+      get("status").onchange = () => {
+        if (["good", "warn", "unknown"].includes(quick)) quick = "all";
+        render();
+      };
+      get("theme").onclick = () => {
+        get("theme").textContent = document.documentElement.classList.toggle("dark")
+          ? "浅色外观"
+          : "深色外观";
+      };
+      document.addEventListener("keydown", (e) => {
+        if (
+          e.key === "/" &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !["INPUT", "SELECT"].includes(e.target.tagName)
+        ) {
+          e.preventDefault();
+          get("q").focus();
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>
