@@ -95,3 +95,23 @@ func TestSkydiveRTCBoundAdmission(t *testing.T) {
 	c.Request.Header.Add("X-KKAI-Client", skyBoundProfile)
 	require.False(t, skyBoundAllowed(c))
 }
+
+func TestSkydiveRTCInkBoundOnly(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("GET", "/config", nil)
+	c.Request.Header.Set("X-KKAI-Client", skyInkProfile)
+	c.Set("token_id", 11)
+	c.Set("skydive_token_id", 12)
+	c.Set("skydive_until", time.Now().Unix()+60)
+	require.False(t, skyBoundAllowed(c))
+	c.Set("skydive_token_id", 11)
+	require.True(t, skyBoundAllowed(c))
+	require.False(t, skyRTCAllowed(c))
+	c.Set("skydive_until", time.Now().Unix())
+	require.False(t, skyBoundAllowed(c))
+	c.Set("skydive_until", time.Now().Unix()+60)
+	c.Request.Header.Add("X-KKAI-Client", skyBoundProfile)
+	require.False(t, skyBoundAllowed(c))
+	require.NotContains(t, skyBoundEnv(skyWorkerEnv(), skyBoundProfile), "KKAI_SKYDIVE_INK=1")
+	require.Contains(t, skyBoundEnv(skyWorkerEnv(), skyInkProfile), "KKAI_SKYDIVE_INK=1")
+}

@@ -25,11 +25,21 @@ type skyWorkerCache struct {
 	until time.Time
 }
 
-var skyWorkerCheck, skyVideoCheck, skyRTCCheck, skyBoundCheck skyWorkerCache
+var skyWorkerCheck, skyVideoCheck, skyRTCCheck, skyBoundCheck, skyInkCheck skyWorkerCache
+
+func skyBoundEnv(env []string, profile string) []string {
+	if profile == skyInkProfile {
+		env = append(env, "KKAI_SKYDIVE_INK=1")
+	}
+	return append(env, "KKAI_SKYDIVE_RTC_BOUND=1")
+}
 
 func skyVideoReady(parent context.Context, profile string) bool {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
+	if profile == skyInkProfile {
+		return skyInkCheck.ready(ctx, profile)
+	}
 	if profile == skyBoundProfile {
 		return skyBoundCheck.ready(ctx, profile)
 	}
@@ -65,8 +75,8 @@ func (check *skyWorkerCache) ready(ctx context.Context, profile string) bool {
 	expected := "lease-v1"
 	if profile != "" {
 		cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_H264_PROBE=1")
-		if profile == skyBoundProfile {
-			cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_BOUND=1")
+		if skyBoundTransport(profile) {
+			cmd.Env = skyBoundEnv(cmd.Env, profile)
 		} else if profile == skyRTCProfile {
 			cmd.Env = append(cmd.Env, "KKAI_SKYDIVE_RTC_LOCAL=1")
 		}

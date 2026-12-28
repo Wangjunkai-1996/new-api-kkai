@@ -14,9 +14,15 @@ import (
 // on a serving node or let the client choose a server-side destination.
 const skyBoundProfile = "mac-rtc-bound-v2"
 
+const skyInkProfile = "mac-rtc-ink-v1"
+
+func skyBoundTransport(profile string) bool {
+	return profile == skyBoundProfile || profile == skyInkProfile
+}
+
 func skyBoundAllowed(c *gin.Context) bool {
 	values := c.Request.Header.Values("X-KKAI-Client")
-	return len(values) == 1 && values[0] == skyBoundProfile && c.GetInt("token_id") > 0 &&
+	return len(values) == 1 && skyBoundTransport(values[0]) && c.GetInt("token_id") > 0 &&
 		c.GetInt("token_id") == c.GetInt("skydive_token_id") && c.GetInt64("skydive_until") > time.Now().Unix()
 }
 
