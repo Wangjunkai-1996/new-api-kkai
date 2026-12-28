@@ -49,8 +49,14 @@ def validate_offer(sdp):
 
 
 class Voice:
-    """20ms Opus, up to 60ms of reordering. Never overwrite a queued word ending."""
-    def __init__(self, decode, notice):
+    """20 ms Opus. Keep a bounded, clocked playout reserve on the ordered tunnel."""
+    def __init__(self, decode, notice, *, bound=False):
+        # An ordered tunnel can deliver several hundred ms of audio at once.
+        # Count source time already buffered, even if the first packet was
+        # delayed. Retain the low-delay local UDP path.
+        self.reserve = .440 if bound else 0
+        self.capacity = 36 if bound else 10
+        self.max_age = self.capacity * .020
         self.decode = decode
         self.notice = notice
         self.turn = self.next = self.gaps = self.received = self.late = 0
@@ -90,7 +96,7 @@ class Voice:
         if not self.active or turn != self.turn or seq < self.next or seq in self.queue:
             self.late += 1
             return False, []
-        if seq >= self.next + 10:
+        if seq >= self.next + self.capacity:
             self.loss()
             self.queue.clear()
             self.next = seq
@@ -110,12 +116,20 @@ class Voice:
                 self.loss()
             return None
         age = time.monotonic() - min(at for at, _ in self.queue.values())
-        if not self.started and len(self.queue) < 3 and age < .060:
-            return None
+        if not self.started:
+            if self.reserve:
+                # Project arrivals back to the next 20ms source tick. A burst
+                # must not pay a second startup delay on top of network jitter.
+                buffered = max(time.monotonic() - at + (seq - self.next) * .020
+                               for seq, (at, _) in self.queue.items())
+                if buffered < self.reserve:
+                    return None
+            elif len(self.queue) < 3 and age < .060:
+                return None
         self.started = True
         item = self.queue.pop(self.next, None)
         self.next += 1
-        if item is None or time.monotonic() - item[0] > .200:
+        if item is None or time.monotonic() - item[0] > self.max_age:
             self.loss()
             return None
         pcm = self.decode(item[1])
@@ -212,7 +226,7 @@ class Ingress:
         self.media = media
         self.notify = notify
         self.pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-        self.voice = Voice(media.decode_voice, notify)
+        self.voice = Voice(media.decode_voice, notify, bound=bound)
         self.video = Video(media, notify)
 
     def install(self, receiver, handler, ssrc):
