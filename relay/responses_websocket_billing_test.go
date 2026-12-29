@@ -81,7 +81,8 @@ func TestResponsesWSWalletClientCancellationSettlesMeasuredUsage(t *testing.T) {
 	common.SetContextKey(c, constant.ContextKeyTokenKey, token.Key)
 	common.SetContextKey(c, constant.ContextKeyUsingGroup, "ws-wallet")
 	common.SetContextKey(c, constant.ContextKeyUserGroup, "ws-wallet")
-	common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{BillingPreference: "wallet_only", QuotaWarningThreshold: -1})
+	// Keep asynchronous balance reminders from racing the test database teardown.
+	common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{BillingPreference: "wallet_only", QuotaWarningEnabled: common.GetPointer(false)})
 	service.GetChannelConstraints(c).AddPin(appdto.ChannelPin{ChannelId: channel.Id, Source: appdto.PinSourceToken, Rank: appdto.PinRankToken, RetryMode: appdto.PinRetrySingleAttempt})
 	finished := make(chan *types.NewAPIError, 1)
 	go func() { finished <- session.runCall(c, state, create) }()
