@@ -144,6 +144,24 @@ function QualityConsole() {
             {t('Run simulation')}
           </Button>
         )}
+        {tab === 'simulations' &&
+          selected?.supports_initial_window &&
+          selected.mode === 'off' &&
+          selected.policy_version === '1' && (
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() =>
+                setTarget({
+                  kind: 'simulate',
+                  group: selected,
+                  initialWindow: true,
+                })
+              }
+            >
+              {t('Test a settled interval')}
+            </Button>
+          )}
         <Button
           variant='outline'
           size='sm'
@@ -358,6 +376,12 @@ function QualityRow(props: {
           {labels[row.state] ?? row.state}
         </h3>
         <p>
+          {row.window && (
+            <span className='block text-sm tabular-nums'>
+              {t('Trial interval (Beijing)')} · {beijing(row.window.start_ms)} →{' '}
+              {beijing(row.window.end_ms)}
+            </span>
+          )}
           {t('Matched')} {row.matched}/{row.count} ·{' '}
           {t('Pending daily settlement')} {amount(row.pending_quota, '—')} ·{' '}
           {t('Under review')} {row.review_count}

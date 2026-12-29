@@ -35,6 +35,7 @@ export type AdminGroup = GroupQuality & {
   group_key: string
   model: string
   covered_models: string[] | null
+  supports_initial_window?: boolean
   blocked_reason?: string
 }
 export type Schedule = {
@@ -44,6 +45,7 @@ export type Schedule = {
   promotion_enabled: boolean
 }
 export type Simulation = {
+  window?: { start_ms: number; end_ms: number }
   id: string
   group_uid: string
   day: string
@@ -97,7 +99,8 @@ export type Incident = {
 }
 export type QualityAction =
   | { kind: 'settings'; settings: Schedule }
-  | { kind: 'simulate' | 'disable'; group: AdminGroup }
+  | { kind: 'simulate'; group: AdminGroup; initialWindow?: boolean }
+  | { kind: 'disable'; group: AdminGroup }
   | { kind: 'enable'; group: AdminGroup; simulation: Simulation }
   | { kind: 'verify'; simulation: Simulation }
   | { kind: 'retry'; batch: Batch }
