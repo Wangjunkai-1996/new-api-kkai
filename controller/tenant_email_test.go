@@ -92,9 +92,6 @@ func captureAccountEmail(t *testing.T, send func()) *mail.Message {
 }
 
 func TestTenantAccountEmailsUseSiteBranding(t *testing.T) {
-	previousRedis := common.RedisEnabled
-	common.RedisEnabled = false
-	t.Cleanup(func() { common.RedisEnabled = previousRedis })
 	previousVerification := common.EmailVerificationEnabled
 	common.EmailVerificationEnabled = true
 	t.Cleanup(func() { common.EmailVerificationEnabled = previousVerification })

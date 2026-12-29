@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
-import { useSiteConfig } from '@/features/site-config'
 import { useStatus } from '@/hooks/use-status'
 
 import { AuthLayout } from '../auth-layout'
@@ -28,7 +27,6 @@ import { ForgotPasswordForm } from './components/forgot-password-form'
 export function ForgotPassword() {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const { data: site } = useSiteConfig()
   const passwordLoginEnabled =
     status?.password_login_enabled ??
     status?.data?.password_login_enabled ??
@@ -47,7 +45,7 @@ export function ForgotPassword() {
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
             {passwordLoginEnabled
               ? t(
-                  'Enter the email linked to your account on this site. An email used as a username may not be linked.'
+                  'Enter your registered email and we will send you a link to reset your password.'
                 )
               : t('Password login has been disabled by administrator')}
           </p>
@@ -63,45 +61,7 @@ export function ForgotPassword() {
           </p>
         </div>
 
-        {passwordLoginEnabled && (
-          <>
-            <ForgotPasswordForm className='space-y-0' />
-            <details className='text-muted-foreground border-t pt-4 text-sm'>
-              <summary className='text-foreground cursor-pointer font-medium'>
-                {t('No linked email or no message? Get help')}
-              </summary>
-              <div className='mt-3 space-y-2 leading-relaxed'>
-                <p>
-                  {t(
-                    'Check your spam folder. If you can still sign in, link an email in your profile.'
-                  )}
-                </p>
-                {site?.tenant_id === 0 ? (
-                  <p className='text-foreground font-medium'>
-                    {t('WeChat')} <span className='select-all'>duomimii_</span>
-                  </p>
-                ) : (
-                  site?.contact && (
-                    <p className='text-foreground font-medium wrap-anywhere select-text'>
-                      {site.contact}
-                    </p>
-                  )
-                )}
-                <p>
-                  {t(
-                    'For manual recovery, contact site support with your username and request ID if available. Never share passwords, verification codes or reset links.'
-                  )}
-                </p>
-                <Link
-                  to='/sign-in'
-                  className='text-primary font-medium underline underline-offset-4'
-                >
-                  {t('Sign in')}
-                </Link>
-              </div>
-            </details>
-          </>
-        )}
+        {passwordLoginEnabled && <ForgotPasswordForm className='space-y-0' />}
       </div>
     </AuthLayout>
   )

@@ -23,7 +23,6 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
 import { NetworkDiagnostic } from '@/features/network-diagnostic/network-diagnostic'
-import { EmailRecoveryReminder } from '@/features/security/components/email-recovery-reminder'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -38,11 +37,6 @@ type AuthenticatedLayoutProps = {
 export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
   const defaultOpen = getCookie('sidebar_state') !== 'false'
   const signedIn = useAuthStore((s) => !!s.auth.user)
-  const reminderKey = useAuthStore((s) =>
-    s.auth.user?.email === ''
-      ? `${s.auth.user.id}:${s.auth.session?.sid ?? ''}`
-      : null
-  )
   // Unmount pages on sign-out, otherwise their queries refetch and toast "Session expired!" / "invalid access token"
   if (!signedIn) return null
 
@@ -63,7 +57,6 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
                 'peer-data-[variant=inset]:h-[calc(100svh-var(--app-header-height,0px)-(var(--spacing)*4))]'
               )}
             >
-              {reminderKey && <EmailRecoveryReminder key={reminderKey} />}
               {props.children ?? <AnimatedOutlet />}
             </SidebarInset>
           </div>

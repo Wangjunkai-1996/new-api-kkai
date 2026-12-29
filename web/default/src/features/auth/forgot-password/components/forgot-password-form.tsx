@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowRight, Copy, Loader2 } from 'lucide-react'
+import { ArrowRight, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -42,7 +42,6 @@ import {
 } from '@/features/auth/constants'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
 import { useCountdown } from '@/hooks/use-countdown'
-import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
@@ -54,7 +53,6 @@ export function ForgotPasswordForm({
 }: React.HTMLAttributes<HTMLFormElement>) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
-  const [requestId, setRequestId] = useState<string>()
 
   const {
     isTurnstileEnabled,
@@ -79,17 +77,14 @@ export function ForgotPasswordForm({
     const turnstileToken = consumeTurnstileToken()
     if (turnstileToken === null) return
 
-    setRequestId(undefined)
     setIsLoading(true)
     try {
       const res = await sendPasswordResetEmail(data.email, turnstileToken)
       if (res?.success) {
-        setRequestId(res.requestId)
+        form.reset()
         startCountdown()
         toast.success(
-          t(
-            'Request received. If this email is linked to your account, check your inbox for a reset link.'
-          )
+          t('If this email is registered, we will send a password reset link.')
         )
       } else {
         handleServerError(
@@ -119,17 +114,7 @@ export function ForgotPasswordForm({
             <FormItem>
               <FormLabel>{t('Email')}</FormLabel>
               <FormControl>
-                <Input
-                  placeholder={t('name@example.com')}
-                  autoComplete='email'
-                  inputMode='email'
-                  readOnly={isLoading}
-                  {...field}
-                  onChange={(event) => {
-                    setRequestId(undefined)
-                    field.onChange(event)
-                  }}
-                />
+                <Input placeholder={t('name@example.com')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -147,28 +132,6 @@ export function ForgotPasswordForm({
           {isLoading ? <Loader2 className='animate-spin' /> : <ArrowRight />}
         </Button>
 
-        {requestId && (
-          <div
-            role='status'
-            className='text-muted-foreground flex items-center gap-2 pt-2 text-xs'
-          >
-            <span className='min-w-0 wrap-anywhere'>
-              {t('Request ID')} <code className='select-all'>{requestId}</code>
-            </span>
-            <Button
-              type='button'
-              variant='ghost'
-              size='icon-sm'
-              aria-label={t('Copy request ID')}
-              onClick={async () => {
-                if (await copyToClipboard(requestId)) toast.success(t('Copied'))
-                else toast.error(t('Copy failed'))
-              }}
-            >
-              <Copy aria-hidden='true' />
-            </Button>
-          </div>
-        )}
         {isTurnstileEnabled && (
           <div className='mt-2'>
             <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
