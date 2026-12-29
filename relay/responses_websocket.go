@@ -38,6 +38,7 @@ import (
 
 const responsesWSEventTypeResponseCreate = "response.create"
 const responsesWSWriteTimeout = 30 * time.Second
+const responsesWSClientPingInterval = 30 * time.Second
 
 // ResponsesWSRequestRunner executes the existing authentication and rate-limit
 // middleware around one complete request, without a second HTTP connection.
@@ -145,6 +146,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 		maxMB = 128
 	}
 	client.SetReadLimit(int64(maxMB) << 20)
+	s.workers.Go(func() { s.keepClientAlive(responsesWSClientPingInterval) })
 	defer func() {
 		// Unless an earlier shutdown ended the read, the client closed or left.
 		// Gorilla already answered a client close frame, so this tells the upstream.
@@ -189,6 +191,33 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 		requestID := fmt.Sprintf("%s-ws-%d", s.requestID, s.nextEventIndex)
 		s.nextEventIndex++
 		s.workers.Go(func() { s.runRequest(state, message, envelope, streamID, requestID) })
+	}
+}
+
+// Keep the public WebSocket alive between turns and during quiet generations.
+// Control frames stay on the client hop and never enter the upstream event
+// stream or reset the model's response timeout.
+func (s *responsesWSSession) keepClientAlive(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+			// A large response in flight has its own write budget. Skip
+			// this tick so a ping cannot cut that write short.
+			if !s.clientWriteMu.TryLock() {
+				continue
+			}
+			deadline := s.clientWriteBudget.Deadline(time.Now(), 0)
+			err := s.client.WriteControl(websocket.PingMessage, nil, deadline)
+			s.clientWriteMu.Unlock()
+			if err != nil {
+				s.shutdown(websocket.CloseInternalServerErr, "client ping failed")
+				return
+			}
+		}
 	}
 }
 

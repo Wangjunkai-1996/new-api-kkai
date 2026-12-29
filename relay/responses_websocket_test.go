@@ -666,6 +666,59 @@ func TestResponsesWSMessageSizeLimit(t *testing.T) {
 	assert.False(t, admitted.Load())
 }
 
+func TestResponsesWSClientKeepAlivePreservesDataStream(t *testing.T) {
+	client, server, cleanup := newTestWebSocketPair(t)
+	defer cleanup()
+	target, peer, cleanupTarget := newTestWebSocketPair(t)
+	defer cleanupTarget()
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &responsesWSSession{ctx: ctx, cancel: cancel, client: server, target: target}
+	defer s.shutdown(websocket.CloseNormalClosure, "")
+
+	// The client automatically responds to control pings. Simulate the next
+	// response arriving after two round trips on the same connection.
+	const event = `{"type":"response.completed","response":{"id":"resp_next"}}`
+	pongs := 0
+	server.SetPongHandler(func(string) error {
+		pongs++
+		if pongs == 2 {
+			return s.writeClient(websocket.TextMessage, []byte(event))
+		}
+		return nil
+	})
+	s.workers.Go(func() { _, _, _ = server.ReadMessage() })
+	s.workers.Go(func() { s.keepClientAlive(10 * time.Millisecond) })
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(3*time.Second)))
+	kind, body, err := client.ReadMessage()
+	require.NoError(t, err)
+	assert.Equal(t, websocket.TextMessage, kind)
+	assert.Equal(t, event, string(body))
+
+	s.shutdown(websocket.CloseNormalClosure, "")
+	s.workers.Wait()
+	peer.SetPingHandler(func(string) error { return errors.New("client heartbeat reached upstream") })
+	require.NoError(t, peer.SetReadDeadline(time.Now().Add(time.Second)))
+	_, _, err = peer.ReadMessage()
+	assert.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "unexpected upstream frame: %v", err)
+}
+
+func TestResponsesWSClientPingFailureClosesUpstream(t *testing.T) {
+	_, server, cleanup := newTestWebSocketPair(t)
+	defer cleanup()
+	target, peer, cleanupTarget := newTestWebSocketPair(t)
+	defer cleanupTarget()
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &responsesWSSession{ctx: ctx, cancel: cancel, client: server, target: target}
+	defer s.shutdown(websocket.CloseNormalClosure, "")
+	require.NoError(t, server.Close())
+	s.workers.Go(func() { s.keepClientAlive(10 * time.Millisecond) })
+	require.NoError(t, peer.SetReadDeadline(time.Now().Add(3*time.Second)))
+	_, _, err := peer.ReadMessage()
+	require.True(t, websocket.IsCloseError(err, websocket.CloseInternalServerErr), "unexpected upstream close: %v", err)
+	s.workers.Wait()
+	assert.ErrorIs(t, ctx.Err(), context.Canceled)
+}
+
 func TestResponsesWSShutdownInterruptsBusyWriter(t *testing.T) {
 	client, server, cleanupClient := newTestWebSocketPair(t)
 	defer cleanupClient()
