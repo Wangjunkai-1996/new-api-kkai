@@ -17,6 +17,7 @@ import (
 )
 
 type QualityCommand struct {
+	InitialWindow    bool   `json:"initial_window,omitempty"`
 	Action           string `json:"action"`
 	GroupUID         string `json:"group_uid"`
 	Day              string `json:"day"`
@@ -29,6 +30,7 @@ type QualityCommand struct {
 	PromotionEnabled *bool  `json:"promotion_enabled"`
 }
 type QualityGroup struct {
+	SupportsInitialWindow bool `json:"supports_initial_window,omitempty"`
 	QualityPolicy
 	CoveredModels []string `json:"covered_models"`
 	BlockedReason string   `json:"blocked_reason,omitempty"`
@@ -116,6 +118,7 @@ func QualityGroups(ctx context.Context) ([]QualityGroup, error) {
 		if p.EvidenceState != "ok" {
 			row.BlockedReason = "MISSING_EVIDENCE"
 		}
+		row.SupportsInitialWindow = p.Mode == "off" && p.PolicyVersion == 1 && row.BlockedReason == ""
 		rows[i] = row
 	}
 	return rows, nil
@@ -178,10 +181,27 @@ func QualityAdminRead(db *gorm.DB, kind, id, group, state string, page *common.P
 	case "simulations":
 		if id != "" {
 			var s QualitySimulation
-			err = q.Take(&s, "id=?", id).Error
-			return s, err
+			if err := q.Take(&s, "id=?", id).Error; err != nil {
+				return nil, err
+			}
+			rows := []simulationView{{QualitySimulation: s}}
+			if err := attachQualityWindows(db, rows); err != nil {
+				return nil, err
+			}
+			return rows[0], nil
 		}
-		_, err = qualityPage[QualitySimulation](q.Model(&QualitySimulation{}).Order("day DESC,id DESC"), page)
+		rows, e := qualityPage[QualitySimulation](q.Model(&QualitySimulation{}).Order("day DESC,id DESC"), page)
+		if e != nil {
+			return nil, e
+		}
+		views := make([]simulationView, len(rows))
+		for i := range rows {
+			views[i].QualitySimulation = rows[i]
+		}
+		if err := attachQualityWindows(db, views); err != nil {
+			return nil, err
+		}
+		page.Items = views
 	case "batches":
 		return qualityBatchRead(db, q, id, page)
 	default:
@@ -252,7 +272,19 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 	// decisive sample. A gap straddling midnight may be known only later.
 	var previous []QualityProbe
 	base := tx.Where("tenant_id=0 AND group_uid=? AND policy_version=? AND state=?", p.GroupUID, p.PolicyVersion, "completed").Session(&gorm.Session{})
-	if err := base.Where("status IN ? AND checked_at_ms<?", []string{"degraded", "passed"}, start).Order("checked_at_ms DESC,id DESC").Limit(1).Find(&previous).Error; err != nil {
+	var window *QualityWindow
+	if windowID(s.ID) {
+		rows := []simulationView{{QualitySimulation: *s}}
+		if err := attachQualityWindows(tx, rows); err != nil {
+			return err
+		}
+		window = rows[0].Window
+		now := time.Now().UnixMilli()
+		if window == nil || !initialWindowReady(p, now) || window.Start < max(start, p.EffectiveAtMS) || window.End > p.LastCheckedAtMS || s.Day != QualityDay(now) {
+			return ErrQualityCoverage
+		}
+		start, end = window.Start, window.End
+	} else if err := base.Where("status IN ? AND checked_at_ms<?", []string{"degraded", "passed"}, start).Order("checked_at_ms DESC,id DESC").Limit(1).Find(&previous).Error; err != nil {
 		return err
 	}
 	from := start
@@ -260,12 +292,20 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 		from = previous[0].CheckedAtMS
 	}
 	through := min(time.Now().UnixMilli(), end+p.ReviewSeconds*1000)
+	if window != nil {
+		through = end
+	}
 	var probes []QualityProbe
 	if err := base.Where("checked_at_ms>=? AND checked_at_ms<=?", from, through).Order("checked_at_ms,id").Limit(501).Find(&probes).Error; err != nil {
 		return err
 	}
 	if len(probes) > 500 {
 		return ErrQualityCoverage
+	}
+	if window != nil {
+		if err := checkWindowProbes(p, *window, probes); err != nil {
+			return err
+		}
 	}
 	var abilities []Ability
 	if err := tx.Where(map[string]any{"group": p.GroupKey}).Order("model,channel_id").Find(&abilities).Error; err != nil {
@@ -312,6 +352,9 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 	// event state across pages, even when many dispatches share a millisecond.
 	digest := sha256.New()
 	digest.Write([]byte("quality-simulation-v2\n"))
+	if window != nil {
+		fmt.Fprintf(digest, "window:%d/%d\n", start, end)
+	}
 	const pageSize = 500
 	fromMS := max(start, p.EffectiveAtMS)
 	var afterID string
@@ -541,13 +584,18 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 			return nil, err
 		}
 		sim := QualitySimulation{ProjectedAtMS: max(due, now), ID: common.GetUUID(), GroupUID: in.GroupUID, Day: in.Day, Version: 1, PolicyVersion: p.PolicyVersion, State: "queued"}
+		if in.InitialWindow {
+			if err := stageInitialWindow(tx, *p, &sim, actor, now); err != nil {
+				return nil, err
+			}
+		}
 		return sim, tx.Create(&sim).Error
 	case "verify":
 		var sim QualitySimulation
 		if err := lockForUpdate(tx).Take(&sim, "tenant_id=0 AND id=?", id).Error; err != nil {
 			return nil, err
 		}
-		if sim.State != "completed" || sim.Version != in.ExpectedVersion {
+		if windowID(id) != in.InitialWindow || sim.State != "completed" || sim.Version != in.ExpectedVersion {
 			return nil, ErrQualityConflict
 		}
 		if err := verifyQualityApprovalTx(tx, &sim, *cfg); err != nil {
@@ -560,7 +608,7 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 		return sim, tx.Save(&sim).Error
 	case "groups":
 		if in.Action == "enable" {
-			if cfg.Paused || in.SimulationID == "" {
+			if cfg.Paused || in.SimulationID == "" || windowID(in.SimulationID) != in.InitialWindow {
 				return nil, ErrQualityCoverage
 			}
 			var sim QualitySimulation
@@ -636,6 +684,9 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, in QualityCommand) ([]byte, error) {
 	key = strings.TrimSpace(key)
 	in.Reason = strings.TrimSpace(in.Reason)
+	if in.InitialWindow && op != "simulate" && op != "verify" && !(op == "groups" && in.Action == "enable") {
+		return nil, ErrQualityInvalid
+	}
 	if actor <= 0 || key == "" || len(key) > 80 || in.Reason == "" || len(in.Reason) > 512 || in.ExpectedVersion <= 0 {
 		return nil, ErrQualityInvalid
 	}
@@ -645,7 +696,7 @@ func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, i
 	}
 	var result []byte
 	var opts *sql.TxOptions
-	if op == "verify" || op == "groups" && in.Action == "enable" {
+	if op == "verify" || op == "groups" && in.Action == "enable" || op == "simulate" && in.InitialWindow {
 		opts = &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
 	}
 	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
