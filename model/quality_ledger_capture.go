@@ -23,11 +23,15 @@ func (o QualityOrigin) charge(tx *gorm.DB) (*QualityCharge, error) {
 		return nil, nil
 	}
 	uid, gpt, err := QualityAttributionTx(tx, o.TenantID, o.GroupKey, o.Model)
+	// A classification failure belongs to this debit, never to an entire
+	// group interval. Keep the atomic funding path and freeze the billed name.
+	reason := ""
 	if errors.Is(err, ErrQualityCoverage) {
-		if uid != "" {
-			return nil, OpenQualityGapTx(tx, o.TenantID, uid, "", "model_unresolved", time.Now().UnixMilli(), 0)
+		if uid == "" {
+			return nil, nil
 		}
-		return nil, nil
+		reason = "model_unresolved"
+		err = nil
 	}
 	if err != nil {
 		return nil, err
@@ -35,11 +39,21 @@ func (o QualityOrigin) charge(tx *gorm.DB) (*QualityCharge, error) {
 	// Auto routing can move onto a protected group after pre-consumption.
 	if uid == "" && o.CrossGroup {
 		gpt, err = QualityModelClass(o.Model)
+		if errors.Is(err, ErrQualityCoverage) {
+			reason = "model_unresolved"
+			err = nil
+		}
 	}
-	if uid == "" && (!o.CrossGroup || !gpt) {
+	if uid == "" && (!o.CrossGroup || !gpt && reason == "") {
 		return nil, err
 	}
-	return &QualityCharge{TenantID: o.TenantID, UserID: o.UserID, TokenID: o.TokenID, RequestID: o.RequestID, BusinessKey: o.BusinessKey, GroupUID: uid, GroupKey: o.GroupKey, Model: o.Model, GPT: gpt, ChargeID: common.GetUUID(), State: "awaiting_charge", UpdatedAtMS: time.Now().UnixMilli()}, nil
+	return &QualityCharge{ReviewReason: reason, TenantID: o.TenantID, UserID: o.UserID, TokenID: o.TokenID, RequestID: o.RequestID, BusinessKey: o.BusinessKey, GroupUID: uid, GroupKey: o.GroupKey, Model: o.Model, GPT: gpt, ChargeID: common.GetUUID(), State: "awaiting_charge", UpdatedAtMS: time.Now().UnixMilli()}, nil
+}
+
+// TracksQualityBilling keeps unresolved models on the same debit and
+// per-turn deduplication path until the billed name can be classified.
+func (c *QualityCharge) TracksQualityBilling() bool {
+	return c != nil && (c.GPT || c.ReviewReason == "model_unresolved" || c.ReviewReason == "model_unresolved_dispatch" || c.ReviewReason == "missing_response_id")
 }
 
 // StartQualityReservation moves ordinary GPT billing to a transactional
@@ -48,8 +62,14 @@ func StartQualityReservation(o QualityOrigin, source string, amount int64) (*Qua
 	if !QualityReady() || common.BatchUpdateEnabled {
 		return nil, nil, nil
 	}
+	// Subscription ownership can outlive a policy change during dialing.
+	// Keep the original reset epoch even for a fixed, as-yet unconfigured
+	// group. Only a later physical dispatch can establish eligibility.
+	if source == "subscription" && o.BusinessKey == "relay:"+o.RequestID {
+		o.CrossGroup = true
+	}
 	c, err := o.charge(DB)
-	if c == nil || err != nil || !c.GPT {
+	if err != nil || !c.TracksQualityBilling() {
 		return nil, nil, err
 	}
 	if amount < 0 || amount > math.MaxInt32 {
@@ -88,6 +108,14 @@ func StartQualityReservation(o QualityOrigin, source string, amount int64) (*Qua
 			return err
 		}
 		c.ReservedQuota = amount
+		if source == "subscription" {
+			// An active v1 subscription can have been reset by a node
+			// that did not maintain epochs. Record the v2 hold at origin.
+			hold := QualityAsyncFunding{BusinessKey: c.BusinessKey, ChargeID: c.ChargeID, UserID: c.UserID, TokenID: c.TokenID, SubscriptionID: res.UserSubscriptionId, State: "relay_hold", Epoch: c.Epoch, Quota: amount}
+			if err := hold.appendTx(tx, amount, amount, 0); err != nil {
+				return err
+			}
+		}
 		return tx.Save(c).Error
 	})
 	if err != nil {
@@ -207,14 +235,36 @@ func (c *QualityCharge) recordToken(token *Token) {
 
 func adjustQualitySubscriptionTx(tx *gorm.DB, c *QualityCharge, delta int64, decision string) (int64, error) {
 	var sub UserSubscription
-	if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", c.AccountID, c.UserID).Take(&sub).Error; err != nil {
+	err := lockForUpdate(tx).Where("id = ?", c.AccountID).Take(&sub).Error
+	missing := errors.Is(err, gorm.ErrRecordNotFound)
+	if err != nil && !missing {
 		return 0, err
 	}
-	epoch, err := qualityEpochTx(tx, sub.Id, false)
+	if missing {
+		// A deleted subscription cannot fund new usage. Its remaining
+		// reservation can be closed against the original receipt only.
+		if delta > 0 || decision == "reserve" || c.ReservedQuota <= 0 || c.BusinessKey != "relay:"+c.RequestID {
+			return 0, ErrQualityReview
+		}
+		var receipt SubscriptionPreConsumeRecord
+		err := lockForUpdate(tx).Where("request_id=? AND user_id=? AND user_subscription_id=? AND status='consumed'", c.RequestID, c.UserID, c.AccountID).Take(&receipt).Error
+		if err != nil {
+			return 0, qualityEvidenceError(err)
+		}
+		if receipt.PreConsumed <= 0 || receipt.PreConsumed > c.ReservedQuota {
+			return 0, ErrQualityReview
+		}
+	} else if sub.UserId != c.UserID {
+		return 0, ErrQualityReview
+	}
+	epoch, err := qualityEpochTx(tx, int(c.AccountID), false)
 	if err != nil {
 		return 0, err
 	}
-	if epoch != c.Epoch {
+	if epoch < c.Epoch || c.PriorEpochQuota < 0 || c.PriorEpochQuota > c.ReservedQuota {
+		return 0, ErrQualityReview
+	}
+	if missing || epoch != c.Epoch {
 		c.PriorEpochQuota = c.ReservedQuota
 		c.Epoch = epoch
 	}
@@ -344,6 +394,9 @@ func changeQualityReservation(chargeID string, target int64, decision string, al
 				c.GroupUID, c.GroupKey, c.GPT, c.Model = uid, origin.GroupKey, gpt, origin.Model
 				c.RetryIndex = origin.RetryIndex
 				c.SentAtMS, c.ReviewReason = 0, "missing_final_dispatch"
+				if errors.Is(err, ErrQualityCoverage) && uid != "" {
+					c.ReviewReason = "model_unresolved"
+				}
 			}
 		}
 		delta := target - c.ReservedQuota
@@ -399,6 +452,9 @@ func closeQualityChargeTx(tx *gorm.DB, c *QualityCharge, actual int64, release b
 		c.State = "released"
 	} else if c.GroupUID != "" && (c.SentAtMS <= 0 || c.ReviewReason != "") {
 		c.State = "review"
+		if c.ReviewReason == "model_unresolved_dispatch" {
+			c.ReviewReason = "model_unresolved"
+		}
 		if c.ReviewReason == "" {
 			c.ReviewReason = "missing_dispatch"
 		}
@@ -425,7 +481,7 @@ func ChargeQualityTurn(session *QualityCharge, unitID string, sentAtMS, quota in
 		return nil
 	}
 	key := "realtime:" + unitID
-	c := QualityCharge{TenantID: session.TenantID, UserID: session.UserID, TokenID: session.TokenID, RequestID: session.RequestID, BusinessKey: key, GroupUID: session.GroupUID, GroupKey: session.GroupKey, Model: session.Model, GPT: session.GPT, ChargeID: common.GetUUID(), State: "awaiting_charge", Attempt: 1, SentAtMS: sentAtMS, Source: session.Source, AccountID: session.AccountID, AssessedQuota: quota}
+	c := QualityCharge{TenantID: session.TenantID, UserID: session.UserID, TokenID: session.TokenID, RequestID: session.RequestID, BusinessKey: key, GroupUID: session.GroupUID, GroupKey: session.GroupKey, Model: session.Model, GPT: session.GPT, ChargeID: common.GetUUID(), State: "awaiting_charge", Attempt: session.Attempt, RetryIndex: session.RetryIndex, SentAtMS: sentAtMS, Source: session.Source, AccountID: session.AccountID, AssessedQuota: quota}
 	c.ReviewReason = session.ReviewReason
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var parent QualityCharge

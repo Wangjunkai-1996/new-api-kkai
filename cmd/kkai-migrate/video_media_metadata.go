@@ -21,6 +21,7 @@ type canonical21ExpansionProof struct {
 	Operation         string                `json:"operation"`
 	InstalledInfraSHA string                `json:"installed_infra_sha"`
 	ImageID           string                `json:"image_id"`
+	SourceState       string                `json:"source_state,omitempty"`
 	SourceVersion     int64                 `json:"source_version"`
 	TargetVersion     int64                 `json:"target_version"`
 	SourceDigest      string                `json:"source_digest"`

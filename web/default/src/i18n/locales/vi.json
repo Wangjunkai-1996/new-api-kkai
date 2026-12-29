@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Recheck uses the original billing and dispatch records. Missing evidence keeps the charge under review.": "Hệ thống kiểm tra lại dựa trên bản ghi tính phí và gửi yêu cầu ban đầu. Nếu thiếu bằng chứng, khoản phí vẫn chờ xem xét.",
     "Review my GPT protection record": "Kiểm tra lịch sử bảo đảm GPT",
     "Please check the protection period and refund destination for request {{id}}.": "Vui lòng kiểm tra thời gian bảo đảm và nơi nhận hoàn phí cho yêu cầu {{id}}.",
     "Latest": "Kiểm tra mới nhất",

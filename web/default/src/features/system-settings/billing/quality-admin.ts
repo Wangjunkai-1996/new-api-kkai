@@ -75,6 +75,8 @@ export type Batch = {
   refunded_quota: string
 }
 export type Review = {
+  request_id?: string
+  settled_at_ms?: number
   id: string
   group_uid: string
   event_id: string
@@ -108,7 +110,7 @@ export type QualityAction =
 export type WriteBody = {
   path: string
   method: 'put' | 'post'
-  data: Record<string, string | boolean>
+  data: Record<string, string | boolean | number>
 }
 type Response<T> = { success: boolean; data?: T; message?: string }
 

@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -65,7 +66,7 @@ func BeginQualityAttempt(o QualityOrigin, source string, accountID int64) (*Qual
 		// Never close an existing reservation, even if the route changes.
 		if (newAttempt || previous == "excluded") && c.BusinessKey == "relay:"+o.RequestID {
 			c.State = "excluded"
-			if next != nil && next.GPT {
+			if next.TracksQualityBilling() {
 				c.State = "awaiting_charge"
 			}
 		}
@@ -73,11 +74,11 @@ func BeginQualityAttempt(o QualityOrigin, source string, accountID int64) (*Qual
 		c.RetryIndex = o.RetryIndex
 		c.NextCheckMS = 0
 		c.Model, c.GroupKey, c.GroupUID, c.GPT = o.Model, o.GroupKey, "", false
-		if next != nil {
-			c.GroupUID, c.GPT = next.GroupUID, next.GPT
-		}
 		c.SentAtMS = 0
 		c.ReviewReason = ""
+		if next != nil {
+			c.GroupUID, c.GPT, c.ReviewReason = next.GroupUID, next.GPT, next.ReviewReason
+		}
 		c.UpdatedAtMS = time.Now().UnixMilli()
 		out = &c
 		return qualityChanged(tx.Model(&c).Where("attempt = ? AND state = ?", c.Attempt-1, previous).Select("*").Updates(&c))
@@ -89,8 +90,24 @@ func FinishQualityAttempt(c *QualityCharge, sentAtMS int64, ambiguous bool) erro
 	if c == nil {
 		return nil
 	}
+	// Keep the transport observation even if updating the charge later
+	// fails or races a recovery worker. Only a single confirmed write
+	// is eligible for this independent proof.
+	if !ambiguous && sentAtMS > 0 {
+		if err := recordQualityDispatchProof(c, sentAtMS); err != nil {
+			return err
+		}
+	}
 	reason := ""
-	if ambiguous {
+	if c.ReviewReason == "model_unresolved" {
+		// Never let a model recheck accept the first of multiple possible sends.
+		reason = c.ReviewReason
+		if ambiguous || sentAtMS <= 0 {
+			// Mark this callback complete even when it has no usable time.
+			reason = "model_unresolved_dispatch"
+			sentAtMS = 0
+		}
+	} else if ambiguous {
 		reason = "ambiguous_dispatch"
 	} else if sentAtMS <= 0 {
 		reason = "missing_dispatch"
@@ -98,7 +115,7 @@ func FinishQualityAttempt(c *QualityCharge, sentAtMS int64, ambiguous bool) erro
 	attempt := func() *gorm.DB {
 		return DB.Model(&QualityCharge{}).Where("charge_id = ? AND tenant_id = ? AND user_id = ? AND attempt = ?", c.ChargeID, c.TenantID, c.UserID, c.Attempt)
 	}
-	result := attempt().Where("state IN ? AND sent_at_ms = 0 AND review_reason = ''", []string{"awaiting_charge", "excluded"}).
+	result := attempt().Where("state IN ? AND sent_at_ms = 0 AND review_reason IN ?", []string{"awaiting_charge", "excluded"}, []string{"", "model_unresolved"}).
 		Updates(map[string]any{"next_check_ms": 0, "sent_at_ms": sentAtMS, "review_reason": reason, "updated_at_ms": time.Now().UnixMilli()})
 	if result.Error != nil || result.RowsAffected > 0 {
 		return result.Error
@@ -118,12 +135,23 @@ func FinishQualityAttempt(c *QualityCharge, sentAtMS int64, ambiguous bool) erro
 // Durable billing is authoritative even when settlement is performed by a
 // recovery worker days after the HTTP handler has returned.
 func captureQualityDurableTx(tx *gorm.DB, businessKey string, userID int, source, usage string, accountID, actual int64, tokenID int, keyDebit, keyUsed int64, release bool) error {
-	if !QualityReady() {
+	if !qualityFundingReady(tx) {
 		return nil
 	}
+	var funding *QualityAsyncFunding
+	var err error
+	if source == "subscription" {
+		funding, err = qualityAsyncSettlementTx(tx, 0, businessKey, userID, int(accountID), actual)
+		if err != nil {
+			return err
+		}
+	}
 	var c QualityCharge
-	err := lockForUpdate(tx).Where("tenant_id = ? AND business_key = ?", 0, businessKey).Take(&c).Error
+	err = lockForUpdate(tx).Where("tenant_id = ? AND business_key = ?", 0, businessKey).Take(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if funding != nil {
+			return funding.closeTx(tx, "", release)
+		}
 		return nil
 	}
 	if err != nil {
@@ -132,14 +160,38 @@ func captureQualityDurableTx(tx *gorm.DB, businessKey string, userID int, source
 	if c.UserID != userID || c.BusinessKey != businessKey {
 		return ErrQualityReview
 	}
+	if funding != nil {
+		if c.Source != source || c.AccountID != accountID || funding.TokenID != tokenID || c.TokenID != tokenID && funding.KeyBudgetKnown {
+			return ErrQualityReview
+		}
+		if err := funding.closeTx(tx, c.ChargeID, release); err != nil {
+			return err
+		}
+	}
 	if c.State != "awaiting_charge" {
-		if c.ChargedQuota == actual && c.Source == source {
+		if c.ChargedQuota == actual && c.Source == source && c.AccountID == accountID && c.TokenID == tokenID && (c.State == "released") == (release || actual == 0) {
 			return nil
 		}
 		return ErrQualityReview
 	}
 	c.Source, c.AccountID, c.AssessedQuota = source, accountID, actual
 	c.TokenID, c.KeyChargedQuota, c.KeyUsedQuota = tokenID, keyDebit, keyUsed
+	if source == MembershipSource && usage == "" && tokenID > 0 && (keyDebit > 0 || keyUsed > 0) {
+		var record MembershipBillingRecord
+		if err := tx.Select("token_reserved").Take(&record, "request_id=?", strings.TrimPrefix(businessKey, "membership:")).Error; err != nil {
+			return err
+		}
+		if record.TokenReserved == 0 {
+			// Postpaid Key debit and usage can differ. Capture the total
+			// budget immediately after the actual mutation under its lock.
+			var token Token
+			if err := tx.Select("id", "remain_quota", "used_quota", "unlimited_quota").Take(&token, "id=? AND user_id=? AND tenant_id=0", tokenID, userID).Error; err != nil {
+				return err
+			}
+			c.KeyUnlimited = token.UnlimitedQuota
+			c.KeyBudget, c.KeyBudgetKnown = qualityTokenBudget(&token)
+		}
+	}
 	if source == "wallet" {
 		c.WalletUsageID = usage
 		if WalletRefundTrackingEnabled() {
@@ -148,12 +200,19 @@ func captureQualityDurableTx(tx *gorm.DB, businessKey string, userID int, source
 				return err
 			}
 		}
-	} else if source == "subscription" {
-		epoch, err := qualityEpochTx(tx, int(accountID), false)
-		if err != nil {
-			return err
+	} else if funding != nil {
+		c.Epoch, c.PriorEpochQuota = funding.Epoch, funding.PriorEpochQuota
+		c.KeyChargedQuota, c.KeyUsedQuota = funding.KeyChargedQuota, funding.KeyUsedQuota
+		c.KeyBudgetKnown, c.KeyUnlimited, c.KeyBudget = funding.KeyBudgetKnown, funding.KeyUnlimited, funding.KeyBudget
+		if funding.KeyReviewReason != "" {
+			c.KeyReviewReason = funding.KeyReviewReason
 		}
-		if epoch != c.Epoch {
+	} else if source == "subscription" && c.TracksQualityBilling() {
+		// A dispatch timestamp or the epoch observed at dispatch does not
+		// prove which period funded a legacy reservation.
+		// Preserve missing dispatch, alias and ambiguity information.
+		// checkDebit separately requires funding evidence for rechecks.
+		if c.ReviewReason == "" && c.SentAtMS > 0 {
 			c.ReviewReason = "async_reset"
 		}
 	}
@@ -161,7 +220,7 @@ func captureQualityDurableTx(tx *gorm.DB, businessKey string, userID int, source
 }
 
 func captureQualityMembershipTx(tx *gorm.DB, r *MembershipBillingRecord) error {
-	if !QualityReady() {
+	if !qualityFundingReady(tx) {
 		return nil
 	}
 	source, usage := "membership", ""
@@ -179,11 +238,22 @@ func captureQualityMembershipTx(tx *gorm.DB, r *MembershipBillingRecord) error {
 }
 
 func captureQualityTaskTx(tx *gorm.DB, task *Task, release bool) error {
-	if task.PrivateData.MembershipBillingRequestID != "" || task.TenantID != 0 {
+	if task.PrivateData.MembershipBillingRequestID != "" {
 		return nil
 	}
 	pd := task.PrivateData
-	return captureQualityDurableTx(tx, fmt.Sprintf("task:%d", task.ID), task.UserId, pd.BillingSource, fmt.Sprintf("task:%d", task.ID), int64(pd.SubscriptionId), int64(task.Quota), pd.TokenId, int64(pd.TokenQuota), int64(pd.TokenQuota), release)
+	key := fmt.Sprintf("task:%d", task.ID)
+	if task.TenantID != 0 {
+		if pd.BillingSource != TaskBillingSourceSubscription || !qualityFundingReady(tx) {
+			return nil
+		}
+		f, err := qualityAsyncSettlementTx(tx, task.TenantID, key, task.UserId, pd.SubscriptionId, int64(task.Quota))
+		if err != nil || f == nil {
+			return err
+		}
+		return f.closeTx(tx, "", release)
+	}
+	return captureQualityDurableTx(tx, key, task.UserId, pd.BillingSource, key, int64(pd.SubscriptionId), int64(task.Quota), pd.TokenId, int64(pd.TokenQuota), int64(pd.TokenQuota), release)
 }
 
 func captureQualityImageTx(tx *gorm.DB, g *KKAIImageGeneration, release bool) error {
@@ -201,48 +271,4 @@ func FindQualityAttempt(o QualityOrigin) (*QualityCharge, error) {
 		return nil, nil
 	}
 	return &c, err
-}
-
-// A terminal task adjustment is an independent refund. The task is already
-// locked by AdjustTaskBillingWithAudit; persist the new net target in that
-// same transaction. Late increases need a new receipt and cannot silently
-// mutate a charge which was already included in settlement.
-func qualityTaskAdjustmentTx(tx *gorm.DB, task *Task, fundingDelta, tokenDelta int) error {
-	if !QualityReady() || task.TenantID != 0 || task.PrivateData.BillingState != TaskBillingStateCompleted {
-		return nil
-	}
-	var c QualityCharge
-	err := lockForUpdate(tx).Where("tenant_id=0 AND business_key=?", fmt.Sprintf("task:%d", task.ID)).Take(&c).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !c.GPT || c.GroupUID == "" {
-		return nil
-	}
-	if c.UserID != task.UserId || c.State != "settled" || c.RefundedQuota != 0 || fundingDelta > 0 || tokenDelta > 0 || c.Tracked || c.ChargedQuota-c.OtherRefundedQuota != int64(task.Quota) || c.KeyChargedQuota != int64(task.PrivateData.TokenQuota) || int64(tokenDelta) < -c.KeyChargedQuota || int64(tokenDelta) < -c.KeyUsedQuota {
-		return ErrQualityReview
-	}
-	if c.Source == "subscription" {
-		var sub UserSubscription
-		if err := lockForUpdate(tx).Where("id=? AND user_id=?", c.AccountID, c.UserID).Take(&sub).Error; err != nil {
-			return err
-		}
-		epoch, err := qualityEpochTx(tx, sub.Id, false)
-		if err != nil {
-			return err
-		}
-		if epoch != c.Epoch || sub.AmountUsed < -int64(fundingDelta) {
-			return ErrQualityReview
-		}
-	}
-	return qualityChanged(tx.Model(&c).Where("refunded_quota=0 AND other_refunded_quota=?", c.OtherRefundedQuota).Updates(map[string]any{
-		"next_check_ms":        0,
-		"other_refunded_quota": c.OtherRefundedQuota - int64(fundingDelta),
-		"key_charged_quota":    c.KeyChargedQuota + int64(tokenDelta),
-		"key_used_quota":       c.KeyUsedQuota + int64(tokenDelta),
-		"updated_at_ms":        time.Now().UnixMilli(),
-	}))
 }
