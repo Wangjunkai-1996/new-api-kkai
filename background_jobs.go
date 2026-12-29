@@ -53,6 +53,7 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 
 	writeJobs := []service.BackgroundJob{
 		service.QualityWorker(workerID),
+		service.QualitySimulationWorker(workerID),
 		{
 			Name:                "invitation-cashout-draft-cleanup",
 			Interval:            15 * time.Minute,

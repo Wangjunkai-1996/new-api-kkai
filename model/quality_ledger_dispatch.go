@@ -23,7 +23,8 @@ func BeginQualityAttempt(o QualityOrigin, source string, accountID int64) (*Qual
 		}
 		var c QualityCharge
 		err = lockForUpdate(tx).Where("tenant_id = ? AND business_key = ?", o.TenantID, o.BusinessKey).Take(&c).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		newAttempt := errors.Is(err, gorm.ErrRecordNotFound)
+		if newAttempt {
 			if next == nil {
 				return nil
 			}
@@ -51,8 +52,22 @@ func BeginQualityAttempt(o QualityOrigin, source string, accountID int64) (*Qual
 		} else if err != nil {
 			return err
 		}
-		if c.State != "awaiting_charge" || c.UserID != o.UserID || c.BusinessKey != o.BusinessKey {
+		previous := c.State
+		if previous == "excluded" && (c.GPT || c.TokenID != o.TokenID || c.BusinessKey != "relay:"+o.RequestID ||
+			c.SettledAtMS != 0 || c.ReservedQuota != 0 || c.ChargedQuota != 0 || c.WalletUsageID != "") {
 			return ErrQualityReview
+		}
+		if (previous != "awaiting_charge" && previous != "excluded") || c.UserID != o.UserID || c.BusinessKey != o.BusinessKey || c.RequestID != o.RequestID {
+			return ErrQualityReview
+		}
+		// An ordinary non-GPT relay has no quality reservation or settlement
+		// callback. Keep its exclusion visible without inventing a debit.
+		// Never close an existing reservation, even if the route changes.
+		if (newAttempt || previous == "excluded") && c.BusinessKey == "relay:"+o.RequestID {
+			c.State = "excluded"
+			if next != nil && next.GPT {
+				c.State = "awaiting_charge"
+			}
 		}
 		c.Attempt++
 		c.RetryIndex = o.RetryIndex
@@ -65,7 +80,7 @@ func BeginQualityAttempt(o QualityOrigin, source string, accountID int64) (*Qual
 		c.ReviewReason = ""
 		c.UpdatedAtMS = time.Now().UnixMilli()
 		out = &c
-		return qualityChanged(tx.Model(&c).Where("attempt = ? AND state = ?", c.Attempt-1, "awaiting_charge").Select("*").Updates(&c))
+		return qualityChanged(tx.Model(&c).Where("attempt = ? AND state = ?", c.Attempt-1, previous).Select("*").Updates(&c))
 	})
 	return out, err
 }
@@ -83,7 +98,7 @@ func FinishQualityAttempt(c *QualityCharge, sentAtMS int64, ambiguous bool) erro
 	attempt := func() *gorm.DB {
 		return DB.Model(&QualityCharge{}).Where("charge_id = ? AND tenant_id = ? AND user_id = ? AND attempt = ?", c.ChargeID, c.TenantID, c.UserID, c.Attempt)
 	}
-	result := attempt().Where("state = ? AND sent_at_ms = 0 AND review_reason = ''", "awaiting_charge").
+	result := attempt().Where("state IN ? AND sent_at_ms = 0 AND review_reason = ''", []string{"awaiting_charge", "excluded"}).
 		Updates(map[string]any{"next_check_ms": 0, "sent_at_ms": sentAtMS, "review_reason": reason, "updated_at_ms": time.Now().UnixMilli()})
 	if result.Error != nil || result.RowsAffected > 0 {
 		return result.Error

@@ -1,138 +1,72 @@
 package model
 
 import (
+	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 )
 
-// QualityMissingCharges is a reverse completeness check, never a source of
-// payable charges. Older receipts use second precision. A matching charge
-// may land on another day (slow request), so only the source scan is bounded.
+// QualityMissingCharges checks completeness in the reverse direction. Only
+// bound the source by time: a slow request can settle on another day.
 func QualityMissingCharges(tx *gorm.DB, groupKey string, startMS, endMS int64) (int64, error) {
 	if tx == nil || groupKey == "" || startMS <= 0 || endMS <= startMS {
 		return 0, ErrQualityInvalid
 	}
 	start, end := startMS/1000, (endMS-1)/1000+1
-	var missing int64
-	const maxRows = 10000
-	// Scan independent ordinary wallet/subscription receipts first. Include
-	// missing timestamps at their observed settlement time only for gap
-	// detection. Such a timestamp is never used to authorize a refund.
-	var receipts []QualityBillingReceipt
-	err := tx.Where("tenant_id=0 AND group_key=? AND observed_at_ms>=? AND observed_at_ms<? AND charged_quota>0", groupKey, startMS, endMS).Limit(maxRows + 1).Find(&receipts).Error
+	// The derived source projects a stable key, payer, group, frozen model
+	// (or membership snapshot) and whether the source proves a dispatch.
+	receipts := tx.Model(&QualityBillingReceipt{}).
+		Select("business_key,user_id,group_key,model AS evidence, (atomic AND sent_at_ms>0) AS valid").
+		Where("tenant_id=0 AND group_key=? AND observed_at_ms>=? AND observed_at_ms<? AND charged_quota>0", groupKey, startMS, endMS)
+	missing, err := missingQualitySources(tx, receipts, groupKey, false)
 	if err != nil {
 		return 0, err
 	}
-	if len(receipts) > maxRows {
-		return 0, ErrQualityCoverage
-	}
-	receiptKeys := make(map[string]int)
-	for _, r := range receipts {
-		if r.GroupKey != groupKey {
-			continue
+
+	// Only fixed expressions below are interpolated. Never use a current
+	// catalog entry in place of the billed model.
+	key := func(prefix, column string) string {
+		if tx.Dialector.Name() == "mysql" {
+			return "CONCAT('" + prefix + ":'," + column + ")"
 		}
-		if gpt, err := QualityModelClass(r.Model); err == nil && !gpt {
-			continue
-		}
-		if !r.Atomic || r.SentAtMS <= 0 {
-			missing++
-			continue
-		}
-		receiptKeys[r.BusinessKey] = r.UserID
+		return "'" + prefix + ":' || " + column
 	}
-	gaps, err := missingQualityBusinessKeys(tx, groupKey, receiptKeys)
-	if err != nil {
-		return 0, err
-	}
-	missing += gaps
-	// Existing member ledgers include both membership and wallet fallback.
-	// Never inspect model names or group membership from the current catalog.
 	if MembershipEnabled() || tx.Migrator().HasTable(&MembershipBillingRecord{}) {
-		var rows []MembershipBillingRecord
 		stamp := "COALESCE(NULLIF(dispatched_at,0),settled_at)"
-		err := tx.Model(&MembershipBillingRecord{}).Select("request_id", "user_id", "group_key", "snapshot").
+		members := tx.Model(&MembershipBillingRecord{}).
+			Select(key("membership", "request_id")+" AS business_key,user_id,group_key,snapshot AS evidence,1 AS valid").
 			Where("state=? AND charged_quota>0 AND group_key=? AND "+stamp+">=? AND "+stamp+"<?", "settled", groupKey, start, end).
-			Where("user_id IN (?)", tx.Unscoped().Model(&User{}).Select("id").Where("tenant_id=0")).Limit(maxRows + 1).Find(&rows).Error
-		if err != nil {
-			return 0, err
-		}
-		if len(rows) > maxRows {
-			return 0, ErrQualityCoverage
-		}
-		keys := make(map[string]int)
-		for _, r := range rows {
-			if r.GroupKey != groupKey {
-				continue
-			}
-			var frozen struct {
-				Model string `json:"model_name"`
-				Group string `json:"group_key"`
-			}
-			if common.UnmarshalJsonStr(r.Snapshot, &frozen) != nil || frozen.Group != "" && frozen.Group != groupKey {
-				missing++
-				continue
-			}
-			if gpt, err := QualityModelClass(frozen.Model); err != nil || gpt {
-				keys["membership:"+r.RequestID] = r.UserID
-			}
-		}
-		n, err := missingQualityBusinessKeys(tx, groupKey, keys)
+			Where("user_id IN (?)", tx.Unscoped().Model(&User{}).Select("id").Where("tenant_id=0"))
+		n, err := missingQualitySources(tx, members, groupKey, true)
 		if err != nil {
 			return 0, err
 		}
 		missing += n
 	}
+	group := tx.Statement.Quote("group")
 	if tx.Migrator().HasTable(&Task{}) {
-		// Project just the billing fields. Neither prompt nor credentials in
-		// task private_data should be loaded into an accounting report.
-		field := func(column, key string) string {
-			switch tx.Dialector.Name() {
-			case "postgres":
-				return fmt.Sprintf("(%s::json #>> '{%s}')", column, key)
-			case "mysql":
-				return fmt.Sprintf("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(%s,'$.%s')),'null')", column, key)
-			default:
-				return fmt.Sprintf("json_extract(%s,'$.%s')", column, key)
-			}
-		}
+		// Do not materialize task private data in the application.
+		field := qualityJSONField(tx)
 		contextModel := field("private_data", "billing_context.origin_model_name")
 		if tx.Dialector.Name() == "postgres" {
 			contextModel = field("private_data", "billing_context,origin_model_name")
 		}
-		selection := "id,user_id," + tx.Statement.Quote("group") + " AS group_key, COALESCE(NULLIF(" + contextModel + ",'')," + field("properties", "origin_model_name") + ") AS model_name," + field("private_data", "membership_billing_request_id") + " AS member_request"
-		var tasks []struct {
-			ID                                 int64
-			UserID                             int
-			GroupKey, ModelName, MemberRequest string
-		}
-		err := tx.Model(&Task{}).Select(selection).Where(map[string]any{"tenant_id": 0, "group": groupKey, "status": TaskStatusSuccess}).
-			Where("quota>0 AND submit_time>=? AND submit_time<?", start, end).Limit(maxRows + 1).Scan(&tasks).Error
-		if err != nil {
-			return 0, err
-		}
-		if len(tasks) > maxRows {
-			return 0, ErrQualityCoverage
-		}
-		keys := make(map[string]int)
-		for _, task := range tasks {
-			if task.GroupKey != groupKey || task.MemberRequest != "" {
-				continue
-			}
-			if gpt, err := QualityModelClass(task.ModelName); err != nil || gpt {
-				keys[fmt.Sprintf("task:%d", task.ID)] = task.UserID
-			}
-		}
-		n, err := missingQualityBusinessKeys(tx, groupKey, keys)
+		model := "COALESCE(NULLIF(" + contextModel + ",'')," + field("properties", "origin_model_name") + ",'')"
+		tasks := tx.Model(&Task{}).Select(key("task", "id")+" AS business_key,user_id,"+group+" AS group_key,"+model+" AS evidence,1 AS valid").
+			Where(map[string]any{"tenant_id": 0, "group": groupKey, "status": TaskStatusSuccess}).
+			Where("quota>0 AND submit_time>=? AND submit_time<?", start, end).
+			Where("COALESCE(" + field("private_data", "membership_billing_request_id") + ",'')=''")
+		n, err := missingQualitySources(tx, tasks, groupKey, false)
 		if err != nil {
 			return 0, err
 		}
 		missing += n
 	}
-	// Neither usage nor subscription reservations have a historical group.
-	// Require an exact same-database attribution and a separate terminal
-	// financial receipt. A diagnostic log alone must never count as spend.
+	// A diagnostic log alone never proves spend. Require a terminal financial
+	// record, and do not count an ordinary receipt twice.
 	if !common.LogConsumeEnabled || LOG_DB != DB || !tx.Migrator().HasTable(&Log{}) {
 		return missing, nil
 	}
@@ -146,51 +80,70 @@ func QualityMissingCharges(tx *gorm.DB, groupKey string, startMS, endMS int64) (
 	if len(sources) == 0 {
 		return missing, nil
 	}
-	var logs []Log
-	q := tx.Model(&Log{}).Select("user_id", "request_id", "group", "model_name").Where(map[string]any{"tenant_id": 0, "group": groupKey, "type": LogTypeConsume}).
+	logs := tx.Model(&Log{}).Distinct(key("relay", "request_id")+" AS business_key,user_id,"+group+" AS group_key,model_name AS evidence,1 AS valid").
+		Where(map[string]any{"tenant_id": 0, "group": groupKey, "type": LogTypeConsume}).
 		Where("quota>0 AND created_at>=? AND created_at<? AND request_id<>''", start, end).
-		Where("NOT EXISTS (SELECT 1 FROM quality_billing_receipts r WHERE r.tenant_id=0 AND r.user_id=logs.user_id AND r.request_id=logs.request_id AND r.group_key=?)", groupKey)
-	if len(sources) == 1 {
-		q = q.Where(sources[0])
-	} else {
-		q = q.Where("(" + sources[0] + " OR " + sources[1] + ")")
-	}
-	if err := q.Limit(maxRows + 1).Find(&logs).Error; err != nil {
-		return 0, err
-	}
-	if len(logs) > maxRows {
-		return 0, ErrQualityCoverage
-	}
-	keys := make(map[string]int)
-	for _, entry := range logs {
-		if entry.Group != groupKey {
-			continue
-		}
-		if gpt, err := QualityModelClass(entry.ModelName); err != nil || gpt {
-			keys["relay:"+entry.RequestId] = entry.UserId
-		}
-	}
-	n, err := missingQualityBusinessKeys(tx, groupKey, keys)
+		Where("NOT EXISTS (SELECT 1 FROM quality_billing_receipts r WHERE r.tenant_id=0 AND r.user_id=logs.user_id AND r.request_id=logs.request_id AND r.group_key=?)", groupKey).
+		Where("(" + strings.Join(sources, " OR ") + ")")
+	n, err := missingQualitySources(tx, logs, groupKey, false)
 	return missing + n, err
 }
 
-func missingQualityBusinessKeys(tx *gorm.DB, group string, keys map[string]int) (int64, error) {
-	pending := make([]string, 0, len(keys))
-	for k := range keys {
-		pending = append(pending, k)
+// Stream once over the indexed business-key join. No day-sized key map,
+// per-row lookups or nested queries while a cursor owns the connection.
+func missingQualitySources(tx, source *gorm.DB, group string, membership bool) (int64, error) {
+	rows, err := tx.Table("(?) AS src", source).
+		Select("src.business_key,src.group_key,src.evidence,src.valid,src.user_id,c.business_key,c.group_key,c.user_id").
+		Joins("LEFT JOIN quality_charges c ON c.tenant_id=0 AND c.business_key=src.business_key AND c.state='settled' AND c.charged_quota>0 AND c.sent_at_ms>0 AND c.gpt=?", true).Rows()
+	if err != nil {
+		return 0, err
 	}
-	for len(pending) > 0 {
-		size := min(len(pending), 300)
-		var facts []QualityCharge
-		if err := tx.Select("business_key", "group_key", "user_id").Where("tenant_id=0 AND group_key=? AND business_key IN ? AND state='settled' AND charged_quota>0 AND sent_at_ms>0 AND gpt=?", group, pending[:size], true).Find(&facts).Error; err != nil {
+	defer rows.Close()
+	var missing int64
+	for rows.Next() {
+		var key, sourceGroup, model string
+		var valid bool
+		var payer int64
+		var owner sql.NullInt64
+		var origin, originGroup sql.NullString
+		if err := rows.Scan(&key, &sourceGroup, &model, &valid, &payer, &origin, &originGroup, &owner); err != nil {
 			return 0, err
 		}
-		for _, c := range facts {
-			if c.GroupKey == group && keys[c.BusinessKey] == c.UserID {
-				delete(keys, c.BusinessKey)
-			}
+		if sourceGroup != group {
+			continue
 		}
-		pending = pending[size:]
+		if membership {
+			var frozen struct {
+				Model string `json:"model_name"`
+				Group string `json:"group_key"`
+			}
+			if common.UnmarshalJsonStr(model, &frozen) != nil || frozen.Group != "" && frozen.Group != group {
+				missing++
+				continue
+			}
+			model = frozen.Model
+		}
+		if gpt, err := QualityModelClass(model); err == nil && !gpt {
+			continue
+		}
+		// Recheck strings for case-insensitive database collations.
+		if !valid || !owner.Valid || owner.Int64 != payer || !origin.Valid || origin.String != key || originGroup.String != group {
+			missing++
+		}
 	}
-	return int64(len(keys)), nil
+	return missing, rows.Err()
+}
+
+// Only callers with fixed column names and JSON paths may use this projection.
+func qualityJSONField(tx *gorm.DB) func(string, string) string {
+	return func(column, path string) string {
+		switch tx.Dialector.Name() {
+		case "postgres":
+			return fmt.Sprintf("(%s::json #>> '{%s}')", column, path)
+		case "mysql":
+			return fmt.Sprintf("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(%s,'$.%s')),'null')", column, path)
+		default:
+			return fmt.Sprintf("json_extract(%s,'$.%s')", column, path)
+		}
+	}
 }
