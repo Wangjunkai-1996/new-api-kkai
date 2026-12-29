@@ -3,10 +3,12 @@ package common
 import (
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -98,12 +100,36 @@ func SendEmailWithSenderName(subject string, receiver string, content string, se
 	return sendEmail(subject, receiver, content, senderName, false)
 }
 
+const PasswordResetMailAccepted = "accepted"
+
+// SendPasswordResetMail reports provider acceptance, never inbox delivery.
+// An SMTP QUIT failure after a successful DATA must not revoke a valid link.
+func SendPasswordResetMail(subject, receiver, content, senderName string) string {
+	err := sendEmail(subject, receiver, content, senderName, true)
+	if err == nil {
+		return PasswordResetMailAccepted
+	}
+	var timeout net.Error
+	var rejection *textproto.Error
+	var resend *resendDeliveryError
+	switch {
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return "timeout"
+	case errors.As(err, &rejection):
+		return fmt.Sprintf("smtp_rejected_%d", rejection.Code)
+	case errors.As(err, &resend):
+		return resend.outcome
+	default:
+		return "delivery_failed"
+	}
+}
+
 // SendNotificationEmail bounds SMTP work for queued notifications.
 func SendNotificationEmail(subject, receiver, content string) error {
 	return sendEmail(subject, receiver, content, SystemName, true)
 }
 
-func sendEmail(subject, receiver, content, senderName string, notification bool) error {
+func sendEmail(subject, receiver, content, senderName string, acceptedOnData bool) error {
 	if strings.ContainsAny(senderName, "\r\n") {
 		return fmt.Errorf("invalid email sender name")
 	}
@@ -175,7 +201,7 @@ func sendEmail(subject, receiver, content, senderName string, notification bool)
 		return err
 	}
 	err = client.Quit()
-	if notification {
+	if acceptedOnData {
 		// DATA already received a 250 reply. Retrying a failed QUIT would
 		// resubmit the same accepted message.
 		return nil
