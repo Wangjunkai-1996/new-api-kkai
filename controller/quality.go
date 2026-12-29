@@ -158,9 +158,10 @@ func qualityCommandBody(c *gin.Context, kind string, in *model.QualityCommand) e
 		return err
 	}
 	allowed := map[string][]string{
-		"groups":   {"action", "simulation_id"},
+		"groups":   {"action", "simulation_id", "initial_window"},
+		"verify":   {"initial_window"},
 		"settings": {"settlement_time", "paused", "promotion_enabled"},
-		"simulate": {"group_uid", "day"},
+		"simulate": {"group_uid", "day", "initial_window"},
 		"resolve":  {"action", "evidence"},
 	}
 	for k := range fields {
