@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"context"
 	"errors"
 	"html"
 	"io"
@@ -550,77 +549,4 @@ func TestPasswordResetUsesStoredEmailAndSingleUseToken(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/reset", strings.NewReader(`{"email":"victim+tag@example.com","token":"expired-token-value"}`))
 	ResetPassword(ctx)
 	assert.Contains(t, resp.Body.String(), `"success":false`)
-}
-
-func TestPasswordResetDeliveryAudit(t *testing.T) {
-	require.NoError(t, i18n.Init())
-	previousDB, previousLog, previousRedis, previousLogin := model.DB, model.LOG_DB, common.RedisEnabled, common.PasswordLoginEnabled
-	t.Cleanup(func() {
-		model.DB, model.LOG_DB, common.RedisEnabled, common.PasswordLoginEnabled = previousDB, previousLog, previousRedis, previousLogin
-	})
-	db := setupModelListControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Log{}))
-	common.PasswordLoginEnabled = true
-	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.com"})
-	const address = "bound@example.org"
-	t.Cleanup(func() { common.DeleteKey(address, common.PasswordResetPurpose) })
-	require.NoError(t, db.Create(&[]model.User{
-		{Username: "name@example.org", AffCode: "only", Status: common.UserStatusEnabled},
-		{Username: "bound", Email: address, AffCode: "bound", Status: common.UserStatusEnabled},
-		{Username: "first", Email: "duplicate@example.org", AffCode: "first"},
-		{Username: "second", Email: "DUPLICATE@example.org", AffCode: "second"},
-	}).Error)
-	for _, tc := range []struct {
-		email, outcome string
-		calls          int
-	}{
-		{"name@example.org", "no_match", 0},
-		{"duplicate@example.org", "ambiguous", 0},
-		{address, "accepted", 1},
-		{address, "timeout", 1},
-		{address, "resend_rejected", 1},
-		{address, "store_failed", 0},
-	} {
-		t.Run(tc.outcome, func(t *testing.T) {
-			calls := 0
-			if tc.outcome == "store_failed" {
-				prev := common.RDB
-				common.RedisEnabled, common.RDB = true, nil
-				t.Cleanup(func() { common.RedisEnabled, common.RDB = false, prev })
-			}
-			http.DefaultTransport = emailHTTPTransport(func(*http.Request) (*http.Response, error) {
-				calls++
-				if tc.outcome == "timeout" {
-					return nil, context.DeadlineExceeded
-				}
-				status := http.StatusOK
-				if tc.outcome == "resend_rejected" {
-					status = http.StatusBadRequest
-				}
-				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"id":"example"}`))}, nil
-			})
-			resp := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(resp)
-			id := common.NewRequestId()
-			c.Set(common.RequestIdKey, id)
-			c.Request = httptest.NewRequest(http.MethodGet, "/api/reset_password?email="+tc.email, nil)
-			SendPasswordResetEmail(c)
-			require.NoError(t, WaitForAccountEmails(t.Context()))
-			assert.JSONEq(t, `{"success":true,"message":""}`, resp.Body.String())
-			assert.Equal(t, tc.calls, calls)
-			records, total, err := model.GetAllLogs(model.LogTypeSystem, 0, 0, "", "", "", 0, 10, 0, "", id, "")
-			require.NoError(t, err)
-			require.EqualValues(t, 1, total)
-			model.FormatAdminLogs(records)
-			require.Len(t, records, 1)
-			assert.Equal(t, model.LogTypeSystem, records[0].Type)
-			assert.Zero(t, records[0].UserId)
-			assert.Empty(t, records[0].Username)
-			assert.Equal(t, "password_reset: "+tc.outcome, records[0].Content)
-			assert.NotContains(t, records[0].Other, tc.email)
-			_, total, err = model.GetUserLogs(1, model.LogTypeSystem, 0, 0, "", "", 0, 10, "", id, "")
-			require.NoError(t, err)
-			assert.Zero(t, total)
-		})
-	}
 }

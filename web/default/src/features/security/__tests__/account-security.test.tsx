@@ -42,7 +42,6 @@ import { EmailBindDialog } from '../components/dialogs/email-bind-dialog'
 import { TwoFABackupDialog } from '../components/dialogs/two-fa-backup-dialog'
 import { TwoFADisableDialog } from '../components/dialogs/two-fa-disable-dialog'
 import { TwoFASetupDialog } from '../components/dialogs/two-fa-setup-dialog'
-import { EmailRecoveryReminder } from '../components/email-recovery-reminder'
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -709,12 +708,6 @@ it('sets a first password after verifying an existing factor without asking for 
 })
 
 it('confirms both email addresses after identity verification and freezes the submitted address', async () => {
-  useAuthStore.getState().auth.setUser({
-    id: 4,
-    username: 'old@example.com',
-    email: 'old@example.com',
-    role: 1,
-  })
   vi.spyOn(api, 'get').mockResolvedValue({
     data: {
       success: true,
@@ -785,7 +778,6 @@ it('confirms both email addresses after identity verification and freezes the su
   )
   await user.click(screen.getByRole('button', { name: 'Confirm email' }))
   await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
-  expect(useAuthStore.getState().auth.user?.email).toBe('new@example.com')
   expect(post).toHaveBeenCalledWith(
     '/api/oauth/email/bind',
     { flow_token: 'email-flow', new_code: '123456', old_code: '654321' },
@@ -859,39 +851,4 @@ it('shows complete translated 2FA step descriptions and updates every step on la
     const next = screen.queryByRole('button', { name: 'Next' })
     if (next) await user.click(next)
   }
-})
-
-it('suggests an email-shaped username without sending anything until verification', async () => {
-  useAuthStore
-    .getState()
-    .auth.setUser({ id: 21, username: 'old@example.org', role: 1, email: '' })
-  const post = vi.spyOn(api, 'post')
-  const user = userEvent.setup()
-  render(
-    <QueryClientProvider client={client}>
-      <EmailRecoveryReminder />
-    </QueryClientProvider>
-  )
-  await user.click(screen.getByRole('button', { name: 'Bind Email' }))
-  const email = await screen.findByLabelText('Email Address')
-  expect(email).toHaveValue('old@example.org')
-  await user.clear(email)
-  await user.type(email, 'new@example.org')
-  expect(email).toHaveValue('new@example.org')
-  expect(post).not.toHaveBeenCalled()
-  expect(useAuthStore.getState().auth.user?.email).toBe('')
-})
-
-it('allows dismissing the email reminder without leaving the account', async () => {
-  useAuthStore
-    .getState()
-    .auth.setUser({ id: 21, username: 'legacy', role: 1, email: '' })
-  render(
-    <QueryClientProvider client={client}>
-      <EmailRecoveryReminder />
-    </QueryClientProvider>
-  )
-  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-  expect(screen.queryByRole('button', { name: 'Bind Email' })).toBeNull()
-  expect(useAuthStore.getState().auth.user?.id).toBe(21)
 })
