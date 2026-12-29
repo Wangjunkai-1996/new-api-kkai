@@ -246,3 +246,73 @@ test('a delayed write error is scoped to the originating administrator', async (
   expect(handleServerError).not.toHaveBeenCalled()
   expect(http.get).toHaveBeenCalledTimes(reads)
 })
+
+test('first activation interval is server selected and never sends timestamps', async () => {
+  const get = http.get.getMockImplementation()
+  http.get.mockImplementation(async (url: string) =>
+    url.endsWith('/groups')
+      ? success({
+          items: [
+            { ...group, policy_version: '1', supports_initial_window: true },
+          ],
+        })
+      : get?.(url)
+  )
+  show()
+  fireEvent.change(await screen.findByRole('combobox'), {
+    target: { value: 'g' },
+  })
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Test a settled interval' })
+  )
+  expect(screen.queryByLabelText('Usage date')).toBeNull()
+  fireEvent.change(await screen.findByLabelText('Reason'), {
+    target: { value: 'check today' },
+  })
+  http.post.mockResolvedValue(success({}))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(http.post).toHaveBeenCalledOnce())
+  expect(http.post.mock.calls[0][1]).toEqual({
+    reason: 'check today',
+    expected_version: '1',
+    group_uid: 'g',
+    day: '2026-12-13',
+    initial_window: true,
+  })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('window approval shows the trial bounds and requires explicit scope', async () => {
+  const get = http.get.getMockImplementation()
+  http.get.mockImplementation(async (url: string) =>
+    url.endsWith('/simulations')
+      ? success({
+          items: [
+            { ...sim, id: 'w_trial', window: { start_ms: 1000, end_ms: 2000 } },
+          ],
+        })
+      : get?.(url)
+  )
+  show()
+  expect(await screen.findByText(/Trial interval/)).toBeVisible()
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Enable coverage' })
+  )
+  expect(
+    await screen.findByText(/Earlier usage will not be refunded/)
+  ).toBeVisible()
+  fireEvent.change(await screen.findByLabelText('Reason'), {
+    target: { value: 'test approval' },
+  })
+  http.put.mockResolvedValue(success({}))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(http.put).toHaveBeenCalledOnce())
+  expect(http.put.mock.calls[0][1]).toEqual({
+    action: 'enable',
+    reason: 'test approval',
+    expected_version: '23',
+    simulation_id: 'w_trial',
+    initial_window: true,
+  })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})

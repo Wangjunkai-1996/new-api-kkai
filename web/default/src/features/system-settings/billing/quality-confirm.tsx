@@ -102,6 +102,13 @@ function writeBody(
     reason: input.reason,
     expected_version: op.version,
   }
+  if (
+    (target.kind === 'simulate' && target.initialWindow) ||
+    ((target.kind === 'verify' || target.kind === 'enable') &&
+      target.simulation.window)
+  ) {
+    data.initial_window = true
+  }
   switch (target.kind) {
     case 'simulate':
       Object.assign(data, { group_uid: target.group.group_uid, day: input.day })
@@ -144,12 +151,13 @@ export function QualityConfirm(props: {
   const mutation = useQualityWrite(props.close)
   const op = operation(target)
   const [now] = useState(() => Date.now())
+  const initialWindow = target.kind === 'simulate' && target.initialWindow
   const yesterday = beijing(now - 86400000).slice(0, 10)
   const form = useForm<z.infer<typeof fields>>({
     resolver: zodResolver(fields),
     defaultValues: {
       reason: '',
-      day: yesterday,
+      day: initialWindow ? beijing(now).slice(0, 10) : yesterday,
       paused: false,
       promotion_enabled: false,
       settlement_time: '01:00',
@@ -160,7 +168,9 @@ export function QualityConfirm(props: {
     },
   })
   const titles = {
-    simulate: t('Run simulation'),
+    simulate: initialWindow
+      ? t('Test a settled interval')
+      : t('Run simulation'),
     enable: t('Enable coverage'),
     disable: t('Disable coverage'),
     verify: t('Verify simulation'),
@@ -204,17 +214,38 @@ export function QualityConfirm(props: {
             {target.kind === 'simulate' && (
               <>
                 <p>{t('Simulations do not issue refunds.')}</p>
-                <label>
-                  {t('Usage date')}
-                  <Input
-                    type='date'
-                    max={beijing(now).slice(0, 10)}
-                    required
-                    {...form.register('day')}
-                  />
-                </label>
+                {initialWindow ? (
+                  <p>
+                    {t(
+                      'The system selects a settled interval with continuous checks today. Earlier usage will not be refunded.'
+                    )}
+                  </p>
+                ) : (
+                  <label>
+                    {t('Usage date')}
+                    <Input
+                      type='date'
+                      max={beijing(now).slice(0, 10)}
+                      required
+                      {...form.register('day')}
+                    />
+                  </label>
+                )}
               </>
             )}
+            {(target.kind === 'verify' || target.kind === 'enable') &&
+              target.simulation.window && (
+                <p className='tabular-nums'>
+                  {t('Trial interval (Beijing)')}
+                  <br />
+                  {beijing(target.simulation.window.start_ms)} →{' '}
+                  {beijing(target.simulation.window.end_ms)}
+                  <br />
+                  {t(
+                    'Coverage starts on activation. Earlier usage will not be refunded.'
+                  )}
+                </p>
+              )}
             {target.kind === 'disable' && (
               <p>
                 {t('Coverage continues until recovery for any open incident.')}
