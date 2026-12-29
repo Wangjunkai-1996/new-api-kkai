@@ -51,8 +51,6 @@ func TestInitialWindowLifecycle(t *testing.T) {
 		c := QualityCharge{ChargeID: id, UserID: 17, RequestID: id, BusinessKey: "relay:" + id, Attempt: 1, AssessedQuota: 10, SettledAtMS: at + 1, GroupUID: p.GroupUID, GroupKey: p.GroupKey, Model: p.Model, GPT: true, SentAtMS: at, Source: "wallet", State: "settled", ChargedQuota: 10}
 		ok(db.Create(&c).Error)
 		ok(db.Create(qualityReceipt(&c)).Error)
-		proofc := testQualityTransport(c)
-		require.NoError(t, db.Create(&proofc).Error)
 	}
 	add("early", start-1)
 	add("start", start)

@@ -106,22 +106,10 @@ func (lot WalletRefundFundingLot) balanced() bool {
 
 // VerifiedWalletRefundRedemptionsTx matches the original credit to the recorded redeemer, face and time.
 func VerifiedWalletRefundRedemptionsTx(tx *gorm.DB, userID int, lots []WalletRefundFundingLot) (map[int64]int, error) {
-	owned := make([]WalletRefundFundingLot, 0)
-	for _, lot := range lots {
-		if lot.UserID == userID && (lot.SourceKind == "unknown" || lot.SourceKind == "redemption") {
-			owned = append(owned, lot)
-		}
-	}
-	return verifiedWalletRedemptionLotsTx(tx, owned)
-}
-
-// A settlement page can span many payers. Match each voucher to the
-// owner of its unique lot without a separate redemption query per payer.
-func verifiedWalletRedemptionLotsTx(tx *gorm.DB, lots []WalletRefundFundingLot) (map[int64]int, error) {
 	ids := make([]int, 0)
 	byVoucher := make(map[int]WalletRefundFundingLot)
 	for _, lot := range lots {
-		if lot.UserID <= 0 || lot.ID <= 0 || (lot.SourceKind != "unknown" && lot.SourceKind != "redemption") || lot.TopUpID != 0 || lot.CompletedAt <= 0 {
+		if lot.UserID != userID || lot.ID <= 0 || (lot.SourceKind != "unknown" && lot.SourceKind != "redemption") || lot.TopUpID != 0 || lot.CompletedAt <= 0 {
 			continue
 		}
 		suffix, ok := strings.CutPrefix(lot.SourceKey, "redemption:")
@@ -142,12 +130,12 @@ func verifiedWalletRedemptionLotsTx(tx *gorm.DB, lots []WalletRefundFundingLot) 
 		var records []Redemption
 		// An administrator may have archived the used code. Its immutable
 		// redemption can still match the credited lot, without reading the key.
-		if err := tx.Unscoped().Select("id", "used_user_id", "quota", "redeemed_time").Where("status = ? AND id IN ?", common.RedemptionCodeStatusUsed, chunk).Find(&records).Error; err != nil {
+		if err := tx.Unscoped().Select("id", "quota", "redeemed_time").Where("used_user_id = ? AND status = ? AND id IN ?", userID, common.RedemptionCodeStatusUsed, chunk).Find(&records).Error; err != nil {
 			return nil, err
 		}
 		for _, rec := range records {
 			lot := byVoucher[rec.Id]
-			if lot.ID == 0 || lot.UserID != rec.UsedUserId || lot.TotalQuota != int64(rec.Quota) || lot.CompletedAt != rec.RedeemedTime {
+			if lot.ID == 0 || lot.TotalQuota != int64(rec.Quota) || lot.CompletedAt != rec.RedeemedTime {
 				continue
 			}
 			verifiedIDs[lot.ID] = rec.Id

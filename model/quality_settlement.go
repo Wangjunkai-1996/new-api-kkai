@@ -8,7 +8,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // An archived probe can arrive after a request was first classified.
@@ -77,13 +76,14 @@ func qualityPayAfter(due, evidence int64) int64 {
 	return slot.UnixMilli()
 }
 
-func (p *QualityPolicy) qualityEvidence(tx *gorm.DB, c QualityCharge, now int64) (*QualityEvent, string, bool, int64, error) {
+func qualityEvidence(tx *gorm.DB, c QualityCharge, now int64) (*QualityEvent, string, bool, int64, error) {
 	var resolvedAt int64
-	if p == nil || p.GroupUID != c.GroupUID || p.TenantID != c.TenantID || p.VersionSlot != 0 {
-		return nil, "", true, 0, ErrQualityConflict
+	var p QualityPolicy
+	if err := lockForUpdate(tx).Where("tenant_id=? AND group_uid=? AND version_slot=0", c.TenantID, c.GroupUID).Take(&p).Error; err != nil {
+		return nil, "", true, 0, err
 	}
 	var reviews []QualityReview
-	if err := lockForUpdate(tx).Where("tenant_id=? AND group_uid=? AND (charge_id=? OR (charge_id='' AND reason<>'model_unresolved' AND start_at_ms<=? AND (end_at_ms=0 OR end_at_ms>?)))", c.TenantID, c.GroupUID, c.ChargeID, c.SentAtMS, c.SentAtMS).Find(&reviews).Error; err != nil {
+	if err := lockForUpdate(tx).Where("tenant_id=? AND group_uid=? AND (charge_id=? OR (charge_id='' AND start_at_ms<=? AND (end_at_ms=0 OR end_at_ms>?)))", c.TenantID, c.GroupUID, c.ChargeID, c.SentAtMS, c.SentAtMS).Find(&reviews).Error; err != nil {
 		return nil, "", true, 0, err
 	}
 	var events []QualityEvent
@@ -123,18 +123,6 @@ func (p *QualityPolicy) qualityEvidence(tx *gorm.DB, c QualityCharge, now int64)
 			}
 			if start > 0 && c.SentAtMS >= start {
 				return e, "", true, resolvedAt, nil
-			}
-			// Grace delays opening a gap. It cannot guarantee coverage:
-			// a delayed or lost sample can backdate a gap to its due time.
-			base := p.LastValidAtMS
-			if base == 0 {
-				base = p.EffectiveAtMS
-			}
-			if base == 0 {
-				base = p.LastCheckedAtMS
-			}
-			if c.SentAtMS >= base+qualityIntervalMS {
-				return e, "awaiting_probe", false, resolvedAt, nil
 			}
 		}
 		return e, "", false, resolvedAt, nil
@@ -196,69 +184,9 @@ func qualityStatementState(tx *gorm.DB, s *QualityStatement) error {
 	return tx.Save(s).Error
 }
 
-// A distinct value in the existing due index separates paused, already-due
-// payments from terminal charges. Evidence changes still wake either via zero.
-const pausedQualityDueMS int64 = math.MaxInt64 - 1
-const qualityResumePage = 10
-const qualityReviewRetryMS = 5 * 60 * 1000
-
-const parkedQualityReviewSQL = "state='review' AND next_check_ms=? AND sent_at_ms<=0 AND group_uid<>'' AND charged_quota>0 AND refunded_quota=0 AND settled_at_ms>0"
-
-// Older workers parked completed debits with no dispatch time as if
-// they were uncharged attempts. Reclaim just those reviews, under the fence.
-func (c *QualityCharge) missingQualityDispatch() bool {
-	return c.State == "review" && c.ChargedQuota > 0 && c.RefundedQuota == 0 && c.SettledAtMS > 0 && c.GroupUID != "" && c.SentAtMS <= 0
-}
-
-func openQualityItemReviewTx(tx *gorm.DB, c *QualityCharge, item *QualityRefundItem, reason string) error {
-	r := QualityReview{ID: common.GetUUID(), TenantID: c.TenantID, GroupUID: c.GroupUID, EventID: item.EventID,
-		ChargeID: c.ChargeID, Reason: reason, StartAtMS: c.SentAtMS, State: "open", Version: 1}
-	// Keep the original review identity if the route was lost. This evidence
-	// is for reconciliation only. Never restore payment eligibility from it.
-	if r.StartAtMS <= 0 {
-		r.StartAtMS = item.SentAtMS
-	}
-	if r.GroupUID == "" && item.EventID != "" {
-		if err := tx.Model(&QualityEvent{}).Select("group_uid").Where("tenant_id=? AND event_id=?", c.TenantID, item.EventID).Scan(&r.GroupUID).Error; err != nil {
-			return err
-		}
-	}
-	return upsertQualityReview(tx, r)
-}
-
-func holdQualityPostingTx(tx *gorm.DB, c *QualityCharge, item *QualityRefundItem, now int64) error {
-	if c.missingQualityDispatch() {
-		// Leave the limited legacy queue so the next page can make progress.
-		c.NextCheckMS = now + qualityReviewRetryMS
-	}
-	if err := openQualityItemReviewTx(tx, c, item, "funding_conflict"); err != nil {
-		return err
-	}
-	// Only withdraw the pending amount. Keep posted credits and all routing evidence.
-	if item.State != "pending" && item.State != "awaiting_charge" {
-		return nil
-	}
-	err := qualityChanged(tx.Model(item).Updates(map[string]any{
-		"state": "review", "reason": "funding_conflict", "pending_quota": 0,
-	}))
-	if err != nil || item.StatementID == "" {
-		return err
-	}
-	var st QualityStatement
-	err = lockForUpdate(tx).Take(&st, "tenant_id=? AND user_id=? AND statement_id=?", c.TenantID, c.UserID, item.StatementID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return qualityStatementState(tx, &st)
-}
-
-func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, cfg QualitySettings, now int64, failed bool) error {
+func processQualityCharge(tx *gorm.DB, c *QualityCharge, cfg QualitySettings, now int64, failed bool) error {
 	// Park terminal rows outside the ready range. Funding and detection
 	// changes wake the same original charge in their committing transaction.
-	resuming := c.NextCheckMS == pausedQualityDueMS
 	c.NextCheckMS = math.MaxInt64
 	var item QualityRefundItem
 	err := lockForUpdate(tx).Where("tenant_id=? AND charge_id=?", c.TenantID, c.ChargeID).Take(&item).Error
@@ -270,55 +198,37 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 	if item.UserID != c.UserID {
 		return ErrQualityConflict
 	}
-	// A retry can leave the group after a provisional receipt. Only discard
-	// an unpaid item, even if the original dispatch or charge total was lost.
-	withdrawn := c.GroupUID == "" || c.SentAtMS <= 0 && !c.missingQualityDispatch()
-	if item.hasPosting() || withdrawn && (item.State != "" || c.RefundedQuota != 0 || c.KeyRestoredQuota != 0) {
-		err := checkQualityCreditHistory(tx, c, &item)
-		if errors.Is(err, ErrQualityReview) {
-			return holdQualityPostingTx(tx, c, &item, now)
+	if c.GroupUID == "" || c.SentAtMS <= 0 {
+		// A retried attempt can leave the group after a provisional receipt.
+		if item.StatementID != "" {
+			var prev QualityStatement
+			if err = lockForUpdate(tx).Take(&prev, "tenant_id=? AND user_id=? AND statement_id=?", c.TenantID, c.UserID, item.StatementID).Error; err != nil {
+				return err
+			}
+			if item.State == "credited" {
+				return ErrQualityConflict
+			}
+			if err = tx.Delete(&item).Error; err != nil {
+				return err
+			}
+			return qualityStatementState(tx, &prev)
 		}
-		if err != nil || item.State == "credited" {
-			return err
-		}
-	}
-	if withdrawn {
-		if item.State == "" {
-			return nil
-		}
-		if item.StatementID == "" {
+		if item.State != "" && item.State != "credited" {
 			return tx.Delete(&item).Error
 		}
-		var prev QualityStatement
-		if err = lockForUpdate(tx).Take(&prev, "tenant_id=? AND user_id=? AND statement_id=?", c.TenantID, c.UserID, item.StatementID).Error; err != nil {
-			return err
-		}
-		if err = tx.Delete(&item).Error; err != nil {
-			return err
-		}
-		if err := dirtyQualityBatchDays(tx, item, QualityRefundItem{}); err != nil {
-			return err
-		}
-		return qualityStatementState(tx, &prev)
+		return nil
+	}
+	if item.State == "credited" {
+		return nil
 	}
 	old := item
-	var e *QualityEvent
-	var reason string
-	var resolvedAt int64
-	review := c.State == "review"
-	if !review {
-		e, reason, review, resolvedAt, err = policy.qualityEvidence(tx, *c, now)
-		if err != nil {
-			return err
-		}
+	e, reason, review, resolvedAt, err := qualityEvidence(tx, *c, now)
+	if err != nil {
+		return err
 	}
 	item.CheckedMS = now
 	item.SentAtMS = c.SentAtMS
 	item.Day = QualityDay(c.SentAtMS)
-	if c.missingQualityDispatch() {
-		// Temporary display day only. Eligibility always requires actual dispatch.
-		item.Day = QualityDay(c.SettledAtMS)
-	}
 	item.EventID = ""
 	item.PolicyVersion = 0
 	if e != nil {
@@ -332,7 +242,8 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 		item.PendingQuota = 0
 	}
 	if item.State == "review" && (!review || item.Reason == "funding_conflict") {
-		if err = openQualityItemReviewTx(tx, c, &item, item.Reason); err != nil {
+		r := QualityReview{ID: common.GetUUID(), GroupUID: c.GroupUID, TenantID: c.TenantID, EventID: item.EventID, ChargeID: c.ChargeID, Reason: item.Reason, StartAtMS: c.SentAtMS, State: "open", Version: 1}
+		if err = upsertQualityReview(tx, r); err != nil {
 			return err
 		}
 	}
@@ -348,7 +259,11 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 		} else if err != nil {
 			return err
 		}
-		item.StatementID = st.StatementID
+		if item.State != "excluded" {
+			item.StatementID = st.StatementID
+		} else {
+			item.StatementID = ""
+		}
 	}
 	if item.State == "excluded" {
 		item.StatementID = ""
@@ -366,41 +281,48 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 		}
 	}
 	payAfter := qualityPayAfter(st.DueAtMS, max(c.SettledAtMS, resolvedAt))
-	// A pending item checked after it was already payable survived a
-	// pause (including v1), or a deferred retry. Dirtying its schedule
-	// must not bypass the bounded recovery queue.
-	catchUp := !resuming && old.State == "pending" && old.CheckedMS >= payAfter
-	payable := item.State == "pending" && now >= payAfter && !cfg.Paused && !catchUp
-	waitProbe := reason == "awaiting_probe"
-	if payable && !waitProbe && e != nil && e.EndAtMS == 0 {
-		// A result can be in flight when the catalog sweep skips a
-		// locked group. Do not pay across an unresolved probe boundary.
-		var running int64
-		if err := tx.Model(&QualityProbe{}).Where("tenant_id=? AND group_uid=? AND state='running' AND started_at_ms<=?", c.TenantID, c.GroupUID, c.SentAtMS).Count(&running).Error; err != nil {
+	if item.State == "pending" && now >= payAfter && !cfg.Paused {
+		var batch QualityBatch
+		err = lockForUpdate(tx).Where("tenant_id=? AND day=? AND delivery_day=?", c.TenantID, item.Day, QualityDay(now)).Take(&batch).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			batch = QualityBatch{TenantID: c.TenantID, Day: item.Day, DeliveryDay: QualityDay(now), BatchID: common.GetUUID()}
+		} else if err != nil {
 			return err
 		}
-		waitProbe = running > 0
-	}
-	if payable && !waitProbe {
-		if err := postQualityRefundTx(tx, c, &item, now); err != nil {
+		restored, err := ApplyQualityRefundTx(tx, c, batch.BatchID, now)
+		if err != nil {
+			return err
+		}
+		if c.RefundedQuota != item.PendingQuota || batch.RefundedQuota > math.MaxInt64-c.RefundedQuota {
+			return ErrQualityReview
+		}
+		item.BatchID = batch.BatchID
+		item.KeyRestoredQuota = restored
+		item.State = "credited"
+		item.PendingQuota = 0
+		if err = tx.Save(&item).Error; err != nil {
+			return err
+		}
+		batch.Version++
+		batch.CreditedCount++
+		batch.RefundedQuota += c.RefundedQuota
+		batch.State = "running"
+		if err = tx.Save(&batch).Error; err != nil {
+			return err
+		}
+		out := QualityOutbox{ChargeID: c.ChargeID, TenantID: c.TenantID, UserID: c.UserID, StatementID: st.StatementID, Quota: c.RefundedQuota, Pending: true, DeliveryDay: batch.DeliveryDay}
+		if err = tx.Create(&out).Error; err != nil {
 			return err
 		}
 	}
 	switch item.State {
 	case "pending":
 		c.NextCheckMS = payAfter
-		if waitProbe {
-			c.NextCheckMS = now + 15000
-		} else if (cfg.Paused || catchUp) && c.NextCheckMS <= now {
-			c.NextCheckMS = pausedQualityDueMS
+		if cfg.Paused && c.NextCheckMS <= now {
+			c.NextCheckMS = now + 60000
 		}
 	case "review", "awaiting_charge":
-		c.NextCheckMS = now + qualityReviewRetryMS
-	}
-	// A later delivery may clear a previous day's final pending item.
-	// Reconcile any affected batches without reopening their credits.
-	if err := dirtyQualityBatchDays(tx, old, item); err != nil {
-		return err
+		c.NextCheckMS = now + 300000
 	}
 	old.CheckedMS = now
 	if st.StatementID != "" && old != item {
@@ -409,59 +331,11 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 	return nil
 }
 
-// Payment, the final item, batch totals and delivery request commit together.
-// The caller owns the fenced transaction and has checked eligibility.
-func postQualityRefundTx(tx *gorm.DB, c *QualityCharge, item *QualityRefundItem, now int64) error {
-	var batch QualityBatch
-	day := QualityDay(now)
-	err := lockForUpdate(tx).Where("tenant_id=? AND day=? AND delivery_day=?", c.TenantID, item.Day, day).Take(&batch).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		batch = QualityBatch{TenantID: c.TenantID, Day: item.Day, DeliveryDay: day, BatchID: common.GetUUID()}
-	} else if err != nil {
-		return err
-	}
-	if err := creditQualityFundsTx(tx, c, item, batch.BatchID, now); err != nil {
-		return err
-	}
-	if c.RefundedQuota != item.PendingQuota || batch.RefundedQuota > math.MaxInt64-c.RefundedQuota {
-		return ErrQualityReview
-	}
-	item.BatchID = batch.BatchID
-	item.KeyRestoredQuota = c.KeyRestoredQuota
-	item.State = "credited"
-	item.PendingQuota = 0
-	if err = tx.Save(item).Error; err != nil {
-		return err
-	}
-	batch.Version++
-	batch.CreditedCount++
-	batch.RefundedQuota += c.RefundedQuota
-	batch.State = "running"
-	if err = tx.Save(&batch).Error; err != nil {
-		return err
-	}
-	out := QualityOutbox{ChargeID: c.ChargeID, TenantID: c.TenantID, UserID: c.UserID, StatementID: item.StatementID, Quota: c.RefundedQuota, Pending: true, DeliveryDay: batch.DeliveryDay}
-	return tx.Create(&out).Error
-}
-
-// Take the common lease first. A lock on one payer, message or batch
-// must not consume the entire worker deadline while holding this lease.
-// SET LOCAL is scoped to this transaction, including on pooled connections.
-func beginQualityWorkTx(tx *gorm.DB, fence MembershipRecoveryLeaderFence) error {
-	if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
-		return err
-	}
-	if tx.Dialector.Name() == "postgres" {
-		return tx.Exec("SET LOCAL lock_timeout = '40ms'").Error
-	}
-	return nil
-}
-
 // Serialize short transactions with the existing database lease fence. The
 // charge is itself the durable work identity; an interrupted page needs no ack.
-func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, chargeID string, now int64, failed, resume bool) error {
+func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, chargeID string, now int64, failed bool) error {
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := beginQualityWorkTx(tx, fence); err != nil {
+		if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
 			return err
 		}
 		var cfg QualitySettings
@@ -471,19 +345,11 @@ func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, 
 		// Detector updates hold the group lock before waking charges. Follow
 		// that order here, then verify routing again after locking the debit.
 		var route QualityCharge
-		if err := tx.Select("tenant_id", "group_uid", "business_key", "user_id", "state", "gpt", "refunded_quota").Take(&route, "tenant_id=0 AND charge_id=?", chargeID).Error; err != nil {
+		if err := tx.Select("group_uid").Take(&route, "tenant_id=0 AND charge_id=?", chargeID).Error; err != nil {
 			return err
 		}
-		var policy *QualityPolicy
 		if route.GroupUID != "" {
-			var err error
-			policy, err = lockQualityPolicy(tx, 0, route.GroupUID)
-			if err != nil {
-				return err
-			}
-		}
-		if !failed && route.State == "settled" && route.GPT && route.RefundedQuota == 0 {
-			if err := lockQualityOriginTx(tx, &route); err != nil {
+			if _, err := lockQualityPolicy(tx, 0, route.GroupUID); err != nil {
 				return err
 			}
 		}
@@ -492,12 +358,10 @@ func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, 
 			return err
 		}
 
-		parkedReview := c.NextCheckMS == math.MaxInt64 && c.missingQualityDispatch()
-		resuming := resume && c.NextCheckMS == pausedQualityDueMS && !cfg.Paused
-		if c.GroupUID != route.GroupUID || c.BusinessKey != route.BusinessKey || c.UserID != route.UserID || c.State != route.State || c.GPT != route.GPT || c.RefundedQuota != route.RefundedQuota || c.NextCheckMS > now && !parkedReview && !resuming {
+		if c.NextCheckMS > now || c.GroupUID != route.GroupUID {
 			return nil
 		}
-		if err := processQualityCharge(tx, &c, policy, cfg, now, failed); err != nil {
+		if err := processQualityCharge(tx, &c, cfg, now, failed); err != nil {
 			return err
 		}
 		if err := tx.Model(&c).UpdateColumn("next_check_ms", c.NextCheckMS).Error; err != nil {
@@ -531,7 +395,7 @@ func checkQualityDelivery(tx *gorm.DB, row QualityOutbox) error {
 // transaction has rolled back, and never overwrite a concurrent completion.
 func deferQualityWork(ctx context.Context, fence MembershipRecoveryLeaderFence, id string, now int64, outbox bool) error {
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := beginQualityWorkTx(tx, fence); err != nil {
+		if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
 			return err
 		}
 		retry := now + time.Minute.Milliseconds()
@@ -539,11 +403,7 @@ func deferQualityWork(ctx context.Context, fence MembershipRecoveryLeaderFence, 
 		if outbox {
 			err = tx.Model(&QualityOutbox{}).Where("tenant_id=0 AND charge_id=? AND pending=? AND retry_at_ms<=?", id, true, now).UpdateColumn("retry_at_ms", retry).Error
 		} else {
-			// Legacy missing-dispatch rows sit outside the due range. Back
-			// them off too, without reviving a completed debit.
-			err = tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id=?", id).
-				Where("next_check_ms<=? OR next_check_ms=? OR ("+parkedQualityReviewSQL+")", now, pausedQualityDueMS, int64(math.MaxInt64)).
-				UpdateColumn("next_check_ms", retry).Error
+			err = tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id=? AND next_check_ms<=?", id, now).UpdateColumn("next_check_ms", retry).Error
 		}
 		if err != nil {
 			return err
@@ -561,7 +421,7 @@ func deliverQualityOutbox(ctx context.Context, fence MembershipRecoveryLeaderFen
 		return err
 	}
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := beginQualityWorkTx(tx, fence); err != nil {
+		if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
 			return err
 		}
 		var row QualityOutbox
@@ -599,21 +459,11 @@ func deliverQualityOutbox(ctx context.Context, fence MembershipRecoveryLeaderFen
 	})
 }
 
-// Discovery runs in autocommit. Locked rows do not consume the page limit,
-// and these locks end with the SELECT. A candidate must still pass all
-// checks in its own transaction, beginning with the leader fence.
-func qualityQueueCandidates(db *gorm.DB) *gorm.DB {
-	if db.Dialector.Name() == "postgres" {
-		return db.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Session(&gorm.Session{})
-	}
-	return db
-}
-
 func drainQualityOutbox(ctx context.Context, fence MembershipRecoveryLeaderFence, now int64) (bool, error) {
 	// Keep room for both recovered deliveries and newly credited charges.
 	// Ordering by retry_at_ms alone lets a steady stream of zeros starve
 	// every delayed notification forever.
-	db := qualityQueueCandidates(DB.WithContext(ctx))
+	db := DB.WithContext(ctx)
 	var due, fresh []QualityOutbox
 	if err := db.Where("tenant_id=0 AND pending=? AND retry_at_ms>0 AND retry_at_ms<=?", true, now).Order("retry_at_ms,delivery_day,charge_id").Limit(100).Find(&due).Error; err != nil {
 		return false, err
@@ -631,12 +481,11 @@ func drainQualityOutbox(ctx context.Context, fence MembershipRecoveryLeaderFence
 		if errors.Is(err, ErrMembershipRecoveryFenceLost) || ctx.Err() != nil {
 			return false, errors.Join(err, ctx.Err())
 		}
-		retryErr := deferQualityWork(ctx, fence, out.ChargeID, now, true)
-		if errors.Is(retryErr, ErrMembershipRecoveryFenceLost) || ctx.Err() != nil {
-			return false, errors.Join(err, retryErr, ctx.Err())
+		if retryErr := deferQualityWork(ctx, fence, out.ChargeID, now, true); retryErr != nil {
+			return false, errors.Join(err, retryErr)
 		}
 		if first == nil {
-			first = errors.Join(err, retryErr)
+			first = err
 		}
 	}
 	return len(entries) == 100, first
@@ -650,54 +499,33 @@ func RunQualitySettlement(ctx context.Context, fence MembershipRecoveryLeaderFen
 // RunQualitySettlementPage reports whether either queue filled its bounded page.
 func RunQualitySettlementPage(ctx context.Context, fence MembershipRecoveryLeaderFence, now int64) (bool, error) {
 	db := DB.WithContext(ctx)
-	queue := qualityQueueCandidates(db)
 	// Reserve half a page for scheduled debits during sustained ingestion.
 	// Fill unused space from either queue so idle workers still drain bursts.
-	var due, fresh, parked, resumed []string
-	// This read only limits discovery. processQualityTx locks the settings
-	// again so a subsequent pause stops even an already selected page.
-	var cfg QualitySettings
-	if err := db.Select("paused").Take(&cfg, "tenant_id=0").Error; err != nil {
+	var due, fresh []string
+	scheduled := db.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms>0 AND next_check_ms<=?", now).Order("next_check_ms,charge_id")
+	if err := scheduled.Limit(100).Pluck("charge_id", &due).Error; err != nil {
 		return false, err
 	}
-	if !cfg.Paused {
-		if err := queue.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms=?", pausedQualityDueMS).
-			Order("charge_id").Limit(qualityResumePage).Pluck("charge_id", &resumed).Error; err != nil {
-			return false, err
-		}
-	}
-	limit := 100 - len(resumed)
-	if err := queue.Model(&QualityCharge{}).Where("tenant_id=0 AND "+parkedQualityReviewSQL, int64(math.MaxInt64)).Order("updated_at_ms,charge_id").Limit(10).Pluck("charge_id", &parked).Error; err != nil {
+	if err := db.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms=0").Order("charge_id").Limit(100-min(50, len(due))).Pluck("charge_id", &fresh).Error; err != nil {
 		return false, err
 	}
-	scheduled := queue.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms>0 AND next_check_ms<=?", now).Order("next_check_ms,charge_id")
-	if err := scheduled.Limit(limit).Pluck("charge_id", &due).Error; err != nil {
-		return false, err
-	}
-	if err := queue.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms=0").Order("charge_id").Limit(limit-min(limit/2, len(due))).Pluck("charge_id", &fresh).Error; err != nil {
-		return false, err
-	}
-	ids := append(resumed, due[:min(len(due), limit-len(fresh))]...)
-	ids = append(ids, fresh...)
-	ids = append(ids, parked...)
+	ids := append(due[:min(len(due), 100-len(fresh))], fresh...)
 	var err error
 	var first error
-	for index, id := range ids {
-		resume := index < len(resumed)
-		err = processQualityTx(ctx, fence, id, now, false, resume)
+	for _, id := range ids {
+		err = processQualityTx(ctx, fence, id, now, false)
 		if errors.Is(err, ErrQualityReview) {
-			err = processQualityTx(ctx, fence, id, now, true, resume)
+			err = processQualityTx(ctx, fence, id, now, true)
 		}
 		if errors.Is(err, ErrMembershipRecoveryFenceLost) || ctx.Err() != nil {
 			return false, errors.Join(err, ctx.Err())
 		}
 		if err != nil {
-			retryErr := deferQualityWork(ctx, fence, id, now, false)
-			if errors.Is(retryErr, ErrMembershipRecoveryFenceLost) || ctx.Err() != nil {
-				return false, errors.Join(err, retryErr, ctx.Err())
+			if retryErr := deferQualityWork(ctx, fence, id, now, false); retryErr != nil {
+				return false, errors.Join(err, retryErr)
 			}
 			if first == nil {
-				first = errors.Join(err, retryErr)
+				first = err
 			}
 		}
 	}
@@ -708,127 +536,59 @@ func RunQualitySettlementPage(ctx context.Context, fence MembershipRecoveryLeade
 	}
 	// A constantly full queue must not keep already paid batches running
 	// indefinitely. Later credits reopen and reconcile their own batch.
-	return more || len(ids) >= 100 || len(parked) == 10 || len(resumed) == qualityResumePage, errors.Join(first, deliveryErr, finishQualityBatches(db, fence))
+	return more || len(ids) == 100, errors.Join(first, deliveryErr, finishQualityBatches(db, fence))
 }
 
-func dirtyQualityBatchDays(tx *gorm.DB, old, current QualityRefundItem) error {
-	if old.Day == current.Day && old.State == current.State {
-		return nil
-	}
-	var days []string
-	for _, item := range []QualityRefundItem{old, current} {
-		switch item.State {
-		case "pending", "awaiting_charge", "review":
-			days = append(days, item.Day)
-		}
-	}
-	if len(days) == 0 {
-		return nil
-	}
-	return tx.Model(&QualityBatch{}).Where("tenant_id=0 AND day IN ? AND state IN ?", days, []string{"completed", "partial"}).
-		Updates(map[string]any{"state": "running", "version": gorm.Expr("version+1")}).Error
-}
-
-const readyQualityBatchSQL = `tenant_id=0 AND state='running' AND NOT EXISTS (
-	SELECT 1 FROM quality_refund_items i JOIN quality_outboxes o ON o.tenant_id=i.tenant_id AND o.charge_id=i.charge_id
-	WHERE i.tenant_id=0 AND i.day=quality_batches.day AND i.batch_id=quality_batches.batch_id AND o.pending)`
-
-// The cursor advances even over a full page of days awaiting classification.
-// Selectors do not authorize writes. Every candidate is rechecked under its
-// own fence and row lock so an invalid batch cannot roll back a healthy one.
 func finishQualityBatches(db *gorm.DB, fence MembershipRecoveryLeaderFence) error {
-	var first error
-	var cursor string
-	for completed := 0; completed < 100; {
-		var ids []string
-		q := db.Model(&QualityBatch{}).Where(readyQualityBatchSQL)
-		if cursor != "" {
-			q = q.Where("batch_id>?", cursor)
-		}
-		if err := q.Order("batch_id").Limit(100).Pluck("batch_id", &ids).Error; err != nil {
-			return errors.Join(first, err)
-		}
-		for _, id := range ids {
-			cursor = id
-			done, err := finishQualityBatch(db, fence, id)
-			if errors.Is(err, ErrMembershipRecoveryFenceLost) || db.Statement.Context.Err() != nil {
-				return errors.Join(first, err, db.Statement.Context.Err())
-			}
-			if first == nil {
-				first = err
-			}
-			if done {
-				completed++
-				if completed == 100 {
-					return first
-				}
-			}
-		}
-		if len(ids) < 100 {
-			break
-		}
-	}
-	// Even an empty pass must detect lease loss.
-	return errors.Join(first, db.Transaction(func(tx *gorm.DB) error {
-		return RequireMembershipRecoveryLeaderTx(tx, fence)
-	}))
-}
-
-func finishQualityBatch(db *gorm.DB, fence MembershipRecoveryLeaderFence, id string) (bool, error) {
-	var done, conflict bool
-	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := beginQualityWorkTx(tx, fence); err != nil {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
 			return err
 		}
-		var b QualityBatch
-		err := lockForUpdate(tx).Where(readyQualityBatchSQL).Take(&b, "batch_id=?", id).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
+		var bs []QualityBatch
+		if err := lockForUpdate(tx).Where("tenant_id=0 AND state=?", "running").
+			Where("NOT EXISTS (SELECT 1 FROM quality_refund_items i JOIN quality_outboxes o ON o.tenant_id=i.tenant_id AND o.charge_id=i.charge_id WHERE i.tenant_id=0 AND i.day=quality_batches.day AND i.batch_id=quality_batches.batch_id AND o.pending=?)", true).
+			Order("delivery_day,batch_id").Limit(100).Find(&bs).Error; err != nil {
 			return err
 		}
-		var count int64
-		if err := tx.Model(&QualityRefundItem{}).Where("tenant_id=0 AND day=? AND state IN ?", b.Day, []string{"pending", "awaiting_charge", "review"}).Count(&count).Error; err != nil {
-			return err
-		}
-		day, dateErr := time.ParseInLocation(time.DateOnly, b.Day, QualityZone)
-		if dateErr == nil && count == 0 {
-			// A full page can leave unclassified debits without an item.
-			var waiting []string
-			from, until := day.UnixMilli(), day.AddDate(0, 0, 1).UnixMilli()
-			if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND refunded_quota=0 AND charged_quota>0 AND group_uid<>''").
-				Where("((state='settled' AND gpt=? AND next_check_ms<? OR state='review') AND sent_at_ms>=? AND sent_at_ms<? OR state='review' AND sent_at_ms<=0 AND settled_at_ms>=? AND settled_at_ms<?)", true, int64(math.MaxInt64), from, until, from, until).
-				Limit(1).Pluck("charge_id", &waiting).Error; err != nil {
+		for _, b := range bs {
+			var count int64
+			if err := tx.Model(&QualityRefundItem{}).Where("tenant_id=0 AND day=? AND state IN ?", b.Day, []string{"pending", "awaiting_charge", "review"}).Count(&count).Error; err != nil {
 				return err
 			}
-			if len(waiting) > 0 {
-				return nil
+			// A full page can leave unclassified debits without an item.
+			// Do not report a completed day while those debits are queued.
+			if count == 0 {
+				day, err := time.ParseInLocation(time.DateOnly, b.Day, QualityZone)
+				if err != nil {
+					return err
+				}
+				var waiting []string
+				if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms<? AND sent_at_ms>=? AND sent_at_ms<?", int64(math.MaxInt64), day.UnixMilli(), day.AddDate(0, 0, 1).UnixMilli()).
+					Where("state=? AND gpt=? AND refunded_quota=0 AND charged_quota>0 AND group_uid<>''", "settled", true).
+					Limit(1).Pluck("charge_id", &waiting).Error; err != nil {
+					return err
+				}
+				if len(waiting) > 0 {
+					continue
+				}
+			}
+			var credited struct{ Charges, Total int64 }
+			if err := tx.Model(&QualityCredit{}).Where("tenant_id=0 AND batch_id=?", b.BatchID).
+				Select("COUNT(DISTINCT charge_id) AS charges, COALESCE(SUM(quota),0) AS total").Scan(&credited).Error; err != nil {
+				return err
+			}
+			if credited.Total != b.RefundedQuota || credited.Charges != b.CreditedCount {
+				return ErrQualityConflict
+			}
+			b.State = "completed"
+			if count > 0 {
+				b.State = "partial"
+			}
+			b.Version++
+			if err := tx.Save(&b).Error; err != nil {
+				return err
 			}
 		}
-		var credited struct{ Charges, Total int64 }
-		if err := tx.Model(&QualityCredit{}).Where("tenant_id=0 AND batch_id=?", b.BatchID).
-			Select("COUNT(DISTINCT charge_id) AS charges, COALESCE(SUM(quota),0) AS total").Scan(&credited).Error; err != nil {
-			return err
-		}
-		// Preserve all financial fields. The existing partial-batch retry
-		// action can resume reconciliation after the discrepancy is fixed.
-		conflict = dateErr != nil || credited.Total != b.RefundedQuota || credited.Charges != b.CreditedCount
-		state := "completed"
-		if count > 0 || conflict {
-			state = "partial"
-		}
-		if err := qualityChanged(tx.Model(&b).Where("state='running'").Updates(map[string]any{"state": state, "version": gorm.Expr("version+1")})); err != nil {
-			return err
-		}
-		done = true
 		return RequireMembershipRecoveryLeaderTx(tx, fence)
 	})
-	if err != nil {
-		return false, err
-	}
-	if conflict {
-		return true, ErrQualityConflict
-	}
-	return done, nil
 }

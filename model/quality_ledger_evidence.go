@@ -19,17 +19,13 @@ func CheckQualityChargeEvidence(tx *gorm.DB, c QualityCharge) error {
 	if err != nil {
 		return qualityEvidenceError(err)
 	}
-	return page.checkDebit(c)
+	return page.check(c)
 }
 
 func (p *qualityEvidencePage) check(c QualityCharge) error {
 	if !validQualityEvidence(c) {
 		return ErrQualityReview
 	}
-	return p.checkDebit(c)
-}
-
-func (p *qualityEvidencePage) checkDebit(c QualityCharge) error {
 	payer := p.users[c.UserID]
 	if payer == nil {
 		return ErrQualityReview
@@ -40,37 +36,13 @@ func (p *qualityEvidencePage) checkDebit(c QualityCharge) error {
 	if token := p.tokens[c.TokenID]; token != nil && (token.UserId != c.UserID || token.TenantID != 0) {
 		return ErrQualityReview
 	}
-	original := c
-	if c.ReviewReason == "dispatch_verified" {
-		r := p.verified[c.ChargeID]
-		if !p.proofs[c.ChargeID].matches(c, r) {
-			return ErrQualityReview
-		}
-		original.SentAtMS = r.StartAtMS
-	}
 	kind, key, ok := strings.Cut(c.BusinessKey, ":")
 	if !ok || key == "" {
 		return ErrQualityReview
 	}
 	switch kind {
 	case "relay", "realtime":
-		// V1 numbered turns by arrival order. Its atomic receipt repeats
-		// the same ambiguous manual/VAD dispatch timestamp.
-		if kind == "realtime" && strings.Contains(key, ":") {
-			return ErrQualityReview
-		}
-		if kind == "relay" {
-			// A fixed-price or tiered v1 socket may include automatic turns
-			// outside the incident. A deployment alias cannot prove HTTP.
-			if proof := p.proofs[c.ChargeID]; proof != nil {
-				if !proof.matchesDispatch(c) {
-					return ErrQualityReview
-				}
-			} else if !p.httpRoutes[c.RequestID].matches(c) {
-				return ErrQualityReview
-			}
-		}
-		if receipt := p.receipts[c.BusinessKey]; receipt == nil || *receipt != *qualityReceipt(&original) {
+		if receipt := p.receipts[c.BusinessKey]; receipt == nil || *receipt != *qualityReceipt(&c) {
 			return ErrQualityReview
 		}
 		// The ordinary path writes all of these values inside the balance
@@ -78,25 +50,12 @@ func (p *qualityEvidencePage) checkDebit(c QualityCharge) error {
 		if c.Attempt < 1 || c.AssessedQuota < c.ChargedQuota || kind == "relay" && key != c.RequestID {
 			return ErrQualityReview
 		}
-		if c.TokenID > 0 && c.KeyReviewReason == "" && (c.KeyUsedQuota != c.AssessedQuota || c.KeyChargedQuota != c.AssessedQuota) {
+		if c.TokenID > 0 && c.KeyReviewReason == "" && (!c.KeyBudgetKnown || c.KeyUsedQuota != c.AssessedQuota || c.KeyChargedQuota != c.AssessedQuota) {
 			return ErrQualityReview
 		}
 		if c.Source == "subscription" && kind == "relay" {
 			r := p.reservations[c.RequestID]
-			if r == nil || r.UserId != c.UserID || r.Status != "settled" || int64(r.UserSubscriptionId) != c.AccountID || r.PreConsumed <= 0 || r.PreConsumed > c.ReservedQuota ||
-				c.ReviewReason == "dispatch_verified" && (r.CreatedAt <= 0 || c.SentAtMS/1000 < r.CreatedAt) {
-				return ErrQualityReview
-			}
-			hold := p.async[c.BusinessKey]
-			if hold == nil {
-				// A historical manual reset need not change last_reset_time.
-				// Only a proven later reset or expiry has an unambiguous route.
-				epoch := p.epochs[c.AccountID]
-				if sub := p.subscriptions[c.AccountID]; sub != nil && sub.Status == "active" && sub.LastResetTime <= c.SettledAtMS/1000 && (epoch == nil || epoch.Epoch <= c.Epoch) {
-					return ErrQualityReview
-				}
-			} else if hold.State != "relay_hold" || hold.Revision != 1 || hold.UserID != c.UserID || hold.ChargeID != c.ChargeID || hold.TokenID != c.TokenID ||
-				int64(hold.SubscriptionID) != c.AccountID || hold.Quota != r.PreConsumed || hold.Epoch < 0 || hold.Epoch > c.Epoch {
+			if r == nil || r.UserId != c.UserID || r.Status != "settled" || int64(r.UserSubscriptionId) != c.AccountID || r.PreConsumed <= 0 || r.PreConsumed > c.ReservedQuota {
 				return ErrQualityReview
 			}
 		} else if (c.Source != "wallet" && c.Source != "subscription") || c.AssessedQuota != c.ChargedQuota {
@@ -113,12 +72,8 @@ func (p *qualityEvidencePage) checkDebit(c QualityCharge) error {
 			return ErrQualityReview
 		}
 		r := p.tasks[id]
-		businessTarget, err := qualityBusinessTarget(c, p.business[c.ChargeID])
-		if err != nil {
-			return err
-		}
 		if r == nil || r.UserID != c.UserID || r.BillingState != TaskBillingStateCompleted || r.Status != TaskStatusSuccess ||
-			r.Quota != businessTarget || c.KeyReviewReason == "" && c.RefundedQuota == 0 && r.TokenQuota != c.KeyChargedQuota ||
+			r.Quota != c.ChargedQuota-c.OtherRefundedQuota || r.TokenQuota != c.KeyChargedQuota ||
 			r.BillingSource != c.Source || r.TokenID != c.TokenID || r.SubscriptionID != c.AccountID {
 			return ErrQualityReview
 		}
@@ -134,8 +89,30 @@ func (p *qualityEvidencePage) checkDebit(c QualityCharge) error {
 	}
 	switch c.Source {
 	case "wallet":
-		_, err := p.wallet.plan(c, p.business[c.ChargeID], c.ChargedQuota-c.OtherRefundedQuota)
-		return err
+		if !c.Tracked {
+			if p.funding[c.UserID] != nil {
+				return ErrQualityReview
+			}
+			return nil
+		}
+		if !WalletRefundTrackingEnabled() || c.OtherRefundedQuota != 0 {
+			return ErrQualityReview
+		}
+		u := p.usages[c.WalletUsageID]
+		if u == nil || u.UserID != c.UserID || u.State != "settle" || u.FinalQuota != c.ChargedQuota || u.UnfundedQuota < 0 || u.UnfundedQuota > u.FinalQuota || u.UnfundedQuota > 0 && payer.Quota > -u.UnfundedQuota {
+			return ErrQualityReview
+		}
+		left := u.FinalQuota - u.UnfundedQuota
+		for _, s := range p.splits[u.RequestID] {
+			lot := p.lots[s.LotID]
+			if lot == nil || lot.UserID != c.UserID || !lot.balanced() || s.Quota > left || lot.ConsumedQuota < s.Quota || lot.FrozenQuota > 0 {
+				return ErrQualityReview
+			}
+			left -= s.Quota
+		}
+		if left != 0 {
+			return ErrQualityReview
+		}
 	case "membership":
 		if a := p.accounts[c.AccountID]; c.AccountID <= 0 || a == nil || a.UserID != c.UserID {
 			return ErrQualityReview
@@ -144,22 +121,8 @@ func (p *qualityEvidencePage) checkDebit(c QualityCharge) error {
 		if c.AccountID <= 0 || c.Epoch < 0 || c.PriorEpochQuota < 0 || c.PriorEpochQuota > c.ChargedQuota {
 			return ErrQualityReview
 		}
-		sub := p.subscriptions[c.AccountID]
-		if sub != nil && sub.UserId != c.UserID {
+		if sub := p.subscriptions[c.AccountID]; sub != nil && sub.UserId != c.UserID {
 			return ErrQualityReview
-		}
-		if kind == "task" || kind == "image" {
-			f := p.async[c.BusinessKey]
-			if f == nil {
-				// A missing split must never authorize a credit against current
-				// usage. A definitively expired original entitlement has one route.
-				if sub == nil || sub.Status != "expired" || sub.EndTime <= 0 || c.OtherRefundedQuota != 0 ||
-					c.ReviewReason == "dispatch_verified" && sub.EndTime > p.verified[c.ChargeID].ResolvedAtMS/1000 {
-					return ErrQualityReview
-				}
-			} else if f.ChargeID != c.ChargeID || !f.matchesDebit(c, p.business[c.ChargeID]) {
-				return ErrQualityReview
-			}
 		}
 	default:
 		return ErrQualityReview

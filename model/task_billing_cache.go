@@ -67,8 +67,7 @@ func ReconcileTaskBillingQuotaCache(ctx context.Context, taskID int64) error {
 	if err := DB.WithContext(ctx).First(&task, taskID).Error; err != nil {
 		return err
 	}
-	// An expired subscription correction can also credit the wallet.
-	if task.PrivateData.BillingSource == TaskBillingSourceWallet || task.PrivateData.BillingSource == TaskBillingSourceSubscription && task.PrivateData.BillingState == TaskBillingStateCompleted {
+	if task.PrivateData.BillingSource == TaskBillingSourceWallet {
 		var quota int64
 		if err := DB.WithContext(ctx).Model(&User{}).Where("id = ?", task.UserId).Select("quota").Scan(&quota).Error; err != nil {
 			return err

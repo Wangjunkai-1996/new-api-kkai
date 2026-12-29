@@ -61,12 +61,6 @@ func WssHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types.
 	}
 	service.CaptureFailedRequestUsage(c, info, usage, newAPIError)
 	if newAPIError != nil {
-		// A later policy rejection leaves earlier turns billable. Settle
-		// after the adaptor has recorded dispatch evidence, before the
-		// controller releases any uncommitted reservation.
-		if completed, ok := usage.(*dto.RealtimeUsage); ok && completed != nil && completed.TotalTokens > 0 && info.Billing != nil && !info.HasDurableBilling() {
-			service.PostWssConsumeQuota(c, info, info.UpstreamModelName, completed, nil)
-		}
 		// reset status code 重置状态码
 		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
 		return newAPIError

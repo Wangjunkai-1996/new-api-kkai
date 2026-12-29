@@ -12,7 +12,7 @@ import (
 
 func ledgerFixture(t *testing.T) (*gorm.DB, QualityOrigin) {
 	t.Helper()
-	db := qualityRegressionDB(t)
+	db := qualityTestDB(t, "sqlite")
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
 	t.Setenv("KKAI_QUALITY_MODEL_ALIASES", "")
 	oldBatch, oldRedis := common.BatchUpdateEnabled, common.RedisEnabled
@@ -26,33 +26,15 @@ func ledgerFixture(t *testing.T) (*gorm.DB, QualityOrigin) {
 	return db, QualityOrigin{UserID: 17, TokenID: 5, RequestID: "request", BusinessKey: "relay:request", GroupKey: "g1", Model: "gpt-5.5"}
 }
 
-// Ledger fixtures supply an eligible item. Exercise the worker's complete
-// posting transaction, including the final item, batch and outbox.
-func ledgerRefundTx(tx *gorm.DB, c *QualityCharge, now int64) error {
-	if err := lockQualityOriginTx(tx, c); err != nil {
-		return err
-	}
-	var charge QualityCharge
-	if err := lockForUpdate(tx).Take(&charge, "charge_id=? AND tenant_id=? AND user_id=? AND business_key=?", c.ChargeID, c.TenantID, c.UserID, c.BusinessKey).Error; err != nil {
-		return err
-	}
-	var item QualityRefundItem
-	if err := lockForUpdate(tx).Take(&item, "tenant_id=? AND charge_id=?", charge.TenantID, charge.ChargeID).Error; err != nil {
-		return err
-	}
-	*c = charge
-	if item.hasPosting() {
-		return checkQualityCreditHistory(tx, c, &item)
-	}
-	return postQualityRefundTx(tx, c, &item, now)
-}
-
 func ledgerRefund(t *testing.T, db *gorm.DB, c *QualityCharge) (int64, error) {
 	t.Helper()
+	var restored int64
 	err := db.Transaction(func(tx *gorm.DB) error {
-		return ledgerRefundTx(tx, c, time.Now().UnixMilli())
+		var err error
+		restored, err = ApplyQualityRefundTx(tx, c, "batch", time.Now().UnixMilli())
+		return err
 	})
-	return c.KeyRestoredQuota, err
+	return restored, err
 }
 
 func ledgerItem(t *testing.T, db *gorm.DB, c *QualityCharge) {
@@ -83,13 +65,11 @@ func TestQualityLedgerAtomicWalletReplay(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
-	a.UpdatedAtMS = 999 - 1
 	require.NoError(t, FinishQualityAttempt(a, 999, false))
 	o.GroupKey = "g2"
 	b, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
 	require.ErrorIs(t, FinishQualityAttempt(a, 1001, false), ErrQualityReview)
-	b.UpdatedAtMS = 1000 - 1
 	require.NoError(t, FinishQualityAttempt(b, 1000, false))
 	for _, amount := range []int64{50, 50} {
 		_, err = ChangeQualityReservation(c.ChargeID, amount, "reserve", false)
@@ -109,7 +89,8 @@ func TestQualityLedgerAtomicWalletReplay(t *testing.T) {
 	ledgerItem(t, db, c)
 	crash := errors.New("outbox write failed")
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := ledgerRefundTx(tx, c, time.Now().UnixMilli()); err != nil {
+		_, err := ApplyQualityRefundTx(tx, c, "batch", time.Now().UnixMilli())
+		if err != nil {
 			return err
 		}
 		return crash
@@ -141,7 +122,6 @@ func TestQualityLedgerSubscriptionActualAndReset(t *testing.T) {
 		require.NoError(t, err)
 		a, err := BeginQualityAttempt(o, "subscription", 11)
 		require.NoError(t, err)
-		a.UpdatedAtMS = 1000 - 1
 		require.NoError(t, FinishQualityAttempt(a, 1000, false))
 		c, err = ChangeQualityReservation(c.ChargeID, 70, "settle", true)
 		require.NoError(t, err)
@@ -187,7 +167,6 @@ func TestQualityLedgerMembershipRecoveryAndOtherRefund(t *testing.T) {
 	require.NoError(t, db.Create(&r).Error)
 	a, err := BeginQualityAttempt(o, "membership", 11)
 	require.NoError(t, err)
-	a.UpdatedAtMS = 1000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 1000, false))
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		_, err := completeMembershipBillingTx(tx, o.RequestID, 90, false)
@@ -223,7 +202,6 @@ func TestQualityLedgerWalletLotsAndDebt(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
-	a.UpdatedAtMS = 1000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 1000, false))
 	c, err = ChangeQualityReservation(c.ChargeID, 60, "settle", true)
 	require.NoError(t, err)
@@ -248,7 +226,7 @@ func TestQualityLedgerWalletLotsAndDebt(t *testing.T) {
 }
 
 func TestQualityLedgerMembershipWalletAndKeyLifecycle(t *testing.T) {
-	for _, kind := range []string{"deleted", "reset", "normal", "legacy", "before_dispatch"} {
+	for _, kind := range []string{"deleted", "reset", "normal"} {
 		t.Run(kind, func(t *testing.T) {
 			db, o := ledgerFixture(t)
 			o.BusinessKey = "membership:" + o.RequestID
@@ -256,17 +234,8 @@ func TestQualityLedgerMembershipWalletAndKeyLifecycle(t *testing.T) {
 			require.NoError(t, db.Create(&r).Error)
 			require.NoError(t, db.Model(&User{}).Where("id=17").Update("quota", 30).Error)
 			require.NoError(t, db.Model(&Token{}).Where("id=5").Updates(map[string]any{"remain_quota": 30, "used_quota": 70}).Error)
-			if kind != "legacy" {
-				var key Token
-				require.NoError(t, db.First(&key, 5).Error)
-				require.NoError(t, recordQualityKeyHold(db, o.BusinessKey, &key, 70))
-			}
-			if kind == "before_dispatch" {
-				require.NoError(t, db.Model(&Token{}).Where("id=5").Update("remain_quota", 500).Error)
-			}
 			a, err := BeginQualityAttempt(o, "wallet", 0)
 			require.NoError(t, err)
-			a.UpdatedAtMS = 1000 - 1
 			require.NoError(t, FinishQualityAttempt(a, 1000, false))
 			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 				_, err := completeMembershipBillingTx(tx, o.RequestID, 60, false)
@@ -276,14 +245,7 @@ func TestQualityLedgerMembershipWalletAndKeyLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "wallet", c.Source)
 			require.Equal(t, walletRefundUsageKey("membership", o.RequestID), c.WalletUsageID)
-			switch kind {
-			case "before_dispatch":
-				ledgerAmounts(t, db, 40, 500, 70)
-			case "legacy":
-				ledgerAmounts(t, db, 40, 30, 70)
-			default:
-				ledgerAmounts(t, db, 40, 40, 60)
-			}
+			ledgerAmounts(t, db, 40, 40, 60)
 			ledgerItem(t, db, c)
 			switch kind {
 			case "deleted":
@@ -299,9 +261,6 @@ func TestQualityLedgerMembershipWalletAndKeyLifecycle(t *testing.T) {
 			} else {
 				require.Zero(t, restored)
 				require.NotEmpty(t, c.KeyReviewReason)
-				if kind == "before_dispatch" {
-					ledgerAmounts(t, db, 100, 500, 70)
-				}
 				var u User
 				require.NoError(t, db.First(&u, 17).Error)
 				require.EqualValues(t, 100, u.Quota)
@@ -348,7 +307,6 @@ func TestQualityLedgerCrossGroup(t *testing.T) {
 		o.GroupKey = group
 		a, err := BeginQualityAttempt(o, "wallet", 0)
 		require.NoError(t, err)
-		a.UpdatedAtMS = 1234 - 1
 		require.NoError(t, FinishQualityAttempt(a, 1234, false))
 		if group == "uncovered" {
 			require.Empty(t, a.GroupUID)
@@ -386,60 +344,37 @@ func TestQualityLedgerRealtimeUnitAndAmbiguousAggregate(t *testing.T) {
 
 func TestQualityLedgerTaskCorrectionUsesRemainingOnly(t *testing.T) {
 	db, o := ledgerFixture(t)
-	require.NoError(t, db.AutoMigrate(&Task{}, &KKAIOutboxEvent{}))
-	task := Task{ID: 221, TenantID: 0, UserId: 17, Group: "g1", Status: TaskStatusSuccess}
+	require.NoError(t, db.AutoMigrate(&Task{}))
+	task := Task{ID: 221, TenantID: 0, UserId: 17, Group: "g1", Quota: 40, Status: TaskStatusSuccess, PrivateData: TaskPrivateData{TokenId: 5, TokenQuota: 40, BillingSource: "wallet", BillingState: TaskBillingStateCompleted}}
 	require.NoError(t, db.Create(&task).Error)
-	_, err := ReserveTaskBilling(t.Context(), task.ID, TaskBillingReservationRequest{Quota: 40, TokenID: 5, Source: "wallet"})
-	require.NoError(t, err)
-	ledgerAmounts(t, db, 60, 60, 40)
+	require.NoError(t, db.Model(&User{}).Where("id=17").Update("quota", 60).Error)
+	require.NoError(t, db.Model(&Token{}).Where("id=5").Updates(map[string]any{"remain_quota": 60, "used_quota": 40}).Error)
 	o.BusinessKey = "task:221"
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
-	a.UpdatedAtMS = 1000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 1000, false))
-	require.NoError(t, CompleteTaskBillingRecovery(t.Context(), task.ID))
-	_, err = AdjustTaskBilling(t.Context(), 221, 25)
-	require.NoError(t, err)
-	ledgerAmounts(t, db, 75, 75, 25)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return captureQualityTaskTx(tx, &task, false) }))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		if err := qualityTaskAdjustmentTx(tx, &task, -15, -15); err != nil {
+			return err
+		}
+		if err := adjustTaskFunding(tx, &task, -15, "adjust"); err != nil {
+			return err
+		}
+		if _, err := adjustTaskToken(tx, &task, -15); err != nil {
+			return err
+		}
+		task.Quota, task.PrivateData.TokenQuota = 25, 25
+		return tx.Save(&task).Error
+	}))
 	c, err := FindQualityAttempt(o)
 	require.NoError(t, err)
 	require.EqualValues(t, 15, c.OtherRefundedQuota)
-	require.NoError(t, db.Migrator().CreateTable(&KKAIJobLease{}))
-	f := MembershipRecoveryLeaderFence{Name: "task", Holder: "worker", Fence: 1}
-	require.NoError(t, db.Create(&KKAIJobLease{LeaseName: f.Name, Holder: f.Holder, LeaseUntil: time.Now().Unix() + 60, Fence: f.Fence}).Error)
-	require.NoError(t, db.Create(&QualityEvent{GroupUID: c.GroupUID, EventID: "task-event", StartAtMS: 999, EndAtMS: 2000, PolicyVersion: 1}).Error)
-	due := qualityRecoveryDue(t, c.SettledAtMS)
-	require.NoError(t, RunQualitySettlement(t.Context(), f, due))
-	c, err = FindQualityAttempt(o)
+	ledgerItem(t, db, c)
+	key, err := ledgerRefund(t, db, c)
 	require.NoError(t, err)
 	require.EqualValues(t, 25, c.RefundedQuota)
-	require.EqualValues(t, 25, c.KeyRestoredQuota)
+	require.EqualValues(t, 25, key)
 	ledgerAmounts(t, db, 100, 100, 0)
-	for range 2 {
-		_, err = AdjustTaskBilling(t.Context(), 221, 15)
-		require.NoError(t, err)
-	}
-	ledgerAmounts(t, db, 100, 100, 0)
-	var rows []QualityBusinessRefund
-	require.NoError(t, db.Order("id").Find(&rows).Error)
-	require.Len(t, rows, 2)
-	require.EqualValues(t, 15, rows[0].Quota)
-	require.EqualValues(t, 15, rows[0].KeyQuota)
-	require.EqualValues(t, 10, rows[1].CoveredQuota)
-	require.Zero(t, rows[1].Quota)
-	require.Zero(t, rows[1].KeyQuota)
-	// Replaying the older target cannot undo the covered correction or
-	// publish another refund in the task audit.
-	replay, err := AdjustTaskBilling(t.Context(), 221, 25)
-	require.NoError(t, err)
-	require.False(t, replay.Applied)
-	require.Equal(t, 15, replay.CurrentQuota)
-	var events []KKAIOutboxEvent
-	require.NoError(t, db.Where("topic=?", KKAIOutboxTopicTaskBillingAudit).Find(&events).Error)
-	require.Len(t, events, 1)
-	var audit TaskBillingAuditPayload
-	require.NoError(t, common.UnmarshalJsonStr(events[0].Payload, &audit))
-	require.Equal(t, LogTypeRefund, audit.LogType)
-	require.Equal(t, 15, audit.Quota)
-	ledgerAmounts(t, db, 100, 100, 0)
+	require.ErrorIs(t, db.Transaction(func(tx *gorm.DB) error { return qualityTaskAdjustmentTx(tx, &task, -10, -10) }), ErrQualityReview)
 }

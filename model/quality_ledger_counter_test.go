@@ -27,7 +27,6 @@ func TestQualityLedgerLargeTokenCounters(t *testing.T) {
 			require.NoError(t, err)
 			a, err := BeginQualityAttempt(o, "wallet", 0)
 			require.NoError(t, err)
-			a.UpdatedAtMS = 1000 - 1
 			require.NoError(t, FinishQualityAttempt(a, 1000, false))
 			for range 2 {
 				c, err = SettleQualityReservation(c.ChargeID, 30, o)

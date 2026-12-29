@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,27 +24,11 @@ func qualityTestDB(t *testing.T, name string) *gorm.DB {
 	t.Helper()
 	return qualityIsolatedDB(t, name, false)
 }
-
-// A separate schema per fixture allows the same real billing flows to run
-// on PostgreSQL, including concurrent transactions on independent connections.
-func qualityRegressionDB(t *testing.T) *gorm.DB {
-	t.Helper()
-	if os.Getenv("QUALITY_REGRESSION_postgres_PORT") == "" {
-		return qualityTestDB(t, "sqlite")
-	}
-	return qualityIsolatedDB(t, "regression", false)
-}
-
 func qualityIsolatedDB(t *testing.T, name string, loadTest bool) *gorm.DB {
 	t.Helper()
 	database, prefix := "quality_test", "QUALITY_TEST_"
 	if loadTest {
 		database, prefix = "quality_load_test", "QUALITY_LOAD_"
-	}
-	schema := ""
-	if name == "regression" {
-		name, database, prefix = "postgres", "quality_regression_test", "QUALITY_REGRESSION_"
-		schema = "q_" + strings.ReplaceAll(common.GetUUID(), "-", "")
 	}
 	var driver gorm.Dialector = sqlite.Open(":memory:")
 	if name != "sqlite" {
@@ -56,11 +39,7 @@ func qualityIsolatedDB(t *testing.T, name string, loadTest bool) *gorm.DB {
 		case "mysql":
 			driver = mysql.New(mysql.Config{DefaultStringSize: 191, DSN: fmt.Sprintf("root@tcp(127.0.0.1:%d)/%s?parseTime=true&timeout=3s", port, database)})
 		case "postgres":
-			dsn := fmt.Sprintf("host=127.0.0.1 port=%d user=postgres dbname=%s sslmode=disable connect_timeout=3", port, database)
-			if schema != "" {
-				dsn += " search_path=" + schema
-			}
-			driver = postgres.Open(dsn)
+			driver = postgres.Open(fmt.Sprintf("host=127.0.0.1 port=%d user=postgres dbname=%s sslmode=disable connect_timeout=3", port, database))
 		}
 	}
 	db, err := gorm.Open(driver, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
@@ -68,22 +47,10 @@ func qualityIsolatedDB(t *testing.T, name string, loadTest bool) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	old, main, prior, funding := DB, common.MainDatabaseType(), qualityDB.Load(), qualityFundingDB.Load()
-	t.Cleanup(func() {
-		DB = old
-		common.SetMainDatabaseType(main)
-		initCol()
-		qualityDB.Store(prior)
-		qualityFundingDB.Store(funding)
-		sqlDB.Close()
-	})
-	if schema != "" {
-		require.NoError(t, db.Exec("CREATE SCHEMA "+schema).Error)
-		t.Cleanup(func() { assert.NoError(t, db.Exec("DROP SCHEMA "+schema+" CASCADE").Error) })
-	}
+	old, main, prior := DB, common.MainDatabaseType(), qualityDB.Load()
+	t.Cleanup(func() { DB = old; common.SetMainDatabaseType(main); qualityDB.Store(prior); sqlDB.Close() })
 	DB = db
 	common.SetMainDatabaseType(common.DatabaseType(name))
-	initCol()
 	tables, err := db.Migrator().GetTables()
 	require.NoError(t, err)
 	require.Empty(t, tables)
@@ -139,8 +106,6 @@ func TestQualityGuaranteeSettlement(t *testing.T) {
 				c := QualityCharge{ChargeID: row.ID, UserID: 501, RequestID: row.Request, BusinessKey: "relay:" + row.Request, Attempt: 1, AssessedQuota: row.Quota, SettledAtMS: row.Sent, GroupUID: uid, GroupKey: "fast", Model: row.Model, GPT: gpt, SentAtMS: row.Sent, Source: "wallet", State: "settled", ChargedQuota: row.Quota}
 				require.NoError(t, db.Create(&c).Error)
 				require.NoError(t, db.Create(qualityReceipt(&c)).Error)
-				proofc := testQualityTransport(c)
-				require.NoError(t, db.Create(&proofc).Error)
 			}
 			due, err := qualityDue("2026-12-26", "01:00")
 			require.NoError(t, err)
@@ -215,8 +180,6 @@ func TestQualityGuaranteeSettlement(t *testing.T) {
 			late := QualityCharge{ChargeID: "late", UserID: 501, RequestID: "late", BusinessKey: "relay:late", Attempt: 1, AssessedQuota: 1700, SettledAtMS: due + 86400000 + 180000, GroupUID: "g", GroupKey: "fast", Model: "gpt-test", GPT: true, SentAtMS: start, Source: "wallet", State: "settled", ChargedQuota: 1700}
 			require.NoError(t, db.Create(&late).Error)
 			require.NoError(t, db.Create(qualityReceipt(&late)).Error)
-			prooflate := testQualityTransport(late)
-			require.NoError(t, db.Create(&prooflate).Error)
 			next := due + 2*86400000
 			require.NoError(t, RunQualitySettlement(ctx, fence, late.SettledAtMS))
 			require.NoError(t, RunQualitySettlement(ctx, fence, next-1))

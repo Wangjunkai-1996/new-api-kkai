@@ -66,9 +66,7 @@ function show() {
     </QueryClientProvider>
   )
 }
-let reviewFields: Record<string, unknown>
 beforeEach(() => {
-  reviewFields = {}
   vi.resetAllMocks()
   feature.enabled = true
   useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
@@ -93,7 +91,6 @@ beforeEach(() => {
             start_at_ms: 300,
             end_at_ms: 400,
             reason: 'gap',
-            ...reviewFields,
           },
         ],
       })
@@ -161,52 +158,6 @@ test('interval decisions require evidence and cannot directly enter a refund amo
     expected_version: '7',
     evidence: 'probe-1',
     reason: 'new evidence',
-  })
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-})
-
-test.each([
-  'missing_dispatch',
-  'ambiguous_dispatch',
-  'missing_response_id',
-  'async_reset',
-  'model_unresolved',
-])('only rechecks stored evidence for %s', async (reason) => {
-  reviewFields = {
-    reason,
-    ...(reason === 'model_unresolved'
-      ? {}
-      : { charge_id: 'debit', request_id: 'source-request' }),
-    start_at_ms: reason === 'missing_dispatch' ? 0 : 300,
-    end_at_ms: 0,
-    settled_at_ms: Date.parse('2026-01-02T00:00:00Z'),
-  }
-  show()
-  fireEvent.click(await screen.findByRole('button', { name: 'Review queue' }))
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Review evidence' })
-  )
-  expect(await screen.findByLabelText('Decision')).toHaveValue('recheck')
-  expect(screen.queryByRole('option', { name: 'Confirm eligible' })).toBeNull()
-  fireEvent.change(screen.getByLabelText('Reason'), {
-    target: { value: 'checked' },
-  })
-  fireEvent.change(screen.getByLabelText('Evidence reference'), {
-    target: { value: 'record' },
-  })
-  expect(screen.queryByLabelText('Verified dispatch time (Beijing)')).toBeNull()
-  expect(screen.queryByRole('checkbox')).toBeNull()
-  http.post.mockResolvedValue(success({}))
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-  await waitFor(() => expect(http.post).toHaveBeenCalledOnce())
-  expect(http.post.mock.calls[0][0]).toBe(
-    '/api/admin/quality/reviews/rv/resolve'
-  )
-  expect(http.post.mock.calls[0][1]).toEqual({
-    action: 'recheck',
-    expected_version: '7',
-    evidence: 'record',
-    reason: 'checked',
   })
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })

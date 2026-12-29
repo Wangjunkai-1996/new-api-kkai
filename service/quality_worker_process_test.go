@@ -223,9 +223,7 @@ func seedQualityProcess(t *testing.T, db *gorm.DB, n int) {
 		require.NoError(t, err)
 		a, err := model.BeginQualityAttempt(origin, "wallet", 0)
 		require.NoError(t, err)
-		sentAt := sent + int64((i/8)%2)*86400000
-		a.UpdatedAtMS = sentAt - 1
-		require.NoError(t, model.FinishQualityAttempt(a, sentAt, false))
+		require.NoError(t, model.FinishQualityAttempt(a, sent+int64((i/8)%2)*86400000, false))
 		_, err = model.SettleQualityReservation(c.ChargeID, 3, origin)
 		require.NoError(t, err)
 	}

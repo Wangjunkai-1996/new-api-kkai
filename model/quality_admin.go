@@ -17,8 +17,6 @@ import (
 )
 
 type QualityCommand struct {
-	SentAtMS         int64  `json:"sent_at_ms,omitempty"`
-	PriorEpochOnly   bool   `json:"prior_epoch_only,omitempty"`
 	InitialWindow    bool   `json:"initial_window,omitempty"`
 	Action           string `json:"action"`
 	GroupUID         string `json:"group_uid"`
@@ -174,20 +172,12 @@ func QualityAdminRead(db *gorm.DB, kind, id, group, state string, page *common.P
 		}
 		_, err = qualityPage[QualityEvent](q.Model(&QualityEvent{}).Order("start_at_ms DESC,id DESC"), page)
 	case "reviews":
-		type reviewView struct {
-			QualityReview
-			RequestID   string `json:"request_id,omitempty"`
-			SettledAtMS int64  `gorm:"column:settled_at_ms" json:"settled_at_ms,omitempty"`
-		}
-		reviews := db.Table("(?) AS r", q.Model(&QualityReview{})).
-			Select("r.*, c.request_id,c.settled_at_ms").
-			Joins("LEFT JOIN quality_charges c ON c.tenant_id=r.tenant_id AND c.group_uid=r.group_uid AND c.charge_id=r.charge_id")
 		if id != "" {
-			var r reviewView
-			err = reviews.Take(&r, "r.id=?", id).Error
+			var r QualityReview
+			err = q.Take(&r, "id=?", id).Error
 			return r, err
 		}
-		_, err = qualityPage[reviewView](reviews.Order("r.start_at_ms DESC,r.id DESC"), page)
+		_, err = qualityPage[QualityReview](q.Model(&QualityReview{}).Order("start_at_ms DESC,id DESC"), page)
 	case "simulations":
 		if id != "" {
 			var s QualitySimulation
@@ -321,27 +311,16 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 	if err := tx.Where(map[string]any{"group": p.GroupKey}).Order("model,channel_id").Find(&abilities).Error; err != nil {
 		return err
 	}
-	// A missing write may precede settlement by days. Settlement can
-	// exclude a later window, never establish the consumption day. Keep
-	// unknown and orphaned reviews visible for every possible window.
+	// An unresolved dispatch has no reliable send time and must not fall
+	// outside every simulation simply because it lacks a timestamp.
 	var open int64
-	windowStart := max(start, p.EffectiveAtMS)
-	if err := tx.Model(&QualityReview{}).
-		Where("tenant_id=0 AND group_uid=? AND state='open'", p.GroupUID).
-		Where(`(charge_id='' AND reason<>'model_unresolved' AND start_at_ms<? AND (end_at_ms=0 OR end_at_ms>?))
-			OR (charge_id<>'' AND NOT EXISTS (
-				SELECT 1 FROM quality_charges c WHERE c.tenant_id=quality_reviews.tenant_id
-				AND c.group_uid=quality_reviews.group_uid AND c.charge_id=quality_reviews.charge_id
-				AND ((c.settled_at_ms>0 AND c.settled_at_ms<?)
-					OR (c.sent_at_ms>0 AND quality_reviews.reason NOT IN ('ambiguous_dispatch','rejected_dispatch','missing_response_id')
-						AND (c.sent_at_ms<? OR c.sent_at_ms>=?)))))`, end, windowStart, windowStart, windowStart, end).
-		Count(&open).Error; err != nil {
+	if err := tx.Model(&QualityReview{}).Where("tenant_id=0 AND group_uid=? AND state=?", p.GroupUID, "open").Count(&open).Error; err != nil {
 		return err
 	}
 	s.Count = 0
 	s.InputDigest = ""
 	s.Matched = 0
-	missing, err := QualityMissingCharges(tx, p.GroupKey, windowStart, end)
+	missing, err := QualityMissingCharges(tx, p.GroupKey, max(start, p.EffectiveAtMS), end)
 	if err != nil {
 		return err
 	}
@@ -432,7 +411,7 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 			if c.GPT && c.State != "released" && state != "review" {
 				quota, wallet, err := page.replay(c, s.ProjectedAtMS/1000)
 				switch {
-				case errors.Is(err, ErrQualityReview), errors.Is(err, ErrQualityWalletFrozen), !active[c.Model], c.GroupKey != p.GroupKey:
+				case errors.Is(err, ErrQualityReview), !active[c.Model], c.GroupKey != p.GroupKey:
 					state = "review"
 				case err != nil:
 					return err
@@ -576,8 +555,12 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 			cfg.SettlementTime = in.SettlementTime
 		}
 		if in.Paused != nil {
-			// The worker drains overdue payments in bounded pages. Never
-			// rewrite every pending charge while holding the settings lock.
+			if cfg.Paused && !*in.Paused {
+				due := tx.Model(&QualityRefundItem{}).Select("charge_id").Where("tenant_id=0 AND state=?", "pending")
+				if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id IN (?)", due).UpdateColumn("next_check_ms", 0).Error; err != nil {
+					return nil, err
+				}
+			}
 			cfg.Paused = *in.Paused
 		}
 		if in.PromotionEnabled != nil {
@@ -650,7 +633,7 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 			return nil, ErrQualityConflict
 		}
 		retry := tx.Model(&QualityRefundItem{}).Select("charge_id").Where("tenant_id=0 AND day=? AND state IN ?", b.Day, []string{"review", "pending", "awaiting_charge"})
-		if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms<>? AND charge_id IN (?)", pausedQualityDueMS, retry).UpdateColumn("next_check_ms", 0).Error; err != nil {
+		if err := tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id IN (?)", retry).UpdateColumn("next_check_ms", 0).Error; err != nil {
 			return nil, err
 		}
 		b.Version++
@@ -667,46 +650,31 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 		if len(strings.TrimSpace(in.Evidence)) < 1 || len(in.Evidence) > 191 || !slices.Contains([]string{"recheck", "confirm_excluded", "confirm_eligible"}, in.Action) {
 			return nil, ErrQualityInvalid
 		}
-		if r.ChargeID != "" {
-			if in.Action != "recheck" {
-				return nil, ErrQualityInvalid
-			}
-		} else if r.Reason == "model_unresolved" {
-			// Pre-fix gaps have no associated debit or reliable eligibility range.
-			// Retire the marker without granting coverage to any interval.
-			if in.Action != "recheck" {
-				return nil, ErrQualityInvalid
-			}
-			var policy QualityPolicy
-			if err := tx.Select("model").Take(&policy, "tenant_id=0 AND group_uid=? AND version_slot=0", r.GroupUID).Error; err != nil {
-				return nil, err
-			}
-			if _, err := QualityModelClass(policy.Model); err != nil {
-				return nil, err
-			}
-			r.EndAtMS = now
-		} else if r.EndAtMS <= r.StartAtMS || in.Action == "recheck" {
+		if r.ChargeID == "" && (r.EndAtMS <= r.StartAtMS || in.Action == "recheck") {
 			return nil, ErrQualityInvalid
 		}
-		if r.ChargeID == "" && (in.SentAtMS != 0 || in.PriorEpochOnly) {
+		if r.ChargeID != "" && in.Action != "recheck" {
 			return nil, ErrQualityInvalid
+		}
+		if r.ChargeID != "" {
+			var charge QualityCharge
+			if err := tx.Take(&charge, "tenant_id=0 AND charge_id=?", r.ChargeID).Error; err != nil {
+				return nil, err
+			}
+			if charge.SentAtMS <= 0 || charge.GroupUID != r.GroupUID || charge.State == "review" {
+				return nil, ErrQualityCoverage
+			}
 		}
 		r.State = in.Action
 		r.ResolvedAtMS = now
 		r.ActorID = actor
 		r.Version++
 		r.Evidence = in.Evidence
-		if r.ChargeID != "" {
-			if err := recheckQualityCharge(tx, &r, in); err != nil {
-				return nil, err
-			}
-			return r, nil
-		}
 		if err := tx.Save(&r).Error; err != nil {
 			return nil, err
 		}
-		if r.Reason == "model_unresolved" {
-			return r, nil
+		if r.ChargeID != "" {
+			return r, tx.Model(&QualityCharge{}).Where("tenant_id=0 AND charge_id=?", r.ChargeID).UpdateColumn("next_check_ms", 0).Error
 		}
 		return r, DirtyQualityIntervalTx(tx, 0, r.GroupUID, r.StartAtMS, r.EndAtMS)
 	}
@@ -716,9 +684,6 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, in QualityCommand) ([]byte, error) {
 	key = strings.TrimSpace(key)
 	in.Reason = strings.TrimSpace(in.Reason)
-	if in.SentAtMS != 0 || in.PriorEpochOnly {
-		return nil, ErrQualityInvalid
-	}
 	if in.InitialWindow && op != "simulate" && op != "verify" && !(op == "groups" && in.Action == "enable") {
 		return nil, ErrQualityInvalid
 	}
@@ -735,11 +700,6 @@ func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, i
 		opts = &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
 	}
 	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if op == "retry" && tx.Dialector.Name() == "postgres" {
-			if err := tx.Exec("SET LOCAL lock_timeout = '40ms'").Error; err != nil {
-				return err
-			}
-		}
 		var cfg QualitySettings
 		settings := tx
 		if opts == nil {
