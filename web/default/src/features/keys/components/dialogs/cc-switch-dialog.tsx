@@ -29,6 +29,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useSiteConfig } from '@/features/site-config'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { privateUserQueryKey } from '@/lib/private-query-cache'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -38,7 +39,13 @@ import {
   inferCCSwitchApp,
   type CCSwitchApp,
 } from '../../lib/cc-switch-defaults'
-import { buildCCSwitchURL } from '../../lib/cc-switch-url'
+import {
+  buildCCSwitchURL,
+  getCCSwitchEndpoint,
+  launchCCSwitch,
+  type CCSwitchLaunchResult,
+} from '../../lib/cc-switch-url'
+import { CCSwitchLaunchFeedback } from './cc-switch-launch-feedback'
 
 // Kept for existing importers and focused deep-link contract tests.
 // oxlint-disable-next-line react/only-export-components
@@ -89,6 +96,7 @@ function CCSwitchForm(props: Props & { userId: number }) {
   const { systemName } = useSystemConfig()
   const site = useSiteConfig()
   const userGroup = useAuthStore((state) => state.auth.user?.group)
+  const [launch, setLaunch] = useState<CCSwitchLaunchResult>()
   const [selectedApp, setSelectedApp] = useState<CCSwitchApp | null>(null)
   const [customName, setCustomName] = useState<string | null>(null)
   const name = customName ?? systemName
@@ -141,27 +149,32 @@ function CCSwitchForm(props: Props & { userId: number }) {
     (value) => value && !modelsQuery.data?.includes(value)
   )
   const canSubmit =
-    hasAvailableModels && Boolean(models.model) && !hasInvalidModel
+    hasAvailableModels &&
+    Boolean(props.tokenKey && models.model) &&
+    !hasInvalidModel
   const currentConfig = APP_CONFIGS[app]
 
   const handleAppChange = (val: string) => {
+    setLaunch(undefined)
     setSelectedApp(val as CCSwitchApp)
     setModelOverrides({})
   }
 
-  const handleSubmit = () => {
+  const key = props.tokenKey.startsWith('sk-')
+    ? props.tokenKey
+    : `sk-${props.tokenKey}`
+  const handleSubmit = (compatibility = false) => {
     if (!canSubmit) {
       toast.warning(t('Please select a primary model'))
       return
     }
-    const key = props.tokenKey.startsWith('sk-')
-      ? props.tokenKey
-      : `sk-${props.tokenKey}`
     const platformGroup =
       site.data?.tenant_id === 0 ? props.tokenGroup || userGroup : undefined
     const url = buildCCSwitchURL(app, name, models, key, platformGroup)
-    window.open(url, '_blank')
-    props.onOpenChange(false)
+    // Keep the manual endpoint and retry model stable during a focus refetch.
+    setSelectedApp(app)
+    setModelOverrides(models)
+    setLaunch(launchCCSwitch(url, compatibility))
   }
 
   return (
@@ -175,15 +188,29 @@ function CCSwitchForm(props: Props & { userId: number }) {
       footer={
         <>
           <Button variant='outline' onClick={() => props.onOpenChange(false)}>
-            {t('Cancel')}
+            {launch ? t('Close') : t('Cancel')}
           </Button>
-          <Button disabled={!canSubmit} onClick={handleSubmit}>
-            {t('Open CC Switch')}
-          </Button>
+          {launch !== 'too-long' && (
+            <Button disabled={!canSubmit} onClick={() => handleSubmit()}>
+              {launch ? t('Open CC Switch again') : t('Open CC Switch')}
+            </Button>
+          )}
         </>
       }
     >
       <div className='space-y-4'>
+        {launch && (
+          <CCSwitchLaunchFeedback
+            result={launch}
+            endpoint={getCCSwitchEndpoint(app)}
+            disabled={!canSubmit}
+            onCompatibility={() => handleSubmit(true)}
+            onCopy={async () => {
+              if (await copyToClipboard(key)) toast.success(t('Copied'))
+              else toast.error(t('Failed to copy'))
+            }}
+          />
+        )}
         <div className='space-y-2'>
           <Label>{t('Application')}</Label>
           <RadioGroup
@@ -220,7 +247,10 @@ function CCSwitchForm(props: Props & { userId: number }) {
           <Input
             id='cc-switch-name'
             value={name}
-            onChange={(event) => setCustomName(event.target.value)}
+            onChange={(event) => {
+              setLaunch(undefined)
+              setCustomName(event.target.value)
+            }}
             placeholder={systemName}
           />
         </div>
@@ -272,6 +302,7 @@ function CCSwitchForm(props: Props & { userId: number }) {
               options={modelOptions}
               value={models[field.key] ?? ''}
               onValueChange={(value) => {
+                setLaunch(undefined)
                 setSelectedApp(app)
                 setModelOverrides({
                   ...models,

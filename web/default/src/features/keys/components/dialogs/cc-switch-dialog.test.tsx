@@ -27,6 +27,7 @@ import { getStatusStorageKey } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
+import { captureCCSwitchLaunch } from '../../lib/cc-switch-test-utils'
 import { buildCCSwitchURL, CCSwitchDialog } from './cc-switch-dialog'
 
 const apiMocks = vi.hoisted(() => ({
@@ -79,6 +80,7 @@ describe('CC Switch dialog', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     useAuthStore.getState().auth.reset()
     for (const queryClient of queryClients) queryClient.clear()
     queryClients.length = 0
@@ -102,7 +104,7 @@ describe('CC Switch dialog', () => {
       success: true,
       data: entry.available,
     })
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const open = captureCCSwitchLaunch()
     const user = userEvent.setup()
     renderDialog()
 
@@ -168,13 +170,78 @@ describe('CC Switch dialog', () => {
     }
   )
 
+  test('keeps recovery actions available and copies only the key for manual setup', async () => {
+    apiMocks.getTokenModels.mockResolvedValue({
+      success: true,
+      data: ['gpt-6-astra'],
+    })
+    const user = userEvent.setup()
+    const navigate = captureCCSwitchLaunch()
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null)
+    renderDialog()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Open CC Switch' })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole('button', { name: 'Open CC Switch' }))
+    expect(
+      screen.getByText('Open request sent. Confirm the import in CC Switch.')
+    ).toBeVisible()
+    await user.click(
+      screen.getByRole('button', { name: 'Import in compatibility mode' })
+    )
+    expect(
+      screen.getByText('Compatibility mode skips balance queries.')
+    ).toBeVisible()
+    const link = new URL(navigate.mock.calls[1][0])
+    expect(link.searchParams.has('usageScript')).toBe(false)
+    expect(link.searchParams.get('configFormat')).toBe('toml')
+    await user.click(screen.getByRole('button', { name: 'Manual setup' }))
+    expect(screen.getByText(`${window.location.origin}/v1`)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+    expect(await navigator.clipboard.readText()).toBe('sk-test')
+    expect(document.body.innerHTML).not.toContain('sk-test')
+    await user.click(
+      screen.getByRole('button', { name: 'Open CC Switch again' })
+    )
+    expect(navigate).toHaveBeenCalledTimes(3)
+    expect(navigate.mock.calls[2][0]).toBe(navigate.mock.calls[0][0])
+    expect(popup).not.toHaveBeenCalled()
+    await user.clear(screen.getByRole('textbox', { name: 'Name' }))
+    expect(screen.getByRole('button', { name: 'Open CC Switch' })).toBeVisible()
+  })
+
+  test('falls back to manual setup for an oversized provider without sending a truncated URL', async () => {
+    apiMocks.getTokenModels.mockResolvedValue({
+      success: true,
+      data: ['gpt-6-astra'],
+    })
+    const navigate = captureCCSwitchLaunch()
+    const user = userEvent.setup()
+    renderDialog(1, '中文'.repeat(120))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Open CC Switch' })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole('button', { name: 'Open CC Switch' }))
+    expect(
+      screen.getByText(
+        'The import link is too long. Configure CC Switch manually.'
+      )
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Copy API key' })).toBeVisible()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
   test('keeps mixed families manual and clears Claude fields when switching applications', async () => {
     apiMocks.getTokenModels.mockResolvedValue({
       success: true,
       data: ['claude-opus-5-5', 'gpt-6-astra'],
     })
     const user = userEvent.setup()
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const open = captureCCSwitchLaunch()
     renderDialog()
     await screen.findByText('Please select a primary model')
     expect(screen.getByRole('combobox', { name: 'Primary Model' })).toHaveValue(
@@ -224,7 +291,7 @@ describe('CC Switch dialog', () => {
       data: ['gpt-6-astra', 'gpt-6-sol'],
     })
     const user = userEvent.setup()
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const open = captureCCSwitchLaunch()
     const { queryClient } = renderDialog()
     const queryKey = privateUserQueryKey(42, 'api-keys', 'cc-switch-models', 1)
     await waitFor(() =>
@@ -508,7 +575,7 @@ describe('CC Switch dialog', () => {
       success: true,
       data: ['tenant-model'],
     })
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const open = captureCCSwitchLaunch()
     const user = userEvent.setup()
     renderDialog(1, 'KKTest', 7)
 

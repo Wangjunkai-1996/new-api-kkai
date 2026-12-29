@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { useAuthStore } from '@/stores/auth-store'
 
+import { captureCCSwitchLaunch } from '../../keys/lib/cc-switch-test-utils'
 import { QuickSetupDialog } from './quick-setup-dialog'
 
 vi.mock('@/hooks/use-console-contract', () => ({
@@ -119,6 +120,7 @@ describe('QuickSetupDialog', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     useAuthStore.getState().auth.reset()
     vi.restoreAllMocks()
   })
@@ -149,7 +151,7 @@ describe('QuickSetupDialog', () => {
   test('uses the returned ID and opens CC Switch once after model lookup', async () => {
     const user = userEvent.setup()
     mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const open = captureCCSwitchLaunch()
     renderDialog()
 
     await user.click(screen.getByRole('checkbox'))
@@ -171,6 +173,184 @@ describe('QuickSetupDialog', () => {
     expect(atob(params.get('config') ?? '')).toContain(
       '[model_providers.custom]\nsupports_websockets = true'
     )
+  })
+
+  test('reuses the created key for compatibility, manual copy and retry', async () => {
+    const user = userEvent.setup()
+    mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
+    const navigate = captureCCSwitchLaunch()
+    const { queryClient } = renderDialog()
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(
+      screen.getByRole('button', { name: 'Create key and open CC Switch' })
+    )
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Import in compatibility mode',
+      })
+    )
+    expect(
+      await screen.findByText('Compatibility mode skips balance queries.')
+    ).toBeVisible()
+    expect(
+      new URL(navigate.mock.calls[1][0]).searchParams.has('usageScript')
+    ).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Manual setup' }))
+    await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+    await waitFor(() =>
+      expect(mocks.copyToClipboard).toHaveBeenCalledWith('sk-secret-key')
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Open CC Switch again' })
+    )
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(3))
+    expect(navigate.mock.calls[2][0]).toBe(navigate.mock.calls[0][0])
+    expect(mocks.createApiKey).toHaveBeenCalledOnce()
+    expect(document.body.innerHTML).not.toContain('secret-key')
+    expect(JSON.stringify(queryClient.getQueryCache().getAll())).not.toContain(
+      'secret-key'
+    )
+  })
+
+  test('uses a direct click when activation expires and discards the pending key on close', async () => {
+    const user = userEvent.setup()
+    const activation = { isActive: false, hasBeenActive: true }
+    const testNavigator = Object.create(navigator)
+    Object.defineProperty(testNavigator, 'userActivation', {
+      value: activation,
+    })
+    vi.stubGlobal('navigator', testNavigator)
+    mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
+    const navigate = captureCCSwitchLaunch()
+    const { rerenderPreset } = renderDialog()
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(
+      screen.getByRole('button', { name: 'Create key and open CC Switch' })
+    )
+    expect(
+      await screen.findByText(
+        'Your key is ready. Click Open CC Switch to continue.'
+      )
+    ).toBeVisible()
+    expect(navigate).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Open CC Switch' }))
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(mocks.fetchTokenKey).toHaveBeenCalledOnce()
+    await user.click(
+      screen.getByRole('button', { name: 'Import in compatibility mode' })
+    )
+    await screen.findByText(
+      'Your key is ready. Click Open CC Switch to continue.'
+    )
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    rerenderPreset(null)
+    activation.isActive = true
+    mocks.fetchTokenKey.mockResolvedValue({
+      success: true,
+      data: { key: 'new-secret' },
+    })
+    rerenderPreset('gpt')
+    await user.click(screen.getByRole('button', { name: 'Open CC Switch' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2))
+    expect(new URL(navigate.mock.calls[1][0]).searchParams.get('apiKey')).toBe(
+      'sk-new-secret'
+    )
+    expect(mocks.createApiKey).toHaveBeenCalledOnce()
+  })
+
+  test('rechecks an expired pending key before continuing in compatibility mode', async () => {
+    const user = userEvent.setup()
+    const activation = { isActive: true, hasBeenActive: true }
+    const testNavigator = Object.create(navigator)
+    Object.defineProperty(testNavigator, 'userActivation', {
+      value: activation,
+    })
+    vi.stubGlobal('navigator', testNavigator)
+    const navigate = captureCCSwitchLaunch()
+    mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
+    renderDialog()
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(
+      screen.getByRole('button', { name: 'Create key and open CC Switch' })
+    )
+    activation.isActive = false
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Import in compatibility mode',
+      })
+    )
+    await screen.findByText(
+      'Your key is ready. Click Open CC Switch to continue.'
+    )
+    activation.isActive = true
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000)
+    mocks.fetchTokenKey.mockResolvedValueOnce({
+      success: true,
+      data: { key: 'refreshed' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Open CC Switch' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2))
+    const params = new URL(navigate.mock.calls[1][0]).searchParams
+    expect(params.get('apiKey')).toBe('sk-refreshed')
+    expect(params.has('usageScript')).toBe(false)
+    expect(mocks.createApiKey).toHaveBeenCalledOnce()
+  })
+
+  test('does not launch after switching presets during key lookup', async () => {
+    const user = userEvent.setup()
+    mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
+    const navigate = captureCCSwitchLaunch()
+    let resolveKey!: (value: {
+      success: boolean
+      data: { key: string }
+    }) => void
+    mocks.fetchTokenKey.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveKey = resolve
+      })
+    )
+    const { rerenderPreset } = renderDialog()
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(
+      screen.getByRole('button', { name: 'Create key and open CC Switch' })
+    )
+    await waitFor(() => expect(mocks.fetchTokenKey).toHaveBeenCalledOnce())
+    rerenderPreset('claude-code')
+    await act(async () => resolveKey({ success: true, data: { key: 'stale' } }))
+    expect(navigate).not.toHaveBeenCalled()
+    rerenderPreset('gpt')
+    await user.click(screen.getByRole('button', { name: 'Open CC Switch' }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce())
+    expect(new URL(navigate.mock.calls[0][0]).searchParams.get('apiKey')).toBe(
+      'sk-secret-key'
+    )
+    expect(mocks.createApiKey).toHaveBeenCalledOnce()
+  })
+
+  test('a failed manual copy retries the copy without launching or creating another key', async () => {
+    const user = userEvent.setup()
+    mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
+    const navigate = captureCCSwitchLaunch()
+    renderDialog()
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(
+      screen.getByRole('button', { name: 'Create key and open CC Switch' })
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Manual setup' })
+    )
+    mocks.fetchTokenKey.mockResolvedValueOnce({
+      success: false,
+      message: 'Read failed',
+    })
+    await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(mocks.copyToClipboard).toHaveBeenCalledWith('sk-secret-key')
+    )
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(mocks.createApiKey).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Read failed')).not.toBeInTheDocument()
   })
 
   test('does not guess a group when display names are duplicated', async () => {
@@ -332,7 +512,7 @@ describe('QuickSetupDialog', () => {
   test('manual mode creates without the CC Switch confirmation and does not launch it', async () => {
     const user = userEvent.setup()
     mocks.createApiKey.mockResolvedValue({ success: true, data: { id: 123 } })
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const open = captureCCSwitchLaunch()
     renderDialog()
 
     await user.click(
