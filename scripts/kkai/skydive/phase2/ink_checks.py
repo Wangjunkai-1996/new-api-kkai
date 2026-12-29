@@ -17,6 +17,7 @@ assert session["computer"]["drawing"]["supported"] == []
 worker.enable_annotations(session)
 assert session["computer"]["drawing"]["supported"] == ["ink", "annotations.clear"]
 assert worker.VIDEO_PROFILE == "mac-rtc-ink-v1"
+assert "read-only chat panel" in session["context"] and "tool text1" in session["context"]
 
 def update(cmd, serial=1):
     return dict(command_id=f"c{serial}",op="ready",command=cmd,input_video_capture_ntp_ms=2300000000001)
@@ -46,6 +47,11 @@ for v in vectors:
     assert len(p["points"])==len(v.get("points",[]))
 assert project(dict(type="computer.annotations.clear")).kind=="computer.annotations.clear"
 assert project(dict(type="computer.text",text="ok")).value=="ok"
+reply = dict(type="computer.ink", tool="text1", points=["320,150"], text="Three")
+assert worker.annotation_packet(project(reply), reply)["text"] == "Three"
+for bad in [dict(text=""), dict(text="x"*501), dict(points=["320,150", "332,167"])]:
+    body = {**reply, **bad}
+    assert worker.annotation_packet(project(body), body) is None
 for kind in ["move","click","press","hotkey","scroll","drag","release","hold","unknown"]:
     assert project(dict(type="computer."+kind)) is None
 for points in ([],["-1,1"],["1,600"],["960,0"],["2,3"]*4097,["1.0,2"],[[0,1]],[None]):
