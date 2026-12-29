@@ -2,11 +2,12 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -102,7 +103,7 @@ func settleQualityFallback(ctx *gin.Context, info *relaycommon.RelayInfo, actual
 		return false, nil
 	}
 	c, err := model.FindQualityAttempt(qualityBillingOrigin(info))
-	if err != nil || c == nil || !c.GPT {
+	if err != nil || !c.TracksQualityBilling() {
 		return false, err
 	}
 	if _, err := model.SettleQualityReservation(c.ChargeID, int64(actual), qualityBillingOrigin(info)); err != nil {
@@ -136,22 +137,62 @@ func FinishQualityFrame(c *model.QualityCharge, ambiguous bool) {
 	}
 }
 
-// TraceQualitySDK propagates through SDK-created net/http requests. A second
-// complete write can be an SDK replay and does not prove which attempt billed.
+// TraceQualityHTTP pairs request-start signals with write callbacks. An
+// early response may return before the request body has finished writing.
+// In that case keep the intent open and let the callback record the actual
+// observation. Never retry network I/O to repair a missing receipt.
+func TraceQualityHTTP(ctx context.Context, c *model.QualityCharge) (context.Context, func() error) {
+	if c == nil {
+		return ctx, func() error { return nil }
+	}
+	var mu sync.Mutex
+	var headers, writes int
+	var first int64
+	var returned bool
+	trace := &httptrace.ClientTrace{
+		WroteHeaders: func() {
+			mu.Lock()
+			headers++
+			mu.Unlock()
+		},
+		WroteRequest: func(w httptrace.WroteRequestInfo) {
+			at := time.Now().UnixMilli()
+			mu.Lock()
+			writes++
+			if w.Err == nil && first == 0 {
+				first = at
+			}
+			late, sent, multiple := returned && writes >= headers, first, writes > 1
+			mu.Unlock()
+			if late {
+				if err := model.FinishQualityAttempt(c, sent, multiple); err != nil {
+					common.SysError("late quality HTTP dispatch pending, charge=" + c.ChargeID)
+				}
+			}
+		},
+	}
+	return httptrace.WithClientTrace(ctx, trace), func() error {
+		mu.Lock()
+		returned = true
+		pending, sent, multiple := writes < headers, first, writes > 1
+		mu.Unlock()
+		if pending {
+			// No waiting in the response path. If this callback never comes,
+			// settlement will put the paid debit into missing_dispatch.
+			return nil
+		}
+		return model.FinishQualityAttempt(c, sent, multiple)
+	}
+}
+
 func TraceQualitySDK(ctx context.Context, info *relaycommon.RelayInfo) (context.Context, func(), error) {
 	c, err := BeginQualityDispatch(info)
 	if err != nil || c == nil {
 		return ctx, func() {}, err
 	}
-	var first atomic.Int64
-	var repeated atomic.Bool
-	trace := &httptrace.ClientTrace{WroteRequest: func(w httptrace.WroteRequestInfo) {
-		if w.Err == nil && !first.CompareAndSwap(0, time.Now().UnixMilli()) {
-			repeated.Store(true)
-		}
-	}}
-	return httptrace.WithClientTrace(ctx, trace), func() {
-		if err := model.FinishQualityAttempt(c, first.Load(), repeated.Load()); err != nil {
+	ctx, finish := TraceQualityHTTP(ctx, c)
+	return ctx, func() {
+		if err := finish(); err != nil {
 			common.SysError("quality SDK dispatch evidence pending, charge=" + c.ChargeID)
 		}
 	}, nil
@@ -166,7 +207,21 @@ type QualityTurnMeter struct {
 	turn    int
 }
 
-func (m *QualityTurnMeter) Charge(info *relaycommon.RelayInfo, total *dto.RealtimeUsage, sentAtMS int64) (int, error) {
+// The parent reservation determines which ledger owns the socket.
+// Auto routing may leave a covered
+// group after reservation. Its closing debit still subtracts posted turns.
+func NewQualityTurnMeter(info *relaycommon.RelayInfo, session *model.QualityCharge) (*QualityTurnMeter, error) {
+	if b, ok := info.Billing.(*BillingSession); ok && b.qualityID != "" {
+		if session == nil || b.qualityID != session.ChargeID {
+			return nil, model.ErrQualityReview
+		}
+	} else if !session.TracksQualityBilling() {
+		return nil, nil
+	}
+	return &QualityTurnMeter{Session: session}, nil
+}
+
+func (m *QualityTurnMeter) Charge(info *relaycommon.RelayInfo, total *dto.RealtimeUsage, sentAtMS int64, responseID string) (int, error) {
 	// Fixed and expression prices are for the whole session. A later tier
 	// can even lower the final price, so they settle once at close.
 	price := info.PriceData
@@ -179,7 +234,7 @@ func (m *QualityTurnMeter) Charge(info *relaycommon.RelayInfo, total *dto.Realti
 	if tiered, target, _ := realtimeTieredQuota(info, total); tiered {
 		// Keep checking available funds as the stream grows without
 		// treating a reversible hold as a separately refundable debit.
-		if b, ok := info.Billing.(*BillingSession); ok && b.qualityID == m.Session.ChargeID {
+		if b, ok := info.Billing.(*BillingSession); ok {
 			return 0, b.ReserveBeforeSubmit(target)
 		}
 		if target > 0 {
@@ -192,6 +247,13 @@ func (m *QualityTurnMeter) Charge(info *relaycommon.RelayInfo, total *dto.Realti
 		return 0, nil
 	}
 	quota := realtimeAudioQuota(info, info.GetUpstreamModelName(), total)
+	if b, ok := info.Billing.(*BillingSession); ok && b.qualityID == "" {
+		// A legacy reservation can enter a protected group after a retry.
+		// Its owner settles the full total and cannot subtract posted turns.
+		// Increase only that owner's hold. The legacy settlement records
+		// the non-atomic coverage gap for later reconciliation.
+		return 0, b.ReserveBeforeSubmit(quota)
+	}
 	delta := quota - m.posted
 	if delta < 0 {
 		return 0, model.ErrQualityReview
@@ -200,6 +262,11 @@ func (m *QualityTurnMeter) Charge(info *relaycommon.RelayInfo, total *dto.Realti
 		return 0, nil
 	}
 	key := fmt.Sprintf("%s:%d:%d", m.Session.ChargeID, m.Session.Attempt, m.turn+1)
+	if responseID != "" {
+		// Keep provider identifiers out of the ledger, while making a
+		// replay of the same response hit the same durable debit key.
+		key = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%s", m.Session.ChargeID, m.Session.Attempt, responseID))))
+	}
 	if err := model.ChargeQualityTurn(m.Session, key, sentAtMS, int64(delta)); err != nil {
 		return 0, err
 	}

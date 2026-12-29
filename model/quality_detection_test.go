@@ -14,7 +14,7 @@ func qualityDetectionFixture(t *testing.T, now int64) (*gorm.DB, *QualityPolicy)
 	t.Helper()
 	t.Setenv("KKAI_QUALITY_PROBE_GAP_SECONDS", "420")
 	t.Setenv("KKAI_QUALITY_PROBE_REVIEW_SECONDS", "900")
-	db := qualityTestDB(t, "sqlite")
+	db := qualityRegressionDB(t)
 	require.NoError(t, db.Migrator().CreateTable(&Option{}, &Ability{}, &SystemTask{}, &SystemTaskLock{}))
 	require.NoError(t, db.Create(&[]Option{{Key: "GroupRatio", Value: `{"default":1,"vip":1}`}, {Key: GroupCandyModelsOption, Value: `{"default":"gpt-5","vip":"gpt-5"}`}}).Error)
 	require.NoError(t, db.Create(&Ability{Group: "default", Model: "gpt-5", Enabled: true, ChannelId: 1}).Error)
@@ -129,7 +129,7 @@ func TestQualityDetectionIntervals(t *testing.T) {
 		at     int64
 		review bool
 	}{{6*qualityIntervalMS - 1, false}, {6 * qualityIntervalMS, true}, {7 * qualityIntervalMS, false}} {
-		ev, _, review, _, err := qualityEvidence(db, QualityCharge{ChargeID: "test", GroupUID: p.GroupUID, GroupKey: p.GroupKey, SentAtMS: base + sample.at}, base+9*qualityIntervalMS)
+		ev, _, review, _, err := p.qualityEvidence(db, QualityCharge{ChargeID: "test", GroupUID: p.GroupUID, GroupKey: p.GroupKey, SentAtMS: base + sample.at}, base+9*qualityIntervalMS)
 		require.NoError(t, err)
 		require.NotNil(t, ev)
 		assert.Equal(t, sample.review, review)

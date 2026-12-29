@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Recheck uses the original billing and dispatch records. Missing evidence keeps the charge under review.": "При повторной проверке используются исходные записи о списании и отправке. Если данных недостаточно, списание остаётся на проверке.",
     "Review my GPT protection record": "Проверить гарантию GPT",
     "Please check the protection period and refund destination for request {{id}}.": "Проверьте период гарантии и куда зачислен возврат по запросу {{id}}.",
     "Latest": "Последняя проверка",

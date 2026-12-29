@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Recheck uses the original billing and dispatch records. Missing evidence keeps the charge under review.": "再確認には元の請求記録と送信記録を使用します。証拠が不足している場合、請求は確認待ちのままになります。",
     "Review my GPT protection record": "GPT 保証記録の確認",
     "Please check the protection period and refund destination for request {{id}}.": "リクエスト {{id}} の保証期間と返還先を確認してください。",
     "Latest": "最新の検査",

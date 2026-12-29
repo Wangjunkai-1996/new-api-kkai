@@ -12,6 +12,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// Keep the simulated dispatch clock consistent with the attempt start.
+func testQualityTransport(c QualityCharge) QualityDispatchProof {
+	c.UpdatedAtMS = c.SentAtMS - 1
+	return transportQualityProof(&c, c.SentAtMS)
+}
+
 func workerFaultFixture(t *testing.T, count int) (*gorm.DB, MembershipRecoveryLeaderFence, int64) {
 	t.Helper()
 	db, _ := ledgerFixture(t)
@@ -28,14 +34,17 @@ func seedWorkerFaults(t *testing.T, db *gorm.DB, count int) (*gorm.DB, Membershi
 	require.NoError(t, db.Create(&QualityEvent{GroupUID: "uid1", EventID: "worker-event", StartAtMS: sent, EndAtMS: sent + 1000, ConfirmedUntilMS: sent + 1000, PolicyVersion: 1}).Error)
 	var bills []QualityCharge
 	var receipts []QualityBillingReceipt
+	var proofs []QualityDispatchProof
 	for i := 0; i < count; i++ {
 		id := fmt.Sprintf("bill-%05d", i)
 		c := QualityCharge{ChargeID: id, UserID: 17, RequestID: id, BusinessKey: "relay:" + id, Attempt: 1, AssessedQuota: 3, SettledAtMS: sent + 1, GroupUID: "uid1", GroupKey: "g1", Model: "gpt-5.5", GPT: true, SentAtMS: sent, Source: "wallet", State: "settled", ChargedQuota: 3}
 		bills = append(bills, c)
 		receipts = append(receipts, *qualityReceipt(&c))
+		proofs = append(proofs, testQualityTransport(c))
 	}
 	require.NoError(t, db.CreateInBatches(&bills, 20).Error)
 	require.NoError(t, db.CreateInBatches(&receipts, 20).Error)
+	require.NoError(t, db.CreateInBatches(&proofs, 20).Error)
 	return db, fence, due
 }
 
@@ -58,20 +67,48 @@ func checkWorkerAccounting(t *testing.T, db *gorm.DB, credited, notified int64) 
 	require.Equal(t, notified, notices[0].Revision)
 }
 
+// Inject faults inside the real settlement transaction. Inputs are fixed
+// test clauses, and each fixture owns a disposable database or PG schema.
+func installQualityOutboxFault(t *testing.T, db *gorm.DB, event, condition, failure string) func() {
+	t.Helper()
+	when := ""
+	if condition != "" {
+		when = " WHEN (" + condition + ")"
+	}
+	sql := "CREATE TRIGGER quality_fault " + event + " ON quality_outboxes"
+	drop := "DROP TRIGGER quality_fault"
+	body := "UPDATE kkai_job_leases SET fence=fence+1"
+	if db.Dialector.Name() == "postgres" {
+		if failure != "" {
+			body = "RAISE EXCEPTION '" + failure + "'"
+		}
+		require.NoError(t, db.Exec("CREATE OR REPLACE FUNCTION quality_fault_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "+body+"; RETURN NEW; END; $$").Error)
+		sql += " FOR EACH ROW" + when + " EXECUTE PROCEDURE quality_fault_fn()"
+		drop += " ON quality_outboxes"
+	} else {
+		if failure != "" {
+			body = "SELECT RAISE(ABORT,'" + failure + "')"
+		}
+		sql += when + " BEGIN " + body + "; END"
+	}
+	require.NoError(t, db.Exec(sql).Error)
+	return func() { t.Helper(); require.NoError(t, db.Exec(drop).Error) }
+}
+
 func TestQualityWorkerFaultRecovery(t *testing.T) {
 	db, fence, due := workerFaultFixture(t, 1)
 	ctx := t.Context()
-	// SQLite triggers run inside the real business transaction, after the debit
+	// Triggers run inside the real business transaction, after the debit
 	// was credited and the outbox inserted. Neither failure may leave a receipt.
 	for _, fault := range []struct {
-		body      string
+		failure   string
 		lostFence bool
 	}{
-		{"SELECT RAISE(ABORT,'injected outbox failure')", false},
-		{"UPDATE kkai_job_leases SET fence=fence+1", true},
+		{"injected outbox failure", false},
+		{"", true},
 	} {
-		require.NoError(t, db.Exec("CREATE TRIGGER fail_credit AFTER INSERT ON quality_outboxes BEGIN "+fault.body+"; END").Error)
-		err := processQualityTx(ctx, fence, "bill-00000", due, false)
+		remove := installQualityOutboxFault(t, db, "AFTER INSERT", "", fault.failure)
+		err := processQualityTx(ctx, fence, "bill-00000", due, false, false)
 		if fault.lostFence {
 			require.ErrorIs(t, err, ErrMembershipRecoveryFenceLost)
 		} else {
@@ -83,19 +120,19 @@ func TestQualityWorkerFaultRecovery(t *testing.T) {
 			require.NoError(t, db.Model(table).Count(&rows).Error)
 			require.Zero(t, rows)
 		}
-		require.NoError(t, db.Exec("DROP TRIGGER fail_credit").Error)
+		remove()
 	}
 	// Stop at a real commit boundary and transfer leadership before delivery.
-	require.NoError(t, processQualityTx(ctx, fence, "bill-00000", due, false))
+	require.NoError(t, processQualityTx(ctx, fence, "bill-00000", due, false, false))
 	checkWorkerAccounting(t, db, 1, 0)
 	require.NoError(t, db.Model(&KKAIJobLease{}).Where("lease_name=?", fence.Name).UpdateColumn("fence", 4).Error)
 	require.ErrorIs(t, RunQualitySettlement(ctx, fence, due), ErrMembershipRecoveryFenceLost)
 	checkWorkerAccounting(t, db, 1, 0)
 	fence.Fence++
-	require.NoError(t, db.Exec("CREATE TRIGGER fail_notice AFTER UPDATE OF pending ON quality_outboxes WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT,'injected notice failure'); END").Error)
+	remove := installQualityOutboxFault(t, db, "AFTER UPDATE OF pending", "NOT NEW.pending", "injected notice failure")
 	require.ErrorContains(t, RunQualitySettlement(ctx, fence, due), "injected notice failure")
 	checkWorkerAccounting(t, db, 1, 0)
-	require.NoError(t, db.Exec("DROP TRIGGER fail_notice").Error)
+	remove()
 	for range 2 {
 		require.NoError(t, RunQualitySettlement(ctx, fence, due+61000))
 	}
@@ -105,12 +142,12 @@ func TestQualityWorkerFaultRecovery(t *testing.T) {
 func TestQualityWorkerFaultQueueProgress(t *testing.T) {
 	db, fence, due := workerFaultFixture(t, 101)
 	ctx := t.Context()
-	require.NoError(t, db.Exec("CREATE TRIGGER block_page BEFORE INSERT ON quality_outboxes WHEN NEW.charge_id<'bill-00100' BEGIN SELECT RAISE(ABORT,'injected first page failure'); END").Error)
+	remove := installQualityOutboxFault(t, db, "BEFORE INSERT", "NEW.charge_id<'bill-00100'", "injected first page failure")
 	require.ErrorContains(t, RunQualitySettlement(ctx, fence, due), "injected first page failure")
 	checkWorkerAccounting(t, db, 0, 0)
 	require.NoError(t, RunQualitySettlement(ctx, fence, due+1000))
 	checkWorkerAccounting(t, db, 1, 1)
-	require.NoError(t, db.Exec("DROP TRIGGER block_page").Error)
+	remove()
 	require.NoError(t, RunQualitySettlement(ctx, fence, due+61000))
 	checkWorkerAccounting(t, db, 101, 101)
 	var batch QualityBatch
@@ -209,7 +246,7 @@ func TestQualityWorkerFaultDeliveryFairness(t *testing.T) {
 	ctx := t.Context()
 	// Model a queue recovering from an outage while new credits keep coming.
 	for i := 0; i < 200; i++ {
-		require.NoError(t, processQualityTx(ctx, fence, fmt.Sprintf("bill-%05d", i), due, false))
+		require.NoError(t, processQualityTx(ctx, fence, fmt.Sprintf("bill-%05d", i), due, false, false))
 	}
 	require.NoError(t, db.Model(&QualityOutbox{}).Where("charge_id<?", "bill-00100").UpdateColumn("retry_at_ms", due).Error)
 	more, err := drainQualityOutbox(ctx, fence, due)

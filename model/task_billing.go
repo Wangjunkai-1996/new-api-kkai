@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -103,7 +104,7 @@ type TaskBillingMutation struct {
 }
 
 func ReserveTaskBilling(ctx context.Context, taskID int64, request TaskBillingReservationRequest) (*TaskBillingMutation, error) {
-	if taskID <= 0 || request.Quota < 0 || (request.Source != TaskBillingSourceWallet && request.Source != TaskBillingSourceSubscription && request.Source != MembershipSource) {
+	if taskID <= 0 || request.Quota < 0 || request.Quota > math.MaxInt32 || (request.Source != TaskBillingSourceWallet && request.Source != TaskBillingSourceSubscription && request.Source != MembershipSource) {
 		return nil, ErrTaskBillingInvalidRequest
 	}
 	if ctx == nil {
@@ -164,8 +165,26 @@ func ReserveTaskBilling(ctx context.Context, taskID int64, request TaskBillingRe
 				return err
 			}
 			tokenQuota = effectiveQuota
+			if request.Source == TaskBillingSourceWallet && task.TenantID == 0 && qualityFundingReady(tx) {
+				var token Token
+				if err := tx.Select("id", "user_id", "tenant_id", "used_quota", "remain_quota", "unlimited_quota").Take(&token, "id=? AND user_id=? AND tenant_id=0", request.TokenID, task.UserId).Error; err != nil {
+					return err
+				}
+				if err := recordQualityKeyHold(tx, fmt.Sprintf("task:%d", task.ID), &token, int64(effectiveQuota)); err != nil {
+					return err
+				}
+			}
 		}
 
+		if request.Source == TaskBillingSourceSubscription {
+			if err := reserveQualityAsyncFundingTx(tx, QualityAsyncFunding{
+				TenantID: task.TenantID, BusinessKey: fmt.Sprintf("task:%d", task.ID), UserID: task.UserId,
+				SubscriptionID: task.PrivateData.SubscriptionId, Quota: int64(effectiveQuota),
+				TokenID: request.TokenID, KeyChargedQuota: int64(tokenQuota),
+			}); err != nil {
+				return err
+			}
+		}
 		task.Quota = effectiveQuota
 		task.PrivateData.BillingSource = request.Source
 		task.PrivateData.TokenId = request.TokenID
@@ -593,15 +612,24 @@ func AdjustTaskBillingWithAudit(ctx context.Context, taskID int64, targetQuota i
 			}
 			return tx.Save(task).Error
 		}
-		if err := qualityTaskAdjustmentTx(tx, task, fundingDelta, tokenDelta); err != nil {
-			return err
-		}
-		if err := adjustTaskFunding(tx, task, fundingDelta, "adjust"); err != nil {
-			return err
-		}
-		_, err = adjustTaskToken(tx, task, tokenDelta)
+		adjustment, err := qualityTaskAdjustmentTx(tx, task, targetQuota, tokenTarget)
 		if err != nil {
 			return err
+		}
+		switch adjustment {
+		case taskAdjustmentReplayed:
+			return nil
+		case taskAdjustNormally:
+			if err := adjustTaskFunding(tx, task, fundingDelta, "adjust"); err != nil {
+				return err
+			}
+			if _, err = adjustTaskToken(tx, task, tokenDelta); err != nil {
+				return err
+			}
+		case taskDifferenceRefunded, taskRefundCovered:
+			// The correction already settled the funds and Key, if any.
+		default:
+			return ErrQualityReview
 		}
 		if fundingDelta > 0 && (task.PrivateData.AccountingState == TaskAccountingStateStatsRecorded ||
 			task.PrivateData.AccountingState == TaskAccountingStateCompleted) {
@@ -619,7 +647,9 @@ func AdjustTaskBillingWithAudit(ctx context.Context, taskID int64, targetQuota i
 		if err := persistTaskBillingMutation(tx, task); err != nil {
 			return err
 		}
-		if fundingDelta != 0 {
+		// A covered correction has its own zero-credit receipt. A second
+		// refund log would incorrectly reduce reported spend again.
+		if fundingDelta != 0 && adjustment != taskRefundCovered {
 			logType := LogTypeConsume
 			logQuota := fundingDelta
 			if fundingDelta < 0 {
@@ -1058,7 +1088,8 @@ func reserveTaskSubscription(tx *gorm.DB, task *Task, quota int, mutation *TaskB
 		if err := maybeResetUserSubscriptionWithPlanTx(tx, subscription, plan, now); err != nil {
 			return err
 		}
-		if subscription.AmountTotal > 0 && subscription.AmountTotal-subscription.AmountUsed < int64(quota) {
+		if subscription.AmountUsed < 0 || subscription.AmountUsed > math.MaxInt64-int64(quota) ||
+			subscription.AmountTotal > 0 && subscription.AmountTotal-subscription.AmountUsed < int64(quota) {
 			continue
 		}
 		subscription.AmountUsed += int64(quota)
@@ -1080,7 +1111,8 @@ func reserveTaskToken(tx *gorm.DB, userID int, tokenID int, quota int) error {
 	if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", tokenID, userID).First(&token).Error; err != nil {
 		return err
 	}
-	if !token.UnlimitedQuota && token.RemainQuota < quota {
+	if token.UsedQuota < 0 || token.UsedQuota > math.MaxInt-quota || token.RemainQuota < math.MinInt+quota ||
+		!token.UnlimitedQuota && token.RemainQuota < quota {
 		return ErrTaskBillingInsufficientToken
 	}
 	token.RemainQuota -= quota
@@ -1107,11 +1139,36 @@ func adjustTaskFunding(tx *gorm.DB, task *Task, delta int, decision string) erro
 		return nil
 	}
 	if task.PrivateData.BillingSource == TaskBillingSourceSubscription {
+		// A post-accounting increase updates the payer after the debit.
+		// Lock it first so a concurrent wallet fallback cannot invert locks.
+		if delta > 0 && (task.PrivateData.AccountingState == TaskAccountingStateStatsRecorded || task.PrivateData.AccountingState == TaskAccountingStateCompleted) {
+			if err := lockForUpdate(tx).Select("id").Take(&User{}, task.UserId).Error; err != nil {
+				return err
+			}
+		}
 		var subscription UserSubscription
 		if err := lockForUpdate(tx).Where("id = ?", task.PrivateData.SubscriptionId).First(&subscription).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) && task.PrivateData.BillingState != TaskBillingStateCompleted && qualityFundingReady(tx) {
+				return decreaseDeletedAsyncHoldTx(tx, task.TenantID, fmt.Sprintf("task:%d", task.ID), task.UserId,
+					task.PrivateData.SubscriptionId, task.PrivateData.TokenId, int64(task.Quota), int64(delta))
+			}
 			return err
 		}
-		newUsed := subscription.AmountUsed + int64(delta)
+		if subscription.UserId != task.UserId {
+			return ErrQualityReview
+		}
+		applied := int64(delta)
+		if task.PrivateData.BillingState != TaskBillingStateCompleted {
+			var err error
+			applied, err = qualityAsyncSubscriptionDeltaTx(tx, &subscription, task.TenantID, fmt.Sprintf("task:%d", task.ID), task.UserId, int64(task.Quota), int64(delta))
+			if err != nil {
+				return err
+			}
+		}
+		if subscription.AmountUsed < 0 || applied > math.MaxInt64-subscription.AmountUsed {
+			return ErrTaskBillingInsufficientSubscription
+		}
+		newUsed := subscription.AmountUsed + applied
 		if newUsed < 0 {
 			newUsed = 0
 		}
@@ -1141,12 +1198,28 @@ func adjustTaskToken(tx *gorm.DB, task *Task, delta int) (string, error) {
 		return "", nil
 	}
 	var token Token
-	query := lockForUpdate(tx).Where("id = ?", task.PrivateData.TokenId).First(&token)
-	if errors.Is(query.Error, gorm.ErrRecordNotFound) {
+	query := lockForUpdate(tx).Where("id = ? AND user_id = ?", task.PrivateData.TokenId, task.UserId).First(&token)
+	missing := errors.Is(query.Error, gorm.ErrRecordNotFound)
+	if query.Error != nil && !missing {
+		return "", query.Error
+	}
+	subscription := task.PrivateData.BillingSource == TaskBillingSourceSubscription && task.PrivateData.BillingState != TaskBillingStateCompleted
+	wallet := task.TenantID == 0 && task.PrivateData.BillingSource == TaskBillingSourceWallet
+	if (wallet || subscription) && qualityFundingReady(tx) {
+		key := &token
+		if missing {
+			key = nil
+		}
+		apply, err := qualityAsyncTaskKeyTx(tx, task, key, int64(delta))
+		if err != nil || !apply {
+			return "", err
+		}
+	}
+	if missing {
 		return "", nil
 	}
-	if query.Error != nil {
-		return "", query.Error
+	if delta > 0 && (token.UsedQuota > math.MaxInt-delta || token.RemainQuota < math.MinInt+delta) {
+		return "", ErrTaskBillingInsufficientToken
 	}
 	// Before dispatch, extra reservations still require available token quota.
 	// Once dispatched, settlement must account for usage even if the owner
