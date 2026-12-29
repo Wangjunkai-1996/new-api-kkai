@@ -288,6 +288,18 @@ func GetLogByTokenId(tokenId int) (logs []*Log, err error) {
 	return logs, err
 }
 
+// RecordPasswordResetDelivery is a system event, never attached to a user's
+// activity feed. Only the public request ID and a fixed outcome are recorded.
+func RecordPasswordResetDelivery(tenantID int64, requestID, outcome string) {
+	entry := &Log{
+		Type: LogTypeSystem, CreatedAt: common.GetTimestamp(), TenantID: tenantID,
+		RequestId: requestID, Content: "password_reset: " + outcome, Other: "{}",
+	}
+	if LOG_DB == nil || createLog(entry) != nil {
+		common.SysError(common.LogText("Password reset audit unavailable (request %s, outcome %s)", requestID, outcome))
+	}
+}
+
 func RecordLog(userId int, logType int, content any) {
 	if logType == LogTypeConsume && !common.LogConsumeEnabled {
 		return

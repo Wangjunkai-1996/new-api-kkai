@@ -82,9 +82,14 @@ function EmailBindDialogContent(props: EmailBindDialogProps) {
   const { t } = useTranslation()
   const security = useAccountSecurity()
   const [flow, setFlow] = useState<EmailBindingFlow | null>(null)
+  const username = useAuthStore((s) => s.auth.user?.username)
+  const suggestion = emailBindingSchema.shape.email.safeParse(username)
   const form = useForm<EmailBindingValues>({
     resolver: zodResolver(emailBindingSchema),
-    defaultValues: emptyEmailForm,
+    defaultValues: {
+      ...emptyEmailForm,
+      email: !props.currentEmail && suggestion.success ? suggestion.data : '',
+    },
   })
   const resend = useCountdown({ initialSeconds: 60 })
   const deadline = useCountdown({ initialSeconds: 600 })
@@ -152,6 +157,13 @@ function EmailBindDialogContent(props: EmailBindDialogProps) {
       bindEmail(flow.flow_token, newCode, oldCode, signal)
     )
     if (!result) return
+    const { auth } = useAuthStore.getState()
+    if (
+      auth.user &&
+      security.sessionKey === `${auth.user.id}:${auth.session?.sid ?? ''}`
+    ) {
+      auth.setUser({ ...auth.user, email: flow.email })
+    }
     toast.success(t('Email bound successfully!'))
     handleOpenChange(false)
     props.onSuccess()
