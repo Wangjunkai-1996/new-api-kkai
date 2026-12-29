@@ -153,12 +153,11 @@ export async function logout(): Promise<ApiResponse> {
 export async function sendPasswordResetEmail(
   email: string,
   turnstile?: string
-): Promise<ApiResponse & { requestId?: string }> {
-  const res = await api.get<ApiResponse>('/api/reset_password', {
+): Promise<ApiResponse> {
+  const res = await api.get('/api/reset_password', {
     params: { email, turnstile },
   })
-  const id = res.headers?.['x-oneapi-request-id']
-  return { ...res.data, requestId: typeof id === 'string' ? id : undefined }
+  return res.data
 }
 
 // ----------------------------------------------------------------------------

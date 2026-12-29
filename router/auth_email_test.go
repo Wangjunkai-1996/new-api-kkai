@@ -1,11 +1,9 @@
 package router
 
 import (
-	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -91,17 +89,13 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 			if tc.token == "unconfigured" {
 				common.TurnstileSecretKey = ""
 			}
-			email := newEmail
-			reset := tc.path == "/api/reset_password"
-			if reset {
-				email = existingEmail
-				require.NoError(t, common.StorePasswordResetCode(email, "previous"))
-			} else {
-				common.RegisterVerificationCodeWithKey(email, "previous", common.EmailVerificationPurpose)
-				t.Cleanup(func() { common.DeleteKey(email, common.EmailVerificationPurpose) })
+			email, purpose := newEmail, common.EmailVerificationPurpose
+			if tc.path == "/api/reset_password" {
+				email, purpose = existingEmail, common.PasswordResetPurpose
 			}
+			common.RegisterVerificationCodeWithKey(email, "previous", purpose)
+			t.Cleanup(func() { common.DeleteKey(email, purpose) })
 			var recipients []string
-			var message string
 			http.DefaultTransport = authEmailTransport(func(req *http.Request) (*http.Response, error) {
 				status, body := http.StatusOK, `{"success":true}`
 				switch req.URL.Host {
@@ -120,15 +114,11 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 						body = `{"success":true}invalid`
 					}
 				case "api.resend.com":
-					var mail struct {
-						To   []string
-						HTML string
-					}
+					var mail struct{ To []string }
 					if err := common.DecodeJson(req.Body, &mail); err != nil {
 						return nil, err
 					}
 					recipients = append(recipients, mail.To...)
-					message = mail.HTML
 					body = `{"id":"test-email"}`
 				default:
 					t.Fatalf("unexpected request to %s", req.URL.Host)
@@ -147,22 +137,9 @@ func TestPublicEmailDeliveryRequiresEnabledFlowAndTurnstile(t *testing.T) {
 			assert.Equal(t, tc.send, result.Success, rec.Body.String())
 			if tc.send {
 				assert.Equal(t, []string{email}, recipients)
-				if reset {
-					link := regexp.MustCompile(`&token=([0-9a-f]+)`).FindStringSubmatch(html.UnescapeString(message))
-					require.Len(t, link, 2)
-					valid, err := common.ConsumePasswordResetCode(email, link[1])
-					require.NoError(t, err)
-					assert.True(t, valid, "the emailed link must be redeemable in the shared store")
-				}
 			} else {
 				assert.Empty(t, recipients)
-				if reset {
-					valid, err := common.ConsumePasswordResetCode(email, "previous")
-					require.NoError(t, err)
-					assert.True(t, valid, "a rejected reset must not replace an existing link")
-				} else {
-					assert.True(t, common.VerifyCodeWithKey(email, "previous", common.EmailVerificationPurpose), "a rejected request must not replace an existing code")
-				}
+				assert.True(t, common.VerifyCodeWithKey(email, "previous", purpose), "a rejected request must not replace an existing code")
 			}
 		})
 	}

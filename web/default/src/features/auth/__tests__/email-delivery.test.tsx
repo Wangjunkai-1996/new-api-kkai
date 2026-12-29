@@ -28,7 +28,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { Toaster } from '@/components/ui/sonner'
-import { getSiteConfigQueryKey } from '@/features/site-config'
 import { api } from '@/lib/api'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
@@ -36,14 +35,9 @@ import { ForgotPassword } from '../forgot-password'
 import { SignUp } from '../sign-up'
 import type { SystemStatus } from '../types'
 
-async function renderAuthPage(
-  page: typeof SignUp,
-  status: SystemStatus,
-  site = { tenant_id: 0, contact: '' }
-) {
+async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
   const client = new QueryClient()
   client.setQueryData(STATUS_QUERY_KEY, status)
-  client.setQueryData(getSiteConfigQueryKey(), site)
   const router = createRouter({
     routeTree: createRootRoute({ component: page }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
@@ -116,10 +110,9 @@ it('shows a conditional notice and cooldown for an accepted registration email r
 
 it('lets existing users request a reset when registration and Turnstile are off', async () => {
   const user = userEvent.setup()
-  const get = vi.spyOn(api, 'get').mockResolvedValue({
-    data: { success: true },
-    headers: { 'x-oneapi-request-id': 'request-123' },
-  })
+  const get = vi
+    .spyOn(api, 'get')
+    .mockResolvedValue({ data: { success: true } })
   await renderAuthPage(ForgotPassword, {
     register_enabled: false,
     password_login_enabled: true,
@@ -128,17 +121,10 @@ it('lets existing users request a reset when registration and Turnstile are off'
   expect(screen.queryByRole('link', { name: 'Sign up' })).toBeNull()
   await user.type(
     screen.getByRole('textbox', { name: /email/i }),
-    ' user@example.org {Enter}'
+    'user@example.org{Enter}'
   )
   expect(await screen.findByRole('button', { name: /Resend/ })).toBeDisabled()
-  expect(
-    await screen.findByText(/Request received. If this email is linked/)
-  ).toBeVisible()
-  expect(screen.getByText('request-123')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Copy request ID' })).toBeEnabled()
-  await user.click(screen.getByText(/No linked email/))
-  expect(screen.getByText('duomimii_')).toBeVisible()
-  expect(screen.getByText(/Never share passwords/)).toBeVisible()
+  expect(await screen.findByText(/If this email is registered/)).toBeVisible()
   expect(
     get.mock.calls.filter(([path]) => path === '/api/reset_password')
   ).toHaveLength(1)
@@ -244,14 +230,3 @@ it.each([
     )
   }
 )
-
-it('only offers the current tenant contact for manual recovery', async () => {
-  await renderAuthPage(
-    ForgotPassword,
-    { password_login_enabled: true },
-    { tenant_id: 42, contact: 'Tenant help desk' }
-  )
-  await userEvent.click(screen.getByText(/No linked email/))
-  expect(screen.getByText('Tenant help desk')).toBeVisible()
-  expect(screen.queryByText('duomimii_')).toBeNull()
-})

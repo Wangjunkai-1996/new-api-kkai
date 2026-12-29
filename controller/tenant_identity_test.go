@@ -104,9 +104,6 @@ func TestTenantHostDoesNotExposePlatformOwnerBusinessProfile(t *testing.T) {
 }
 
 func TestTenantPasswordResetCodeCannotCrossHost(t *testing.T) {
-	previousRedis := common.RedisEnabled
-	common.RedisEnabled = false
-	t.Cleanup(func() { common.RedisEnabled = previousRedis })
 	source, _ := gin.CreateTestContext(httptest.NewRecorder())
 	common.SetContextKey(source, constant.ContextKeyTenantContext, model.TenantContext{TenantID: 42, Hostname: "first.example.com"})
 	codeKey := tenantEmailVerificationKey(source, "same@example.com")
