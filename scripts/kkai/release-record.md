@@ -208,3 +208,12 @@ scripts/kkai/release-resume-status.sh --metadata "${verified_metadata}" \
 没有 candidate 或本地记录成功
 都不能推断已经 promote；仍按主手册核对精确产物、当前安装契约、即时/延迟 status、
 错误窗口和 rollback ready。完成检查后再按原手册恢复，不盲目重放写操作。
+
+### 首次换下无 WebSocket 排空协议的旧槽
+
+正式切换等待旧版时，在独立终端用手册规定的 sys1 SSH 参数，向
+`sudo -n python3 -IB - ROLLOUT_ID VERSION SLOT` 的标准输入提供
+`scripts/kkai/legacy_drain_status.py`。三个坐标取自本轮私有 state.json 的
+`rollout_id`、`release_id`、`target_slot`。仅读取原控制器已切至新槽且仍在
+prepared 阶段的连接数。身份不符、进入回退、换槽完成或已支持新协议时停止采样。
+连接数不能证明请求空闲或结算结束。该检查不执行断连，不代替控制器排空和验收。
