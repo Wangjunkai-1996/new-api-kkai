@@ -3,7 +3,9 @@ package common
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -71,20 +73,21 @@ func sendResendEmail(apiKey, from, subject, receiver, content, senderName string
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := resendEmailClient.Do(req)
 	if err != nil {
-		SysError(LogText("Resend request failed: error=%q", err))
+		SysError(LogText("Resend request failed: error=%T", err))
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			return &resendDeliveryError{Message: NewMessage("Resend request failed"), outcome: "timeout"}
+		}
 		return NewMessage("Resend request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// The reason (unverified domain, invalid key, quota) goes to the server
-		// log only, because the error may reach whoever asked for the email.
-		var failure struct {
-			Name    string `json:"name"`
-			Message string `json:"message"`
+		// Provider response bodies can echo addresses or message contents.
+		SysError(LogText("Resend rejected the email: status=%d", resp.StatusCode))
+		return &resendDeliveryError{
+			Message: NewMessage("Resend email delivery failed (HTTP {{status}})", map[string]any{"status": resp.StatusCode}),
+			outcome: "resend_rejected",
 		}
-		_ = DecodeJson(io.LimitReader(resp.Body, 4096), &failure)
-		SysError(LogText("Resend rejected the email: status=%d name=%q message=%q", resp.StatusCode, failure.Name, failure.Message))
-		return NewMessage("Resend email delivery failed (HTTP {{status}})", map[string]any{"status": resp.StatusCode})
 	}
 	var result struct {
 		ID string `json:"id"`
@@ -94,3 +97,12 @@ func sendResendEmail(apiKey, from, subject, receiver, content, senderName string
 	}
 	return nil
 }
+
+// Keep the existing public message without passing raw transport details
+// or response bodies to the account delivery log.
+type resendDeliveryError struct {
+	*Message
+	outcome string
+}
+
+func (e *resendDeliveryError) Unwrap() error { return e.Message }

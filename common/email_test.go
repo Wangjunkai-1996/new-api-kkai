@@ -644,3 +644,16 @@ func TestSendEmailExplicitStartTLSRejectsUntrustedCertificateByDefault(t *testin
 	require.Error(t, err)
 	require.Contains(t, fmt.Sprint(err), "certificate")
 }
+
+func TestPasswordResetSMTPAcceptance(t *testing.T) {
+	withSMTPSettings(t)
+	SMTPAccount, SMTPFrom, SMTPToken = "", "reset@example.org", ""
+	SMTPSSLEnabled, SMTPStartTLSEnabled = false, false
+	for _, tc := range []struct{ reply, result string }{{"250 2.0.0 Queued", "accepted"}, {"451 4.3.0 Try again", "smtp_rejected_451"}} {
+		server := newFakeSMTPServerWithDataReply(t, false, tc.reply)
+		t.Cleanup(server.close)
+		SMTPServer, SMTPPort = server.host, server.port
+		assert.Equal(t, tc.result, SendPasswordResetMail("Reset", "test@example.org", "Test", "Site"))
+		assert.Len(t, server.messages, 1)
+	}
+}
