@@ -81,6 +81,8 @@ function ImageReferenceStatus(props: {
     label = t('Image check is taking longer')
   } else if (upload?.error === 'unavailable') {
     label = t('Reference image is unavailable')
+  } else if (upload?.error === 'capacity') {
+    label = t('Reference upload limit reached. Try again later.')
   } else if (upload?.phase === 'failed') {
     label = t('Upload interrupted')
   }
@@ -91,7 +93,11 @@ function ImageReferenceStatus(props: {
   } else if (upload?.action === 'check') {
     recovery = { label: t('Check again'), action: props.onRetry }
   } else if (upload?.action === 'resume') {
-    recovery = { label: t('Continue upload'), action: props.onRetry }
+    recovery = {
+      label:
+        upload.error === 'capacity' ? t('Retry upload') : t('Continue upload'),
+      action: props.onRetry,
+    }
   }
 
   return (

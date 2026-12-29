@@ -7692,6 +7692,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "{{index}} 枚目の参照画像には {{declared}} と表示されていますが、実際の形式は {{detected}} です。",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "参照画像{{index}}は{{declared}}形式と表示されていますが、実際のファイル形式は{{detected}}です。",
     "Reference image is unavailable": "参照画像を利用できません",
+    "Reference upload limit reached. Try again later.": "参照画像のアップロード上限に達しました。しばらくしてから再試行してください。",
     "Reference image limit reached": "参照画像の上限に達しました",
     "Reference image preview": "参考画像のプレビュー",
     "Reference image upload failed. Retry to resume the upload.": "参照画像のアップロードに失敗しました。再試行すると再開できます。",

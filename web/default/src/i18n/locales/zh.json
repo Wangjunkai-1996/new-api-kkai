@@ -7699,6 +7699,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "第 {{index}} 张参考图的格式标记为 {{declared}}，但图片实际是 {{detected}}。",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "第 {{index}} 张参考图标记的格式是 {{declared}}，但文件实际格式是 {{detected}}。",
     "Reference image is unavailable": "参考图暂不可用",
+    "Reference upload limit reached. Try again later.": "参考图上传已达上限，请稍后重试。",
     "Reference image limit reached": "已达参考图数量上限",
     "Reference image preview": "参考图预览",
     "Reference image upload failed. Retry to resume the upload.": "参考图片上传失败，请重试以继续上传。",

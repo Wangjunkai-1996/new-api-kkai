@@ -7692,6 +7692,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "Ảnh tham chiếu thứ {{index}} được ghi là {{declared}}, nhưng tệp thực tế là {{detected}}.",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "Ảnh tham chiếu {{index}} được ghi định dạng {{declared}}, nhưng định dạng thật của tệp là {{detected}}.",
     "Reference image is unavailable": "Ảnh tham chiếu chưa dùng được",
+    "Reference upload limit reached. Try again later.": "Đã đạt giới hạn tải ảnh tham chiếu. Vui lòng thử lại sau.",
     "Reference image limit reached": "Đã đạt giới hạn ảnh tham chiếu",
     "Reference image preview": "Xem trước ảnh tham khảo",
     "Reference image upload failed. Retry to resume the upload.": "Tải ảnh tham chiếu lên thất bại. Thử lại để tiếp tục tải lên.",

@@ -132,4 +132,27 @@ describe('reference upload feedback', () => {
     expect(screen.getByText('Reference image limit reached')).toBeVisible()
     expect(screen.getByLabelText('imageStudio.referenceImages')).toBeDisabled()
   })
+
+  test('explains a full upload queue and offers a targeted retry', async () => {
+    const user = userEvent.setup()
+    const onRetryUpload = vi.fn()
+    const rows = new Map<number, ImageDirectReferenceRow>([
+      [11, { phase: 'failed', action: 'resume', error: 'capacity' }],
+    ])
+    render(
+      <ImageReferenceField
+        controller={controller}
+        maxReferenceImages={8}
+        uploadRows={rows}
+        onRetryUpload={onRetryUpload}
+        disabled={false}
+      />
+    )
+    expect(
+      screen.getByText('Reference upload limit reached. Try again later.')
+    ).toBeVisible()
+    expect(screen.queryByText('Upload interrupted')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Retry upload' }))
+    expect(onRetryUpload).toHaveBeenCalledExactlyOnceWith(11)
+  })
 })

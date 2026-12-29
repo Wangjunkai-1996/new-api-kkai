@@ -130,15 +130,20 @@ func CreateImageReferenceUpload(ctx context.Context, db *gorm.DB, assetStore Ima
 			Count int64
 			Bytes int64
 		}
-		query := tx.Model(&model.KKAIImageAsset{}).Where("kind = ? AND deleted_at = 0", model.ImageAssetKindReference)
-		if err := query.Select("COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes").Where("owner_user_id = ?", userID).Scan(&usage).Error; err != nil {
+		// Ready references can be reused until cleanup. They still consume storage,
+		// but no longer hold a user or global upload slot.
+		query := tx.Model(&model.KKAIImageAsset{}).
+			Where("kind = ? AND deleted_at = 0", model.ImageAssetKindReference).
+			Select("COUNT(CASE WHEN state <> ? THEN 1 END) AS count, COALESCE(SUM(size_bytes), 0) AS bytes", model.ImageAssetStateReady).
+			Session(&gorm.Session{})
+		if err := query.Where("owner_user_id = ?", userID).Scan(&usage).Error; err != nil {
 			return err
 		}
 		if usage.Count >= imageUploadMaxUserSessions || usage.Bytes > 2*settings.MaxReferenceTotalBytes-request.SizeBytes {
 			return ErrImageUploadCapacity
 		}
 		usage.Count, usage.Bytes = 0, 0
-		if err := tx.Model(&model.KKAIImageAsset{}).Where("kind = ? AND deleted_at = 0", model.ImageAssetKindReference).Select("COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes").Scan(&usage).Error; err != nil {
+		if err := query.Scan(&usage).Error; err != nil {
 			return err
 		}
 		if usage.Count >= imageUploadMaxSessions || usage.Bytes > imageUploadMaxStoredBytes-request.SizeBytes {
