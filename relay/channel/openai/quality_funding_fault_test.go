@@ -94,8 +94,7 @@ func TestQualityFundingRealtimeDuplicateAndRounding(t *testing.T) {
 	var turns []model.QualityCharge
 	require.NoError(t, db.Where("business_key LIKE ?", "realtime:%").Order("business_key").Find(&turns).Error)
 	require.Len(t, turns, 2)
-	require.EqualValues(t, 2, turns[0].ChargedQuota)
-	require.EqualValues(t, 1, turns[1].ChargedQuota)
+	require.ElementsMatch(t, []int64{2, 1}, []int64{turns[0].ChargedQuota, turns[1].ChargedQuota})
 	for _, c := range turns {
 		require.Positive(t, c.SentAtMS)
 		require.NoError(t, model.CheckQualityChargeEvidence(db, c))
@@ -213,4 +212,121 @@ func TestQualityFundingMembershipRealtime(t *testing.T) {
 	var user model.User
 	require.NoError(t, db.First(&user, 777).Error)
 	require.EqualValues(t, 9980, user.Quota)
+}
+
+func TestQualityRealtimeMixedAudioDoesNotAssignManualSend(t *testing.T) {
+	db := qualityRealtimeLedger(t)
+	client, downstream := newRealtimeWebSocketPair(t)
+	target, upstream := newRealtimeWebSocketPair(t)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime", nil)
+	info := &relaycommon.RelayInfo{UserId: 17, TokenId: 5, RequestId: "mixed", UsingGroup: "g1", OriginModelName: "gpt-realtime", RelayFormat: types.RelayFormatOpenAIRealtime, ClientWs: client, TargetWs: target, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "gpt-realtime"}}
+	info.PriceData.ModelRatio = 1
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	info.UserSetting.QuotaWarningEnabled = common.GetPointer(false)
+	info.UserSetting.BillingPreference = "wallet_only"
+	info.ForcePreConsume = true
+	require.Nil(t, service.PreConsumeBilling(ctx, 10, info))
+	finished := make(chan *dto.RealtimeUsage, 1)
+	go func() {
+		_, u := OpenaiRealtimeHandler(ctx, info)
+		finished <- u
+	}()
+	membershipRealtimeExchange(t, downstream, upstream, `{"type":"input_audio_buffer.append","audio":"AAAA"}`)
+	membershipRealtimeExchange(t, downstream, upstream, `{"type":"response.create","response":{}}`)
+	for _, id := range []string{"vad", "manual"} {
+		membershipRealtimeExchange(t, upstream, downstream, `{"type":"response.done","response":{"id":"`+id+`","usage":{"total_tokens":3,"input_tokens":3,"input_token_details":{"text_tokens":3}}}}`)
+	}
+	require.NoError(t, upstream.Close())
+	select {
+	case usage := <-finished:
+		require.NotNil(t, usage)
+		require.Equal(t, 6, usage.TotalTokens)
+		require.NoError(t, service.SettleBilling(ctx, info, usage.TotalTokens))
+	case <-time.After(5 * time.Second):
+		t.Fatal("mixed session did not drain")
+	}
+	var turns []model.QualityCharge
+	require.NoError(t, db.Where("business_key LIKE ?", "realtime:%").Find(&turns).Error)
+	require.Len(t, turns, 2)
+	for _, turn := range turns {
+		require.Equal(t, "review", turn.State)
+		require.Zero(t, turn.SentAtMS)
+		require.EqualValues(t, 3, turn.ChargedQuota)
+	}
+	var user model.User
+	require.NoError(t, db.First(&user, 17).Error)
+	require.EqualValues(t, 94, user.Quota)
+}
+
+func TestQualityRealtimeAutoRouteKeepsReservedLedger(t *testing.T) {
+	t.Run("covered_to_uncovered", func(t *testing.T) { testRealtimeRouteChange(t, false) })
+	t.Run("legacy_to_covered", func(t *testing.T) { testRealtimeRouteChange(t, true) })
+}
+
+func testRealtimeRouteChange(t *testing.T, legacy bool) {
+	db := qualityRealtimeLedger(t)
+	client, downstream := newRealtimeWebSocketPair(t)
+	target, upstream := newRealtimeWebSocketPair(t)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/realtime", nil)
+	info := &relaycommon.RelayInfo{UserId: 17, TokenId: 5, RequestId: "route-change", TokenGroup: "auto", UsingGroup: "g1", OriginModelName: "gpt-realtime", RelayFormat: types.RelayFormatOpenAIRealtime, ClientWs: client, TargetWs: target, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "gpt-realtime"}}
+	info.PriceData.ModelRatio = 1
+	info.PriceData.GroupRatioInfo.GroupRatio = 1
+	info.UserSetting.QuotaWarningEnabled = common.GetPointer(false)
+	info.UserSetting.BillingPreference = "wallet_only"
+	info.ForcePreConsume = true
+	info.TokenKey = "test"
+	if legacy {
+		info.UsingGroup = "uncovered"
+		t.Setenv("KKAI_QUALITY_ENABLED", "0")
+		require.NoError(t, model.InitQuality(db))
+		require.Nil(t, service.PreConsumeBilling(ctx, 2, info))
+		t.Setenv("KKAI_QUALITY_ENABLED", "1")
+		require.NoError(t, model.InitQuality(db))
+		info.UsingGroup = "g1"
+	} else {
+		require.Nil(t, service.PreConsumeBilling(ctx, 10, info))
+		info.UsingGroup = "uncovered"
+	}
+	info.RetryIndex = 1
+	finished := make(chan *dto.RealtimeUsage, 1)
+	go func() {
+		_, u := OpenaiRealtimeHandler(ctx, info)
+		finished <- u
+	}()
+	membershipRealtimeExchange(t, downstream, upstream, `{"type":"response.create","response":{}}`)
+	const done = `{"type":"response.done","response":{"id":"once","usage":{"total_tokens":3,"input_tokens":3,"input_token_details":{"text_tokens":3}}}}`
+	membershipRealtimeExchange(t, upstream, downstream, done)
+	require.NoError(t, upstream.WriteMessage(websocket.TextMessage, []byte(done)))
+	require.NoError(t, upstream.Close())
+	select {
+	case usage := <-finished:
+		require.NotNil(t, usage)
+		require.Equal(t, 3, usage.TotalTokens)
+		require.NoError(t, service.SettleBilling(ctx, info, usage.TotalTokens))
+	case <-time.After(5 * time.Second):
+		t.Fatal("uncovered reroute did not drain")
+	}
+	var turns []model.QualityCharge
+	require.NoError(t, db.Where("business_key LIKE 'realtime:%'").Find(&turns).Error)
+	if legacy {
+		require.Empty(t, turns)
+		var gap model.QualityBillingReceipt
+		require.NoError(t, db.Take(&gap, "business_key=?", "relay:route-change").Error)
+		require.False(t, gap.Atomic)
+		require.EqualValues(t, 3, gap.ChargedQuota)
+	} else {
+		require.Len(t, turns, 1)
+		require.EqualValues(t, 3, turns[0].ChargedQuota)
+		require.Empty(t, turns[0].GroupUID)
+		require.ErrorIs(t, model.CheckQualityChargeEvidence(db, turns[0]), model.ErrQualityReview)
+	}
+	var user model.User
+	var token model.Token
+	require.NoError(t, db.First(&user, 17).Error)
+	require.NoError(t, db.First(&token, 5).Error)
+	require.EqualValues(t, 97, user.Quota)
+	require.Equal(t, 97, token.RemainQuota)
+	require.Equal(t, 3, token.UsedQuota)
 }

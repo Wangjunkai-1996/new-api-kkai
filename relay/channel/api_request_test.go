@@ -517,3 +517,75 @@ func TestDurableImageRequestPreservesDeadlineAndCancelsWithLease(t *testing.T) {
 	cancelParent()
 	assert.ErrorIs(t, request.Err(), context.Canceled)
 }
+
+func TestResponsesRetryTransportEvidence(t *testing.T) {
+	service.InitHttpClient()
+	const rejection = `{"error":{"type":"invalid_request_error","code":"full_input_required"}}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		block  bool
+	}{
+		{"dial failed before dispatch", -1, "", false},
+		{"lost after write on a reused connection", 0, "", true},
+		{"rejected before generation", 400, rejection, false},
+		{"rejection with output", 400, `{"error":{"type":"invalid_request_error"},"output":[]}`, true},
+		{"uncertain upstream failure", 502, rejection, true},
+		{"success without a readable body", 200, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				count.Add(1)
+				_, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				if tc.status == 0 {
+					conn, _, err := http.NewResponseController(w).Hijack()
+					if assert.NoError(t, err) {
+						assert.NoError(t, conn.Close())
+					}
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			t.Cleanup(server.Close)
+			info := &relaycommon.RelayInfo{ResponsesRetryGuard: true, ChannelMeta: &relaycommon.ChannelMeta{}, RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses}
+			client, err := service.GetHttpClientWithProxySettings("", info.ChannelSetting)
+			require.NoError(t, err)
+			if tc.status < 0 {
+				server.Close()
+			} else {
+				warm, err := client.Get(server.URL)
+				require.NoError(t, err)
+				require.NoError(t, warm.Body.Close())
+			}
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			req, err := http.NewRequest(http.MethodPost, server.URL+"/v1/responses", strings.NewReader("{}"))
+			require.NoError(t, err)
+			req.Header.Set("Idempotency-Key", "synthetic")
+			resp, err := doRequest(ctx, req, info)
+			if tc.status > 0 {
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				assert.Equal(t, tc.body, string(body))
+			} else {
+				require.Error(t, err)
+			}
+			if tc.status < 0 {
+				assert.Zero(t, count.Load())
+			} else {
+				assert.EqualValues(t, 1, count.Load())
+			}
+			assert.Equal(t, tc.block, info.ResponsesPossiblySent)
+		})
+	}
+}

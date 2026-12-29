@@ -74,6 +74,9 @@ func testPluginImageSubmission(t *testing.T, disconnect bool) {
 	setupVideoProxyTestDB(t)
 	require.NoError(t, i18n.Init())
 	require.NoError(t, model.DB.AutoMigrate(&model.User{}, &model.KKAIOutboxEvent{}))
+	if model.MembershipEnabled() {
+		require.NoError(t, model.DB.AutoMigrate(model.MembershipModels()...))
+	}
 	require.NoError(t, model.DB.Create(&model.User{Id: 7, Username: "image-plugin-user", Group: "default", Quota: 1_000_000, Status: common.UserStatusEnabled}).Error)
 	prices := ratio_setting.ModelPrice2JSONString()
 	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices)) })
@@ -120,6 +123,8 @@ func testPluginImageSubmission(t *testing.T, disconnect bool) {
 	deps := pluginProtocolBridgeDeps{submit: func(c *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
 		info.IsPlayground = true
 		info.UserSetting.BillingPreference = "wallet_only"
+		// Keep the unrelated async reminder out of fixture teardown.
+		info.UserSetting.QuotaWarningEnabled = common.GetPointer(false)
 		info.PublicTaskID, info.LockedChannel = "task_image", &channel
 		outcome, taskErr := executeTaskSubmission(c, info)
 		require.Nil(t, taskErr, "submission error: %+v", taskErr)

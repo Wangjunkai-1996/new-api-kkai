@@ -53,6 +53,11 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	defer closer.Close()
 
 	var httpResp *http.Response
+	// Adapters without transport evidence must assume execution. The shared
+	// HTTP transport can narrow this to a pre-write failure or rejection.
+	if info.ResponsesRetryGuard {
+		info.ResponsesPossiblySent = true
+	}
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
 		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)

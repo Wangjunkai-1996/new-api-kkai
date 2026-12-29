@@ -214,11 +214,15 @@ type RelayInfo struct {
 	// MembershipBillingEnabled reuses the compatibility decision only within
 	// this request. Funding selection still revalidates account state.
 	MembershipBillingEnabled   *bool
-	MembershipSettlementFailed bool // A known charge could not be committed or saved for retry.
-	MembershipPostpaid         bool // Relay uses a price snapshot only. No funds or API key quota are held.
+	TrackWSSettlement          func() func() `json:"-"`
+	MembershipSettlementFailed bool          // A known charge could not be committed or saved for retry.
+	MembershipPostpaid         bool          // Relay uses a price snapshot only. No funds or API key quota are held.
 	MembershipAssessedQuota    int
 	MembershipChargedQuota     int
 	MembershipBillingRequestID string
+	ResponsesRetryGuard        bool `json:"-"`
+	ResponsesPossiblySent      bool `json:"-"`
+	ResponsesSettled           bool `json:"-"`
 	BillingOutcomeUnknown      bool
 	MembershipHasBillableUsage bool
 	BillingHasReportedUsage    bool

@@ -118,6 +118,7 @@ type responsesWSSession struct {
 	unregister    func()
 	stateMu       sync.Mutex
 	current       *responsesWSCallState
+	deployment    *wsmanager.ResponseSession
 
 	// clientWriteBudget is guarded by clientWriteMu.
 	clientWriteBudget helper.StreamWriteBudget
@@ -146,6 +147,12 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 		maxMB = 128
 	}
 	client.SetReadLimit(int64(maxMB) << 20)
+	s.deployment = wsmanager.Deployment.Track(s.restart)
+	if s.deployment == nil {
+		s.restart()
+		return nil
+	}
+	defer s.deployment.Leave()
 	s.workers.Go(func() { s.keepClientAlive(responsesWSClientPingInterval) })
 	defer func() {
 		// Unless an earlier shutdown ended the read, the client closed or left.
@@ -185,6 +192,9 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 		}
 		state := &responsesWSCallState{inbox: make(chan responsesWSMessage), controls: make(chan responsesWSControl, 1), done: make(chan struct{})}
 		if !s.tryReserveCurrent(state) {
+			if s.ctx.Err() != nil {
+				return nil
+			}
 			s.sendError(envelope.EventID, streamID, types.NewErrorWithStatusCode(errors.New("another response.create is already in progress on this websocket connection"), types.ErrorCodeInvalidRequest, http.StatusConflict, types.ErrOptionWithSkipRetry()))
 			continue
 		}
@@ -254,6 +264,9 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 			s.shutdown(state.closeCode, state.closeReason)
 		}
 		s.current = nil
+		if s.deployment != nil && s.deployment.Finish() {
+			s.restart()
+		}
 		close(state.done)
 		s.stateMu.Unlock()
 		s.clientWriteMu.Unlock()
@@ -290,6 +303,15 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var accumulator *service.ResponsesUsageAccumulator
 	var requestDone <-chan struct{}
 	dispatched, rejected := false, false
+	var retryStep *wsRetryStep
+	defer func() {
+		if retryStep != nil {
+			settled := apiErr == nil && info != nil && info.ResponsesSettled && !info.BillingOutcomeUnknown &&
+				state.terminal != nil && info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)
+			chargedRejection := info != nil && info.ResponsesPossiblySent
+			retryStep.finish((dispatched && !rejected) || chargedRejection, settled, state.terminal)
+		}
+	}()
 	var ingressSteps []relaycommon.RequestPluginStep
 	var ingressRecord []relaycommon.RequestPluginRecord
 	// stopErr is the error the client gets for a response a request plugin
@@ -314,6 +336,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		// reads a termination decision after this point on the WebSocket path,
 		// so neither policy record belongs here.
 		if info != nil && billingPrepared {
+			if s.deployment != nil {
+				s.deployment.Settling()
+			}
 			if apiErr != nil && info.HasDurableBilling() && dispatched && !rejected {
 				if accumulator != nil && accumulator.HasReportedUsage() {
 					service.CaptureFailedRequestUsage(c, info, accumulator.Finish(), apiErr)
@@ -361,6 +386,16 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	if apiErr = checkResponsesWSModelAccess(c, modelName); apiErr != nil {
 		return apiErr
 	}
+	if step := responsesRetryStep(c, create); step != nil {
+		previous, err := step.claim()
+		if err != nil {
+			return retryStoreUnavailable()
+		}
+		if previous != "" {
+			return step.resume(previous, create, state)
+		}
+		retryStep = step
+	}
 	service.GetChannelConstraints(c).AddFilter(appdto.ChannelFilter{Kind: appdto.FilterRequestPath, RequestPath: c.Request.URL.Path})
 
 	if s.lockedChannelID != 0 {
@@ -371,6 +406,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			return apiErr
 		}
 		info = relaycommon.GenRelayInfoResponses(c, &create.Request)
+		info.ResponsesRetryGuard = retryStep != nil
+		if s.deployment != nil {
+			info.TrackWSSettlement = s.deployment.TrackSettlement
+		}
 		info.IsStream = true
 		info.SetRequestPluginIngress(ingressSteps, ingressRecord)
 		common.SetContextKey(c, appconstant.ContextKeyIsStream, true)
@@ -419,6 +458,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			service.AppendUsedChannel(c, channel.Id)
 			if info == nil {
 				info = relaycommon.GenRelayInfoResponses(c, &create.Request)
+				info.ResponsesRetryGuard = retryStep != nil
+				if s.deployment != nil {
+					info.TrackWSSettlement = s.deployment.TrackSettlement
+				}
 				info.IsStream = true
 				info.SetRequestPluginIngress(ingressSteps, ingressRecord)
 				common.SetContextKey(c, appconstant.ContextKeyIsStream, true)
@@ -560,6 +603,12 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 	}
 
+	consume := func() {
+		if s.deployment != nil {
+			s.deployment.Settling()
+		}
+		ConsumeResponsesQuota(c, info, accumulator.Finish())
+	}
 	accumulator = service.NewResponsesUsageAccumulator(info)
 	info.StreamStatus = relaycommon.NewStreamStatus()
 	info.StreamStatus.RequireTerminal()
@@ -583,7 +632,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, incoming.err)
 				state.closeCode, state.closeReason = websocket.CloseInternalServerErr, "upstream connection closed"
 				if errors.Is(s.ctx.Err(), context.Canceled) && accumulator.HasMeasuredUsage() && (!info.HasDurableBilling() || accumulator.HasReportedUsage()) {
-					ConsumeResponsesQuota(c, info, accumulator.Finish())
+					consume()
 					return nil
 				}
 				return types.NewErrorWithStatusCode(incoming.err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
@@ -680,7 +729,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						}
 						return types.WithOpenAIError(*rejection.Error, rejection.Status, types.ErrOptionWithSkipRetry())
 					}
-					rejected = !info.HasDurableBilling() || confirmedRejection
+					rejected = confirmedRejection || (retryStep == nil && !info.HasDurableBilling())
 					if confirmedRejection && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
 						if !info.MembershipPostpaid {
 							if err := appmodel.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); err != nil {
@@ -745,7 +794,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 					return types.NewErrorWithStatusCode(errors.New("responses stream failed"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 				}
-				ConsumeResponsesQuota(c, info, accumulator.Finish())
+				consume()
 				return nil
 			}
 			if stopErr == nil {
@@ -813,14 +862,14 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if !accumulator.HasMeasuredUsage() || (info.HasDurableBilling() && !accumulator.HasReportedUsage()) {
 				return types.NewErrorWithStatusCode(context.DeadlineExceeded, types.ErrorCodeBadResponse, http.StatusGatewayTimeout, types.ErrOptionWithSkipRetry())
 			}
-			ConsumeResponsesQuota(c, info, accumulator.Finish())
+			consume()
 			return nil
 		case <-s.ctx.Done():
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, s.ctx.Err())
 			if !accumulator.HasMeasuredUsage() || (info.HasDurableBilling() && !accumulator.HasReportedUsage()) {
 				return types.NewErrorWithStatusCode(s.ctx.Err(), types.ErrorCodeBadResponse, http.StatusRequestTimeout, types.ErrOptionWithSkipRetry())
 			}
-			ConsumeResponsesQuota(c, info, accumulator.Finish())
+			consume()
 			return nil
 		}
 	}
@@ -1050,6 +1099,7 @@ func reloadResponsesWSCreate(c *gin.Context, create *responsesWSCreateRequest) *
 	request.Stream = nil
 	request.StreamOptions = nil
 	create.Request = request
+	create.Body = body
 	return nil
 }
 
@@ -1144,6 +1194,10 @@ func (s *responsesWSSession) tryReserveCurrent(state *responsesWSCallState) bool
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	if s.current != nil {
+		return false
+	}
+	if s.deployment != nil && !s.deployment.Begin() {
+		s.restart()
 		return false
 	}
 	s.current = state
@@ -1261,6 +1315,10 @@ func (s *responsesWSSession) shutdown(code int, reason string) {
 		}
 		_ = s.client.Close()
 	})
+}
+
+func (s *responsesWSSession) restart() {
+	s.shutdown(websocket.CloseServiceRestart, "service restart")
 }
 
 func (s *responsesWSSession) registerChannelClose(channelID int) {

@@ -42,20 +42,31 @@ func qualityLeaderJob(name, workerID string, timeout time.Duration, run func(con
 
 func runQualitySettlement(ctx context.Context, fence model.MembershipRecoveryLeaderFence) error {
 	now := time.Now().UnixMilli()
-	if err := model.RefreshQualityPolicies(ctx, fence, now); err != nil {
-		return err
+	first := model.RefreshQualityPolicies(ctx, fence, now)
+	if first != nil {
+		// A locked group must not stop unrelated payers and deliveries.
+		// Each debit still rechecks the policy and fence in its transaction.
+		var state interface{ SQLState() string }
+		if !errors.As(first, &state) || state.SQLState() != "55P03" {
+			return first
+		}
 	}
-	deadline, _ := ctx.Deadline()
+	deadline, timed := ctx.Deadline()
 	for range 4 {
 		more, err := model.RunQualitySettlementPage(ctx, fence, now)
-		if err != nil || ctx.Err() != nil {
-			return errors.Join(err, ctx.Err())
+		if errors.Is(err, model.ErrMembershipRecoveryFenceLost) || ctx.Err() != nil {
+			return errors.Join(first, err, ctx.Err())
 		}
-		if !more || time.Until(deadline) <= 2*time.Second {
+		// Individual failures are already deferred. Drain healthy pages
+		// within this tick's budget and still report the original error.
+		if first == nil {
+			first = err
+		}
+		if !more || timed && time.Until(deadline) <= 2*time.Second {
 			break
 		}
 	}
-	return nil
+	return first
 }
 
 func QualitySession(ctx context.Context, userID int) (model.QualityReader, error) {

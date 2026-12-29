@@ -221,6 +221,10 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 		return apiErr
 	}
 	if info.TenantID == 0 && service.ChargeViolationFeeIfNeeded(c, info, apiErr) {
+		// A confirmed rejection can still carry a billable fee.
+		if info.ResponsesRetryGuard {
+			info.ResponsesPossiblySent = true
+		}
 		return apiErr
 	}
 	if info.Billing != nil {

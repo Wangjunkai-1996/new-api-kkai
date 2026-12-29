@@ -148,6 +148,14 @@ func main() {
 		return
 	}
 	backgroundCtx, stopBackgroundJobs := context.WithCancel(context.Background())
+	if common.CurrentNodeRole() == common.NodeRoleServing {
+		drain, err := wsmanager.Deployment.ServeDrain(wsmanager.DrainSocket)
+		if err != nil {
+			common.FatalLog("failed to start websocket drain control: " + err.Error())
+			return
+		}
+		defer drain.Close()
+	}
 	wsmanager.StartSubscriber(backgroundCtx)
 	backgroundDone := make(chan error, 1)
 	go func() {
@@ -259,11 +267,7 @@ shutdownSignals:
 	shutdownTimeout := time.Duration(common.GetEnvOrDefault("SHUTDOWN_TIMEOUT_SECONDS", 120)) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		common.SysError(common.LogText("server forced to shutdown: %v", err))
-	} else if err := controller.WaitForAccountEmails(ctx); err != nil {
-		common.SysError(common.LogText("Timed out waiting for account emails during shutdown"))
-	}
+	shutdownRequestHandlers(ctx, srv, &wsmanager.Deployment)
 	stopBackgroundJobs()
 	select {
 	case err := <-backgroundDone:
@@ -274,6 +278,20 @@ shutdownSignals:
 		common.SysError("background jobs did not stop within 10 seconds")
 	}
 	common.SysLog(common.LogText("server exited"))
+}
+
+func shutdownRequestHandlers(ctx context.Context, srv *http.Server, gate *wsmanager.DrainGate) {
+	// An SSE handler may use the entire grace period. Stop new WS turns
+	// before waiting for HTTP, and join both under the same deadline.
+	gate.BeginShutdown()
+	if err := srv.Shutdown(ctx); err != nil {
+		common.SysError(common.LogText("server forced to shutdown: %v", err))
+	} else if err := controller.WaitForAccountEmails(ctx); err != nil {
+		common.SysError(common.LogText("Timed out waiting for account emails during shutdown"))
+	}
+	if err := gate.Shutdown(ctx); err != nil {
+		common.SysError("WebSocket shutdown timed out before settlement completed")
+	}
 }
 
 func InjectUmamiAnalytics() {

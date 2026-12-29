@@ -97,7 +97,14 @@ func runOptionalExpansion(ctx context.Context, dsn, operation, proofPath string,
 			if err := authorize(ctx, db); err != nil {
 				return err
 			}
-			if err := apply(ctx, db, kkaimigrate.Options{AuthorizeMutation: authorize}); err != nil {
+			authorizeMutation := authorize
+			if protocol == kkaimigrate.QualityV2Expansion {
+				authorizeMutation, err = qualityV2Authorization(state, proof.SourceState, authorize)
+				if err != nil {
+					return err
+				}
+			}
+			if err := apply(ctx, db, kkaimigrate.Options{AuthorizeMutation: authorizeMutation}); err != nil {
 				return err
 			}
 			status["state"] = "ready"

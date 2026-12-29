@@ -24,6 +24,24 @@ func (r *membershipChargeRetry) enqueue(ctx context.Context) error {
 	return EnqueueKKAIOutboxEvent(ctx, model.DB, membershipPostpaidTopic+":"+id, membershipPostpaidTopic, id, time.Time{}, r)
 }
 
+// A total storage outage must not turn a known WS charge into an unbilled
+// request. Keep only the existing retry payload, never the request context.
+// Hand off to the ordinary idempotent recovery path as soon as either store
+// returns. A hard process loss while both stores are down is unrecoverable.
+func (r *membershipChargeRetry) awaitReceipt(done func()) {
+	for delay := time.Second; ; delay = min(delay*2, 30*time.Second) {
+		time.Sleep(delay)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := r.enqueue(ctx)
+		cancel()
+		if err == nil || r.persist() == nil {
+			common.SysLog("membership charge recovery receipt saved: request=" + r.Charge.Quote.RequestID)
+			done()
+			return
+		}
+	}
+}
+
 func chargeDirectory() (*os.File, error) {
 	stat, err := os.Lstat(membershipChargeDir)
 	if err != nil {

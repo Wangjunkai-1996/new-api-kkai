@@ -554,7 +554,11 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 	}
 	task := buildProvisionalTask(c, platform, info, existingTask)
 	result.Task = task
-	if err := persistProvisionalTask(c, task); err != nil {
+	// The protocol bridge restores the observer's request after submission.
+	// database/sql may still be finishing its context watcher at that point.
+	// Keep the original submission deadline and Gin context values stable.
+	submissionCtx := c.Copy()
+	if err := persistProvisionalTask(submissionCtx, task); err != nil {
 		if errors.Is(err, model.ErrVideoWebhookNotReady) {
 			taskErr := service.TaskErrorWrapperLocal(model.ErrVideoWebhookNotReady, "webhook_endpoint_not_ready", http.StatusConflict)
 			taskErr.NoRetry = true
@@ -574,7 +578,7 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		}
 	}
 
-	claimedTask, claimed, err := model.ClaimTaskSubmission(c, task.ID, &model.TaskSubmissionAttempt{
+	claimedTask, claimed, err := model.ClaimTaskSubmission(submissionCtx, task.ID, &model.TaskSubmissionAttempt{
 		Platform:          platform,
 		ChannelID:         info.ChannelId,
 		Group:             info.UsingGroup,
@@ -783,7 +787,7 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		perfmetrics.RecordTaskResult(&completedTask, response.Immediate)
 	}
 
-	acceptedTask, accepted, err := model.PersistTaskSubmissionAcceptance(c, task.ID, acceptance)
+	acceptedTask, accepted, err := model.PersistTaskSubmissionAcceptance(submissionCtx, task.ID, acceptance)
 	if err == nil && acceptedTask != nil {
 		task = acceptedTask
 		result.Task = task
@@ -818,7 +822,7 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		return result, taskSubmissionUnknownError(task.TaskID)
 	}
 	if info.PriceData.FreeModel && finalQuota == 0 {
-		mutation, settleErr := model.AdjustTaskBilling(c, task.ID, 0)
+		mutation, settleErr := model.AdjustTaskBilling(submissionCtx, task.ID, 0)
 		if settleErr != nil {
 			common.SysError(fmt.Sprintf("settle accepted free task %s failed: %v", task.TaskID, settleErr))
 		} else if mutation != nil && mutation.Task != nil {
