@@ -7687,6 +7687,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "Исходное изображение № {{index}} обозначено как {{declared}}, но формат файла — {{detected}}.",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "Для изображения {{index}} указан формат {{declared}}, но фактический формат файла — {{detected}}.",
     "Reference image is unavailable": "Референсное изображение недоступно",
+    "Reference upload limit reached. Try again later.": "Достигнут лимит загрузки референсов. Повторите попытку позже.",
     "Reference image limit reached": "Достигнут лимит референсов",
     "Reference image preview": "Образец кадрирования",
     "Reference image upload failed. Retry to resume the upload.": "Не удалось загрузить исходные изображения. Повторите попытку, чтобы продолжить.",

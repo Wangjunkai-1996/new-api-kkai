@@ -7687,6 +7687,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "第 {{index}} 張參考圖上傳時標示為 {{declared}}，實際格式是 {{detected}}。",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "第 {{index}} 張參考圖標記的格式是 {{declared}}，但檔案實際格式是 {{detected}}。",
     "Reference image is unavailable": "參考圖暫時無法使用",
+    "Reference upload limit reached. Try again later.": "參考圖上傳已達上限，請稍後重試。",
     "Reference image limit reached": "已達參考圖數量上限",
     "Reference image preview": "參考圖預覽",
     "Reference image upload failed. Retry to resume the upload.": "參考圖片上傳失敗，請重試以繼續上傳。",

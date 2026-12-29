@@ -466,3 +466,47 @@ test('an expired reference leaves other rows available and requotes with the rep
   expect(calls).toHaveLength(3)
   expect(calls[0][1]).not.toBe(calls[2][1])
 })
+
+test('distinguishes capacity from throttling and retries the same reservation', async () => {
+  vi.mocked(createImageUpload)
+    .mockRejectedValueOnce(responseError(429, 'image_upload_capacity'))
+    .mockRejectedValueOnce(responseError(429, 'rate_limit'))
+    .mockResolvedValueOnce(reservation(1))
+  await expect(upload()).rejects.toMatchObject({
+    reason: 'capacity',
+    action: 'resume',
+  })
+  await expect(upload()).rejects.toMatchObject({
+    reason: 'upload_failed',
+    action: 'resume',
+  })
+  await expect(upload()).resolves.toMatchObject({ state: 'ready' })
+  expect(
+    new Set(vi.mocked(createImageUpload).mock.calls.map((call) => call[1])).size
+  ).toBe(1)
+})
+
+test('retains the asset for retry when the validation queue is full', async () => {
+  vi.mocked(createImageUpload).mockResolvedValue(
+    reservation(1, 'pending_upload')
+  )
+  vi.mocked(listImageUploadParts).mockResolvedValue([
+    { part_number: 1, size_bytes: 100, etag: 'stored-etag' },
+  ])
+  vi.mocked(completeImageUpload).mockRejectedValueOnce(
+    responseError(429, 'image_upload_capacity')
+  )
+  await expect(upload()).rejects.toMatchObject({
+    reason: 'capacity',
+    action: 'resume',
+    assetId: 1,
+  })
+  vi.mocked(getImageUpload).mockResolvedValueOnce(
+    reservation(1, 'pending_upload')
+  )
+  await expect(upload({ assetId: 1 })).resolves.toMatchObject({
+    state: 'ready',
+  })
+  expect(puts).toHaveLength(0)
+  expect(createImageUpload).toHaveBeenCalledTimes(1)
+})

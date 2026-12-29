@@ -7687,6 +7687,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "L’image de référence n° {{index}} est indiquée comme {{declared}}, mais le fichier est au format {{detected}}.",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "L’image de référence {{index}} est indiquée au format {{declared}}, mais le fichier est en réalité au format {{detected}}.",
     "Reference image is unavailable": "Image de référence indisponible",
+    "Reference upload limit reached. Try again later.": "Limite d’envoi des images de référence atteinte. Réessayez plus tard.",
     "Reference image limit reached": "Nombre maximal d’images atteint",
     "Reference image preview": "Aperçu de l’image de référence",
     "Reference image upload failed. Retry to resume the upload.": "Échec de l’envoi des images de référence. Réessayez pour reprendre.",

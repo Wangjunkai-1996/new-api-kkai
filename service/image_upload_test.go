@@ -298,3 +298,29 @@ func TestImageUploadCapacityRetainsFailedAssetsUntilStorageCleanup(t *testing.T)
 	_, err = CreateImageReferenceUpload(ctx, db, store, 7, "another-upload", request)
 	require.NoError(t, err)
 }
+
+func TestImageUploadCapacityReleasesReadySlotsButRetainsStoredBytes(t *testing.T) {
+	db, store, ctx := newImageUploadTest(t)
+	request := ImageUploadRequest{MIMEType: "image/png", SizeBytes: int64(len(store.payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256(store.payload))}
+	var lastID int64
+	for i := 0; i < 16; i++ {
+		reservation, err := CreateImageReferenceUpload(ctx, db, store, 7, fmt.Sprintf("upload-%d", i), request)
+		require.NoError(t, err)
+		lastID = reservation.Asset.ID
+	}
+	_, err := CreateImageReferenceUpload(ctx, db, store, 7, "next", request)
+	require.ErrorIs(t, err, ErrImageUploadCapacity)
+	require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("id = ?", lastID).Update("state", model.ImageAssetStateValidating).Error)
+	_, err = CreateImageReferenceUpload(ctx, db, store, 7, "next", request)
+	require.ErrorIs(t, err, ErrImageUploadCapacity)
+
+	require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("owner_user_id = ?", 7).Update("state", model.ImageAssetStateReady).Error)
+	_, err = CreateImageReferenceUpload(ctx, db, store, 7, "next", request)
+	require.NoError(t, err)
+	assert.Equal(t, 17, store.created)
+
+	require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("state = ?", model.ImageAssetStateReady).Update("size_bytes", image_studio_setting.Get().MaxReferenceTotalBytes/8).Error)
+	_, err = CreateImageReferenceUpload(ctx, db, store, 7, "over-storage", request)
+	assert.ErrorIs(t, err, ErrImageUploadCapacity)
+	assert.Equal(t, 17, store.created)
+}

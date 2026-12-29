@@ -41,6 +41,7 @@ export type ImageUploadProgress = {
 export type ImageUploadAction = 'resume' | 'check' | 'replace' | 'restart'
 export type ImageUploadFailure =
   | 'upload_failed'
+  | 'capacity'
   | 'validation_pending'
   | 'validation_failed'
   | 'expired'
@@ -331,6 +332,9 @@ async function runMultipartUpload(input: {
     await uppy.upload()
     signal.throwIfAborted()
     if (completed) return completed
+    if (getImageUploadErrorCode(controlError) === 'image_upload_capacity') {
+      throw controlError
+    }
     if (
       completing ||
       getImageUploadErrorCode(controlError) === 'image_upload_conflict'
@@ -482,7 +486,11 @@ export async function uploadImageReference(input: {
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof ImageUploadError) throw error
-    if (getImageUploadErrorCode(error) === 'image_upload_expired') {
+    const code = getImageUploadErrorCode(error)
+    if (code === 'image_upload_capacity') {
+      throw new ImageUploadError('capacity', 'resume', assetId)
+    }
+    if (code === 'image_upload_expired') {
       restart('expired')
     }
     if (isUnavailableAsset(error)) {

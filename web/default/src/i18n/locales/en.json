@@ -7694,6 +7694,7 @@
     "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.": "Reference image {{index}} was labeled {{declared}}, but the file is {{detected}}.",
     "Reference image {{index}} was uploaded as {{declared}}, but the file is actually {{detected}}.": "Reference image {{index}} is marked as {{declared}}, but the file is actually {{detected}}.",
     "Reference image is unavailable": "Reference image is unavailable",
+    "Reference upload limit reached. Try again later.": "Reference upload limit reached. Try again later.",
     "Reference image limit reached": "Reference image limit reached",
     "Reference image preview": "Reference image preview",
     "Reference image upload failed. Retry to resume the upload.": "Reference image upload failed. Retry to resume the upload.",
