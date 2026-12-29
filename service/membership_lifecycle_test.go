@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestMembershipFailedUsageAndFeeSettleOneOriginalAuthorization(t *testing.T) {
@@ -24,17 +25,12 @@ func TestMembershipFailedUsageAndFeeSettleOneOriginalAuthorization(t *testing.T)
 	info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: "partial-with-fee", ChannelMeta: &relaycommon.ChannelMeta{}, StartTime: time.Now(), UsingGroup: "gpt", IsPlayground: true, OriginModelName: "test-model",
 		PriceData:         types.PriceData{ModelRatio: 1, CompletionRatio: 1, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}},
 		MembershipPricing: &types.MembershipPricing{QuotaPerUnit: common.QuotaPerUnit, ViolationFeeBeforeGroup: 80}}
-	input, err := PrepareMembershipReservation(info, 800)
-	require.NoError(t, err)
-	record, err := model.ReserveMembershipBilling(input)
-	require.NoError(t, err)
-	require.NoError(t, ApplyMembershipReservation(info, record))
-	info.Billing = &membershipBillingSession{info: info, requestID: record.RequestID, reserved: int(record.ReservedQuota), state: record.State}
+	info.MembershipPricing.MaximumBeforeGroup = 800
+	require.Nil(t, PreConsumeBilling(c, 0, info))
 	apiErr := relaytypes.NewError(errors.New("provider rejected the response"), relaytypes.ErrorCodeViolationFeeGrokCSAM)
 	CaptureFailedRequestUsage(c, info, &dto.Usage{PromptTokens: 100, CompletionTokens: 20, TotalTokens: 120}, apiErr)
-	before, err := model.GetMembershipBillingRecord(info.RequestId)
-	require.NoError(t, err)
-	assert.Equal(t, "reserved", before.State, "wait for the final policy decision before charging a fee")
+	_, err := model.GetMembershipBillingRecord(info.RequestId)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	require.True(t, FinalizeFailedRequestUsage(c, info, apiErr))
 	assert.False(t, FinalizeFailedRequestUsage(c, info, apiErr))
 	stored, err := model.GetMembershipBillingRecord(info.RequestId)
@@ -65,26 +61,20 @@ func TestMembershipAcceptedResponseWithoutUsageRemainsUncertain(t *testing.T) {
 func TestMembershipTruncatedStreamCannotSettleEstimatedPartialUsage(t *testing.T) {
 	c, user := setupMembershipServiceTest(t)
 	info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: "truncated-stream", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: 3}, UsingGroup: "gpt", IsPlayground: true, IsStream: true, StreamStatus: relaycommon.NewStreamStatus(), PriceData: types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}}}
-	input, err := PrepareMembershipReservation(info, 100)
-	require.NoError(t, err)
-	record, err := model.ReserveMembershipBilling(input)
-	require.NoError(t, err)
-	require.NoError(t, ApplyMembershipReservation(info, record))
-	info.Billing = &membershipBillingSession{info: info, requestID: record.RequestID, reserved: int(record.ReservedQuota), state: record.State}
+	info.MembershipPricing = &types.MembershipPricing{MaximumBeforeGroup: 100, QuotaPerUnit: common.QuotaPerUnit}
+	require.Nil(t, PreConsumeBilling(c, 0, info))
 	info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonTimeout, context.DeadlineExceeded)
 	apiErr := relaytypes.NewError(context.DeadlineExceeded, relaytypes.ErrorCodeBadResponse)
 	CaptureFailedRequestUsage(c, info, &dto.Usage{PromptTokens: 100, CompletionTokens: 5, TotalTokens: 105}, apiErr)
 	assert.True(t, info.BillingOutcomeUnknown)
 	assert.Nil(t, info.BillingFailureUsage)
-	require.Error(t, SettleBilling(c, info, 1))
-	stored, err := model.GetMembershipBillingRecord(info.RequestId)
-	require.NoError(t, err)
-	assert.Equal(t, "reserved", stored.State)
-	assert.Equal(t, "upstream_final_usage_unknown", stored.ReviewReason)
+	require.NoError(t, SettleBilling(c, info, 1))
+	_, err := model.GetMembershipBillingRecord(info.RequestId)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	self, err := model.GetMembershipSelf(user.Id)
 	require.NoError(t, err)
 	assert.Zero(t, self.Account.AmountUsed)
-	assert.Equal(t, record.ReservedQuota, self.Account.AmountReserved)
+	assert.Zero(t, self.Account.AmountReserved)
 }
 
 func TestMembershipResponsesAccountingDistinguishesReportedZeroFromEstimates(t *testing.T) {
@@ -121,7 +111,7 @@ func TestMembershipSpeechUsesInputEstimateWithoutClientMaxTokens(t *testing.T) {
 	assert.Equal(t, 6.0, info.MembershipPricing.MaximumBeforeGroup-info.MembershipPricing.ViolationFeeBeforeGroup)
 }
 
-func TestMembershipDispatchPersistsAndEnforcesTheSameDeadline(t *testing.T) {
+func TestMembershipPrefundedDispatchPersistsAndEnforcesTheSameDeadline(t *testing.T) {
 	_, user := setupMembershipServiceTest(t)
 	info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: "dispatch-lifecycle", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: 3}, UsingGroup: "gpt", IsPlayground: true, OriginModelName: "test-model", PriceData: types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}}}
 	input, err := PrepareMembershipReservation(info, 100)

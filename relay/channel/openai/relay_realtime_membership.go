@@ -76,10 +76,14 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 	}()
 	var active *membershipRealtimeTurn
 	// response.created and response.done can both be replayed after a
-	// new authorization. Never let a prior result consume the new hold.
-	var completed map[string]bool
+	// new turn. A prior result must never settle a new turn.
+	completed := make(map[string]bool)
 	replay := func(kind, id string) bool {
-		return (kind == "response.created" || kind == "response.done") && completed[id]
+		if id == "" {
+			return false
+		}
+		return (kind == "response.created" || kind == "response.done") && completed[id] ||
+			kind == "response.created" && active != nil && active.responseID == id
 	}
 	var deadline, drain <-chan time.Time
 	var responseTimer, drainTimer *time.Timer
@@ -91,6 +95,10 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 			drainTimer.Stop()
 		}
 		if active != nil {
+			if active.info.MembershipPostpaid {
+				active.info.Billing.Refund(active.context)
+				return
+			}
 			if err := service.MarkMembershipBillingUncertain(active.info.MembershipBillingRequestID, active.info.ChannelId, "realtime_response_outcome_unknown"); err != nil {
 				logger.LogError(c, "failed to flag realtime authorization: "+err.Error())
 			}
@@ -117,10 +125,6 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				if common.Unmarshal(frame.message, &event) != nil {
 					return
 				}
-				if policyErr := realtimePolicyError(&event); policyErr != nil {
-					resultErr = policyErr
-					return
-				}
 				if active == nil {
 					continue
 				}
@@ -135,6 +139,10 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				}
 				if replay(event.Type, fields.Response.ID) {
 					continue
+				}
+				if policyErr := realtimePolicyError(&event); policyErr != nil {
+					resultErr = policyErr
+					return
 				}
 				if event.Type == "response.created" && active.responseID == "" {
 					active.responseID = fields.Response.ID
@@ -163,12 +171,12 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 			}
 		case <-drain:
 			if active != nil {
-				return membershipRealtimeError("realtime disconnected before final usage; authorization retained for review"), nil
+				return membershipRealtimeError("realtime disconnected before final usage"), nil
 			}
 			return nil, nil
 		case <-deadline:
 			upstreamEnded = true
-			return membershipRealtimeError("realtime response exceeded its authorized time limit; authorization retained for review"), nil
+			return membershipRealtimeError("realtime response exceeded its authorized time limit"), nil
 		case frame := <-clientFrames:
 			if frame.err != nil {
 				clientGone, clientFrames, requestDone = true, nil, nil
@@ -242,10 +250,12 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				}
 				responseDeadline := time.Now().Add(realtimePolicyDrainDuration())
 				active = &membershipRealtimeTurn{info: &turnInfo, context: turnContext, deadline: responseDeadline}
-				if err := model.MarkMembershipBillingDispatched(turnInfo.MembershipBillingRequestID, turnInfo.ChannelId, responseDeadline.Unix()); err != nil {
-					turnInfo.Billing.Refund(turnContext)
-					active = nil
-					return membershipRealtimeError("cannot record realtime dispatch authorization"), nil
+				if !turnInfo.MembershipPostpaid {
+					if err := model.MarkMembershipBillingDispatched(turnInfo.MembershipBillingRequestID, turnInfo.ChannelId, responseDeadline.Unix()); err != nil {
+						turnInfo.Billing.Refund(turnContext)
+						active = nil
+						return membershipRealtimeError("cannot record realtime dispatch authorization"), nil
+					}
 				}
 				responseTimer = time.NewTimer(time.Until(responseDeadline))
 				deadline = responseTimer.C
@@ -277,9 +287,6 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 				return membershipRealtimeError("failed to send the authorized realtime event"), nil
 			}
 			if qualityAttempt != nil {
-				if qualityAttempt.GPT && completed == nil {
-					completed = make(map[string]bool)
-				}
 				if err := model.FinishQualityAttempt(qualityAttempt, time.Now().UnixMilli(), false); err != nil {
 					common.SysError("cannot record realtime billing evidence, charge=" + qualityAttempt.ChargeID)
 				}
@@ -288,17 +295,13 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 			if frame.err != nil {
 				upstreamEnded = true
 				if active != nil {
-					return membershipRealtimeError("upstream closed before final realtime usage; authorization retained for review"), nil
+					return membershipRealtimeError("upstream closed before final realtime usage"), nil
 				}
 				return nil, nil
 			}
 			var event dto.RealtimeEvent
 			if err := common.Unmarshal(frame.message, &event); err != nil {
 				return membershipRealtimeError("invalid upstream realtime event"), nil
-			}
-			if policyErr := realtimePolicyError(&event); policyErr != nil {
-				upstreamEnded = true
-				return policyErr, nil
 			}
 			var fields struct {
 				Session  map[string]any `json:"session"`
@@ -312,6 +315,10 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 			}
 			if replay(event.Type, fields.Response.ID) {
 				continue
+			}
+			if policyErr := realtimePolicyError(&event); policyErr != nil {
+				upstreamEnded = true
+				return policyErr, nil
 			}
 			switch event.Type {
 			case "session.updated":
@@ -333,16 +340,14 @@ func membershipRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (res
 					upstreamEnded = true
 					return membershipRealtimeError(err.Error()), nil
 				}
-				if completed != nil {
-					completed[fields.Response.ID] = true
-				}
+				completed[fields.Response.ID] = true
 				priorUsage, pendingInput = int64(event.Response.Usage.TotalTokens), 0
 				active, deadline = nil, nil
 				responseTimer.Stop()
 			case "error":
 				if active != nil {
 					upstreamEnded = true
-					return membershipRealtimeError("upstream response failed without final usage; authorization retained for review"), nil
+					return membershipRealtimeError("upstream response failed without final usage"), nil
 				}
 			}
 			if !clientGone {
@@ -371,7 +376,7 @@ func writeMembershipRealtime(conn *websocket.Conn, message []byte, turn *members
 
 func settleMembershipRealtimeTurn(turn *membershipRealtimeTurn, responseID, status string, response *dto.RealtimeResponse) error {
 	if turn == nil || turn.responseID == "" || turn.responseID != responseID || response == nil || !validMembershipRealtimeUsage(response.Usage) {
-		return fmt.Errorf("missing or inconsistent final realtime usage; authorization retained for review")
+		return fmt.Errorf("missing or inconsistent final realtime usage")
 	}
 	turn.info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 	switch status {
@@ -385,9 +390,17 @@ func settleMembershipRealtimeTurn(turn *membershipRealtimeTurn, responseID, stat
 		turn.info.StreamStatus.MarkCompleted()
 	}
 	service.PostWssConsumeQuota(turn.context, turn.info, turn.info.GetBillingModelName(), response.Usage, "")
+	// A confirmed postpaid charge can also be durable in the retry queue.
+	// Avoid reporting an error after commit just because a second read failed.
+	if turn.info.MembershipPostpaid {
+		if turn.info.MembershipSettlementFailed || turn.info.BillingOutcomeUnknown {
+			return fmt.Errorf("realtime settlement unavailable")
+		}
+		return nil
+	}
 	record, err := model.GetMembershipBillingRecord(turn.info.MembershipBillingRequestID)
 	if err != nil || record.State != "settled" {
-		return fmt.Errorf("realtime settlement pending; authorization retained for review")
+		return fmt.Errorf("realtime settlement pending")
 	}
 	return nil
 }

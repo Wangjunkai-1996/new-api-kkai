@@ -306,9 +306,11 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		relayInfo.MembershipHasBillableUsage = totalTokens != 0 || fixedPriceBilling || relayInfo.MembershipViolationFee > 0
 	}
 
-	if err := SettleBilling(ctx, relayInfo, quota); err != nil {
-		logger.LogError(ctx, "error settling billing: "+err.Error())
-		return
+	if !relayInfo.MembershipPostpaid {
+		if err := SettleBilling(ctx, relayInfo, quota); err != nil {
+			logger.LogError(ctx, "error settling billing: "+err.Error())
+			return
+		}
 	}
 	if !member && relayInfo.TenantID == 0 && (totalTokens != 0 || fixedPriceBilling) {
 		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, int64(quota))
@@ -323,7 +325,7 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
-	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
+	recordRelayConsumption(ctx, relayInfo, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
 		PromptTokens:     usage.InputTokens,
 		CompletionTokens: usage.OutputTokens,
@@ -391,6 +393,9 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 
 	frtMs, _ := firstSSELatencyMs(relayInfo)
 	useTimeSeconds := elapsedSeconds(relayInfo.StartTime, time.Now(), frtMs)
+	if unconfirmedMemberTokens(ctx, relayInfo, usage, fixedPriceBilling) {
+		relayInfo.BillingOutcomeUnknown = true
+	}
 	textInputTokens := usage.PromptTokensDetails.TextTokens
 	textOutTokens := usage.CompletionTokenDetails.TextTokens
 
@@ -472,9 +477,11 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		relayInfo.MembershipHasBillableUsage = totalTokens != 0 || fixedPriceBilling || relayInfo.MembershipViolationFee > 0
 	}
 
-	if err := SettleBilling(ctx, relayInfo, quota); err != nil {
-		logger.LogError(ctx, "error settling billing: "+err.Error())
-		return
+	if !relayInfo.MembershipPostpaid {
+		if err := SettleBilling(ctx, relayInfo, quota); err != nil {
+			logger.LogError(ctx, "error settling billing: "+err.Error())
+			return
+		}
 	}
 	if !member && relayInfo.TenantID == 0 && (totalTokens != 0 || fixedPriceBilling) {
 		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, int64(quota))
@@ -489,7 +496,7 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
-	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
+	recordRelayConsumption(ctx, relayInfo, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
 		PromptTokens:     usage.PromptTokens,
 		CompletionTokens: usage.CompletionTokens,

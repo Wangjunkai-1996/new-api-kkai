@@ -37,8 +37,7 @@ var membershipRecoveryRuntime = struct {
 	ready      bool
 	observedAt int64
 	cancel     context.CancelFunc
-	wakeup     chan struct{}
-}{wakeup: make(chan struct{}, 1)}
+}{}
 
 func initializeMembershipRecoveryControl(workerID, configured string) {
 	membershipRecoveryRuntime.Lock()
@@ -50,16 +49,6 @@ func initializeMembershipRecoveryControl(workerID, configured string) {
 	membershipRecoveryRuntime.control = model.MembershipRecoveryControl{Mode: "paused"}
 	membershipRecoveryRuntime.ready = false
 	membershipBillingRecoveryMode.Store("paused")
-}
-
-// This bounded read job runs independently of the financial job, including on
-// serving processes. It never runs on a request or first-content path.
-func MembershipBillingRecoveryControlPollJob() BackgroundJob {
-	return BackgroundJob{Name: "membership-recovery-control", Interval: time.Second, RunOnStart: true,
-		Run: func(ctx context.Context) error {
-			_, err := refreshMembershipRecoveryControl(ctx)
-			return err
-		}}
 }
 
 func refreshMembershipRecoveryControl(parent context.Context) (model.MembershipRecoveryControl, error) {
@@ -83,12 +72,6 @@ func refreshMembershipRecoveryControl(parent context.Context) (model.MembershipR
 	membershipBillingRecoveryMode.Store(mode)
 	if (changed || err != nil) && membershipRecoveryRuntime.cancel != nil {
 		membershipRecoveryRuntime.cancel()
-	}
-	if changed && err == nil && mode != "paused" {
-		select {
-		case membershipRecoveryRuntime.wakeup <- struct{}{}:
-		default:
-		}
 	}
 	return control, err
 }

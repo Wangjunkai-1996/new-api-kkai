@@ -18,9 +18,10 @@ import (
 
 func enableMembershipEvidenceFixture(t *testing.T) {
 	t.Helper()
-	require.NoError(t, model.DB.AutoMigrate(&model.MembershipBillingRecovery{}, &model.MembershipBillingScanProgress{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.MembershipBillingRecovery{}, &model.MembershipBillingScanProgress{}, &model.Option{}))
+	require.NoError(t, model.DB.Create(&model.Option{Key: model.MembershipBillingRecoveryControlOption, Value: "apply:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}).Error)
 	previousMode, previousCheck := MembershipBillingRecoveryMode(), membershipBillingRecoverySchemaCheck
-	membershipBillingRecoveryMode.Store("apply")
+	membershipBillingRecoveryMode.Store("paused") // no polling task initializes a serving node
 	membershipBillingRecoverySchemaCheck = func(context.Context, *gorm.DB) error { return nil }
 	membershipBillingRecoverySchema.db = nil
 	t.Cleanup(func() {
@@ -37,7 +38,13 @@ func reserveMembershipEvidenceFixture(t *testing.T, user model.User, requestID s
 		PriceData:         types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}},
 		MembershipPricing: &types.MembershipPricing{MaximumBeforeGroup: 800},
 	}
-	require.Nil(t, preConsumeMembershipBilling(info))
+	// Simulate a pre-upgrade request with outstanding funds.
+	input, err := PrepareMembershipReservation(info, 800)
+	require.NoError(t, err)
+	record, err := model.ReserveMembershipBilling(input)
+	require.NoError(t, err)
+	require.NoError(t, ApplyMembershipReservation(info, record))
+	info.Billing = &membershipBillingSession{info: info, requestID: record.RequestID, reserved: int(record.ReservedQuota), state: record.State}
 	return info
 }
 
@@ -127,27 +134,6 @@ func TestMembershipEvidenceUnknownNeverBecomesZero(t *testing.T) {
 	require.NoError(t, err)
 	assert.Positive(t, self.Account.AmountReserved)
 	assert.Zero(t, self.Account.AmountUsed)
-}
-
-func TestMembershipPilotEarlyReviewRequiresWritableRecovery(t *testing.T) {
-	_, user := setupMembershipServiceTest(t)
-	enableMembershipEvidenceFixture(t)
-	for _, mode := range []string{"observe", "apply"} {
-		membershipBillingRecoveryMode.Store(mode)
-		info := reserveMembershipEvidenceFixture(t, user, "early-review-"+mode)
-		require.NoError(t, model.MarkMembershipBillingDispatched(info.RequestId, 3, common.GetTimestamp()+300))
-		require.NoError(t, MarkMembershipBillingUncertain(info.RequestId, 3, model.MembershipPilotEarlyReviewReason))
-		record, err := model.GetMembershipBillingRecord(info.RequestId)
-		require.NoError(t, err)
-		if mode == "observe" {
-			assert.Equal(t, "upstream_outcome_unknown", record.ReviewReason)
-			continue
-		}
-		assert.Equal(t, model.MembershipPilotEarlyReviewReason, record.ReviewReason)
-		var recovery model.MembershipBillingRecovery
-		require.NoError(t, model.DB.First(&recovery, "request_id = ?", info.RequestId).Error)
-		assert.Equal(t, model.MembershipRecoveryPending, recovery.State)
-	}
 }
 
 func TestMembershipEvidenceRefundCannotEraseLocalFee(t *testing.T) {

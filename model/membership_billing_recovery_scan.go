@@ -3,7 +3,6 @@ package model
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"gorm.io/gorm"
 )
@@ -73,40 +72,26 @@ func (MembershipBillingScanProgress) TableName() string {
 	return "kkai_membership_billing_scan_progress"
 }
 
-func membershipBillingScanQuery(db *gorm.DB, lane string, now int64) (*gorm.DB, string, error) {
-	lane = strings.TrimPrefix(lane, "observe_")
-	query := db.Model(&MembershipBillingRecord{}).Where("billing_scope = ? AND state = ?", MembershipBillingScopeRelay, "reserved")
-	column := "created_at"
-	switch lane {
-	case "aged":
-		query = query.Where("created_at <= ?", now-membershipRelayCompensationDelay).
-			Where("review_started_at > 0 OR dispatched_at = 0 OR (review_after > 0 AND review_after <= ?)", now)
-	case "dispatched_orphan":
-		column = "review_after"
-		query = query.Where("review_after > 0 AND review_after <= ?", now)
-	case "undispatched_orphan":
-		query = query.Where("dispatched_at = 0 AND created_at <= ?", now-membershipUndispatchedReviewDelay)
-	default:
-		return nil, "", ErrMembershipInvalidInput
-	}
-	if lane != "aged" {
-		// Existing evidence has its own due queue. Rediscovering it as an
-		// orphan repeats account locks and bypasses conflict backoff.
-		existing := db.Model(&MembershipBillingRecovery{}).Select("1").
-			Where("kkai_membership_billing_recovery.request_id = kkai_membership_billing.request_id")
-		query = query.Where("NOT EXISTS (?)", existing)
-	}
-	return query, column, nil
+// Only historical relay holds and wallet fallback can reach this query.
+// Exclude still-running transports, all asynchronous scopes and final charges.
+func overdueRelayReservations(db *gorm.DB, now int64) *gorm.DB {
+	return db.Model(&MembershipBillingRecord{}).
+		Where("billing_scope = ? AND state = ? AND created_at <= ?", MembershipBillingScopeRelay, "reserved", now-membershipRelayCompensationDelay).
+		Where("review_started_at > 0 OR dispatched_at = 0 OR (review_after > 0 AND review_after <= ?)", now)
 }
 
-// MembershipBillingScanPage freezes each sweep's upper key, so new arrivals
+func HasOverdueRelayReservations(ctx context.Context, now int64) (bool, error) {
+	var ids []string
+	err := overdueRelayReservations(DB.WithContext(ctx), now).Limit(1).Pluck("request_id", &ids).Error
+	return len(ids) != 0, err
+}
+
+// OverdueRelayReservationPage freezes each sweep's upper key, so new arrivals
 // cannot indefinitely prevent the cursor returning to earlier deferred rows.
-func MembershipBillingScanPage(ctx context.Context, lane string, now int64, limit int) ([]MembershipBillingRecord, *MembershipBillingScanProgress, error) {
+func OverdueRelayReservationPage(ctx context.Context, now int64, limit int) ([]MembershipBillingRecord, *MembershipBillingScanProgress, error) {
+	const lane = "aged"
 	if limit < 1 || limit > 100 || now <= 0 {
 		return nil, nil, ErrMembershipInvalidInput
-	}
-	if _, _, err := membershipBillingScanQuery(DB, lane, now); err != nil {
-		return nil, nil, err
 	}
 	var progress MembershipBillingScanProgress
 	err := membershipRecoveryTransaction(ctx, func(tx *gorm.DB) error {
@@ -122,12 +107,9 @@ func MembershipBillingScanPage(ctx context.Context, lane string, now int64, limi
 		if progress.SweepUpperRequestID != "" {
 			return nil
 		}
-		query, column, err := membershipBillingScanQuery(tx, lane, now)
-		if err != nil {
-			return err
-		}
+		query := overdueRelayReservations(tx, now)
 		var upper MembershipBillingRecord
-		err = query.Select("request_id", "created_at", "review_after").Order(column + " DESC, request_id DESC").First(&upper).Error
+		err = query.Select("request_id", "created_at").Order("created_at DESC, request_id DESC").First(&upper).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -135,9 +117,6 @@ func MembershipBillingScanPage(ctx context.Context, lane string, now int64, limi
 			return err
 		}
 		progress.SweepUpperAt = upper.CreatedAt
-		if column == "review_after" {
-			progress.SweepUpperAt = upper.ReviewAfter
-		}
 		progress.SweepUpperRequestID = upper.RequestID
 		progress.Revision++
 		progress.UpdatedAt = now
@@ -149,26 +128,19 @@ func MembershipBillingScanPage(ctx context.Context, lane string, now int64, limi
 	if progress.SweepUpperRequestID == "" {
 		return nil, &progress, nil
 	}
-	query, column, err := membershipBillingScanQuery(DB.WithContext(ctx), lane, now)
-	if err != nil {
-		return nil, nil, err
-	}
 	var records []MembershipBillingRecord
-	err = query.Where(column+" > ? OR ("+column+" = ? AND request_id > ?)", progress.CursorAt, progress.CursorAt, progress.CursorRequestID).
-		Where(column+" < ? OR ("+column+" = ? AND request_id <= ?)", progress.SweepUpperAt, progress.SweepUpperAt, progress.SweepUpperRequestID).
-		Order(column + ", request_id").Limit(limit).Find(&records).Error
+	err = overdueRelayReservations(DB.WithContext(ctx), now).
+		Where("created_at > ? OR (created_at = ? AND request_id > ?)", progress.CursorAt, progress.CursorAt, progress.CursorRequestID).
+		Where("created_at < ? OR (created_at = ? AND request_id <= ?)", progress.SweepUpperAt, progress.SweepUpperAt, progress.SweepUpperRequestID).
+		Order("created_at, request_id").Limit(limit).Find(&records).Error
 	return records, &progress, err
 }
 
 // AdvanceMembershipBillingScan accepts only the last durably handled row, never
 // the last row merely fetched. Reset is permitted only after an empty page.
 func AdvanceMembershipBillingScan(ctx context.Context, progress *MembershipBillingScanProgress, last *MembershipBillingRecord, now int64) error {
-	if progress == nil || progress.Revision <= 0 || now <= 0 {
+	if progress == nil || progress.Lane != "aged" || progress.Revision <= 0 || now <= 0 {
 		return ErrMembershipInvalidInput
-	}
-	_, column, err := membershipBillingScanQuery(DB, progress.Lane, now)
-	if err != nil {
-		return err
 	}
 	updates := map[string]any{"revision": progress.Revision + 1, "updated_at": now}
 	if last == nil {
@@ -176,9 +148,6 @@ func AdvanceMembershipBillingScan(ctx context.Context, progress *MembershipBilli
 		updates["sweep_upper_at"], updates["sweep_upper_request_id"] = int64(0), ""
 	} else {
 		at := last.CreatedAt
-		if column == "review_after" {
-			at = last.ReviewAfter
-		}
 		if at < progress.CursorAt || (at == progress.CursorAt && last.RequestID <= progress.CursorRequestID) || at > progress.SweepUpperAt || (at == progress.SweepUpperAt && last.RequestID > progress.SweepUpperRequestID) {
 			return ErrMembershipConflict
 		}
@@ -206,7 +175,7 @@ func DeferMembershipBillingRecovery(ctx context.Context, requestID string, revis
 		// Scheduling never touches funds. Keep Ledger -> Recovery order, but
 		// do not block unrelated requests on this member's account lock.
 		var record MembershipBillingRecord
-		if err := lockForUpdate(tx).Select("state", "billing_scope", "review_reason", "review_started_at").First(&record, "request_id = ?", requestID).Error; err != nil {
+		if err := lockForUpdate(tx).Select("state", "billing_scope").First(&record, "request_id = ?", requestID).Error; err != nil {
 			return err
 		}
 		if record.Scope != MembershipBillingScopeRelay {
@@ -224,9 +193,6 @@ func DeferMembershipBillingRecovery(ctx context.Context, requestID string, revis
 		}
 		seconds := int64(60) << min(max(recovery.AttemptCount, 0), 4)
 		next := now + min(seconds, 900)
-		if !conflict && record.ReviewReason == MembershipPilotEarlyReviewReason && record.ReviewStartedAt > now-membershipPilotReviewGrace && record.ReviewStartedAt <= now {
-			next = min(next, record.ReviewStartedAt+membershipPilotReviewGrace)
-		}
 		updates := map[string]any{"next_attempt_at": next, "attempt_count": recovery.AttemptCount + 1, "last_checked_at": now, "last_error_code": code, "revision": revision + 1, "updated_at": now}
 		if conflict && record.State == "reserved" {
 			updates["state"] = "conflict"

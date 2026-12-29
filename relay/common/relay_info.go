@@ -212,20 +212,19 @@ type RelayInfo struct {
 	MembershipPricing  *hosttypes.MembershipPricing
 	MembershipRealtime bool
 	// MembershipBillingEnabled reuses the compatibility decision only within
-	// this request; reservation transactions still revalidate account state.
-	MembershipBillingEnabled    *bool
-	MembershipHTTPRelay         bool // Set only by the normal HTTP relay controller.
-	MembershipPilotTextHTTP     bool
-	MembershipPilotStoppedError *types.NewAPIError
-	MembershipAssessedQuota     int
-	MembershipChargedQuota      int
-	MembershipBillingRequestID  string
-	BillingOutcomeUnknown       bool
-	MembershipHasBillableUsage  bool
-	BillingHasReportedUsage     bool
-	BillingFailureUsage         any
-	MembershipViolationFee      int
-	MembershipDeadline          time.Time
+	// this request. Funding selection still revalidates account state.
+	MembershipBillingEnabled   *bool
+	MembershipSettlementFailed bool // A known charge could not be committed or saved for retry.
+	MembershipPostpaid         bool // Relay uses a price snapshot only. No funds or API key quota are held.
+	MembershipAssessedQuota    int
+	MembershipChargedQuota     int
+	MembershipBillingRequestID string
+	BillingOutcomeUnknown      bool
+	MembershipHasBillableUsage bool
+	BillingHasReportedUsage    bool
+	BillingFailureUsage        any
+	MembershipViolationFee     int
+	MembershipDeadline         time.Time
 
 	// QuotaClamp is set (non-nil) when a quota conversion saturated at the
 	// supported single-request bound (or NaN fallback) while computing this request's charge.
@@ -1597,8 +1596,9 @@ func (info *RelayInfo) ResetAttemptTiming() {
 	info.isFirstResponse = true
 }
 
-// HasDurableBilling identifies requests whose reservation must survive an
-// indeterminate upstream outcome until the usage can be reconciled.
+// HasDurableBilling identifies requests requiring a confirmed upstream outcome.
+// Postpaid members use this policy without reserving funds: an unknown outcome
+// must never be retried blindly or charged using a prompt estimate.
 func (info *RelayInfo) HasDurableBilling() bool {
 	return info != nil && (info.MembershipBillingRequestID != "" || info.TenantQuoteID > 0 || (info.TenantID > 0 && info.TenantBudget != nil && info.Billing != nil))
 }

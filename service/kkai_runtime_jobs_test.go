@@ -471,3 +471,42 @@ func TestRiskActionOutboxHandlerRejectsPayloadActionMismatch(t *testing.T) {
 	require.False(t, invalidated)
 	require.False(t, notified)
 }
+
+func TestKKAIOutboxRuntimeSlowMembershipDoesNotBlockTaskAccounting(t *testing.T) {
+	db := newOutboxTestDB(t)
+	now := time.Now().Unix()
+	seedOutboxEvent(t, db, membershipPostpaidTopic, now)
+	seedOutboxEvent(t, db, KKAIOutboxTopicTaskAccounting, now)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started, taskDone, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	noop := func(context.Context, model.KKAIOutboxEvent) error { return nil }
+	worker, err := newKKAIOutboxRuntimeWorker(db, "membership-test", kkaiOutboxRuntimeHandlers{
+		taskBillingAudit: noop, taskBillingCacheReconcile: noop, taskBillingRecovery: noop, riskActionCommitted: noop,
+		membershipRelayCharge: func(ctx context.Context, event model.KKAIOutboxEvent) error {
+			close(started)
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+		taskAccounting: func(context.Context, model.KKAIOutboxEvent) error { close(taskDone); return nil },
+	})
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- worker.ProcessOnce(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("membership delivery never started")
+	}
+	select {
+	case <-taskDone:
+	case <-time.After(3 * time.Second):
+		t.Error("pending membership debit prevented task accounting")
+	}
+	close(release)
+	require.NoError(t, <-done)
+}

@@ -14,11 +14,10 @@ import (
 // Stream inactivity, client disconnect and earlier parent deadlines still apply.
 const PersistentResponsesTimeout = 24*time.Hour + 5*time.Minute
 
-// PrepareMembershipDispatch makes an interrupted relay discoverable without
-// treating a timeout as proof of zero cost. The same deadline is enforced by the
-// transport; task and image requests retain their existing durable lifecycles.
+// PrepareMembershipDispatch records a deadline only for outstanding funds.
+// Postpaid members use normal transport deadlines, including long reasoning.
 func PrepareMembershipDispatch(ctx context.Context, info *relaycommon.RelayInfo) (context.Context, context.CancelFunc, error) {
-	if info.MembershipBillingRequestID == "" || info.MembershipBillingRequestID != info.RequestId {
+	if info.MembershipPostpaid || info.MembershipBillingRequestID == "" || info.MembershipBillingRequestID != info.RequestId {
 		if info.PersistentReasoning {
 			bounded, cancel := context.WithTimeout(ctx, PersistentResponsesTimeout)
 			return bounded, cancel, nil

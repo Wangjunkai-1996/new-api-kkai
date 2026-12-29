@@ -168,6 +168,13 @@ func TestMembershipRecoveryHTTPMeasurement(t *testing.T) {
 									f := service.NewMembershipRecoveryAcceptanceBridge(t, dialect, members, users, conflicts, unlimited)
 									f.SetMode(mode)
 									report := measureMembershipRecoveryHTTP(t, f, count, concurrency, stream)
+									if members && f.RunPoll != nil { // The archived baseline bridge uses prepayment.
+										var posted int64
+										require.NoError(t, f.DB.Model(&model.MembershipBillingRecord{}).
+											Where("request_id LIKE ? AND source = ? AND state = ? AND reserved_quota = 0 AND token_reserved = 0 AND charged_quota > 0", "http-acceptance-%", model.MembershipSource, "settled").
+											Count(&posted).Error)
+										assert.EqualValues(t, count+4, posted, "all requests including warm-up must have an actual debit and no hold")
+									}
 									report.SourceRevision = os.Getenv("KKAI_MEMBERSHIP_RECOVERY_SOURCE")
 									report.Dialect, report.Mode, report.Funding, report.Users, report.Conflicts = dialect, mode, funding, users, conflicts
 									report.Protocol, report.UnlimitedToken = protocol, unlimited

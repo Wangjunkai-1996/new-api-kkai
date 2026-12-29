@@ -585,6 +585,17 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		}
 	}
 
+	if unconfirmedMemberTokens(ctx, relayInfo, originUsage, summary.FixedPriceBilling) {
+		// Preserve independently measured calls without charging local tokens.
+		if summary.ToolCallSurchargeQuota.IsZero() && relayInfo.MembershipViolationFee == 0 {
+			relayInfo.BillingOutcomeUnknown = true
+		} else {
+			summary.PromptTokens, summary.CompletionTokens, summary.TotalTokens = 0, 0, 0
+			quota, clamp := common.QuotaFromDecimalChecked(summary.ToolCallSurchargeQuota)
+			summary.Quota = quota
+			noteQuotaClamp(relayInfo, clamp)
+		}
+	}
 	summary.Quota = MembershipCharge(relayInfo, summary.Quota)
 	_, imageStudioBilling := imageStudioBillingGuardFromContext(ctx)
 	imageStudioQuoteExceeded := false
@@ -639,9 +650,11 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 	if relayInfo.MembershipBillingRequestID != "" && !imageStudioBilling {
 		relayInfo.MembershipHasBillableUsage = summary.hasBillableUsage()
-		if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
-			logger.LogError(ctx, "membership settlement pending: "+err.Error())
-			return
+		if !relayInfo.MembershipPostpaid {
+			if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
+				logger.LogError(ctx, "membership settlement pending: "+err.Error())
+				return
+			}
 		}
 	}
 	if !summary.hasBillableUsage() {
@@ -762,7 +775,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 			}
 		}
 	} else {
-		model.RecordConsumeLog(ctx, relayInfo.UserId, consumeLog)
+		recordRelayConsumption(ctx, relayInfo, consumeLog)
 	}
 	cacheUsage := groupStatusCacheUsage(
 		relayInfo,

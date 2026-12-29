@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -99,7 +100,7 @@ func PrepareMembershipReservation(info *relaycommon.RelayInfo, maximumBeforeGrou
 	return input, nil
 }
 
-// ApplyMembershipReservation restores the committed quote. It never reloads
+// ApplyMembershipReservation restores the selected quote. It never reloads
 // mutable pricing after the payer has authorized a request.
 func ApplyMembershipReservation(info *relaycommon.RelayInfo, record *model.MembershipBillingRecord) error {
 	var snapshot types.MembershipPricing
@@ -113,6 +114,7 @@ func ApplyMembershipReservation(info *relaycommon.RelayInfo, record *model.Membe
 	info.ImagePricingSnapshot = snapshot.Image
 	info.BillingSource = record.Source
 	info.MembershipBillingRequestID = record.RequestID
+	info.MembershipPostpaid = record.State == model.MembershipPostpaid
 	info.FinalPreConsumedQuota = int(record.ReservedQuota)
 	info.UsingGroup = snapshot.GroupKey
 	return nil
@@ -126,8 +128,7 @@ func preConsumeMembershipBilling(info *relaycommon.RelayInfo) *relaytypes.NewAPI
 	if err != nil {
 		return membershipBillingError(err)
 	}
-	input.PilotTextHTTP = info.MembershipPilotTextHTTP
-	record, err := model.ReserveMembershipBilling(input)
+	record, err := model.BeginMembershipRelayBilling(input)
 	if err != nil {
 		return membershipBillingError(err)
 	}
@@ -136,10 +137,15 @@ func preConsumeMembershipBilling(info *relaycommon.RelayInfo) *relaytypes.NewAPI
 		// request automatically when its upstream outcome may already be known.
 		return membershipBillingError(err)
 	}
+	if info.MembershipPostpaid {
+		info.Billing = &membershipPostpaidSession{info: info, quote: *record}
+		return nil
+	}
 	info.Billing = &membershipBillingSession{info: info, requestID: record.RequestID, reserved: int(record.ReservedQuota), state: record.State}
 	return nil
 }
 
+// Wallet fallback and existing pre-funded records retain their original cap.
 type membershipBillingSession struct {
 	mu        sync.Mutex
 	info      *relaycommon.RelayInfo
@@ -199,8 +205,21 @@ func (s *membershipBillingSession) Reserve(targetQuota int) error {
 	return nil
 }
 
-// MembershipCharge preserves the assessed charge for the durable ledger while
-// returning the capped charge used by usage statistics and the public log.
+// A local estimate may arrive as a non-nil usage object. Prefer an explicit
+// provider snapshot over an unrelated local counter from the same request.
+func unconfirmedMemberTokens(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage, fixed bool) bool {
+	if !info.MembershipPostpaid || fixed || info.ImagePricingSnapshot != nil || (info.MembershipPricing != nil && info.MembershipPricing.Price.UsePrice) {
+		return false
+	}
+	if usage == nil || (usage.BillingUsage != nil && usage.BillingUsage.Estimated) {
+		return true
+	}
+	return !info.BillingHasReportedUsage && usage.BillingUsage == nil && common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens)
+}
+
+// MembershipCharge computes the assessment once, including any local fee.
+// Prepayments have a fixed cap. Postpaid sessions return the actual debit
+// through MembershipChargedQuota once the transaction commits.
 func MembershipCharge(info *relaycommon.RelayInfo, actual int) int {
 	if info == nil || info.MembershipBillingRequestID == "" {
 		return actual
@@ -208,6 +227,10 @@ func MembershipCharge(info *relaycommon.RelayInfo, actual int) int {
 	assessed, clamp := common.QuotaFromFloatChecked(float64(max(actual, 0)) + float64(info.MembershipViolationFee))
 	noteQuotaClamp(info, clamp)
 	info.MembershipAssessedQuota = assessed
+	if info.MembershipPostpaid {
+		// The final cap is determined under the account lock at settlement.
+		return assessed
+	}
 	info.MembershipChargedQuota = min(assessed, info.FinalPreConsumedQuota)
 	return info.MembershipChargedQuota
 }
@@ -226,8 +249,8 @@ func membershipBillingError(err error) *relaytypes.NewAPIError {
 }
 
 // CaptureFailedRequestUsage keeps billable partial output on the original
-// authorization. An indeterminate response retains its reservation for review;
-// it must not be retried or refunded as a confirmed zero-cost failure.
+// payer. A missing terminal is unbilled for postpaid members. Pre-funded
+// requests retain their reservation until the cost can be resolved.
 func CaptureFailedRequestUsage(c *gin.Context, info *relaycommon.RelayInfo, usage any, apiErr *relaytypes.NewAPIError) {
 	if !info.HasDurableBilling() || apiErr == nil {
 		return

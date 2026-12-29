@@ -51,6 +51,8 @@ func RegisterKKAIRuntimeBackgroundJobs(registry *BackgroundJobRegistry, workerID
 		topUpCompleted = rebateHandler.Handle
 	}
 	outboxWorker, err := newKKAIOutboxRuntimeWorker(model.DB, workerID, kkaiOutboxRuntimeHandlers{
+		membershipRelayCharge:      retryMembershipCharge,
+		membershipLog:              deliverMembershipLog,
 		taskBillingAudit:           TaskBillingAuditHandler{}.Handle,
 		taskBillingCacheReconcile:  TaskBillingCacheReconcileHandler{}.Handle,
 		imageBillingCacheReconcile: ImageBillingCacheReconcileHandler{}.Handle,
@@ -84,7 +86,7 @@ func RegisterKKAIRuntimeBackgroundJobs(registry *BackgroundJobRegistry, workerID
 	if err := RegisterResellerFinanceBackgroundJobs(registry); err != nil {
 		return err
 	}
-	if err := RegisterMembershipBillingRecoveryJob(registry, workerID); err != nil {
+	if err := configureRelayReservationControl(workerID); err != nil {
 		return err
 	}
 
@@ -120,7 +122,13 @@ func registerKKAIOutboxDeliveryJob(registry *BackgroundJobRegistry, worker *kkai
 		RunOnStart:          true,
 		WritesData:          true,
 		RequiresLeaderLease: true,
-		Run:                 worker.ProcessOnce,
+		Run: func(ctx context.Context) error {
+			err := worker.ProcessOnce(ctx)
+			if !model.MembershipEnabled() || ctx.Err() != nil {
+				return err
+			}
+			return errors.Join(err, restoreMembershipCharges(ctx))
+		},
 	})
 }
 

@@ -175,7 +175,7 @@ func TestQualityFundingMembershipRealtime(t *testing.T) {
 	membershipRealtimeExchange(t, downstream, upstream, `{"type":"session.update","session":{"turn_detection":null}}`)
 	membershipRealtimeExchange(t, upstream, downstream, `{"type":"session.updated","session":{"turn_detection":null}}`)
 	for _, turn := range []struct{ id, usage string }{
-		{"first", `{"total_tokens":100,"input_tokens":90,"output_tokens":10,"input_token_details":{"text_tokens":90},"output_token_details":{"text_tokens":10}}`},
+		{"first", `{"total_tokens":200,"input_tokens":190,"output_tokens":10,"input_token_details":{"text_tokens":190},"output_token_details":{"text_tokens":10}}`},
 		{"second", `{"total_tokens":10,"input_tokens":4,"output_tokens":6,"input_token_details":{"text_tokens":4},"output_token_details":{"text_tokens":6}}`},
 	} {
 		membershipRealtimeExchange(t, downstream, upstream, `{"type":"response.create","response":{"max_output_tokens":10}}`)

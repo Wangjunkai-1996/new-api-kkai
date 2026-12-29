@@ -499,20 +499,52 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		return
 	}
 	logger.LogInfo(c, common.LogText("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
-	username := c.GetString("username")
-	requestId := c.GetString(common.RequestIdKey)
-	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
-	createdAt := common.GetTimestamp()
+	snapshot := NewConsumeLogSnapshot(c, params)
+	log := snapshot.Entry(userId, c.GetString(common.RequestIdKey))
+	err := createLog(log)
+	if err != nil {
+		logger.LogError(c, common.LogText("failed to record log: %s", err.Error()))
+	}
+	snapshot.Export(userId)
+}
+
+// ConsumeLogSnapshot keeps only the data needed to finish accounting without
+// retaining a live HTTP context across a retry.
+type ConsumeLogSnapshot struct {
+	Params                                          RecordConsumeLogParams
+	Username, ClientIP, UpstreamRequestID, NodeName string
+	CreatedAt                                       int64
+	CacheReadTokens, CacheCreationTokens            int64
+}
+
+func NewConsumeLogSnapshot(c *gin.Context, params RecordConsumeLogParams) *ConsumeLogSnapshot {
+	snapshot := &ConsumeLogSnapshot{
+		Params: params, Username: c.GetString("username"), ClientIP: c.ClientIP(),
+		UpstreamRequestID: c.GetString(common.UpstreamRequestIdKey),
+		CreatedAt:         common.GetTimestamp(), NodeName: common.NodeName,
+	}
+	// Capture typed counters before LogOther crosses a JSON outbox boundary.
+	// The creation total already includes the 5m/1h breakdown.
+	if params.Other != nil {
+		read, _ := params.Other.public["cache_tokens"].(int)
+		creation, _ := params.Other.public["cache_creation_tokens"].(int)
+		snapshot.CacheReadTokens, snapshot.CacheCreationTokens = int64(read), int64(creation)
+	}
+	return snapshot
+}
+
+func (s *ConsumeLogSnapshot) Entry(userId int, requestID string) *Log {
+	params := s.Params
 	other := params.Other
 	if other == nil {
 		other = NewLogOther()
 	}
 	content := other.setContent(params.Content)
 	otherStr := other.JSONString()
-	log := &Log{
+	return &Log{
 		UserId:            userId,
-		Username:          username,
-		CreatedAt:         createdAt,
+		Username:          s.Username,
+		CreatedAt:         s.CreatedAt,
 		Type:              LogTypeConsume,
 		Content:           content,
 		PromptTokens:      params.PromptTokens,
@@ -525,36 +557,29 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		UseTime:           params.UseTimeSeconds,
 		IsStream:          params.IsStream,
 		Group:             params.Group,
-		Ip:                c.ClientIP(),
-		RequestId:         requestId,
-		UpstreamRequestId: upstreamRequestId,
+		Ip:                s.ClientIP,
+		RequestId:         requestID,
+		UpstreamRequestId: s.UpstreamRequestID,
 		Other:             otherStr,
 	}
-	err := createLog(log)
-	if err != nil {
-		logger.LogError(c, common.LogText("failed to record log: %s", err.Error()))
-	}
+}
+
+func (s *ConsumeLogSnapshot) Export(userId int) {
+	params := s.Params
 	if common.DataExportEnabled && !params.SkipQuotaData {
-		var cacheReadTokens, cacheCreationTokens int
-		if other != nil {
-			cacheReadTokens, _ = other.public["cache_tokens"].(int)
-			// The settlement path already normalizes the cache creation total.
-			// Do not add the 5m/1h breakdown again or infer tokens from prices.
-			cacheCreationTokens, _ = other.public["cache_creation_tokens"].(int)
-		}
 		LogQuotaData(QuotaDataLogParams{
 			UserID:              userId,
-			Username:            username,
+			Username:            s.Username,
 			ModelName:           params.ModelName,
 			Quota:               params.Quota,
-			CreatedAt:           createdAt,
+			CreatedAt:           s.CreatedAt,
 			TokenUsed:           params.PromptTokens + params.CompletionTokens,
-			CacheReadTokens:     int64(cacheReadTokens),
-			CacheCreationTokens: int64(cacheCreationTokens),
+			CacheReadTokens:     s.CacheReadTokens,
+			CacheCreationTokens: s.CacheCreationTokens,
 			UseGroup:            params.Group,
 			TokenID:             params.TokenId,
 			ChannelID:           params.ChannelId,
-			NodeName:            common.NodeName,
+			NodeName:            s.NodeName,
 		})
 	}
 }
