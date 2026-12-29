@@ -73,9 +73,11 @@ test('only a trusted parent flag reveals the keyboard demo without WebGL', () =>
   announce(true)
   expect(root).toHaveClass('quality-enabled')
   expect(document.querySelector('.gem canvas')).not.toHaveClass('ready')
+  // The standalone home URL cannot serve arbitrary sibling assets at the edge.
+  const fallback = readFileSync('public/assets/kikai-guardian-v3.png', 'base64')
   expect(document.querySelector('.gem img')).toHaveAttribute(
     'src',
-    './kikai-guardian-v3.png'
+    `data:image/png;base64,${fallback}`
   )
   const samples = document.querySelectorAll<HTMLButtonElement>('.sample')
   expect(samples).toHaveLength(6)
