@@ -42,7 +42,7 @@ export const registerFormSchema = z
   })
 
 export const forgotPasswordFormSchema = z.object({
-  email: z.string().trim().email({
+  email: z.string().email({
     message: 'Please enter a valid email address',
   }),
 })

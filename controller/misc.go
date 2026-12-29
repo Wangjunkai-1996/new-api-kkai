@@ -416,17 +416,10 @@ func SendPasswordResetEmail(c *gin.Context) {
 	}
 	resetKey := tenantEmailVerificationKey(c, email)
 	dispatchAccountEmail(c, func(lang, requestID string) {
-		outcome := "worker_failed"
-		defer func() { model.RecordPasswordResetDelivery(tenantID, requestID, outcome) }()
 		user, err := model.GetUniqueUserByEmailForTenant(email, tenantID)
 		if err != nil {
-			switch {
-			case errors.Is(err, model.ErrEmailNotFound):
-				outcome = "no_match"
-			case errors.Is(err, model.ErrEmailAmbiguous):
-				outcome = "ambiguous"
-			default:
-				outcome = "lookup_failed"
+			if !errors.Is(err, model.ErrEmailNotFound) {
+				common.SysError(common.LogText("Password reset lookup failed (request %s, error %T)", requestID, err))
 			}
 			return
 		}
@@ -434,14 +427,10 @@ func SendPasswordResetEmail(c *gin.Context) {
 		enabled := common.PasswordLoginEnabled
 		common.OptionMapRWMutex.RUnlock()
 		if !enabled || model.NormalizeEmail(user.Email) != email {
-			outcome = "ineligible"
 			return
 		}
 		code := common.GenerateVerificationCode(0)
-		if err := common.StorePasswordResetCode(resetKey, code); err != nil {
-			outcome = "store_failed"
-			return
-		}
+		common.RegisterVerificationCodeWithKey(resetKey, code, common.PasswordResetPurpose)
 		link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", serverAddress, url.QueryEscape(email), url.QueryEscape(code))
 		if preferred := user.GetSetting().Language; preferred != "" {
 			lang = preferred
@@ -458,11 +447,9 @@ func SendPasswordResetEmail(c *gin.Context) {
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetLink, linkParams),
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetLinkFallback, linkParams),
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
-		outcome = common.SendPasswordResetMail(subject, strings.TrimSpace(user.Email), content, siteName)
-		if outcome != common.PasswordResetMailAccepted {
-			if _, err := common.ConsumePasswordResetCode(resetKey, code); err != nil {
-				common.SysError(common.LogText("Password reset invalidation failed (request %s)", requestID))
-			}
+		if err := common.SendEmailWithSenderName(subject, strings.TrimSpace(user.Email), content, siteName); err != nil {
+			common.ConsumeCodeWithKey(resetKey, code, common.PasswordResetPurpose)
+			common.SysError(common.LogText("Password reset email delivery failed (request %s, error %T)", requestID, err))
 		}
 	})
 }
@@ -487,13 +474,7 @@ func ResetPassword(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	valid, err := common.ConsumePasswordResetCode(tenantEmailVerificationKey(c, req.Email), req.Token)
-	if err != nil {
-		common.SysError(common.LogText("Password reset store unavailable (request %s)", c.GetString(common.RequestIdKey)))
-		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Please try again later."))
-		return
-	}
-	if !valid {
+	if !common.ConsumeCodeWithKey(tenantEmailVerificationKey(c, req.Email), req.Token, common.PasswordResetPurpose) {
 		common.ApiErrorI18n(c, i18n.MsgUserPasswordResetLinkInvalid)
 		return
 	}
