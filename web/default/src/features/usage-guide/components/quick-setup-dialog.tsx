@@ -45,6 +45,7 @@ import {
   getApiKey,
   getTokenModels,
 } from '../../keys/api'
+import { CCSwitchLaunchFeedback } from '../../keys/components/dialogs/cc-switch-launch-feedback'
 import {
   CC_SWITCH_RECOMMENDED_MODELS,
   type CCSwitchApp,
@@ -52,6 +53,8 @@ import {
 import {
   buildCCSwitchURL,
   getCCSwitchEndpoint,
+  launchCCSwitch,
+  type CCSwitchLaunchResult,
 } from '../../keys/lib/cc-switch-url'
 import { USAGE_TOOLS } from '../catalog'
 
@@ -73,10 +76,14 @@ type FlowStage =
   | 'created-key-error'
   | 'created-unknown'
   | 'ready-to-launch'
-  | 'launch-requested'
+  | 'reading-key'
+  | 'confirm-launch'
+  | 'launch-result'
 
 type Flow = {
   stage: FlowStage
+  launch?: CCSwitchLaunchResult
+  keyAction?: 'copy' | 'open' | 'compatibility'
   tokenId?: number
   groupKey?: string
   models: string[]
@@ -87,7 +94,7 @@ type Flow = {
   message?: string
 }
 
-function renderActionButton(args: {
+function QuickSetupAction(args: {
   flow: Flow
   canCreate: boolean
   canOpen: boolean
@@ -95,16 +102,20 @@ function renderActionButton(args: {
   onCreate: (manual: boolean) => void
   onOpen: (autoOpen: boolean) => void
   onClose: () => void
-  t: (key: string) => string
 }) {
-  const { flow, canCreate, canOpen, isCreating, onCreate, onOpen, onClose, t } =
+  const { t } = useTranslation()
+  const { flow, canCreate, canOpen, isCreating, onCreate, onOpen, onClose } =
     args
-  if (flow.stage === 'launch-requested') {
+  if (flow.stage === 'launch-result') {
+    if (flow.launch === 'too-long') return null
     return (
-      <Button onClick={() => void onOpen(true)}>
+      <Button disabled={!canOpen} onClick={() => void onOpen(true)}>
         {t('Open CC Switch again')}
       </Button>
     )
+  }
+  if (isCreating && flow.tokenId) {
+    return <Button disabled>{t('Loading...')}</Button>
   }
   if (flow.manual && flow.tokenId) {
     return (
@@ -113,7 +124,11 @@ function renderActionButton(args: {
       </Button>
     )
   }
-  if (flow.stage === 'ready-to-launch' || flow.stage === 'select-model') {
+  if (
+    flow.stage === 'ready-to-launch' ||
+    flow.stage === 'select-model' ||
+    flow.stage === 'confirm-launch'
+  ) {
     return (
       <Button
         disabled={!canOpen || isCreating}
@@ -133,14 +148,7 @@ function renderActionButton(args: {
       </Button>
     )
   }
-  if (flow.stage === 'created-unknown') {
-    return (
-      <Button variant='outline' render={<Link to='/keys' onClick={onClose} />}>
-        {t('Open API Keys')}
-      </Button>
-    )
-  }
-  if (flow.tokenId) {
+  if (flow.tokenId || flow.stage === 'created-unknown') {
     return (
       <Button variant='outline' render={<Link to='/keys' onClick={onClose} />}>
         {t('Open API Keys')}
@@ -235,6 +243,18 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
     'claude-code': initialFlow(),
   }))
   const requestRef = useRef(0)
+  // When a slow lookup outlives browser activation, keep the key only until
+  // the next direct click. Never put it in the resumable flow or query cache.
+  const pendingLaunch = useRef<{
+    secret: string
+    requestId: number
+    expiresAt: number
+    timer: ReturnType<typeof setTimeout>
+  } | null>(null)
+  const clearPendingLaunch = useCallback(() => {
+    clearTimeout(pendingLaunch.current?.timer)
+    pendingLaunch.current = null
+  }, [])
   const cancelledRef = useRef(false)
   const isMobile = useMediaQuery('(max-width: 640px)')
   const identityRef = useRef(`${userId}:${tenantId}:${host}`)
@@ -271,13 +291,14 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
   useEffect(() => {
     const identity = `${userId}:${tenantId}:${host}`
     if (identityRef.current === identity) return
+    clearPendingLaunch()
     identityRef.current = identity
     requestRef.current += 1
     cancelledRef.current = true
     const reset = { gpt: initialFlow(), 'claude-code': initialFlow() }
     flowsRef.current = reset
     setFlows(reset)
-  }, [host, tenantId, userId])
+  }, [clearPendingLaunch, host, tenantId, userId])
 
   const updateFlow = useCallback(
     (preset: QuickSetupPreset, update: (current: Flow) => Flow) => {
@@ -288,6 +309,7 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
   )
 
   const close = useCallback(() => {
+    clearPendingLaunch()
     cancelledRef.current = true
     requestRef.current += 1
     if (props.preset) {
@@ -301,6 +323,12 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
             ),
           }
         }
+        if (
+          current.stage === 'reading-key' ||
+          current.stage === 'confirm-launch'
+        ) {
+          return { ...current, stage: 'ready-to-launch' }
+        }
         if (current.stage === 'loading-models') {
           return { ...current, stage: 'created-model-error' }
         }
@@ -308,11 +336,33 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
       })
     }
     props.onClose()
-  }, [props, t, updateFlow])
+  }, [clearPendingLaunch, props, t, updateFlow])
 
   useEffect(() => {
-    if (activePreset) cancelledRef.current = false
-  }, [activePreset])
+    if (activePreset) {
+      cancelledRef.current = false
+      // A preset can also change without the dialog's close handler running.
+      const stage = flowsRef.current[activePreset].stage
+      if (
+        stage === 'reading-key' ||
+        stage === 'confirm-launch' ||
+        stage === 'loading-models'
+      ) {
+        updateFlow(activePreset, (state) => ({
+          ...state,
+          stage:
+            stage === 'loading-models'
+              ? 'created-model-error'
+              : 'ready-to-launch',
+        }))
+      }
+    }
+    return () => {
+      cancelledRef.current = true
+      requestRef.current += 1
+      clearPendingLaunch()
+    }
+  }, [activePreset, clearPendingLaunch, updateFlow])
 
   const isCurrent = (preset: QuickSetupPreset, requestId: number) =>
     !cancelledRef.current &&
@@ -447,28 +497,60 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
     return secret
   }
 
-  const fetchSecretAndOpen = async (
+  const launch = (
     preset: QuickSetupPreset,
-    requestId: number
+    secret: string,
+    compatibility: boolean
   ) => {
     const current = flowsRef.current[preset]
-    if (!current.selectedModel) return
-    const secret = await readSecret(preset, requestId)
-    if (!secret || !isCurrent(preset, requestId)) return
-    const models = { model: current.selectedModel, ...current.modelOverrides }
     const url = buildCCSwitchURL(
       PRESETS[preset].app,
       PRESETS[preset].groupLabel,
-      models,
+      { ...current.modelOverrides, model: current.selectedModel },
       secret,
       siteConfig.data?.tenant_id === 0 ? current.groupKey : undefined
     )
-    if (!isCurrent(preset, requestId)) return
-    window.open(url, '_blank', 'noopener,noreferrer')
-    updateFlow(preset, (flowState) => ({
-      ...flowState,
-      stage: 'launch-requested',
+    const result = launchCCSwitch(url, compatibility)
+    updateFlow(preset, (state) => ({
+      ...state,
+      stage: 'launch-result',
+      launch: result,
     }))
+  }
+
+  const fetchSecretAndOpen = async (
+    preset: QuickSetupPreset,
+    requestId: number,
+    compatibility = false
+  ) => {
+    if (!flowsRef.current[preset].selectedModel) return
+    updateFlow(preset, (state) => ({
+      ...state,
+      stage: 'reading-key',
+      keyAction: compatibility ? 'compatibility' : 'open',
+    }))
+    const secret = await readSecret(preset, requestId)
+    if (!secret || !isCurrent(preset, requestId)) return
+    if (navigator.userActivation?.isActive === false) {
+      const timeout = 30_000
+      pendingLaunch.current = {
+        secret,
+        requestId,
+        expiresAt: Date.now() + timeout,
+        timer: setTimeout(() => {
+          clearPendingLaunch()
+          if (isCurrent(preset, requestId)) {
+            updateFlow(preset, (state) => ({
+              ...state,
+              stage: 'ready-to-launch',
+            }))
+          }
+        }, timeout),
+      }
+      updateFlow(preset, (state) => ({ ...state, stage: 'confirm-launch' }))
+      return
+    }
+    launch(preset, secret, compatibility)
   }
 
   const create = async (manual: boolean) => {
@@ -558,8 +640,24 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
     }
   }
 
-  const openExisting = async (autoOpen: boolean) => {
-    if (!activePreset || !flow.tokenId) return
+  const openExisting = async (
+    autoOpen: boolean,
+    compatibility = flow.stage !== 'launch-result' &&
+      flow.keyAction === 'compatibility'
+  ) => {
+    if (!activePreset || !flow.tokenId || !isSameIdentity()) return
+    const pending = pendingLaunch.current
+    clearPendingLaunch()
+    if (
+      autoOpen &&
+      flow.stage === 'confirm-launch' &&
+      pending &&
+      Date.now() < pending.expiresAt &&
+      isCurrent(activePreset, pending.requestId)
+    ) {
+      launch(activePreset, pending.secret, compatibility)
+      return
+    }
     const requestId = ++requestRef.current
     cancelledRef.current = false
     let models: string[] | null
@@ -589,13 +687,22 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
       updateFlow(activePreset, (state) => ({ ...state, stage: 'select-model' }))
       return
     }
-    if (autoOpen) await fetchSecretAndOpen(activePreset, requestId)
+    if (autoOpen) {
+      await fetchSecretAndOpen(activePreset, requestId, compatibility)
+    }
   }
 
   const setModel = (key: string, value: string | null) => {
     if (!activePreset) return
+    clearPendingLaunch()
     updateFlow(activePreset, (current) => ({
       ...current,
+      stage:
+        current.stage === 'launch-result' || current.stage === 'confirm-launch'
+          ? 'ready-to-launch'
+          : current.stage,
+      keyAction:
+        current.stage === 'created-key-error' ? current.keyAction : undefined,
       selectedModel: key === 'model' ? (value ?? '') : current.selectedModel,
       modelOverrides: { ...current.modelOverrides, [key]: value ?? '' },
     }))
@@ -605,11 +712,23 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
     if (!activePreset || !flow.tokenId || !isSameIdentity()) return
     const requestId = ++requestRef.current
     cancelledRef.current = false
+    updateFlow(activePreset, (state) => ({ ...state, keyAction: 'copy' }))
     const secret = await readSecret(activePreset, requestId)
     if (secret && isCurrent(activePreset, requestId)) {
       const copied = await copyToClipboard(secret)
-      if (copied) toast.success(t('Copied'))
-      else toast.error(t('Failed to copy'))
+      if (copied) {
+        toast.success(t('Copied'))
+        if (
+          flow.stage === 'created-key-error' &&
+          isCurrent(activePreset, requestId)
+        ) {
+          updateFlow(activePreset, (state) => ({
+            ...state,
+            stage: 'ready-to-launch',
+            message: undefined,
+          }))
+        }
+      } else toast.error(t('Failed to copy'))
     }
   }
 
@@ -622,7 +741,9 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
   const showModelFields = flow.models.length > 0 && flow.stage !== 'prepare'
   const canOpen = Boolean(flow.tokenId && flow.selectedModel && !flow.message)
   const isCreating =
-    flow.stage === 'creating' || flow.stage === 'loading-models'
+    flow.stage === 'creating' ||
+    flow.stage === 'loading-models' ||
+    flow.stage === 'reading-key'
   const title = activePreset
     ? `${t('Configure')} ${config.tool}`
     : t('Configure')
@@ -658,19 +779,17 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
         activePreset ? (
           <>
             <Button variant='outline' onClick={close}>
-              {t('Cancel')}
+              {flow.stage === 'launch-result' ? t('Close') : t('Cancel')}
             </Button>
-            {/* oxlint-disable-next-line react/refs -- callbacks are event handlers; the helper does not invoke them during render. */}
-            {renderActionButton({
-              flow,
-              canCreate,
-              canOpen,
-              isCreating,
-              onCreate: create,
-              onOpen: openExisting,
-              onClose: close,
-              t,
-            })}
+            <QuickSetupAction
+              flow={flow}
+              canCreate={canCreate}
+              canOpen={canOpen}
+              isCreating={isCreating}
+              onCreate={create}
+              onOpen={openExisting}
+              onClose={close}
+            />
           </>
         ) : null
       }
@@ -749,7 +868,27 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
               </Button>
             </>
           )}
-          {isCreating && <p aria-live='polite'>{t('Creating API key...')}</p>}
+          {isCreating && (
+            <p aria-live='polite'>
+              {flow.stage === 'creating'
+                ? t('Creating API key...')
+                : t('Loading...')}
+            </p>
+          )}
+          {flow.stage === 'confirm-launch' && (
+            <p role='status'>
+              {t('Your key is ready. Click Open CC Switch to continue.')}
+            </p>
+          )}
+          {flow.stage === 'launch-result' && flow.launch && (
+            <CCSwitchLaunchFeedback
+              result={flow.launch}
+              endpoint={getCCSwitchEndpoint(config.app)}
+              disabled={!canOpen}
+              onCompatibility={() => void openExisting(true, true)}
+              onCopy={copyKey}
+            />
+          )}
           {flow.message && (
             <Alert variant='destructive'>
               <AlertDescription>{flow.message}</AlertDescription>
@@ -771,6 +910,7 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
                     {t(field.label)}
                   </Label>
                   <Combobox
+                    disabled={isCreating}
                     id={`quick-setup-${field.key}`}
                     aria-label={t(field.label)}
                     options={modelOptions}
@@ -817,36 +957,35 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
               type='button'
               variant='outline'
               size='sm'
-              onClick={() => void openExisting(true)}
+              onClick={() => {
+                if (flow.keyAction === 'copy') void copyKey()
+                else void openExisting(true, flow.keyAction === 'compatibility')
+              }}
             >
               {t('Retry')}
             </Button>
           )}
-          {flow.stage === 'launch-requested' && (
-            <p className='text-muted-foreground text-sm' aria-live='polite'>
-              {t(
-                'The key was created and CC Switch was opened. Confirm the import in CC Switch.'
-              )}
-            </p>
-          )}
-          {flow.tokenId && flow.stage !== 'launch-requested' && (
-            <div className='space-y-2'>
-              <Label>{t('API Key')}</Label>
-              <div className='flex gap-2'>
-                <code className='bg-muted min-w-0 flex-1 truncate rounded p-2 text-xs'>
-                  {t('Copy only when needed')}
-                </code>
-                <Button
-                  variant='outline'
-                  size='sm'
-                  onClick={() => void copyKey()}
-                >
-                  {t('Copy')}
-                </Button>
+          {flow.tokenId &&
+            !isCreating &&
+            flow.stage !== 'confirm-launch' &&
+            flow.stage !== 'launch-result' && (
+              <div className='space-y-2'>
+                <Label>{t('API Key')}</Label>
+                <div className='flex gap-2'>
+                  <code className='bg-muted min-w-0 flex-1 truncate rounded p-2 text-xs'>
+                    {t('Copy only when needed')}
+                  </code>
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    onClick={() => void copyKey()}
+                  >
+                    {t('Copy')}
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-          {flow.tokenId && (
+            )}
+          {flow.tokenId && flow.stage !== 'launch-result' && (
             <div className='bg-muted/40 space-y-2 rounded-lg p-3 text-xs'>
               <div className='space-y-1'>
                 <span className='text-muted-foreground block'>
@@ -866,16 +1005,18 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
                   'Keep your API key private. Do not share it or include it in screenshots.'
                 )}
               </p>
-              <Button
-                variant='link'
-                size='sm'
-                className='h-auto px-0'
-                render={<Link to='/keys' onClick={close} />}
-              >
-                {t('Manage API keys')}
-                <span aria-hidden='true'>↗</span>
-              </Button>
             </div>
+          )}
+          {flow.tokenId && (
+            <Button
+              variant='link'
+              size='sm'
+              className='h-auto px-0'
+              render={<Link to='/keys' onClick={close} />}
+            >
+              {t('Manage API keys')}
+              <span aria-hidden='true'>↗</span>
+            </Button>
           )}
         </div>
       ) : null}

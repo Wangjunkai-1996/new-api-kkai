@@ -18,83 +18,25 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { publicApiAddress } from '@/lib/host-scope'
 
+// This runs inside CC Switch. Keep it ASCII and small: Windows protocol
+// handlers can silently drop long URLs even after the user accepts the prompt.
+// GetTokenUsage checks expiry and key quota. Only user_* fields describe the wallet.
 const CC_SWITCH_TOKEN_USAGE_SCRIPT = `({
-  request: {
-    url: "{{baseUrl}}/api/usage/token/",
-    method: "GET",
-    headers: {
-      "Authorization": "Bearer {{apiKey}}",
-      "User-Agent": "cc-switch/1.0"
-    }
-  },
-  extractor: function(response) {
-    if (!response || response.code === false || response.success === false) {
-      return {
-        isValid: false,
-        invalidMessage: response?.message || response?.error?.message || "Query failed"
-      };
-    }
-
-    const data = response.data || response;
-    if (data.token_is_valid === false) {
-      return {
-        isValid: false,
-        invalidMessage: data.token_invalid_reason || "Token unavailable"
-      };
-    }
-
-    const quotaPerUnit = Number(data.quota_per_unit || 500000);
-    const displayType = data.quota_display_type || "USD";
-    const usdExchangeRate = Number(data.usd_exchange_rate || 1);
-    const customExchangeRate = Number(data.custom_currency_exchange_rate || 1);
-    const displayUnit = displayType === "CUSTOM"
-      ? (data.custom_currency_symbol || "CUSTOM")
-      : displayType;
-    const convertQuota = function(quota) {
-      const value = Number(quota || 0);
-      if (displayType === "TOKENS") return value;
-      if (displayType === "CNY") return value / quotaPerUnit * usdExchangeRate;
-      if (displayType === "CUSTOM") return value / quotaPerUnit * customExchangeRate;
-      return value / quotaPerUnit;
-    };
-
-    const userUsed = Number(data.user_total_used ?? data.total_used ?? 0);
-    const userAvailable = Number(data.user_total_available ?? data.total_available ?? 0);
-    const userGranted = Number(
-      data.user_total_granted ?? data.total_granted ?? userUsed + userAvailable
-    );
-    const hasTokenAvailable =
-      data.token_total_available != null || data.total_available != null;
-    const tokenAvailable = Number(
-      data.token_total_available ?? data.total_available ?? 0
-    );
-    const isUnlimitedToken =
-      data.unlimited_quota === true || (hasTokenAvailable && tokenAvailable < 0);
-
-    if (userAvailable <= 0) {
-      return {
-        isValid: false,
-        invalidMessage: "User balance exhausted"
-      };
-    }
-
-    if (hasTokenAvailable && !isUnlimitedToken && tokenAvailable <= 0) {
-      return {
-        isValid: false,
-        invalidMessage: data.token_invalid_reason || "Token unavailable"
-      };
-    }
-
-    return {
-      planName: "User Balance",
-      remaining: convertQuota(userAvailable),
-      total: convertQuota(userGranted),
-      used: convertQuota(userUsed),
-      unit: displayUnit,
-      isValid: true
-    };
+  request:{url:"{{baseUrl}}/api/usage/token/",method:"GET",headers:{Authorization:"Bearer {{apiKey}}","User-Agent":"cc-switch/1.0"}},
+  extractor:function(r){
+    const d=r?.data,fail=invalidMessage=>({isValid:false,invalidMessage});
+    if(!d||r.code===false||r.success===false)return fail(r?.message||r?.error?.message||"Query failed");
+    if(!d.token_is_valid)return fail(d.token_invalid_reason||"Token unavailable");
+    if(d.user_total_available==null)return fail("Balance query unavailable");
+    if(d.user_total_available<=0)return fail("User balance exhausted");
+    const u=d.quota_display_type||"USD",custom=u==="CUSTOM";
+    const rate=custom?d.custom_currency_exchange_rate:u==="CNY"?d.usd_exchange_rate:1;
+    const convert=v=>u==="TOKENS"?v:v/(d.quota_per_unit||500000)*(rate||1);
+    return {isValid:true,planName:"User Balance",remaining:convert(d.user_total_available),
+      used:convert(d.user_total_used),total:convert(d.user_total_granted),
+      unit:custom?d.custom_currency_symbol||u:u};
   }
-})`
+})`.replaceAll(/\n\s*/g, '')
 
 export function getCCSwitchServerAddress(): string {
   if (typeof window === 'undefined') return ''
@@ -186,4 +128,43 @@ supports_websockets = true`)
   params.set('usageBaseUrl', serverAddress)
   params.set('usageAutoInterval', '30')
   return `ccswitch://v1/import?${params.toString()}`
+}
+
+const PREFERRED_LENGTH = 1800
+const MAX_LENGTH = 2000
+
+export type CCSwitchLaunchResult =
+  | 'requested'
+  | 'compatibility'
+  | 'too-long'
+  | 'blocked'
+
+// Length is measured after percent encoding. Never truncate the key, models
+// or provider config, and never expose the URL through errors or UI state.
+export function launchCCSwitch(
+  url: string,
+  compatibility = false
+): CCSwitchLaunchResult {
+  const link = new URL(url)
+  if (link.protocol !== 'ccswitch:') return 'blocked'
+  const compact = compatibility || link.href.length > MAX_LENGTH
+  if (compact) {
+    for (const key of [
+      'usageEnabled',
+      'usageScript',
+      'usageBaseUrl',
+      'usageAutoInterval',
+    ]) {
+      link.searchParams.delete(key)
+    }
+  }
+  if (link.href.length > PREFERRED_LENGTH) link.searchParams.delete('homepage')
+  if (link.href.length > MAX_LENGTH) return 'too-long'
+
+  try {
+    window.location.href = link.href
+    return compact ? 'compatibility' : 'requested'
+  } catch {
+    return 'blocked'
+  }
 }
