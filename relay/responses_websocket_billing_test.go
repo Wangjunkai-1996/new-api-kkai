@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	appdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -353,8 +355,13 @@ func TestMembershipResponsesWSTerminalRequiresDurableCharge(t *testing.T) {
 			}
 			f := newResponsesWSBillingFixture(t, true, 500000, 200000)
 			require.NoError(t, f.database.AutoMigrate(&model.KKAIOutboxEvent{}))
+			var gate wsmanager.DrainGate
+			f.session.deployment = gate.Track(f.session.restart)
+			require.True(t, f.session.deployment.Begin())
+			var offline atomic.Bool
+			offline.Store(true)
 			require.NoError(t, f.database.Callback().Create().Before("gorm:create").Register("terminal_failure", func(tx *gorm.DB) {
-				if tx.Statement.Table == (model.MembershipBillingRecord{}).TableName() || tx.Statement.Table == (model.KKAIOutboxEvent{}).TableName() {
+				if offline.Load() && (tx.Statement.Table == (model.MembershipBillingRecord{}).TableName() || tx.Statement.Table == (model.KKAIOutboxEvent{}).TableName()) {
 					tx.AddError(fmt.Errorf("write failed"))
 				}
 			}))
@@ -374,7 +381,19 @@ func TestMembershipResponsesWSTerminalRequiresDurableCharge(t *testing.T) {
 			_, terminal, err := f.client.ReadMessage()
 			require.NoError(t, err)
 			<-state.done
+			f.session.deployment.Leave()
 			if blocked {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				assert.ErrorIs(t, gate.Shutdown(ctx), context.Canceled, "an unrecorded known debit must block replacement")
+				offline.Store(false)
+				wait, stop := context.WithTimeout(t.Context(), 5*time.Second)
+				defer stop()
+				require.NoError(t, gate.Shutdown(wait))
+				var receipts []model.KKAIOutboxEvent
+				require.NoError(t, f.database.Find(&receipts).Error)
+				require.Len(t, receipts, 1)
+				assert.Equal(t, "terminal-outage", receipts[0].AggregateID)
 				assert.Contains(t, string(terminal), `"type":"error"`)
 				assert.NotContains(t, string(terminal), "response.completed")
 				assert.Equal(t, websocket.CloseInternalServerErr, state.closeCode)

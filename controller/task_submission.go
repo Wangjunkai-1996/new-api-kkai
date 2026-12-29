@@ -122,7 +122,10 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 			relayInfo.Billing.Refund(c)
 		}
 		if task != nil && task.ID > 0 {
-			if failed, _, err := model.FailTaskBeforeSubmission(c, task.ID, "task submission failed"); err == nil && failed != nil {
+			// database/sql can still observe cancellation after Rows.Close.
+			// The protocol bridge restores the client request on return.
+			failureCtx := c.Copy()
+			if failed, _, err := model.FailTaskBeforeSubmission(failureCtx, task.ID, "task submission failed"); err == nil && failed != nil {
 				*task = *failed
 				if taskErr != nil && task.Status == model.TaskStatusFailure {
 					reason := taskErr.Message
@@ -130,7 +133,7 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 						reason = taskErr.Error.Error()
 					}
 					failure := model.NewTaskFailureSnapshot("submission", taskErr.UpstreamErrorCode, reason, nil)
-					if err := model.RecordTaskFailure(c, task.ID, failure); err != nil {
+					if err := model.RecordTaskFailure(failureCtx, task.ID, failure); err != nil {
 						logger.LogWarn(c, fmt.Sprintf("record task failure diagnostics: task_id=%d", task.ID))
 					}
 				}
@@ -206,7 +209,15 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 			break
 		}
 		c.Request.Body = io.NopCloser(bodyStorage)
+		if relayInfo.ResponsesRetryGuard {
+			// Preserve the claim on panic during submission. Normal returns
+			// use the same dispatch evidence as the task's own retry policy.
+			relayInfo.ResponsesPossiblySent = true
+		}
 		result, taskErr = relay.RelayTaskSubmit(c, relayInfo, task)
+		if relayInfo.ResponsesRetryGuard {
+			relayInfo.ResponsesPossiblySent = c.Writer.Written() || !result.CanRetry()
+		}
 		if result != nil {
 			task = result.Task
 		}

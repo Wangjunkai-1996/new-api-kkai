@@ -19,7 +19,10 @@ func QualityMissingCharges(tx *gorm.DB, groupKey string, startMS, endMS int64) (
 	// The derived source projects a stable key, payer, group, frozen model
 	// (or membership snapshot) and whether the source proves a dispatch.
 	receipts := tx.Model(&QualityBillingReceipt{}).
-		Select("business_key,user_id,group_key,model AS evidence, (atomic AND sent_at_ms>0) AS valid").
+		Select("business_key,user_id,group_key,model AS evidence, (atomic AND (sent_at_ms>0 OR EXISTS ("+
+			"SELECT 1 FROM quality_charges qc JOIN quality_reviews qr ON qr.tenant_id=qc.tenant_id AND qr.charge_id=qc.charge_id AND qr.group_uid=qc.group_uid "+
+			"WHERE qc.tenant_id=0 AND qc.business_key=quality_billing_receipts.business_key AND qc.review_reason='dispatch_verified' "+
+			"AND qr.state='recheck' AND qr.actor_id>0 AND qr.evidence<>'' AND qr.start_at_ms=quality_billing_receipts.sent_at_ms AND qr.end_at_ms=qc.sent_at_ms AND qr.resolved_at_ms>=qr.end_at_ms))) AS valid").
 		Where("tenant_id=0 AND group_key=? AND observed_at_ms>=? AND observed_at_ms<? AND charged_quota>0", groupKey, startMS, endMS)
 	missing, err := missingQualitySources(tx, receipts, groupKey, false)
 	if err != nil {
@@ -92,9 +95,31 @@ func QualityMissingCharges(tx *gorm.DB, groupKey string, startMS, endMS int64) (
 // Stream once over the indexed business-key join. No day-sized key map,
 // per-row lookups or nested queries while a cursor owns the connection.
 func missingQualitySources(tx, source *gorm.DB, group string, membership bool) (int64, error) {
+	// Scope is frozen on the original attempt. In particular an alias
+	// change cannot hide an orphaned debit or make a confirmed non-GPT
+	// attempt eligible. Supplemental evidence must still match the final
+	// attempt; neither a timestamp nor the review text can replace it.
 	rows, err := tx.Table("(?) AS src", source).
 		Select("src.business_key,src.group_key,src.evidence,src.valid,src.user_id,c.business_key,c.group_key,c.user_id").
-		Joins("LEFT JOIN quality_charges c ON c.tenant_id=0 AND c.business_key=src.business_key AND c.state='settled' AND c.charged_quota>0 AND c.sent_at_ms>0 AND c.gpt=?", true).Rows()
+		Joins(`LEFT JOIN quality_charges c ON c.tenant_id=0 AND c.business_key=src.business_key
+			AND ((c.state='settled' AND c.charged_quota>0 AND c.sent_at_ms>0)
+				OR (c.state='excluded' AND NOT c.gpt AND c.model=src.evidence AND c.review_reason=''))
+			AND (c.review_reason<>'dispatch_verified' OR EXISTS (
+				SELECT 1 FROM quality_dispatch_proofs d
+				JOIN quality_reviews qr ON qr.charge_id=d.charge_id AND qr.tenant_id=d.tenant_id AND qr.group_uid=d.group_uid
+				WHERE d.charge_id=c.charge_id AND d.attempt=c.attempt AND d.attempt>0 AND d.tenant_id=c.tenant_id
+				AND d.retry_index=c.retry_index AND d.request_id=c.request_id AND d.user_id=c.user_id
+				AND d.business_key=c.business_key AND d.group_uid=c.group_uid AND d.group_key=c.group_key
+				AND d.model=c.model AND d.gpt=c.gpt AND d.started_at_ms>0 AND d.started_at_ms<=d.sent_at_ms
+				AND d.sent_at_ms=c.sent_at_ms AND d.sent_at_ms<=c.settled_at_ms
+				AND qr.state='recheck' AND qr.actor_id>0 AND qr.evidence<>'' AND qr.end_at_ms=d.sent_at_ms
+				AND qr.resolved_at_ms>=qr.end_at_ms AND (qr.start_at_ms=0 OR qr.start_at_ms=d.sent_at_ms)
+				AND ((qr.reason='missing_dispatch' AND qr.start_at_ms=0 AND d.gpt AND d.origin='transport')
+					OR (qr.reason='async_reset' AND qr.start_at_ms>0 AND c.source='subscription' AND d.gpt
+						AND (c.business_key LIKE 'task:%' OR c.business_key LIKE 'image:%')
+						AND (d.origin='transport' OR (d.origin='archive' AND TRIM(d.reference)<>'' AND TRIM(d.model_version)<>'')))
+					OR ((qr.reason='model_unresolved' OR (qr.reason='missing_dispatch' AND qr.start_at_ms=0 AND d.gpt)) AND d.origin='archive'
+						AND TRIM(d.reference)<>'' AND TRIM(d.model_version)<>''))))`).Rows()
 	if err != nil {
 		return 0, err
 	}
@@ -121,10 +146,6 @@ func missingQualitySources(tx, source *gorm.DB, group string, membership bool) (
 				missing++
 				continue
 			}
-			model = frozen.Model
-		}
-		if gpt, err := QualityModelClass(model); err == nil && !gpt {
-			continue
 		}
 		// Recheck strings for case-insensitive database collations.
 		if !valid || !owner.Valid || owner.Int64 != payer || !origin.Valid || origin.String != key || originGroup.String != group {

@@ -287,11 +287,27 @@ func serveTaskPluginProtocol(
 			return
 		}
 
+		// The Responses bridge can receive the HTTP fallback of a WebSocket
+		// request. Keep the existing detached task lifetime and settlement.
+		if pinned.Protocol == "openai_responses" && len(protocolRequest.BodyText) > 0 {
+			finish, guardErr := relay.BeginResponsesHTTP(c, relayInfo, nil, protocolRequest.BodyText)
+			if guardErr != nil {
+				respondPluginProtocolError(c, guardErr.StatusCode, string(guardErr.GetErrorCode()), guardErr.Error())
+				submissionStage = "retry_rejected"
+				return
+			}
+			if finish != nil {
+				defer finish()
+			}
+		}
 		submissionStage = "submission"
 		logger.LogDebug(c, "task_plugin subsystem=protocol event=submission_start generation=%d plugin=%q protocol=%q stream=%t", generation, pluginKey, protocolRequest.Protocol, protocolRequest.Stream)
 		outcome, taskErr = deps.submit(c, relayInfo)
 	}()
 
+	if submissionStage == "retry_rejected" {
+		return
+	}
 	if clientRequest.Context().Err() != nil {
 		logger.LogDebug(c, "task_plugin subsystem=protocol event=client_disconnected generation=%d plugin=%q stage=%s", generation, pluginKey, submissionStage)
 		return

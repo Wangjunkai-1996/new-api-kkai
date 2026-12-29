@@ -509,6 +509,9 @@ func signUpstreamRequest(adaptor any, c *gin.Context, info *common.RelayInfo, me
 }
 
 func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader) (*http.Response, error) {
+	if info.ResponsesRetryGuard {
+		info.ResponsesPossiblySent = false
+	}
 	fullRequestURL, err := a.GetRequestURL(info)
 	if err != nil {
 		return nil, fmt.Errorf("get request url failed: %w", err)
@@ -770,6 +773,9 @@ func ConfirmedMembershipRejection(resp *http.Response) bool {
 }
 
 func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http.Response, error) {
+	if info.ResponsesRetryGuard {
+		info.ResponsesPossiblySent = false
+	}
 	if err := service.ValidateRelayOutboundQuantities(req); err != nil {
 		return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
@@ -825,30 +831,44 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
-	var possiblySent atomic.Bool
-	var sentAt atomic.Int64
-	var multipleWrites atomic.Bool
-	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{WroteHeaders: func() { possiblySent.Store(true) }, WroteRequest: func(w httptrace.WroteRequestInfo) {
-		possiblySent.Store(true)
-		if qualityAttempt != nil && w.Err == nil && !sentAt.CompareAndSwap(0, time.Now().UnixMilli()) {
-			multipleWrites.Store(true)
-		}
-	}})
+	var possiblySent, dialing, connected atomic.Bool
+	dispatchCtx, finishQuality := service.TraceQualityHTTP(dispatchCtx, qualityAttempt)
+	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{
+		GetConn:      func(string) { dialing.Store(true) },
+		GotConn:      func(httptrace.GotConnInfo) { connected.Store(true) },
+		WroteHeaders: func() { possiblySent.Store(true) },
+		WroteRequest: func(httptrace.WroteRequestInfo) { possiblySent.Store(true) },
+	})
 	req = req.WithContext(dispatchCtx)
 	imageGateway := isImageRelay(info) && service.IsImageOutcomeGatewayRequest(req)
-	if replayBody := req.GetBody; imageGateway && replayBody != nil {
+	if replayBody := req.GetBody; (imageGateway || info.ResponsesRetryGuard) && replayBody != nil {
 		// A forwarded idempotency header can make net/http replay a POST on
 		// a reused connection before it returns the transport error to us.
 		req.GetBody = func() (io.ReadCloser, error) {
 			if possiblySent.Load() {
+				if info.ResponsesRetryGuard {
+					return nil, errors.New("responses request may already have been submitted")
+				}
 				return nil, errors.New("image gateway request may already have been submitted")
 			}
 			return replayBody()
 		}
 	}
 	common2.SetContextKey(c, systemconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
+	if info.ResponsesRetryGuard {
+		info.ResponsesPossiblySent = true
+	}
 	resp, err := relayClient.Do(req)
-	if evidenceErr := model.FinishQualityAttempt(qualityAttempt, sentAt.Load(), multipleWrites.Load()); evidenceErr != nil {
+	if info.ResponsesRetryGuard {
+		// Never infer rejection from a later attempt or mapped HTTP status.
+		// A 2xx with an unreadable / incomplete body may already be billable.
+		if err != nil && resp == nil && dialing.Load() && !connected.Load() && !possiblySent.Load() {
+			info.ResponsesPossiblySent = false
+		} else if err == nil && resp != nil && resp.StatusCode >= 400 && ConfirmedMembershipRejection(resp) {
+			info.ResponsesPossiblySent = false
+		}
+	}
+	if evidenceErr := finishQuality(); evidenceErr != nil {
 		// Never retry an already sent request because a receipt failed. The
 		// durable intent will route any charge without evidence to review.
 		logger.LogError(c, "quality dispatch evidence pending: "+evidenceErr.Error())
@@ -873,7 +893,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		}
 		logger.LogError(c, common2.LogText("do request failed: %s", reason))
 		apiErr := imageRequestTransportError(err, info, "upstream error: do request failed")
-		if imageGateway && possiblySent.Load() {
+		if (imageGateway && possiblySent.Load()) || (info.ResponsesRetryGuard && info.ResponsesPossiblySent) {
 			types.ErrOptionWithSkipRetry()(apiErr)
 		}
 		return nil, apiErr

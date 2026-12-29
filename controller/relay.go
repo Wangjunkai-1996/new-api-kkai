@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -81,6 +82,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	)
 
 	if relayFormat == types.RelayFormatOpenAIRealtime {
+		done := wsmanager.Deployment.BeginRealtime()
+		if done == nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		defer done()
 		var err error
 		ws, err = upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
@@ -176,7 +183,22 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
 	}
+	if relayFormat == types.RelayFormatOpenAIRealtime {
+		relayInfo.TrackWSSettlement = wsmanager.Deployment.TrackSettlement
+	}
 	relayInfo.SetRequestPluginIngress(ingressSteps, ingressRecord)
+	if relayFormat == types.RelayFormatOpenAIResponses {
+		if req, ok := request.(*kitdto.OpenAIResponsesRequest); ok {
+			finish, guardErr := relay.BeginResponsesHTTP(c, relayInfo, req, nil)
+			if guardErr != nil {
+				newAPIError = guardErr
+				return
+			}
+			if finish != nil {
+				defer finish()
+			}
+		}
+	}
 
 	defer func() {
 		recovered := recover()
@@ -402,6 +424,10 @@ func decideRelayRetry(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types
 	stop := service.PolicyDecision{Action: "stop", Source: "system"}
 	if apiErr == nil {
 		stop.Reason = "request_completed"
+		return stop
+	}
+	if info != nil && info.ResponsesRetryGuard && info.ResponsesPossiblySent {
+		stop.Reason = "responses_already_dispatched"
 		return stop
 	}
 	if info.HasDurableBilling() && info.BillingOutcomeUnknown {

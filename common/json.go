@@ -62,6 +62,14 @@ func DecodeJson(reader io.Reader, v any) error {
 	return kitutil.DecodeJson(reader, v)
 }
 
+// DecodeJsonNumbers retains numeric literals when normalizing untyped provider
+// fields. A float64 conversion would conflate distinct large identifiers.
+func DecodeJsonNumbers(reader io.Reader, v any) error {
+	decoder := json.NewDecoder(reader)
+	decoder.UseNumber()
+	return decoder.Decode(v)
+}
+
 // DecodeJsonBody reads one JSON value and requires EOF after trailing whitespace.
 // Seekable readers let the decoder process large values through a bounded window.
 func DecodeJsonBody(reader io.Reader, v any) error {

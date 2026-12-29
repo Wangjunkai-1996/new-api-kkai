@@ -172,7 +172,14 @@ func (s *BillingSession) Refund(c *gin.Context) {
 	subscriptionId := s.relayInfo.SubscriptionId
 	funding := s.funding
 
+	var done func()
+	if s.relayInfo.TrackWSSettlement != nil {
+		done = s.relayInfo.TrackWSSettlement()
+	}
 	gopool.Go(func() {
+		if done != nil {
+			defer done()
+		}
 		// 1) 退还资金来源
 		if err := funding.Refund(); err != nil {
 			common.SysLog(common.LogText("error refunding billing source: %s", err.Error()))

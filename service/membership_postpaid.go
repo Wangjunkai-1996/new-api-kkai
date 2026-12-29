@@ -102,6 +102,9 @@ func recordRelayConsumption(ctx *gin.Context, info *relaycommon.RelayInfo, param
 		logger.LogError(ctx, "membership settlement pending: "+err.Error())
 		return
 	}
+	if info.ResponsesRetryGuard {
+		info.ResponsesSettled = true
+	}
 	params.Quota = info.MembershipChargedQuota
 	params.Other = params.Other.ForSettlement(params.Quota)
 	appendMembershipSettlement(params.Other, info.BillingSource, info.MembershipPricing, info.MembershipBillingRequestID, 0, info.MembershipAssessedQuota, params.Quota)
@@ -153,6 +156,12 @@ func (s *membershipPostpaidSession) settle(actual int, log *model.ConsumeLogSnap
 		if queueErr != nil {
 			if fileErr := retry.persist(); fileErr != nil {
 				s.info.MembershipSettlementFailed = true
+				if s.info.TrackWSSettlement != nil {
+					s.finished = true
+					done := s.info.TrackWSSettlement()
+					common.SysError("membership charge has no durable receipt, blocking drain: request=" + s.quote.RequestID)
+					go retry.awaitReceipt(done)
+				}
 				return errors.Join(err, queueErr, fileErr)
 			}
 		}
