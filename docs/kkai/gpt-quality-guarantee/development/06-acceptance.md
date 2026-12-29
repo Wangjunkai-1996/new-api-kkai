@@ -1,6 +1,6 @@
 # 06 · 质量与验收清单
 
-本页是验收计划。按[项目数据库规则](../../../../AGENTS.md)，降智保障的主库验收只针对 PostgreSQL。每次验收保存应用提交、开关、固定时钟、测试用例编号、结果、失败证据与复测结论。数据库验收另记 PostgreSQL 版本，资金断言读取隔离测试库的真实余额、额度周期和凭证。
+本页是开发完成后要执行的检查计划。编写文档时只核对了代码入口、样例和材料，未运行未来功能的测试。每次验收保存应用提交、数据库方言、开关、固定时钟、测试用例编号、结果、失败证据与复测结论。截图只证明界面，资金断言读取隔离测试库的真实余额、额度周期和凭证。
 
 ## 一份样例贯通四个角色
 
@@ -41,7 +41,7 @@
 | U03 | 前端。实际 Home 外层、短屏、浅深主题、200% 缩放、长翻译、空数据、未登录、无可见保障组 | 无页面级横滚及内容截断。旧主操作、微信复制、协议切换、容灾演练、分组筛选与登录返回完整。 |
 | N01 | 通知。跨组、部分到账、补退、通知重试、旧版本已读、多标签 | 一人每发送日一个汇总入口，金额与凭证一致，未命中不发。个人单不可出现在公告接口。 |
 | N02 | 发布。用隔离邮件收集器验证去重、退订、退信、缺失地址、模板漏替换、公告缺少时间和重复 ID | 禁止投递给真实客户。未就绪不得启用。已读不重复弹出，稍后再看遵循既有策略。 |
-| S01 | 数据库。在隔离 PostgreSQL 库用独立连接验证金额边界、唯一约束、锁顺序、并发冲退、事务回滚和重试 | 核对索引和逐笔凭证。同一原扣最多完成一次保障入账。逐来源核对业务与保障实退之和，不能超过对应实扣，符合全退条件的应退清。失败事务无部分入账。缺表、缺列或缺必要唯一键时不开放。 |
+| S01 | 数据库。独立 SQLite、MySQL 5.7.8+、PostgreSQL 9.6+ 测唯一约束、边界、冲突和回滚 | 逐库断言唯一入账、索引和锁顺序。缺表、缺列或缺唯一键时不开放。SQLite 通过不代表其他库已验证。 |
 
 ## 视觉核对方法
 
@@ -65,16 +65,7 @@
 
 ## 定向检查入口
 
-按变更选择相关检查，新增退款路径须有对应的行为断言。Go 的 `-timeout` 按测试二进制生效，另按工作区约定控制含编译在内的总耗时。
-
-S01 只使用本机隔离 PostgreSQL 实例。按下表选择受影响的用例，为每项准备对应的专用空库，端口变量指向该实例。测试会写入数据并变更表结构。使用 `-v` 核对目标 `/postgres` 子测试实际执行且通过。端口未设置时用例可能跳过该分支，即使命令成功也要记录为未验证。已有 SQLite 用例可用于快速回归，不能替代 S01。
-
-| 验证项 | Go 包与测试名 | 专用空库 | 端口变量 |
-| --- | --- | --- | --- |
-| 资金冲退、派发证据、整页锁和故障恢复 | [11 退款复核与验收](11-refund-reconciliation.md) 中的模型回归 | `quality_regression_test` | `QUALITY_REGRESSION_postgres_PORT` |
-| 扩展与唯一索引 | `./pkg/kkaimigrate` · `TestQualityExpansion` | `quality_schema_test` | `QUALITY_SCHEMA_postgres_PORT` |
-| 日结和重复入账 | `./model` · `TestQualityGuaranteeSettlement` | `quality_test` | `QUALITY_TEST_postgres_PORT` |
-| 多执行者并发结算 | `./model` · `TestQualityWorkerFaultConcurrentBacklog` | `quality_load_test` | `QUALITY_LOAD_postgres_PORT` |
+以下是**实施后**的建议命令。当前用例只验证原能力，不能算作新增退款覆盖。先加行为断言，再用相应包和测试名定向运行。Go 的 `-timeout` 按测试二进制生效，不能当作含编译耗时的整组上限。使用隔离数据库和测试依赖，按工作区约定控制每次检查的总耗时。
 
 ```sh
 # 应用根目录，现有基线
@@ -82,12 +73,9 @@ go test ./service ./controller -run '^Test(ClassifyCandyAnswer|GroupCandy.*|KKAI
 go test . -run '^TestApplicationBackgroundJobsDeclareLeaderWriteBoundary$' -count=1 -timeout=60s
 go test ./model -run '^Test(MembershipRecoveryFenceLossRollsBackEvidenceAndFunds|WalletRefundFundingTracksReservationsAndUnclassifiedOffsets|AdminResetUserSubscriptionsByPlanResetsAllActiveMatchesAndAdvancesTime)$' -count=1 -timeout=90s
 go test ./router ./setting/console_setting -run '^Test(AnnouncementReceiptsRequireSessionAndStayPrivate|PublishedAnnouncements)$' -count=1 -timeout=60s
-go test ./model ./router -run '^TestQualityGuarantee(SimulationAndSettlement|Routes)$' -count=1 -timeout=90s
 
-# 已设置相应端口变量并准备好空库后，按变更选跑
-go test ./pkg/kkaimigrate -run '^TestQualityExpansion$/^postgres$' -v -count=1 -timeout=90s
-go test ./model -run '^TestQualityGuaranteeSettlement$/^postgres$' -v -count=1 -timeout=90s
-go test ./model -run '^TestQualityWorkerFaultConcurrentBacklog$/^postgres$' -v -count=1 -timeout=120s
+# 新增测试统一以 TestQualityGuarantee 开头，在新增测试存在后按受影响包执行
+go test ./service ./model ./controller ./router -run '^TestQualityGuarantee' -count=1 -timeout=90s
 ```
 
 ```sh
@@ -103,4 +91,4 @@ bun run i18n:check
 
 ## 交付证据
 
-每个开发批次提交检查结果、未覆盖项与风险。涉及账务时，后端给出 PostgreSQL 入账前后快照、脱敏凭证关联和并发故障重放结果。前端给出同视口差异图、初次加载与鼠标轨迹录像、键盘与降级结果。联调给出同一 `charge_id` 从请求、事件、账单到通知的追踪、一次失败恢复和试算零变更证明。未覆盖的范围不得显示已保障。
+每个开发批次提交检查结果、未覆盖项与风险。后端给出三库前后账快照、脱敏凭证关联和并发故障重放结果。前端给出同视口差异图、初次加载与鼠标轨迹录像、键盘与降级结果。联调给出同一 `charge_id` 从请求、事件、账单到通知的追踪、一次失败恢复和试算零变更证明。未覆盖的范围不得显示已保障。

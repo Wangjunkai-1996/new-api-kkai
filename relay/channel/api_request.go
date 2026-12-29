@@ -832,13 +832,17 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
 	var possiblySent, dialing, connected atomic.Bool
-	dispatchCtx, finishQuality := service.TraceQualityHTTP(dispatchCtx, qualityAttempt)
+	var sentAt atomic.Int64
+	var multipleWrites atomic.Bool
 	dispatchCtx = httptrace.WithClientTrace(dispatchCtx, &httptrace.ClientTrace{
 		GetConn:      func(string) { dialing.Store(true) },
 		GotConn:      func(httptrace.GotConnInfo) { connected.Store(true) },
-		WroteHeaders: func() { possiblySent.Store(true) },
-		WroteRequest: func(httptrace.WroteRequestInfo) { possiblySent.Store(true) },
-	})
+		WroteHeaders: func() { possiblySent.Store(true) }, WroteRequest: func(w httptrace.WroteRequestInfo) {
+			possiblySent.Store(true)
+			if qualityAttempt != nil && w.Err == nil && !sentAt.CompareAndSwap(0, time.Now().UnixMilli()) {
+				multipleWrites.Store(true)
+			}
+		}})
 	req = req.WithContext(dispatchCtx)
 	imageGateway := isImageRelay(info) && service.IsImageOutcomeGatewayRequest(req)
 	if replayBody := req.GetBody; (imageGateway || info.ResponsesRetryGuard) && replayBody != nil {
@@ -868,7 +872,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			info.ResponsesPossiblySent = false
 		}
 	}
-	if evidenceErr := finishQuality(); evidenceErr != nil {
+	if evidenceErr := model.FinishQualityAttempt(qualityAttempt, sentAt.Load(), multipleWrites.Load()); evidenceErr != nil {
 		// Never retry an already sent request because a receipt failed. The
 		// durable intent will route any charge without evidence to review.
 		logger.LogError(c, "quality dispatch evidence pending: "+evidenceErr.Error())

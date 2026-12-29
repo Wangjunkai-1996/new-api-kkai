@@ -61,8 +61,6 @@ MAINTENANCE_PROFILES = {
         Path(__file__).with_name("rc49-expansion-contract.json").read_text())),
     "video-media-metadata-v1": ("video-media-metadata-preparation", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
-    "gpt-quality-v2": ("application", json.loads(
-        Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
     "gpt-quality-v1": ("application", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
     "invitation-cashout-v1": ("application", json.loads(
@@ -74,7 +72,7 @@ MAINTENANCE_PROFILES = {
     "wallet-refund-v1": ("application", json.loads(
         Path(__file__).with_name("video-media-metadata-contract.json").read_text())),
 }
-ONLINE_PROTOCOLS = {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1", "wallet-refund-v1", "academy-v1", "skydive-v1", "invitation-cashout-v1", "gpt-quality-v1", "gpt-quality-v2"}
+ONLINE_PROTOCOLS = {"tenant-online-v1", "rc49-expansion-v1", "video-media-metadata-v1", "wallet-refund-v1", "academy-v1", "skydive-v1", "invitation-cashout-v1", "gpt-quality-v1"}
 REQUIRED_CAPABILITIES = {
     "dashboard_jwt", "scoped_access_tokens", "task_plugins", "studio_media_urls",
 }
@@ -163,7 +161,6 @@ def release_plan(metadata_path, planned_infra_sha, planned_protocol):
         "wallet-refund-v1": [3, 4],
         "invitation-cashout-v1": [3, 4],
         "gpt-quality-v1": [3, 4],
-        "gpt-quality-v2": [3, 4],
         "skydive-v1": [3, 4],
         "academy-v1": [3, 4],
     }.get(planned_protocol, [2])
@@ -258,7 +255,6 @@ def main():
         "wallet-refund-v1": "WALLET_REFUND",
         "invitation-cashout-v1": "INVITATION_CASHOUT",
         "gpt-quality-v1": "GPT_QUALITY",
-        "gpt-quality-v2": "GPT_QUALITY_V2",
         "skydive-v1": "SKYDIVE",
         "academy-v1": "ACADEMY",
     }.get(args.planned_deployment_protocol, "MAINTENANCE")

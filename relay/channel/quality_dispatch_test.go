@@ -3,7 +3,6 @@ package channel
 import (
 	"net/http"
 	"net/http/httptest"
-	"net/http/httptrace"
 	"strings"
 	"testing"
 	"time"
@@ -47,43 +46,6 @@ func TestQualityDispatchHTTPRetryAndAtomicSettlement(t *testing.T) {
 	for _, key := range []string{"alpha", "beta"} {
 		require.NoError(t, db.Create(&model.QualityPolicy{GroupKey: key, GroupUID: "uid-" + key}).Error)
 	}
-	t.Run("write_callback_after_response", func(t *testing.T) {
-		for _, replay := range []bool{false, true} {
-			id := "late"
-			if replay {
-				id = "replay"
-			}
-			o := model.QualityOrigin{UserID: 8, RequestID: id, BusinessKey: "relay:" + id, GroupKey: "alpha", Model: "gpt-5.4"}
-			c, err := model.BeginQualityAttempt(o, "wallet", 0)
-			require.NoError(t, err)
-			ctx, finish := service.TraceQualityHTTP(t.Context(), c)
-			trace := httptrace.ContextClientTrace(ctx)
-			require.NotNil(t, trace)
-			trace.WroteHeaders()
-			if replay {
-				trace.WroteRequest(httptrace.WroteRequestInfo{})
-				trace.WroteHeaders()
-			}
-			require.NoError(t, finish())
-			actual, err := model.FindQualityAttempt(o)
-			require.NoError(t, err)
-			require.Zero(t, actual.SentAtMS)
-			trace.WroteRequest(httptrace.WroteRequestInfo{})
-			actual, err = model.FindQualityAttempt(o)
-			require.NoError(t, err)
-			require.Positive(t, actual.SentAtMS)
-			var proofs []model.QualityDispatchProof
-			require.NoError(t, db.Where("charge_id=?", c.ChargeID).Find(&proofs).Error)
-			if replay {
-				require.Equal(t, "ambiguous_dispatch", actual.ReviewReason)
-				require.Empty(t, proofs)
-			} else {
-				require.Empty(t, actual.ReviewReason)
-				require.Len(t, proofs, 1)
-				require.Equal(t, actual.SentAtMS, proofs[0].SentAtMS)
-			}
-		}
-	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/alpha" {
 			w.WriteHeader(http.StatusBadGateway)

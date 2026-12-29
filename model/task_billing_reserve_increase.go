@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 
@@ -49,19 +48,12 @@ func IncreaseTaskBillingReservation(ctx context.Context, taskID int64, targetQuo
 		case TaskBillingSourceSubscription:
 			var subscription UserSubscription
 			if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND status = ? AND end_time > ?", task.PrivateData.SubscriptionId, task.UserId, "active", common.GetTimestamp()).First(&subscription).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) && qualityFundingReady(tx) {
-					return ErrQualityReview
-				}
 				return err
 			}
-			applied, err := qualityAsyncSubscriptionDeltaTx(tx, &subscription, task.TenantID, fmt.Sprintf("task:%d", task.ID), task.UserId, int64(task.Quota), int64(delta))
-			if err != nil {
-				return err
-			}
-			if subscription.AmountUsed < 0 || subscription.AmountUsed > math.MaxInt64-int64(delta) || (subscription.AmountTotal > 0 && subscription.AmountTotal-subscription.AmountUsed < int64(delta)) {
+			if subscription.AmountUsed > math.MaxInt64-int64(delta) || (subscription.AmountTotal > 0 && subscription.AmountTotal-subscription.AmountUsed < int64(delta)) {
 				return ErrTaskBillingInsufficientSubscription
 			}
-			subscription.AmountUsed += applied
+			subscription.AmountUsed += int64(delta)
 			if err := tx.Save(&subscription).Error; err != nil {
 				return err
 			}
@@ -74,15 +66,6 @@ func IncreaseTaskBillingReservation(ctx context.Context, taskID int64, targetQuo
 			}
 			if err := reserveTaskToken(tx, task.UserId, task.PrivateData.TokenId, delta); err != nil {
 				return err
-			}
-			if (task.PrivateData.BillingSource == TaskBillingSourceSubscription || task.TenantID == 0 && task.PrivateData.BillingSource == TaskBillingSourceWallet) && qualityFundingReady(tx) {
-				var token Token
-				if err := tx.Where("id=? AND user_id=?", task.PrivateData.TokenId, task.UserId).Take(&token).Error; err != nil {
-					return err
-				}
-				if _, err := qualityAsyncTaskKeyTx(tx, task, &token, int64(delta)); err != nil {
-					return err
-				}
 			}
 			task.PrivateData.TokenQuota += delta
 		}

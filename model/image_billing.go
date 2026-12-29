@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"time"
 
@@ -45,7 +44,7 @@ func ReserveImageGenerationBilling(
 	source string,
 	quota int,
 ) (*ImageGenerationBillingMutation, error) {
-	if db == nil || generationID <= 0 || quota < 0 || quota > math.MaxInt32 ||
+	if db == nil || generationID <= 0 || quota < 0 ||
 		(source != TaskBillingSourceWallet && source != TaskBillingSourceSubscription) {
 		return nil, ErrImageBillingInvalidRequest
 	}
@@ -70,7 +69,7 @@ func ReserveImageGenerationBilling(
 
 // ReserveImageGenerationBillingTx mutates only the caller transaction; cache reconciliation remains in the durable outbox.
 func ReserveImageGenerationBillingTx(tx *gorm.DB, generationID int64, source string, quota int) (*ImageGenerationBillingMutation, error) {
-	if tx == nil || generationID <= 0 || quota < 0 || quota > math.MaxInt32 ||
+	if tx == nil || generationID <= 0 || quota < 0 ||
 		(source != TaskBillingSourceWallet && source != TaskBillingSourceSubscription) {
 		return nil, ErrImageBillingInvalidRequest
 	}
@@ -120,12 +119,6 @@ func ReserveImageGenerationBillingTx(tx *gorm.DB, generationID int64, source str
 			tx, generation.UserID, effectiveQuota,
 		)
 		if err != nil {
-			return nil, err
-		}
-		if err := reserveQualityAsyncFundingTx(tx, QualityAsyncFunding{
-			BusinessKey: fmt.Sprintf("image:%d", generation.ID), UserID: generation.UserID,
-			SubscriptionID: subscriptionID, Quota: int64(effectiveQuota),
-		}); err != nil {
 			return nil, err
 		}
 		generation.SubscriptionID = subscriptionID
@@ -215,7 +208,7 @@ func settleImageGenerationBilling(
 	targetQuota int,
 	expectedStatus string,
 ) (*ImageGenerationBillingMutation, error) {
-	if db == nil || generationID <= 0 || targetQuota < 0 || targetQuota > math.MaxInt32 {
+	if db == nil || generationID <= 0 || targetQuota < 0 {
 		return nil, ErrImageBillingInvalidRequest
 	}
 	if expectedStatus != ImageGenerationStatusSubmitting &&
@@ -243,7 +236,7 @@ func settleImageGenerationBilling(
 
 // SettleImageGenerationBillingTx mutates only the caller transaction; cache reconciliation remains in the durable outbox.
 func SettleImageGenerationBillingTx(tx *gorm.DB, generationID int64, targetQuota int, expectedStatus string) (*ImageGenerationBillingMutation, error) {
-	if tx == nil || generationID <= 0 || targetQuota < 0 || targetQuota > math.MaxInt32 {
+	if tx == nil || generationID <= 0 || targetQuota < 0 {
 		return nil, ErrImageBillingInvalidRequest
 	}
 	if expectedStatus != ImageGenerationStatusSubmitting &&
@@ -294,13 +287,6 @@ func SettleImageGenerationBillingTx(tx *gorm.DB, generationID int64, targetQuota
 	} else {
 		if accounting.AssessedQuota != 0 {
 			return nil, ErrImageBillingStateConflict
-		}
-		// Statistics update the payer later in this transaction. Take that
-		// lock before the subscription, in the same order as refunds.
-		if accounting.CountStatistics && generation.BillingSource == TaskBillingSourceSubscription {
-			if err := lockForUpdate(tx).Select("id").Take(&User{}, generation.UserID).Error; err != nil {
-				return nil, err
-			}
 		}
 		if err := adjustImageFunding(tx, generation, targetQuota-generation.ReservedQuota, "settle"); err != nil {
 			return nil, err
@@ -509,8 +495,8 @@ func reserveImageSubscription(
 		if err := maybeResetUserSubscriptionWithPlanTx(tx, subscription, plan, now); err != nil {
 			return 0, 0, 0, err
 		}
-		if subscription.AmountUsed < 0 || subscription.AmountUsed > math.MaxInt64-int64(quota) ||
-			subscription.AmountTotal > 0 && subscription.AmountTotal-subscription.AmountUsed < int64(quota) {
+		if subscription.AmountTotal > 0 &&
+			subscription.AmountTotal-subscription.AmountUsed < int64(quota) {
 			continue
 		}
 		subscription.AmountUsed += int64(quota)
@@ -537,24 +523,11 @@ func adjustImageFunding(tx *gorm.DB, generation *KKAIImageGeneration, delta int,
 	}
 	if generation.BillingSource == TaskBillingSourceSubscription {
 		var subscription UserSubscription
-		if err := lockForUpdate(tx).Where("id = ?", generation.SubscriptionID).First(&subscription).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) && qualityFundingReady(tx) {
-				return decreaseDeletedAsyncHoldTx(tx, 0, fmt.Sprintf("image:%d", generation.ID), generation.UserID,
-					generation.SubscriptionID, 0, int64(generation.ReservedQuota), int64(delta))
-			}
+		if err := lockForUpdate(tx).Where("id = ?", generation.SubscriptionID).
+			First(&subscription).Error; err != nil {
 			return err
 		}
-		if subscription.UserId != generation.UserID {
-			return ErrQualityReview
-		}
-		applied, err := qualityAsyncSubscriptionDeltaTx(tx, &subscription, 0, fmt.Sprintf("image:%d", generation.ID), generation.UserID, int64(generation.ReservedQuota), int64(delta))
-		if err != nil {
-			return err
-		}
-		if subscription.AmountUsed < 0 || applied > math.MaxInt64-subscription.AmountUsed {
-			return ErrImageBillingInsufficientSubscription
-		}
-		used := subscription.AmountUsed + applied
+		used := subscription.AmountUsed + int64(delta)
 		if used < 0 {
 			used = 0
 		}
@@ -609,13 +582,8 @@ func loadImageSubscriptionSnapshot(
 		return nil
 	}
 	var subscription UserSubscription
-	if err := tx.Where("id = ? AND user_id = ?", mutation.Generation.SubscriptionID, mutation.Generation.UserID).
+	if err := tx.Where("id = ?", mutation.Generation.SubscriptionID).
 		First(&subscription).Error; err != nil {
-		// A settled image may have closed an already deleted hold. There is
-		// no subscription balance left to display in this case.
-		if errors.Is(err, gorm.ErrRecordNotFound) && mutation.Generation.BillingState == ImageGenerationBillingStateSettled && qualityFundingReady(tx) {
-			return nil
-		}
 		return err
 	}
 	mutation.SubscriptionAmountTotal = subscription.AmountTotal
