@@ -55,6 +55,7 @@ func setupMembershipServiceTest(t *testing.T) (*gin.Context, model.User) {
 	require.NoError(t, err)
 	require.Equal(t, model.MembershipOrderSuccess, order.Status)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	return ctx, user
 }
 
@@ -204,16 +205,16 @@ func TestMembershipSpeechReservesOutputFromVisibleInput(t *testing.T) {
 	assert.False(t, info.MembershipPricing.RequiresOutputBound)
 }
 
-func TestMembershipReservationRestoresFrozenPricesAndCapsSettlement(t *testing.T) {
+func TestMembershipPostpaidRestoresFrozenPricesAndCapsAtBalance(t *testing.T) {
 	_, user := setupMembershipServiceTest(t)
 	info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: "freeze-and-settle", ChannelMeta: &relaycommon.ChannelMeta{}, UsingGroup: "gpt", IsPlayground: true, OriginModelName: "test-model", PriceData: types.PriceData{ModelRatio: 2, CompletionRatio: 3, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}}}
 	info.PriceData.AddOtherRatio("quality", 2)
 	input, err := PrepareMembershipReservation(info, 800)
 	require.NoError(t, err)
-	record, err := model.ReserveMembershipBilling(input)
+	record, err := model.BeginMembershipRelayBilling(input)
 	require.NoError(t, err)
 	require.Equal(t, model.MembershipSource, record.Source)
-	require.EqualValues(t, 80, record.ReservedQuota)
+	require.Zero(t, record.ReservedQuota)
 	catalog, err := model.GetMembershipCatalog()
 	require.NoError(t, err)
 	catalog.Tiers[0].Discounts["gpt"] = 0.8
@@ -228,25 +229,25 @@ func TestMembershipReservationRestoresFrozenPricesAndCapsSettlement(t *testing.T
 	assert.Equal(t, 0.1, info.PriceData.GroupRatioInfo.GroupRatio)
 	assert.Equal(t, 2.0, info.PriceData.ModelRatio)
 	assert.Equal(t, 2.0, info.PriceData.OtherRatioMultiplier())
-	info.Billing = &membershipBillingSession{info: info, requestID: record.RequestID, reserved: 80, state: "reserved"}
+	info.Billing = &membershipPostpaidSession{info: info, quote: *record}
 	info.MembershipHasBillableUsage = true
-	assert.Equal(t, 80, MembershipCharge(info, 120))
-	require.NoError(t, SettleBilling(nil, info, 80))
-	require.NoError(t, SettleBilling(nil, info, 80))
+	assert.Equal(t, 120, MembershipCharge(info, 120))
+	require.NoError(t, SettleBilling(nil, info, 120))
+	require.NoError(t, SettleBilling(nil, info, 120))
 	stored, err := model.GetMembershipBillingRecord(info.RequestId)
 	require.NoError(t, err)
 	assert.EqualValues(t, 120, stored.ActualQuota)
-	assert.EqualValues(t, 80, stored.ChargedQuota)
-	assert.EqualValues(t, 40, stored.ExcessQuota)
+	assert.EqualValues(t, 100, stored.ChargedQuota)
+	assert.EqualValues(t, 20, stored.ExcessQuota)
 	self, err := model.GetMembershipSelf(user.Id)
 	require.NoError(t, err)
-	assert.EqualValues(t, 80, self.Account.AmountUsed)
+	assert.EqualValues(t, 100, self.Account.AmountUsed)
 	assert.Zero(t, self.Account.AmountReserved)
 	var updated model.User
 	require.NoError(t, model.DB.First(&updated, user.Id).Error)
 	assert.EqualValues(t, 10000, updated.Quota)
 	assert.Equal(t, 1, updated.RequestCount)
-	assert.EqualValues(t, 80, updated.UsedQuota)
+	assert.EqualValues(t, 100, updated.UsedQuota)
 }
 
 func TestMembershipResponsesRejectsInsufficientAPIKeyQuotaWithoutChargingMember(t *testing.T) {
@@ -304,7 +305,7 @@ func TestMembershipReservationUsesLatestPublishedDiscountForExistingMember(t *te
 			catalog, err = model.PublishMembershipCatalog(*catalog, catalog.ReleaseID, 1)
 			require.NoError(t, err)
 
-			_, err = model.ReserveMembershipBilling(stale)
+			_, err = model.BeginMembershipRelayBilling(stale)
 			require.ErrorIs(t, err, model.ErrMembershipQuoteChanged, "a new request cannot authorize a quote prepared before publication")
 			input, err := PrepareMembershipReservation(info, 100)
 			require.NoError(t, err)
@@ -312,7 +313,7 @@ func TestMembershipReservationUsesLatestPublishedDiscountForExistingMember(t *te
 			assert.NotEqual(t, stale.ExpectedReleaseID, input.ExpectedReleaseID)
 			assert.Equal(t, tc.quota, input.SubscriptionQuota)
 			assert.EqualValues(t, 20, input.WalletQuota, "membership publication does not change the wallet quote")
-			record, err := model.ReserveMembershipBilling(input)
+			record, err := model.BeginMembershipRelayBilling(input)
 			require.NoError(t, err)
 			require.Equal(t, model.MembershipSource, record.Source)
 			require.NoError(t, ApplyMembershipReservation(info, record))
@@ -324,12 +325,13 @@ func TestMembershipReservationUsesLatestPublishedDiscountForExistingMember(t *te
 	}
 }
 
-func TestMembershipInsufficientReservationUsesWalletPrice(t *testing.T) {
+func TestMembershipZeroAvailableUsesWalletPrice(t *testing.T) {
 	_, user := setupMembershipServiceTest(t)
 	info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: "wallet-fallback", UsingGroup: "gpt", IsPlayground: true, OriginModelName: "test-model", PriceData: types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}}}
+	require.NoError(t, model.DB.Model(&model.MembershipAccount{}).Where("user_id = ?", user.Id).Update("amount_reserved", 100).Error)
 	input, err := PrepareMembershipReservation(info, 1100)
 	require.NoError(t, err)
-	record, err := model.ReserveMembershipBilling(input)
+	record, err := model.BeginMembershipRelayBilling(input)
 	require.NoError(t, err)
 	require.Equal(t, model.MembershipWalletSource, record.Source)
 	require.NoError(t, ApplyMembershipReservation(info, record))
@@ -337,7 +339,7 @@ func TestMembershipInsufficientReservationUsesWalletPrice(t *testing.T) {
 	assert.EqualValues(t, 220, record.ReservedQuota)
 	self, err := model.GetMembershipSelf(user.Id)
 	require.NoError(t, err)
-	assert.EqualValues(t, 100, self.Account.Available())
+	assert.Zero(t, self.Account.Available())
 	assert.Equal(t, model.MembershipActive, self.Account.Status)
 	_, err = model.ReleaseMembershipBilling(info.RequestId)
 	require.NoError(t, err)

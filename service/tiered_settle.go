@@ -266,12 +266,13 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 
 	tr, err := billingexpr.ComputeTieredQuotaWithRequest(snap, params, requestInput)
 	if err != nil {
-		quota = relayInfo.FinalPreConsumedQuota
-		if pricing := relayInfo.MembershipPricing; pricing != nil {
-			// Preserve the fallback assessment for a reduced membership hold.
-			// MembershipCharge still caps the charge at the reserved quota.
-			quota = max(quota, int(pricing.FullReservedQuota), int(pricing.StandardFullReservedQuota))
+		if relayInfo.MembershipPostpaid {
+			// An estimate is not a price for the completed request.
+			relayInfo.BillingOutcomeUnknown = true
+			common.SysError(fmt.Sprintf("cannot price membership usage request=%s", relayInfo.RequestId))
+			return true, 0, nil
 		}
+		quota = relayInfo.FinalPreConsumedQuota
 		if quota <= 0 {
 			quota = snap.EstimatedQuotaAfterGroup
 		}

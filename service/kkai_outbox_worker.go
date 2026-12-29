@@ -16,6 +16,8 @@ const (
 )
 
 type kkaiOutboxRuntimeHandlers struct {
+	membershipRelayCharge      KKAIOutboxHandler
+	membershipLog              KKAIOutboxHandler
 	taskBillingAudit           KKAIOutboxHandler
 	taskBillingCacheReconcile  KKAIOutboxHandler
 	imageBillingCacheReconcile KKAIOutboxHandler
@@ -69,6 +71,15 @@ func newKKAIOutboxRuntimeWorker(
 				{topic: KKAIOutboxTopicTaskAccounting, handler: handlers.taskAccounting},
 			},
 		},
+		// Keep postpaid retries and split-store logging off the task/image
+		// processor. They share the existing global batch budget.
+		{
+			name: "member",
+			handlers: []topicHandler{
+				{topic: membershipPostpaidTopic, handler: handlers.membershipRelayCharge},
+				{topic: membershipLogTopic, handler: handlers.membershipLog},
+			},
+		},
 		{
 			name: "risk",
 			handlers: []topicHandler{
@@ -90,6 +101,9 @@ func newKKAIOutboxRuntimeWorker(
 	}
 	worker := &kkaiOutboxRuntimeWorker{processors: make([]*KKAIOutboxProcessor, 0, len(lanes))}
 	for _, lane := range lanes {
+		if lane.name == "member" && handlers.membershipRelayCharge == nil && handlers.membershipLog == nil {
+			continue
+		}
 		processor := NewKKAIOutboxProcessor(db, fmt.Sprintf("%s-outbox-%s", workerID, lane.name))
 		for _, registration := range lane.handlers {
 			if registration.handler == nil {
@@ -101,7 +115,7 @@ func newKKAIOutboxRuntimeWorker(
 		}
 		worker.processors = append(worker.processors, processor)
 	}
-	if len(worker.processors) != defaultKKAIOutboxConcurrency {
+	if !worker.valid() {
 		return nil, ErrKKAIOutboxInvalidConfiguration
 	}
 	return worker, nil
@@ -157,7 +171,7 @@ func (worker *kkaiOutboxRuntimeWorker) ProcessOnce(ctx context.Context) error {
 }
 
 func (worker *kkaiOutboxRuntimeWorker) valid() bool {
-	if worker == nil || len(worker.processors) != defaultKKAIOutboxConcurrency {
+	if worker == nil || (len(worker.processors) != defaultKKAIOutboxConcurrency && len(worker.processors) != defaultKKAIOutboxConcurrency+1) {
 		return false
 	}
 	for _, processor := range worker.processors {

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/types"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 )
@@ -22,14 +21,29 @@ const (
 	MembershipBillingScopeMidjourney = "midjourney"
 )
 
+// BeginMembershipRelayBilling selects one funding source for the whole request.
+// A member quote is kept in memory until actual usage is known. Only wallet
+// fallback uses the durable reservation lifecycle.
+func BeginMembershipRelayBilling(input MembershipReservationInput) (*MembershipBillingRecord, error) {
+	if input.Scope != "" && input.Scope != MembershipBillingScopeRelay {
+		return nil, ErrMembershipInvalidInput
+	}
+	return beginMembershipBilling(input, true)
+}
+
+// ReserveMembershipBilling is for explicitly pre-funded operations.
 func ReserveMembershipBilling(input MembershipReservationInput) (*MembershipBillingRecord, error) {
+	return beginMembershipBilling(input, false)
+}
+
+func beginMembershipBilling(input MembershipReservationInput, relay bool) (*MembershipBillingRecord, error) {
 	if err := CheckMembershipSchema(); err != nil {
 		return nil, err
 	}
 	var result *MembershipBillingRecord
 	err := membershipTransaction(func(tx *gorm.DB) error {
 		var err error
-		result, err = reserveMembershipBillingTx(tx, input, true)
+		result, err = reserveMembershipBillingTx(tx, input, relay)
 		return err
 	})
 	if err != nil {
@@ -45,7 +59,7 @@ func ReserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput) (
 	return reserveMembershipBillingTx(tx, input, false)
 }
 
-func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, freshTransaction bool) (*MembershipBillingRecord, error) {
+func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, relay bool) (*MembershipBillingRecord, error) {
 	if !MembershipEnabled() {
 		return nil, ErrMembershipDisabled
 	}
@@ -67,11 +81,15 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 	}
 	hash := sha256.Sum256(encoded)
 	fingerprint := hex.EncodeToString(hash[:])
-	var allowLightHold, standardHold bool
-	if input.PilotTextHTTP && input.Scope == MembershipBillingScopeRelay && input.ExpectedAccountID > 0 && input.SubscriptionQuota > 1 {
-		allowLightHold, standardHold = membershipBillingPolicy(membershipHoldUsers, input.UserID)
+	var user *User
+	if relay {
+		// The user lock serializes changes to the active entitlement. A relay
+		// quote does not need to insert a membership state or a billing row.
+		user = &User{}
+		err = lockForUpdate(tx).Select("id", "quota").First(user, input.UserID).Error
+	} else {
+		user, _, err = lockMembershipUserTx(tx, input.UserID)
 	}
-	user, _, err := lockMembershipUserTx(tx, input.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +97,7 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 	record := &MembershipBillingRecord{RequestID: input.RequestID, Scope: input.Scope, UserID: input.UserID, TokenID: input.TokenID, Source: MembershipWalletSource, GroupKey: input.GroupKey, Snapshot: input.WalletSnapshot, RequestHash: fingerprint, ReservedQuota: input.WalletQuota, State: "reserved", CreatedAt: now, Applied: true}
 	claimed := false
 	var existing MembershipBillingRecord
-	if tx.Dialector.Name() == "mysql" {
+	if !relay && tx.Dialector.Name() == "mysql" {
 		// A missing-key FOR UPDATE takes an InnoDB gap lock, making unrelated
 		// users deadlock when both insert into that gap. Claim the unique key
 		// first; the draft and funds remain in the caller's one transaction.
@@ -99,6 +117,10 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 				return nil, err
 			}
 		}
+	} else if relay {
+		// The user lock serializes the payer. Avoid a missing-key gap lock
+		// on MySQL for an in-memory quote.
+		err = tx.First(&existing, "request_id = ?", input.RequestID).Error
 	} else {
 		err = lockForUpdate(tx).First(&existing, "request_id = ?", input.RequestID).Error
 	}
@@ -106,7 +128,7 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 		if existing.UserID != input.UserID || existing.RequestHash != fingerprint {
 			return nil, ErrMembershipConflict
 		}
-		if existing.State == "released" {
+		if existing.State == "released" || (relay && existing.State != "reserved") {
 			return nil, ErrMembershipConflict
 		}
 		if err := membershipRemainingTx(tx, &existing); err != nil {
@@ -116,14 +138,6 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
-	}
-	if freshTransaction && standardHold {
-		// Earlier reads are locking reads. Wait for the user and request locks
-		// before serializing standard admissions, but before MySQL's RR read view.
-		allowLightHold, err = tryMembershipStandardHoldAdmissionTx(tx)
-		if err != nil {
-			return nil, err
-		}
 	}
 	if err := checkMembershipGroupTx(tx, input.GroupKey); err != nil {
 		return nil, err
@@ -150,19 +164,40 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 			return nil, ErrMembershipQuoteChanged
 		}
 	} else if input.ExpectedAccountID != 0 || input.ExpectedRevision != 0 || input.ExpectedReleaseID != 0 {
-		return nil, ErrMembershipQuoteChanged
+		// Another completed relay may have spent the last unit while this
+		// quote was being prepared. Only an unchanged, exhausted account can
+		// use the already quoted wallet price before dispatch.
+		if !relay || account == nil || account.ID != input.ExpectedAccountID || account.Revision != input.ExpectedRevision ||
+			account.Status != MembershipExhausted || account.AmountUsed != account.AmountTotal {
+			return nil, ErrMembershipQuoteChanged
+		}
 	}
 	fullAuthorization := input.WalletQuota
-	if active && account.Available() >= input.SubscriptionQuota {
-		fullAuthorization = input.SubscriptionQuota
-		record.Source, record.AccountID, record.AccountRevision, record.Snapshot, record.ReservedQuota = MembershipSource, account.ID, account.Revision, input.SubscriptionSnapshot, input.SubscriptionQuota
-		// Callers supplying an outer transaction may already have a stale
-		// snapshot. Only the top-level relay transaction admits a standard hold.
-		if allowLightHold && (!standardHold || freshTransaction) {
-			if err := reduceMembershipTextHoldTx(tx, record, standardHold); err != nil {
+	if relay && active && account.Available() > 0 {
+		if !input.SkipToken && input.TokenID > 0 {
+			var token Token
+			if err := tx.First(&token, "id = ? AND user_id = ?", input.TokenID, input.UserID).Error; err != nil {
 				return nil, err
 			}
+			if input.TokenKey != "" && token.Key != input.TokenKey {
+				return nil, ErrMembershipInvalidInput
+			}
+			// A finite key retains its independent spending policy. No key
+			// usage or balance is changed before the request completes.
+			if !token.UnlimitedQuota && int64(token.RemainQuota) < input.SubscriptionQuota {
+				return nil, ErrTaskBillingInsufficientToken
+			}
+		} else {
+			record.TokenID = 0
 		}
+		record.State, record.Source, record.Snapshot = MembershipPostpaid, MembershipSource, input.SubscriptionSnapshot
+		record.AccountID, record.AccountRevision = account.ID, account.Revision
+		record.ReservedQuota, record.RemainingQuota, record.Applied = 0, account.Available(), false
+		return record, nil
+	}
+	if !relay && active && account.Available() >= input.SubscriptionQuota {
+		fullAuthorization = input.SubscriptionQuota
+		record.Source, record.AccountID, record.AccountRevision, record.Snapshot, record.ReservedQuota = MembershipSource, account.ID, account.Revision, input.SubscriptionSnapshot, input.SubscriptionQuota
 		update := tx.Model(&MembershipAccount{}).Where("id = ? AND revision = ? AND amount_total - amount_used - amount_reserved >= ? AND status = ? AND expires_at > ?", account.ID, account.Revision, fullAuthorization, MembershipActive, now).Update("amount_reserved", gorm.Expr("amount_reserved + ?", record.ReservedQuota))
 		if update.Error != nil {
 			return nil, update.Error
@@ -227,48 +262,6 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, f
 	return record, nil
 }
 
-func reduceMembershipTextHoldTx(tx *gorm.DB, record *MembershipBillingRecord, standard bool) error {
-	var snapshot types.MembershipPricing
-	if err := common.UnmarshalJsonStr(record.Snapshot, &snapshot); err != nil {
-		return err
-	}
-	if snapshot.Version != 1 || snapshot.QuotaPerUnit <= 0 || math.IsInf(snapshot.QuotaPerUnit, 0) || math.IsNaN(snapshot.QuotaPerUnit) || int64(snapshot.Price.QuotaToPreConsume) != record.ReservedQuota {
-		return ErrMembershipInvalidInput
-	}
-	full := record.ReservedQuota
-	targetHold := float64((full + 1) / 2)
-	if standard {
-		targetHold = min(targetHold, math.Ceil(0.25*snapshot.QuotaPerUnit))
-	}
-	// Both policies protect the full quote except for at most two dollars.
-	reduction, err := common.QuotaFromFloatStrict(min(float64(full)-targetHold, 2*snapshot.QuotaPerUnit))
-	if err != nil {
-		return err
-	}
-	if reduction == 0 {
-		return nil
-	}
-	var allowed bool
-	if standard {
-		snapshot.StandardHoldRiskMicros = membershipStandardRiskMicros(int64(reduction), snapshot.QuotaPerUnit)
-		allowed, err = membershipStandardHoldFitsTx(tx, record.UserID, snapshot.StandardHoldRiskMicros)
-		snapshot.StandardFullReservedQuota = full
-	} else {
-		allowed, err = spendMembershipPilotBudgetTx(tx, membershipPilotHold, record.UserID, int64(reduction), snapshot.QuotaPerUnit)
-		snapshot.FullReservedQuota = record.ReservedQuota
-	}
-	if err != nil || !allowed {
-		return err
-	}
-	encoded, err := common.Marshal(snapshot)
-	if err != nil {
-		return err
-	}
-	record.Snapshot = string(encoded)
-	record.ReservedQuota -= int64(reduction)
-	return nil
-}
-
 func GetMembershipBillingRecord(requestID string) (*MembershipBillingRecord, error) {
 	var record MembershipBillingRecord
 	if err := DB.First(&record, "request_id = ?", requestID).Error; err != nil {
@@ -306,16 +299,16 @@ func ReleaseMembershipBilling(requestID string) (*MembershipBillingRecord, error
 }
 
 func SettleMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int64) (*MembershipBillingRecord, error) {
-	return completeMembershipBillingTx(tx, requestID, actualQuota, false, true)
+	return completeMembershipBillingTx(tx, requestID, actualQuota, false)
 }
 
 // Release is for confirmed zero-cost failure. Callers must not use it while an
 // upstream outcome is unknown; the owning task's recovery state gates this call.
 func ReleaseMembershipBillingTx(tx *gorm.DB, requestID string) (*MembershipBillingRecord, error) {
-	return completeMembershipBillingTx(tx, requestID, 0, true, true)
+	return completeMembershipBillingTx(tx, requestID, 0, true)
 }
 
-func completeMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int64, release, knownCost bool) (*MembershipBillingRecord, error) {
+func completeMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int64, release bool) (*MembershipBillingRecord, error) {
 	if tx == nil || requestID == "" || actualQuota < 0 {
 		return nil, ErrMembershipInvalidInput
 	}
@@ -406,11 +399,6 @@ func completeMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int6
 			}
 		}
 	}
-	if knownCost {
-		if err := reconcileMembershipPilotHoldTx(tx, &record, actualQuota, charged); err != nil {
-			return nil, err
-		}
-	}
 	record.ActualQuota, record.ChargedQuota, record.ExcessQuota = actualQuota, charged, actualQuota-charged
 	record.State, record.SettledAt, record.Applied = "settled", common.GetTimestamp(), true
 	if release {
@@ -486,15 +474,6 @@ func MembershipBillingAfterCommitContext(ctx context.Context, record *Membership
 	}
 	if record.ExcessQuota > 0 {
 		audit := fmt.Sprintf("membership billing overrun request=%s user=%d source=%s authorized=%d actual=%d charged=%d platform_excess=%d", record.RequestID, record.UserID, record.Source, record.ReservedQuota, record.ActualQuota, record.ChargedQuota, record.ExcessQuota)
-		if record.Scope == MembershipBillingScopeRelay && record.Source == MembershipSource {
-			var snapshot types.MembershipPricing
-			if common.UnmarshalJsonStr(record.Snapshot, &snapshot) == nil {
-				if full := max(snapshot.StandardFullReservedQuota, snapshot.FullReservedQuota); full > record.ReservedQuota {
-					holdExcess := min(record.ActualQuota, full) - record.ChargedQuota
-					audit += fmt.Sprintf(" full_authorization=%d pilot_excess=%d", full, holdExcess)
-				}
-			}
-		}
 		common.SysError(audit)
 	}
 	return errors.Join(failures...)

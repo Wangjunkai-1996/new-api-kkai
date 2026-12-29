@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,16 @@ var (
 	subscriptionResetRunning atomic.Bool
 	subscriptionCleanupLast  atomic.Int64
 )
+
+// SubscriptionMaintenance also drains existing wallet and pre-upgrade
+// reservations under the subscription writer lease. There is no scheduled
+// recovery or control polling for new membership traffic.
+func SubscriptionMaintenance(workerID string) func(context.Context) error {
+	legacy := &relayPrepayments{workerID: workerID}
+	return func(ctx context.Context) error {
+		return errors.Join(RunSubscriptionMaintenance(ctx), legacy.drainReservations(ctx))
+	}
+}
 
 func RunSubscriptionMaintenance(ctx context.Context) error {
 	if !subscriptionResetRunning.CompareAndSwap(false, true) {

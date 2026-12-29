@@ -39,6 +39,8 @@ func TestApplicationBackgroundJobsDeclareLeaderWriteBoundary(t *testing.T) {
 	foundAuthArtifactCleanup := false
 	var qualityJobs []string
 	for _, descriptor := range descriptors {
+		assert.NotEqual(t, "membership-relay-reconcile", descriptor.Name)
+		assert.NotEqual(t, "membership-recovery-control", descriptor.Name)
 		if descriptor.Name == "quality-settlement" || descriptor.Name == "quality-simulation" {
 			qualityJobs = append(qualityJobs, descriptor.Name)
 		}
@@ -50,7 +52,7 @@ func TestApplicationBackgroundJobsDeclareLeaderWriteBoundary(t *testing.T) {
 			foundPerformanceMetricFlush = true
 			require.True(t, descriptor.RunOnStart)
 		}
-		if descriptor.Name == "node-sync" || descriptor.Name == "runtime-cache-sync" || descriptor.Name == "runtime-schema-readiness" || descriptor.Name == "membership-recovery-control" {
+		if descriptor.Name == "node-sync" || descriptor.Name == "runtime-cache-sync" || descriptor.Name == "runtime-schema-readiness" {
 			require.False(t, descriptor.WritesData)
 			require.False(t, descriptor.RequiresLeaderLease)
 			require.False(t, descriptor.FlushesProcessLocalState)

@@ -18,7 +18,7 @@ const (
 	BillingSourceSubscription = "subscription"
 )
 
-// PreConsumeBilling 根据用户计费偏好创建 BillingSession 并执行预扣费。
+// PreConsumeBilling 创建计费会话。会员同步请求只确认付款方和价格。
 // 会话存储在 relayInfo.Billing 上，供后续 Settle / Refund 使用。
 // 会话已存在时（任务重试换到另一个渠道）把预扣补到 preConsumedQuota，
 // 和首次预扣一样必须由余额覆盖。
@@ -89,6 +89,10 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 		if relayInfo.MembershipBillingRequestID != "" {
 			if relayInfo.BillingOutcomeUnknown || membershipStreamIncomplete(relayInfo) {
 				relayInfo.BillingOutcomeUnknown = true
+				if relayInfo.MembershipPostpaid {
+					relayInfo.Billing.Refund(ctx)
+					return nil
+				}
 				if err := MarkMembershipBillingUncertain(relayInfo.MembershipBillingRequestID, relayInfo.ChannelId, "upstream_final_usage_unknown"); err != nil {
 					return err
 				}

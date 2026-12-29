@@ -34,11 +34,6 @@ const (
 	responsesStreamDiagnosticFieldLimit   = 256
 )
 
-func hasReportedResponsesUsage(usage ojson.Result) bool {
-	input, output := usage.Get("input_tokens"), usage.Get("output_tokens")
-	return input.Type == ojson.Number && input.Float() >= 0 && output.Type == ojson.Number && output.Float() >= 0
-}
-
 func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	defer service.CloseResponseBodyGracefully(resp)
 
@@ -53,7 +48,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
 	if info.HasDurableBilling() {
-		info.BillingHasReportedUsage = hasReportedResponsesUsage(ojson.GetBytes(responseBody, "usage"))
+		info.BillingHasReportedUsage = service.HasReportedResponsesUsage(ojson.GetBytes(responseBody, "usage"))
 		if !info.BillingHasReportedUsage {
 			responsesResponse.Usage = nil // An empty object is not explicit zero usage.
 		}
@@ -148,7 +143,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			sr.Error(err)
 			return
 		}
-		if info.HasDurableBilling() && streamResponse.Response != nil && !hasReportedResponsesUsage(ojson.Get(data, "response.usage")) {
+		if info.HasDurableBilling() && streamResponse.Response != nil && !service.HasReportedResponsesUsage(ojson.Get(data, "response.usage")) {
 			streamResponse.Response.Usage = nil
 		}
 		accountingEvent := &streamResponse

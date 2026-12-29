@@ -22,8 +22,8 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// PrepareMembershipBudget reserves an estimate before contacting upstream.
-// Settlement caps the user's charge at the reservation if actual usage exceeds it.
+// PrepareMembershipBudget freezes pricing inputs for settlement. The estimate
+// still applies to finite API keys, wallet fallback and pre-funded operations.
 func PrepareMembershipBudget(c *gin.Context, info *relaycommon.RelayInfo, price *types.PriceData, promptTokens int, meta *relaytypes.TokenCountMeta) error {
 	if !model.MembershipEnabled() || info.IsChannelTest {
 		return nil

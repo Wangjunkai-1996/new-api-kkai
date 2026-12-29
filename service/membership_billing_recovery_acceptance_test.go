@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,125 +17,9 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestMembershipPilotConcurrentReservationsShareLastTwoDollars(t *testing.T) {
-	for _, dialect := range []string{"postgres", "mysql"} {
-		t.Run(dialect, func(t *testing.T) {
-			f := newMembershipRecoveryAcceptanceFixture(t, dialect, true, 2)
-			t.Setenv("KKAI_MEMBERSHIP_PILOT_HOLD_USER_IDS", strconv.Itoa(f.users[0].Id)+","+strconv.Itoa(f.users[1].Id))
-			// Five previous users have already consumed $98 of the $100 pilot.
-			require.NoError(t, f.db.Create(&model.Option{Key: "MembershipBillingPilotHoldSpent", Value: `{"101":20000000,"102":20000000,"103":20000000,"104":20000000,"105":18000000}`}).Error)
-			var inputs []model.MembershipReservationInput
-			for i := range f.users {
-				input := f.reservationInput(t, fmt.Sprintf("pilot-race-%d", i), i, 100)
-				input.PilotTextHTTP = true
-				// Both full quotes cost $4, and each requests the last $2.
-				input.SubscriptionQuota = 40
-				input.SubscriptionSnapshot = `{"version":1,"quota_per_unit":10,"price":{"QuotaToPreConsume":40}}`
-				inputs = append(inputs, input)
-			}
-			type outcome struct {
-				record *model.MembershipBillingRecord
-				err    error
-			}
-			results := make(chan outcome, len(inputs))
-			start := make(chan struct{})
-			for _, input := range inputs {
-				go func() {
-					<-start
-					record, err := model.ReserveMembershipBilling(input)
-					results <- outcome{record, err}
-				}()
-			}
-			close(start)
-			var amounts []int64
-			var outcomes []outcome
-			for range inputs {
-				outcomes = append(outcomes, <-results)
-			}
-			for _, result := range outcomes {
-				require.NoError(t, result.err)
-				require.Equal(t, model.MembershipSource, result.record.Source)
-				amounts = append(amounts, result.record.ReservedQuota)
-				settled, err := model.SettleMembershipBilling(result.record.RequestID, 10)
-				require.NoError(t, err)
-				assert.EqualValues(t, 10, settled.ChargedQuota)
-			}
-			assert.ElementsMatch(t, []int64{20, 40}, amounts)
-			next := inputs[0]
-			next.RequestID = "pilot-next"
-			record, err := model.ReserveMembershipBilling(next)
-			require.NoError(t, err)
-			assert.EqualValues(t, 20, record.ReservedQuota)
-		})
-	}
-}
-
-func TestMembershipStandardConcurrentReservationsShareGlobalExposure(t *testing.T) {
-	for _, dialect := range []string{"postgres", "mysql"} {
-		t.Run(dialect, func(t *testing.T) {
-			f := newMembershipRecoveryAcceptanceFixture(t, dialect, true, 2)
-			t.Setenv("KKAI_MEMBERSHIP_PILOT_HOLD_USER_IDS", "*")
-			// 199 earlier open authorizations leave exactly $2 of global capacity.
-			var prior []model.MembershipBillingRecord
-			for i := range 199 {
-				prior = append(prior, model.MembershipBillingRecord{RequestID: fmt.Sprintf("prior-%d", i),
-					Scope: model.MembershipBillingScopeRelay, Source: model.MembershipSource, State: "reserved",
-					UserID: f.users[1].Id + 1 + i/50, ReservedQuota: 10,
-					Snapshot: `{"standard_full_reserved_quota":30,"standard_hold_risk_micros":2000000,"quota_per_unit":10}`})
-			}
-			require.NoError(t, f.db.Create(&prior).Error)
-			var inputs []model.MembershipReservationInput
-			for i := range f.users {
-				input := f.reservationInput(t, fmt.Sprintf("standard-last-%d", i), i, 100)
-				input.PilotTextHTTP = true
-				input.SubscriptionQuota = 30
-				input.SubscriptionSnapshot = `{"version":1,"quota_per_unit":10,"price":{"QuotaToPreConsume":30}}`
-				inputs = append(inputs, input)
-			}
-			type outcome struct {
-				record *model.MembershipBillingRecord
-				err    error
-			}
-			results := make(chan outcome, len(inputs))
-			start := make(chan struct{})
-			for _, input := range inputs {
-				go func() {
-					<-start
-					record, err := model.ReserveMembershipBilling(input)
-					results <- outcome{record, err}
-				}()
-			}
-			close(start)
-			var outcomes []outcome
-			for range inputs {
-				outcomes = append(outcomes, <-results)
-			}
-			var amounts []int64
-			for _, result := range outcomes {
-				require.NoError(t, result.err)
-				amounts = append(amounts, result.record.ReservedQuota)
-				_, err := model.SettleMembershipBilling(result.record.RequestID, 3)
-				require.NoError(t, err)
-			}
-			assert.ElementsMatch(t, []int64{10, 30}, amounts)
-			inputs[0].RequestID = "standard-capacity-returned"
-			next, err := model.ReserveMembershipBilling(inputs[0])
-			require.NoError(t, err)
-			assert.EqualValues(t, 10, next.ReservedQuota)
-			if dialect == "postgres" {
-				_, err = model.ReleaseMembershipBilling(next.RequestID)
-				require.NoError(t, err)
-				blocker := f.db.Begin()
-				require.NoError(t, blocker.Error)
-				defer blocker.Rollback()
-				require.NoError(t, blocker.Exec("SELECT pg_advisory_xact_lock(?, ?)", 0x4b4b4149, 0x484f4c44).Error)
-				inputs[0].RequestID = "standard-busy-admission"
-				underContention, err := model.ReserveMembershipBilling(inputs[0])
-				require.NoError(t, err)
-				assert.EqualValues(t, 30, underContention.ReservedQuota)
-			}
-		})
-	}
+func refreshAcceptanceControl(ctx context.Context) error {
+	_, err := refreshMembershipRecoveryControl(ctx)
+	return err
 }
 
 func NewMembershipRecoveryAcceptanceBridge(t *testing.T, dialect string, members bool, users, conflicts int, unlimited bool) MembershipRecoveryAcceptanceBridge {
@@ -146,12 +29,12 @@ func NewMembershipRecoveryAcceptanceBridge(t *testing.T, dialect string, members
 		require.NoError(t, f.db.Create(&model.MembershipBillingRecovery{RequestID: record.RequestID, State: model.MembershipRecoveryConflict,
 			EvidenceKind: model.MembershipEvidenceUnknown, LastErrorCode: "acceptance_conflict", Revision: 1, CreatedAt: record.CreatedAt, UpdatedAt: record.CreatedAt, NextAttemptAt: record.CreatedAt}).Error)
 	}
-	worker := &membershipBillingRecoveryWorker{workerID: "acceptance-worker"}
+	worker := &relayPrepayments{workerID: "acceptance-worker"}
 	return MembershipRecoveryAcceptanceBridge{DB: f.db, Pool: f.pool, Users: f.users, Tokens: f.tokens, Channel: f.channel,
-		RunWorker: worker.run, RunPoll: MembershipBillingRecoveryControlPollJob().Run,
+		RunWorker: worker.drainReservations, RunPoll: refreshAcceptanceControl,
 		SetMode: func(mode string) {
 			require.NoError(t, f.db.Model(&model.Option{}).Where(map[string]any{"key": model.MembershipBillingRecoveryControlOption}).Update("value", mode+":aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").Error)
-			require.NoError(t, MembershipBillingRecoveryControlPollJob().Run(context.Background()))
+			require.NoError(t, refreshAcceptanceControl(context.Background()))
 		}}
 }
 
@@ -173,7 +56,7 @@ func configureMembershipRecoveryAcceptanceFixture(t *testing.T, db *gorm.DB) {
 	membershipBillingRecoverySchema.Unlock()
 	initializeMembershipRecoveryControl("acceptance-worker", "apply")
 	require.NoError(t, db.Create(&model.Option{Key: model.MembershipBillingRecoveryControlOption, Value: "apply:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}).Error)
-	require.NoError(t, MembershipBillingRecoveryControlPollJob().Run(context.Background()))
+	require.NoError(t, refreshAcceptanceControl(context.Background()))
 	t.Cleanup(func() {
 		initializeMembershipRecoveryControl("", previousMode)
 		membershipBillingRecoveryMode.Store(previousMode)
@@ -363,6 +246,22 @@ func TestMembershipReservationMySQLAcceptance(t *testing.T) {
 func TestMembershipRecoveryRealDatabaseAcceptance(t *testing.T) {
 	for _, dialect := range []string{"postgres", "mysql"} {
 		t.Run(dialect, func(t *testing.T) {
+			t.Run("closed_wallet_conflict_only", func(t *testing.T) {
+				f := newMembershipRecoveryAcceptanceFixture(t, dialect, false, 1)
+				r := f.reserve(t, "wallet-conflict", 0, false)
+				require.Equal(t, model.MembershipWalletSource, r.Source)
+				_, err := model.ReleaseMembershipBilling(r.RequestID)
+				require.NoError(t, err)
+				require.NoError(t, f.db.Create(&model.MembershipBillingRecovery{RequestID: r.RequestID, State: model.MembershipRecoveryConflict, EvidenceKind: model.MembershipEvidenceUnknown, Revision: 1, NextAttemptAt: time.Now().Unix() - 1}).Error)
+				worker := relayPrepayments{workerID: "acceptance-worker"}
+				require.NoError(t, worker.drainReservations(context.Background()))
+				var row model.MembershipBillingRecovery
+				require.NoError(t, f.db.First(&row, "request_id = ?", r.RequestID).Error)
+				assert.Equal(t, model.MembershipRecoveryResolved, row.State)
+				var user model.User
+				require.NoError(t, f.db.First(&user, r.UserID).Error)
+				assert.EqualValues(t, 1000000, user.Quota)
+			})
 			t.Run("foreground_and_recovery_settle_once", func(t *testing.T) {
 				f := newMembershipRecoveryAcceptanceFixture(t, dialect, true, 1)
 				record := f.reserve(t, "race-finalizers", 0, true)

@@ -855,7 +855,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	if info.HasDurableBilling() && err != nil {
 		info.BillingOutcomeUnknown = possiblySent.Load()
-		if !info.BillingOutcomeUnknown && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
+		if !info.MembershipPostpaid && !info.BillingOutcomeUnknown && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
 			if clearErr := model.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); clearErr != nil {
 				info.BillingOutcomeUnknown = true
 				logger.LogError(c, "failed to close rejected membership attempt: "+clearErr.Error())
@@ -876,12 +876,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		if imageGateway && possiblySent.Load() {
 			types.ErrOptionWithSkipRetry()(apiErr)
 		}
-		if info.MembershipPilotTextHTTP && info.BillingSource == model.MembershipSource &&
-			possiblySent.Load() && resp == nil && info.BillingOutcomeUnknown {
-			// Carry this exact failure to the final billing decision. A later
-			// attempt, parser error, or local DB error cannot substitute for it.
-			info.MembershipPilotStoppedError = apiErr
-		}
 		return nil, apiErr
 	}
 	if resp == nil {
@@ -890,15 +884,15 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, errors.New("resp is nil")
 	}
 	if info.MembershipBillingRequestID == info.RequestId && info.MembershipBillingRequestID != "" && resp.StatusCode >= 300 {
-		if ConfirmedMembershipRejection(resp) {
+		if !ConfirmedMembershipRejection(resp) {
+			info.BillingOutcomeUnknown = true
+		} else if !info.MembershipPostpaid {
 			if clearErr := model.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); clearErr != nil {
 				info.BillingOutcomeUnknown = true
 				cancelDispatch()
 				_ = resp.Body.Close()
 				return nil, types.NewError(clearErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 			}
-		} else {
-			info.BillingOutcomeUnknown = true
 		}
 	}
 	if info.TenantID > 0 && info.HasDurableBilling() && resp.StatusCode >= 300 && !ConfirmedMembershipRejection(resp) {

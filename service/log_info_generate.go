@@ -38,16 +38,8 @@ func attachQuotaSaturation(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, o
 	if relayInfo == nil {
 		return
 	}
-	if relayInfo.MembershipBillingRequestID != "" && other != nil {
-		other.SetPublic("billing_source", relayInfo.BillingSource)
-		appendMembershipPricingLogInfo(other, relayInfo.BillingSource, relayInfo.MembershipPricing, int64(relayInfo.MembershipAssessedQuota), int64(relayInfo.MembershipChargedQuota))
-		other.SetAdmin("membership_billing", map[string]any{
-			"request_id":      relayInfo.MembershipBillingRequestID,
-			"authorized":      relayInfo.FinalPreConsumedQuota,
-			"assessed":        relayInfo.MembershipAssessedQuota,
-			"charged":         relayInfo.MembershipChargedQuota,
-			"platform_excess": max(relayInfo.MembershipAssessedQuota-relayInfo.MembershipChargedQuota, 0),
-		})
+	if relayInfo.MembershipBillingRequestID != "" && !relayInfo.MembershipPostpaid && other != nil {
+		appendMembershipSettlement(other, relayInfo.BillingSource, relayInfo.MembershipPricing, relayInfo.MembershipBillingRequestID, relayInfo.FinalPreConsumedQuota, relayInfo.MembershipAssessedQuota, relayInfo.MembershipChargedQuota)
 	}
 	clamp := relayInfo.QuotaClamp
 	if clamp == nil {
@@ -56,6 +48,18 @@ func attachQuotaSaturation(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, o
 	attachQuotaSaturationToOther(other, clamp)
 	logger.LogWarn(ctx, common.LogText("quota saturation on consume log: op=%s kind=%s original=%g clamped=%d user=%d model=%s",
 		clamp.Op, clamp.Kind, clamp.Original, clamp.Clamped, relayInfo.UserId, relayInfo.OriginModelName))
+}
+
+func appendMembershipSettlement(other *model.LogOther, source string, pricing *types.MembershipPricing, id string, authorized, assessed, charged int) {
+	other.SetPublic("billing_source", source)
+	appendMembershipPricingLogInfo(other, source, pricing, int64(assessed), int64(charged))
+	other.SetAdmin("membership_billing", map[string]any{
+		"request_id":      id,
+		"authorized":      authorized,
+		"assessed":        assessed,
+		"charged":         charged,
+		"platform_excess": max(assessed-charged, 0),
+	})
 }
 
 func appendMembershipPricingLogInfo(other *model.LogOther, source string, pricing *types.MembershipPricing, assessed, charged int64) {

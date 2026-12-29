@@ -120,6 +120,22 @@ func (o *LogOther) setContent(content any) string {
 	return strings.Join(texts, ", ")
 }
 
+// ForSettlement isolates changes to the final amount and derived savings from
+// the original usage snapshot. A rolled-back attempt may be retried at a
+// different available balance.
+func (o *LogOther) ForSettlement(charged int) *LogOther {
+	if o == nil {
+		return NewLogOther()
+	}
+	result := *o
+	result.public = maps.Clone(o.public)
+	result.adminInfo = maps.Clone(o.adminInfo)
+	if result.adminInfo["violation_fee"] == true {
+		result.SetAdmin("fee_quota", charged)
+	}
+	return &result
+}
+
 func (o *LogOther) SetAdmin(key string, value any) bool {
 	if o == nil || key == "" {
 		return false

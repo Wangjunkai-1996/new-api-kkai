@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -33,10 +31,17 @@ const WalletRefundNewEnabledOption = "WalletRefundNewEnabled"
 const WalletRefundEnrollmentOption = "WalletRefundEnrollmentEnabled"
 const MemberWalletUsageOverviewOption = "MemberWalletUsageOverviewEnabled"
 
+// Historical billing controls and counters must stay out of public options
+// and must not become writable after the hold policies have been retired.
+var retiredMembershipOptions = []string{
+	"MembershipBillingPilotHoldSpent", "MembershipBillingPilotEarlyReleaseSpent", "MembershipStandardHoldAdmission",
+	"MembershipPilotHoldUserIDs", "MembershipPilotEarlyReleaseUserIDs",
+}
+
 func AllOption() ([]*Option, error) {
 	var options []*Option
 	var err error
-	err = DB.Not(clause.IN{Column: clause.Column{Name: "key"}, Values: []any{membershipPilotHold, membershipPilotEarlyRelease, membershipStandardHoldAdmission}}).Find(&options).Error
+	err = DB.Not(map[string]any{"key": retiredMembershipOptions}).Find(&options).Error
 	return options, err
 }
 
@@ -241,20 +246,6 @@ func SyncOptionsOnce() error {
 		return err
 	}
 	var syncErrors []error
-	// Publish the all-member default only after reading the stored overrides.
-	// An explicit empty value disables that policy, including on restart.
-	for _, policy := range []struct{ key, env string }{
-		{membershipHoldUsers, "KKAI_MEMBERSHIP_PILOT_HOLD_USER_IDS"},
-		{membershipEarlyReleaseUsers, "KKAI_MEMBERSHIP_PILOT_EARLY_RELEASE_USER_IDS"},
-	} {
-		if !slices.ContainsFunc(options, func(o *Option) bool { return o.Key == policy.key }) {
-			value, set := os.LookupEnv(policy.env)
-			if !set {
-				value = "*"
-			}
-			options = append(options, &Option{Key: policy.key, Value: value})
-		}
-	}
 	policyOptions := make(map[string]string)
 	for _, option := range options {
 		if IsRequestPolicyOption(option.Key) {
@@ -885,16 +876,9 @@ func validateOptionValue(key, value string) error {
 	if key == MembershipBillingRecoveryControlOption {
 		return ErrMembershipRecoveryControlReadOnly
 	}
-	if strings.EqualFold(strings.TrimSpace(key), membershipPilotHold) || strings.EqualFold(strings.TrimSpace(key), membershipPilotEarlyRelease) || strings.EqualFold(strings.TrimSpace(key), membershipStandardHoldAdmission) {
-		return common.NewMessage("membership billing pilot budgets are read-only")
-	}
-	if (key == membershipHoldUsers || key == membershipEarlyReleaseUsers) && value != "" && value != "*" {
-		for item := range strings.SplitSeq(value, ",") {
-			id := strings.TrimSpace(item)
-			n, err := strconv.Atoi(id)
-			if err != nil || n <= 0 || id != strconv.Itoa(n) {
-				return errors.New("membership policy requires *, an empty value, or a comma-separated list of positive user IDs")
-			}
+	for _, retired := range retiredMembershipOptions {
+		if strings.EqualFold(strings.TrimSpace(key), retired) {
+			return errors.New("retired membership billing option is read-only")
 		}
 	}
 	if err := operation_setting.ValidateEpaySignOption(key, value); err != nil {

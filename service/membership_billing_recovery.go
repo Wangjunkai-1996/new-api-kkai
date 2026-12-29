@@ -48,7 +48,8 @@ func MembershipBillingRecoveryMode() string {
 // Only exceptional foreground paths call this gate. Successful relay requests
 // do not consult the expansion, mode, leader or recovery table.
 func membershipBillingRecoveryWritable(ctx context.Context) bool {
-	return MembershipBillingRecoveryMode() == "apply" && CheckMembershipBillingRecoveryRuntimeSchema(ctx, model.DB) == nil
+	control, err := refreshMembershipRecoveryControl(ctx)
+	return err == nil && control.Mode == "apply"
 }
 
 func CheckMembershipBillingRecoveryRuntimeSchema(ctx context.Context, db *gorm.DB) error {
@@ -81,7 +82,7 @@ func CheckMembershipBillingRecoveryRuntimeSchema(ctx context.Context, db *gorm.D
 	return err
 }
 
-func RegisterMembershipBillingRecoveryJob(registry *BackgroundJobRegistry, workerID string) error {
+func configureRelayReservationControl(workerID string) error {
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv(MembershipBillingRecoveryModeEnvironment)))
 	if mode == "" {
 		mode = "off"
@@ -91,29 +92,51 @@ func RegisterMembershipBillingRecoveryJob(registry *BackgroundJobRegistry, worke
 	default:
 		return fmt.Errorf("invalid %s: %q", MembershipBillingRecoveryModeEnvironment, mode)
 	}
-	if registry == nil || !leaderLeaseNamePattern.MatchString(workerID) {
+	if !leaderLeaseNamePattern.MatchString(workerID) {
 		return ErrInvalidBackgroundJob
 	}
 	initializeMembershipRecoveryControl(workerID, mode)
-	if err := registry.Register(MembershipBillingRecoveryControlPollJob()); err != nil {
-		return err
-	}
-	worker := &membershipBillingRecoveryWorker{workerID: workerID}
-	return registry.Register(BackgroundJob{
-		Name: "membership-relay-reconcile", Interval: time.Minute, RunOnStart: true,
-		Wakeup:     membershipRecoveryRuntime.wakeup,
-		WritesData: true, RequiresLeaderLease: true, Run: worker.run,
-	})
+	return nil
 }
 
-type membershipBillingRecoveryWorker struct {
+// Subscription maintenance only needs to close real prepayments. No discovery,
+// review queue, timers or heartbeat are created for synchronous member usage.
+func (w *relayPrepayments) drainReservations(ctx context.Context) error {
+	if !model.MembershipEnabled() {
+		return nil
+	}
+	now := time.Now().Unix()
+	overdue, err := model.HasOverdueRelayReservations(ctx, now)
+	if err != nil {
+		return err
+	}
+	if !overdue {
+		// A wallet terminal can fail before the deadline, or after commit and
+		// before cache invalidation. Installed schemas retain these receipts.
+		db := model.DB.WithContext(ctx)
+		if !db.Migrator().HasTable(&model.MembershipBillingRecovery{}) {
+			return ctx.Err()
+		}
+		var pending []string
+		if err := db.Model(&model.MembershipBillingRecovery{}).
+			Where("next_attempt_at <= ?", now).
+			Where("state IN ? OR (state = ? AND EXISTS (?))",
+				[]string{model.MembershipRecoveryReady, model.MembershipRecoveryPending, model.MembershipRecoveryCachePending},
+				model.MembershipRecoveryConflict, finalizedRelayLedger(db)).
+			Limit(1).Pluck("request_id", &pending).Error; err != nil || len(pending) == 0 {
+			return err
+		}
+	}
+	return w.closePrepayments(ctx, overdue)
+}
+
+type relayPrepayments struct {
 	workerID string
 	round    uint64
 }
 
 type membershipBillingRecoveryCounts struct {
 	scanned   int
-	queued    int
 	settled   int
 	released  int
 	conflicts int
@@ -121,7 +144,7 @@ type membershipBillingRecoveryCounts struct {
 	quota     int64
 }
 
-func (w *membershipBillingRecoveryWorker) run(parent context.Context) error {
+func (w *relayPrepayments) closePrepayments(parent context.Context, overdue bool) error {
 	control, err := refreshMembershipRecoveryControl(parent)
 	if err != nil {
 		return err
@@ -170,36 +193,26 @@ func (w *membershipBillingRecoveryWorker) run(parent context.Context) error {
 	counts := membershipBillingRecoveryCounts{}
 	var failures []error
 	defer func() {
-		logger.LogInfo(parent, fmt.Sprintf("membership recovery mode=%s scanned=%d queued=%d settled=%d released=%d conflicts=%d cache_refreshed=%d adjusted_quota=%d failures=%d", mode, counts.scanned, counts.queued, counts.settled, counts.released, counts.conflicts, counts.cached, counts.quota, len(failures)))
+		logger.LogInfo(parent, fmt.Sprintf("membership recovery mode=%s scanned=%d settled=%d released=%d conflicts=%d cache_refreshed=%d adjusted_quota=%d failures=%d", mode, counts.scanned, counts.settled, counts.released, counts.conflicts, counts.cached, counts.quota, len(failures)))
 	}()
 	w.round++
-	if mode == "apply" || mode == "observe" {
-		lanes := []string{"dispatched_orphan", "undispatched_orphan", "conflict"}
-		for offset := range lanes {
-			lane := lanes[(int(w.round)+offset)%len(lanes)]
-			phase, stop := context.WithTimeout(ctx, time.Second)
-			err = w.discover(phase, lane, mode == "observe", &counts)
-			stop()
-			if err != nil {
-				failures = append(failures, err)
-			}
-			if ctx.Err() != nil || errors.Is(err, model.ErrMembershipRecoveryFenceLost) {
-				return errors.Join(append(failures, ctx.Err())...)
-			}
+	if mode == "apply" {
+		if err := closeResolvedRelayConflicts(ctx); err != nil {
+			failures = append(failures, err)
 		}
 	}
-	// Aged receives its own 25-write/6-second budget before ready work. Neither
-	// a ready backlog nor failed receipt lookups can borrow this opportunity.
+	if overdue {
+		phase, stop := context.WithTimeout(ctx, 6*time.Second)
+		err := w.aged(phase, &counts)
+		stop()
+		if err != nil {
+			failures = append(failures, err)
+		}
+		if ctx.Err() != nil || errors.Is(err, model.ErrMembershipRecoveryFenceLost) {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
+	}
 	phase, stop := context.WithTimeout(ctx, 6*time.Second)
-	err = w.aged(phase, &counts)
-	stop()
-	if err != nil {
-		failures = append(failures, err)
-	}
-	if ctx.Err() != nil || errors.Is(err, model.ErrMembershipRecoveryFenceLost) {
-		return errors.Join(append(failures, ctx.Err())...)
-	}
-	phase, stop = context.WithTimeout(ctx, 6*time.Second)
 	err = w.due(phase, control, &counts)
 	stop()
 	if err != nil {
@@ -208,65 +221,26 @@ func (w *membershipBillingRecoveryWorker) run(parent context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (w *membershipBillingRecoveryWorker) discover(ctx context.Context, lane string, observe bool, counts *membershipBillingRecoveryCounts) error {
-	now := time.Now().Unix()
-	if lane == "conflict" {
-		var records []model.MembershipBillingRecovery
-		query := model.DB.WithContext(ctx).Where("state = ? AND next_attempt_at <= ?", "conflict", now)
-		if !observe {
-			// Unresolved conflicts need manual review, not repeated scheduling
-			// writes. Only a completed ledger needs its recovery cache finalized.
-			completed := model.DB.Model(&model.MembershipBillingRecord{}).Select("1").
-				Where("kkai_membership_billing.request_id = kkai_membership_billing_recovery.request_id").
-				Where("billing_scope = ? AND state IN ?", model.MembershipBillingScopeRelay, []string{"settled", "released"})
-			query = query.Where("EXISTS (?)", completed)
-		}
-		if err := query.Order("next_attempt_at, request_id").Limit(membershipRecoveryConflictBudget).Find(&records).Error; err != nil {
-			return err
-		}
-		for _, record := range records {
-			counts.scanned++
-			counts.conflicts++
-			if !observe {
-				if _, err := model.ResolveMembershipRelayEvidence(ctx, record.RequestID); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	if observe {
-		lane = "observe_" + lane
-	}
-	workCtx, stopWork := membershipRecoveryScanWorkContext(ctx)
-	defer stopWork()
-	records, progress, err := model.MembershipBillingScanPage(workCtx, lane, now, membershipRecoveryPageSize)
-	if err != nil {
+// A manual resolution can win the race against a pending wallet receipt.
+// Use the same eligibility rule for waking the worker and closing the receipt.
+func finalizedRelayLedger(db *gorm.DB) *gorm.DB {
+	return db.Model(&model.MembershipBillingRecord{}).Select("1").
+		Where("kkai_membership_billing.request_id = kkai_membership_billing_recovery.request_id").
+		Where("billing_scope = ? AND state IN ?", model.MembershipBillingScopeRelay, []string{"settled", "released"})
+}
+
+func closeResolvedRelayConflicts(ctx context.Context) error {
+	var records []model.MembershipBillingRecovery
+	if err := model.DB.WithContext(ctx).Where("state = ? AND next_attempt_at <= ?", model.MembershipRecoveryConflict, time.Now().Unix()).
+		Where("EXISTS (?)", finalizedRelayLedger(model.DB)).Order("next_attempt_at, request_id").Limit(membershipRecoveryConflictBudget).Find(&records).Error; err != nil {
 		return err
 	}
-	if len(records) == 0 {
-		return model.AdvanceMembershipBillingScan(ctx, progress, nil, now)
-	}
-	var last *model.MembershipBillingRecord
-	for i := range records {
-		record := &records[i]
-		if err = workCtx.Err(); err != nil {
-			break
+	for _, record := range records {
+		if _, err := model.ResolveMembershipRelayEvidence(ctx, record.RequestID); err != nil {
+			return err
 		}
-		counts.scanned++
-		if !observe {
-			err = model.MarkMembershipRelayRecoveryPending(workCtx, record.RequestID, record.ReviewChannelID, "orphan_authorization")
-			if err != nil {
-				break
-			}
-			counts.queued++
-		}
-		last = record
 	}
-	if last != nil {
-		err = errors.Join(err, model.AdvanceMembershipBillingScan(ctx, progress, last, now))
-	}
-	return err
+	return nil
 }
 
 // Reserve part of the existing phase budget for its durable checkpoint. Saving
@@ -331,11 +305,11 @@ func membershipRecoveryLogEvidence(record model.MembershipBillingRecord, logs []
 	}, nil
 }
 
-func (w *membershipBillingRecoveryWorker) aged(ctx context.Context, counts *membershipBillingRecoveryCounts) error {
+func (w *relayPrepayments) aged(ctx context.Context, counts *membershipBillingRecoveryCounts) error {
 	now := time.Now().Unix()
 	workCtx, stopWork := membershipRecoveryScanWorkContext(ctx)
 	defer stopWork()
-	records, progress, err := model.MembershipBillingScanPage(workCtx, "aged", now, membershipRecoveryPageSize)
+	records, progress, err := model.OverdueRelayReservationPage(workCtx, now, membershipRecoveryPageSize)
 	if err != nil {
 		return err
 	}
@@ -421,7 +395,7 @@ func (w *membershipBillingRecoveryWorker) aged(ctx context.Context, counts *memb
 	return errors.Join(failures...)
 }
 
-func (w *membershipBillingRecoveryWorker) deferRecord(ctx context.Context, record model.MembershipBillingRecord, conflict bool, code string, now int64) error {
+func (w *relayPrepayments) deferRecord(ctx context.Context, record model.MembershipBillingRecord, conflict bool, code string, now int64) error {
 	if err := model.MarkMembershipRelayRecoveryPending(ctx, record.RequestID, record.ReviewChannelID, code); err != nil {
 		return err
 	}
@@ -432,7 +406,7 @@ func (w *membershipBillingRecoveryWorker) deferRecord(ctx context.Context, recor
 	return model.DeferMembershipBillingRecovery(ctx, record.RequestID, recovery.Revision, code, conflict, now)
 }
 
-func (w *membershipBillingRecoveryWorker) due(ctx context.Context, control model.MembershipRecoveryControl, counts *membershipBillingRecoveryCounts) error {
+func (w *relayPrepayments) due(ctx context.Context, control model.MembershipRecoveryControl, counts *membershipBillingRecoveryCounts) error {
 	states := []string{"cache_pending"}
 	if control.Mode == "apply" {
 		states = []string{"ready", "cache_pending", "pending"}
@@ -492,14 +466,7 @@ func (w *membershipBillingRecoveryWorker) due(ctx context.Context, control model
 							err = model.RecordMembershipRelayEvidence(phase, evidence)
 						}
 					} else if err == nil {
-						if adjusted < membershipRecoveryAdjustmentBudget && record.EligibleForEarlyMembershipCompensation(now) {
-							completed, err = model.TryCompensateEarlyMembershipRelay(phase, row.RequestID, control)
-						}
-						if err == nil && completed == nil {
-							// Absent local evidence leaves the request to backoff
-							// and the independent two-hour fallback.
-							err = model.DeferMembershipBillingRecovery(phase, row.RequestID, row.Revision, "receipt_lookup_unavailable", false, now)
-						}
+						err = model.DeferMembershipBillingRecovery(phase, row.RequestID, row.Revision, "receipt_lookup_unavailable", false, now)
 					}
 				}
 			}

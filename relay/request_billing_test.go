@@ -80,6 +80,7 @@ func TestPrepareWalletRequestBillingWithoutMembershipAccount(t *testing.T) {
 	info := &relaycommon.RelayInfo{
 		UserId: user.Id, UserGroup: "default", TokenId: token.Id, TokenKey: token.Key,
 		RequestId: "ordinary-wallet-with-membership-enabled", Request: request,
+		UserSetting:     dto.UserSetting{QuotaWarningEnabled: common.GetPointer(false)},
 		OriginModelName: "tenant-text", RelayFormat: types.RelayFormatOpenAI,
 		RelayMode: relayconstant.RelayModeChatCompletions, UsingGroup: "default",
 		ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, ApiType: apiType},
@@ -418,8 +419,13 @@ func TestTenantCallerToolActualChargeUsesReservedPrice(t *testing.T) {
 
 func TestWalletRefundFreeRelayCompletesFeeReceipt(t *testing.T) {
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
-	t.Setenv("KKAI_MEMBERSHIP_ENABLED", "false")
 	user, token := setupTenantRequestBilling(t)
+	// Membership is selected at process startup. This ordinary wallet user
+	// has no active account in either configuration.
+	if model.MembershipEnabled() {
+		require.NoError(t, model.DB.AutoMigrate(model.MembershipModels()...))
+		require.NoError(t, model.DB.AutoMigrate(&model.UserSubscription{}))
+	}
 	require.NoError(t, model.DB.AutoMigrate(model.WalletRefundSchemaModels()...))
 	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", user.Id).Updates(map[string]any{"tenant_id": 0, "quota": -1}).Error)
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"tenant-text":0}`))
@@ -474,7 +480,7 @@ func TestCustomGroupRetryBilling(t *testing.T) {
 			c.Request = httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"custom-test","messages":[]}`))
 			c.Request.Header.Set("Content-Type", "application/json")
 			t.Cleanup(func() { common.CleanupBodyStorage(c) })
-			info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, UserGroup: "default", TokenGroup: service.CustomTokenGroup, UsingGroup: tc.from, OriginModelName: "custom-test", Request: &dto.GeneralOpenAIRequest{Model: "custom-test"}, RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeChatCompletions, ForcePreConsume: true}
+			info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, UserGroup: "default", TokenGroup: service.CustomTokenGroup, UsingGroup: tc.from, OriginModelName: "custom-test", UserSetting: dto.UserSetting{QuotaWarningEnabled: common.GetPointer(false)}, Request: &dto.GeneralOpenAIRequest{Model: "custom-test"}, RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeChatCompletions, ForcePreConsume: true}
 			common.SetContextKey(c, constant.ContextKeyAutoGroup, tc.from)
 			require.Nil(t, PrepareRequestBilling(c, info, nil))
 			assert.Equal(t, tc.before, info.PriceData.QuotaToPreConsume)

@@ -126,7 +126,7 @@ func newApplicationBackgroundJobs(workerID string) (*service.BackgroundJobRegist
 			RunOnStart:          true,
 			WritesData:          true,
 			RequiresLeaderLease: true,
-			Run:                 service.RunSubscriptionMaintenance,
+			Run:                 service.SubscriptionMaintenance(workerID),
 		},
 		{
 			Name:                     "quota-dashboard-flush",

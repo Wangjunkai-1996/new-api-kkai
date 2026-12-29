@@ -168,9 +168,11 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 	if member {
 		feeQuota = MembershipCharge(relayInfo, feeQuota)
 		relayInfo.MembershipHasBillableUsage = true
-		if err := SettleBilling(ctx, relayInfo, feeQuota); err != nil {
-			logger.LogError(ctx, "membership violation fee settlement pending: "+err.Error())
-			return true // Keep the reservation; a database failure is not a refund.
+		if !relayInfo.MembershipPostpaid {
+			if err := SettleBilling(ctx, relayInfo, feeQuota); err != nil {
+				logger.LogError(ctx, "membership violation fee settlement pending: "+err.Error())
+				return true
+			}
 		}
 	} else {
 		receipt := relayInfo.WalletViolationFeeReceipt
@@ -248,7 +250,7 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 	other.SetAdmin("violation_fee_marker", CSAMViolationMarker)
 	attachQuotaSaturation(ctx, relayInfo, other)
 
-	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
+	recordRelayConsumption(ctx, relayInfo, model.RecordConsumeLogParams{
 		ChannelId:      relayInfo.ChannelId,
 		ModelName:      relayInfo.OriginModelName,
 		TokenName:      tokenName,

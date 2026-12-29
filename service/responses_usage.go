@@ -4,12 +4,20 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
 	"github.com/QuantumNous/new-api/tokenkit"
 )
+
+// HasReportedResponsesUsage distinguishes explicit zero counts from missing
+// fields before decoding loses that distinction. Shared by HTTP, SSE and WS.
+func HasReportedResponsesUsage(usage ojson.Result) bool {
+	input, output := usage.Get("input_tokens"), usage.Get("output_tokens")
+	return input.Type == ojson.Number && input.Float() >= 0 && output.Type == ojson.Number && output.Float() >= 0
+}
 
 // ResponsesUsageAccumulator owns the accounting facts for one Responses stream.
 // HTTP SSE and WebSocket transports feed the same events into it, then settle

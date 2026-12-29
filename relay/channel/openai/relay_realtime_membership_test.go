@@ -125,25 +125,37 @@ func TestMembershipRealtimeAuthorizesEveryTurnAndFallsBackAtWalletPrice(t *testi
 	membershipRealtimeExchange(t, downstream, upstream, `{"type":"session.update","session":{"turn_detection":null}}`)
 	membershipRealtimeExchange(t, upstream, downstream, `{"type":"session.updated","session":{"turn_detection":null}}`)
 	for index, usage := range []string{
-		`{"total_tokens":100,"input_tokens":90,"output_tokens":10,"input_token_details":{"text_tokens":90},"output_token_details":{"text_tokens":10}}`,
+		`{"total_tokens":220,"input_tokens":210,"output_tokens":10,"input_token_details":{"text_tokens":210},"output_token_details":{"text_tokens":10}}`,
 		`{"total_tokens":10,"input_tokens":4,"output_tokens":6,"input_token_details":{"text_tokens":4},"output_token_details":{"text_tokens":6}}`,
 	} {
 		forwarded := membershipRealtimeExchange(t, downstream, upstream, `{"type":"response.create","response":{"max_output_tokens":10}}`)
 		assert.JSONEq(t, `{"type":"response.create","response":{"max_output_tokens":10}}`, string(forwarded))
-		var reserved model.MembershipBillingRecord
-		require.NoError(t, model.DB.Where("state = ?", "reserved").First(&reserved).Error)
-		assert.Positive(t, reserved.DispatchedAt)
 		if index == 0 {
-			assert.Equal(t, model.MembershipSource, reserved.Source)
-			assert.Positive(t, reserved.ReservedQuota)
-			assert.Less(t, reserved.ReservedQuota, int64(50))
+			var count int64
+			require.NoError(t, model.DB.Model(&model.MembershipBillingRecord{}).Count(&count).Error)
+			assert.Zero(t, count)
+			var account model.MembershipAccount
+			require.NoError(t, model.DB.First(&account).Error)
+			assert.Zero(t, account.AmountReserved)
+			assert.Zero(t, account.AmountUsed)
 			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"member-test-group":2}`))
 		} else {
+			var reserved model.MembershipBillingRecord
+			require.NoError(t, model.DB.Where("state = ?", "reserved").First(&reserved).Error)
+			assert.Positive(t, reserved.DispatchedAt)
 			assert.Equal(t, model.MembershipWalletSource, reserved.Source)
 			assert.Greater(t, reserved.ReservedQuota, int64(100))
 		}
-		membershipRealtimeExchange(t, upstream, downstream, `{"type":"response.created","response":{"id":"r"}}`)
-		membershipRealtimeExchange(t, upstream, downstream, `{"type":"response.done","response":{"id":"r","usage":`+usage+`}}`)
+		id := "first"
+		if index > 0 {
+			id = "second"
+			// A replay from the previous member turn must not charge this wallet turn.
+			require.NoError(t, upstream.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.created","response":{"id":"first"}}`)))
+			require.NoError(t, upstream.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.done","response":{"id":"first","usage":`+usage+`}}`)))
+		}
+		created := `{"type":"response.created","response":{"id":"` + id + `"}}`
+		assert.JSONEq(t, created, string(membershipRealtimeExchange(t, upstream, downstream, created)))
+		membershipRealtimeExchange(t, upstream, downstream, `{"type":"response.done","response":{"id":"`+id+`","usage":`+usage+`}}`)
 	}
 	require.NoError(t, upstream.Close())
 	require.Nil(t, <-result)
@@ -151,8 +163,10 @@ func TestMembershipRealtimeAuthorizesEveryTurnAndFallsBackAtWalletPrice(t *testi
 	require.NoError(t, model.DB.Order("request_id").Find(&records).Error)
 	require.Len(t, records, 2)
 	assert.NotEqual(t, records[0].RequestID, records[1].RequestID)
-	assert.Equal(t, records[0].ReservedQuota, records[0].ChargedQuota)
-	assert.EqualValues(t, 50-records[0].ChargedQuota, records[0].ExcessQuota)
+	assert.Zero(t, records[0].ReservedQuota)
+	assert.Equal(t, model.MembershipSource, records[0].Source)
+	assert.EqualValues(t, 100, records[0].ChargedQuota)
+	assert.EqualValues(t, 10, records[0].ExcessQuota)
 	assert.EqualValues(t, 20, records[1].ChargedQuota)
 	var user model.User
 	require.NoError(t, model.DB.First(&user, 777).Error)
@@ -160,7 +174,7 @@ func TestMembershipRealtimeAuthorizesEveryTurnAndFallsBackAtWalletPrice(t *testi
 	assert.Equal(t, 2, user.RequestCount)
 }
 
-func TestMembershipRealtimeRetainsUnknownUsageAndDrainsLatePolicy(t *testing.T) {
+func TestMembershipRealtimeSkipsUnknownUsageAndDrainsLatePolicy(t *testing.T) {
 	for _, mode := range []string{"missing usage", "client failure followed by policy"} {
 		t.Run(mode, func(t *testing.T) {
 			downstream, upstream, result := startMembershipRealtimeTest(t)
@@ -179,11 +193,13 @@ func TestMembershipRealtimeRetainsUnknownUsageAndDrainsLatePolicy(t *testing.T) 
 			if mode != "missing usage" {
 				assert.Equal(t, service.KKAIPolicyCausalityClientToken, service.ClassifyKKAIUpstreamPolicyError(apiErr).Causality)
 			}
-			var record model.MembershipBillingRecord
-			require.NoError(t, model.DB.First(&record).Error)
-			assert.Equal(t, "reserved", record.State)
-			assert.Positive(t, record.ReservedQuota)
-			assert.Zero(t, record.ChargedQuota)
+			var count int64
+			require.NoError(t, model.DB.Model(&model.MembershipBillingRecord{}).Count(&count).Error)
+			assert.Zero(t, count)
+			var account model.MembershipAccount
+			require.NoError(t, model.DB.First(&account).Error)
+			assert.Zero(t, account.AmountReserved)
+			assert.Zero(t, account.AmountUsed)
 		})
 	}
 }
@@ -195,10 +211,11 @@ func TestMembershipRealtimeUsageRejectsNegativeAndIncompleteTotals(t *testing.T)
 	assert.True(t, validMembershipRealtimeUsage(&dto.RealtimeUsage{}))
 }
 
-func TestMembershipRealtimeInsufficientFullBudgetNeverDispatches(t *testing.T) {
+func TestMembershipRealtimeExhaustedAccountAndInsufficientWalletNeverDispatches(t *testing.T) {
 	downstream, upstream, result := startMembershipRealtimeTest(t)
 	membershipRealtimeExchange(t, downstream, upstream, `{"type":"session.update","session":{"turn_detection":null}}`)
 	membershipRealtimeExchange(t, upstream, downstream, `{"type":"session.updated","session":{"turn_detection":null}}`)
+	require.NoError(t, model.DB.Model(&model.MembershipAccount{}).Where("user_id = ?", 777).Update("amount_used", 100).Error)
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"member-realtime-test":10000}`))
 	require.NoError(t, downstream.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","response":{"max_output_tokens":10}}`)))
 	apiErr := <-result
@@ -254,4 +271,29 @@ func TestMembershipRealtimeLeavesDownstreamWritableForPublicError(t *testing.T) 
 	require.NoError(t, err)
 	assert.Contains(t, string(message), "automatic realtime responses must be disabled")
 	require.NoError(t, <-written)
+}
+
+func TestMembershipRealtimeWalletFirstIgnoresReplay(t *testing.T) {
+	downstream, upstream, result := startMembershipRealtimeTest(t)
+	require.NoError(t, model.DB.Model(&model.MembershipAccount{}).Where("user_id = ?", 777).Update("amount_reserved", 100).Error)
+	membershipRealtimeExchange(t, downstream, upstream, `{"type":"session.update","session":{"turn_detection":null}}`)
+	membershipRealtimeExchange(t, upstream, downstream, `{"type":"session.updated","session":{"turn_detection":null}}`)
+	const first = `{"type":"response.created","response":{"id":"old"}}`
+	const done = `{"type":"response.done","response":{"id":"old","usage":{"total_tokens":10,"input_tokens":4,"output_tokens":6,"input_token_details":{"text_tokens":4},"output_token_details":{"text_tokens":6}}}}`
+	const create = `{"type":"response.create","response":{"max_output_tokens":10}}`
+	membershipRealtimeExchange(t, downstream, upstream, create)
+	membershipRealtimeExchange(t, upstream, downstream, first)
+	membershipRealtimeExchange(t, upstream, downstream, done)
+	membershipRealtimeExchange(t, downstream, upstream, create)
+	require.NoError(t, upstream.WriteMessage(websocket.TextMessage, []byte(first)))
+	require.NoError(t, upstream.WriteMessage(websocket.TextMessage, []byte(done)))
+	const second = `{"type":"response.created","response":{"id":"new"}}`
+	assert.JSONEq(t, second, string(membershipRealtimeExchange(t, upstream, downstream, second)))
+	membershipRealtimeExchange(t, upstream, downstream, `{"type":"response.done","response":{"id":"new","usage":{"total_tokens":6,"input_tokens":4,"output_tokens":2,"input_token_details":{"text_tokens":4},"output_token_details":{"text_tokens":2}}}}`)
+	require.NoError(t, upstream.Close())
+	require.Nil(t, <-result)
+	var user model.User
+	require.NoError(t, model.DB.First(&user, 777).Error)
+	assert.EqualValues(t, 9984, user.Quota)
+	assert.Equal(t, 2, user.RequestCount)
 }

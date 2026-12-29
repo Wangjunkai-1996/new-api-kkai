@@ -413,11 +413,11 @@ func TestTryTieredSettle_ErrorFallbackToEstimatedQuotaAfterGroup(t *testing.T) {
 	}
 }
 
-func TestTryTieredSettle_ReducedMembershipHoldFallback(t *testing.T) {
+func TestTryTieredSettle_PostpaidMemberNeverPaysEstimateOnExpressionError(t *testing.T) {
 	info := &relaycommon.RelayInfo{
-		MembershipBillingRequestID: "member-pilot",
-		MembershipPricing:          &types.MembershipPricing{FullReservedQuota: 100},
-		FinalPreConsumedQuota:      60,
+		MembershipBillingRequestID: "postpaid",
+		MembershipPricing:          &types.MembershipPricing{},
+		MembershipPostpaid:         true,
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 			BillingMode:              "tiered_expr",
 			ExprString:               `invalid expr!!!`,
@@ -429,15 +429,9 @@ func TestTryTieredSettle_ReducedMembershipHoldFallback(t *testing.T) {
 	ok, quota, result := TryTieredSettle(info, billingexpr.TokenParams{P: 100})
 	require.True(t, ok)
 	assert.Nil(t, result)
-	assert.Equal(t, 100, quota)
-	assert.Equal(t, 60, MembershipCharge(info, quota))
-	assert.Equal(t, 100, info.MembershipAssessedQuota)
-
-	info.MembershipPricing.FullReservedQuota = 0
-	info.MembershipPricing.StandardFullReservedQuota = 100
-	_, quota, _ = TryTieredSettle(info, billingexpr.TokenParams{P: 100})
-	assert.Equal(t, 100, quota)
-	assert.Equal(t, 60, MembershipCharge(info, quota))
+	assert.Zero(t, quota)
+	assert.True(t, info.BillingOutcomeUnknown)
+	assert.Zero(t, info.MembershipAssessedQuota)
 }
 
 // ---------------------------------------------------------------------------

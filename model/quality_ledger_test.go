@@ -169,7 +169,7 @@ func TestQualityLedgerMembershipRecoveryAndOtherRefund(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, FinishQualityAttempt(a, 1000, false))
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
-		_, err := completeMembershipBillingTx(tx, o.RequestID, 90, false, false)
+		_, err := completeMembershipBillingTx(tx, o.RequestID, 90, false)
 		return err
 	}))
 	c, err := FindQualityAttempt(o)
@@ -238,7 +238,7 @@ func TestQualityLedgerMembershipWalletAndKeyLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, FinishQualityAttempt(a, 1000, false))
 			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
-				_, err := completeMembershipBillingTx(tx, o.RequestID, 60, false, false)
+				_, err := completeMembershipBillingTx(tx, o.RequestID, 60, false)
 				return err
 			}))
 			c, err := FindQualityAttempt(o)

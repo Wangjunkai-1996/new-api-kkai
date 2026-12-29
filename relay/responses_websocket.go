@@ -124,14 +124,14 @@ type responsesWSSession struct {
 
 	// These fields belong to the serial request worker and describe the actual
 	// established connection. Per-request token/user data is never stored here.
-	lastResponseID  string
-	lockedModel     string
-	lockedChannelID int
-	lockedGroup     string
-	lockedKey       string
-	lockedKeyIndex  int
-	lockedContext   map[appconstant.ContextKey]any
-	lockedRoute     dto.AdvancedCustomRoute
+	completedResponses map[string]bool
+	lockedModel        string
+	lockedChannelID    int
+	lockedGroup        string
+	lockedKey          string
+	lockedKeyIndex     int
+	lockedContext      map[appconstant.ContextKey]any
+	lockedRoute        dto.AdvancedCustomRoute
 }
 
 func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner ResponsesWSRequestRunner, sanitize ResponsesWSErrorSanitizer) *types.NewAPIError {
@@ -326,6 +326,12 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				service.ProcessChannelError(c, *types.NewChannelError(info.ChannelId, info.ChannelType, c.GetString("channel_name"), info.ChannelIsMultiKey, info.ApiKey, c.GetBool("auto_ban")), apiErr, info)
 			}
 			apiErr = RefundFailedRequestBilling(c, info, apiErr)
+			if info.MembershipSettlementFailed {
+				// Do not acknowledge a successful response without a durable receipt.
+				state.terminal = nil
+				state.closeCode = websocket.CloseInternalServerErr
+				apiErr = types.NewError(errors.New("membership settlement unavailable"), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+			}
 		}
 		// The request plugins' report hooks get the response once it settled.
 		requestplugin.Report(c, types.RelayFormatOpenAIResponses, info, ingressRecord, cmp.Or(apiErr, stopErr))
@@ -382,7 +388,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		if qualityErr != nil {
 			return types.NewError(qualityErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 		}
-		if info.PersistentReasoning || (info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
+		if info.PersistentReasoning || (!info.MembershipPostpaid && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
 			dispatchCtx, cancel, dispatchErr := service.PrepareMembershipDispatch(s.ctx, info)
 			if dispatchErr != nil {
 				return types.NewError(dispatchErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
@@ -463,7 +469,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if qualityErr != nil {
 				return types.NewError(qualityErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 			}
-			if info.PersistentReasoning || (info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
+			if info.PersistentReasoning || (!info.MembershipPostpaid && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId) {
 				dispatchCtx, cancel, dispatchErr := service.PrepareMembershipDispatch(s.ctx, info)
 				if dispatchErr != nil {
 					return types.NewError(dispatchErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
@@ -523,6 +529,14 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	// reply check reads the rest of the text first, and a response it
 	// stopped ends with the error instead.
 	var responseID string
+	if s.completedResponses == nil {
+		s.completedResponses = make(map[string]bool)
+	}
+	defer func() {
+		if responseID != "" {
+			s.completedResponses[responseID] = true
+		}
+	}()
 	terminalOf := func(incoming responsesWSMessage) *responsesWSMessage {
 		if socket != nil && stopErr == nil && incoming.kind == websocket.TextMessage {
 			if body := socket.Terminal(incoming.body); body != nil {
@@ -564,7 +578,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	for {
 		select {
 		case incoming := <-state.inbox:
-			idle.Reset(timeout)
 			if incoming.err != nil {
 				finishSocket()
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, incoming.err)
@@ -575,13 +588,15 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				return types.NewErrorWithStatusCode(incoming.err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			}
-			info.SetFirstResponseTime()
 			var event struct {
 				dto.ResponsesStreamResponse
-				StreamID string `json:"stream_id"`
+				ResponseID string `json:"response_id"`
+				StreamID   string `json:"stream_id"`
 			}
 			if err := common.Unmarshal(incoming.body, &event); err != nil {
 				info.StreamStatus.RecordError("invalid upstream websocket event")
+				// A partially decoded frame cannot establish identity or finish a turn.
+				event.Type = ""
 			} else {
 				if event.Type != "error" && event.StreamID != "" && event.StreamID != create.StreamID {
 					if err := s.writeClient(incoming.kind, incoming.body); err != nil {
@@ -589,17 +604,38 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 					continue
 				}
-				// A repeated terminal from the previous response must never finish
-				// a subsequent request on this persistent connection.
-				if event.Response != nil && event.Response.ID != "" && event.Response.ID == s.lastResponseID {
+				// A local request ID changes on every turn. Filter old and foreign
+				// upstream responses before plugins, usage or terminal handling.
+				id := event.ResponseID
+				if event.Response != nil && event.Response.ID != "" {
+					if id != "" && id != event.Response.ID {
+						continue
+					}
+					id = event.Response.ID
+				}
+				if s.completedResponses[id] {
 					continue
 				}
+				if strings.HasPrefix(event.Type, "response.") && id != "" {
+					if responseID != "" && responseID != id {
+						continue
+					}
+					responseID = id
+				}
+				if info.MembershipPostpaid && event.Response != nil && event.Response.Usage != nil {
+					if !service.HasReportedResponsesUsage(ojson.GetBytes(incoming.body, "response.usage")) {
+						event.Response.Usage = nil
+					} else if event.Type == "response.error" {
+						// As on HTTP, settle validated usage on a failed response.
+						// Forward the original wire event to the client.
+						event.Type = "response.failed"
+					}
+				}
+				idle.Reset(timeout)
+				info.SetFirstResponseTime()
 				if event.Type == "error" {
 					var rejection responsesWSErrorEvent
 					_ = common.Unmarshal(incoming.body, &rejection)
-					if rejection.ResponseID != "" && rejection.ResponseID == s.lastResponseID {
-						continue
-					}
 					terminal, ambiguous, controlError := responsesWSErrorEndsRequest(rejection, create.StreamID, responseID, sentControl)
 					if !terminal {
 						// A stopped response sends nothing more before its error.
@@ -638,7 +674,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						}
 						accumulator.Observe(&event.ResponsesStreamResponse, incoming.body)
 						info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
-						s.lastResponseID = responseID
 						state.terminal = terminalOf(incoming)
 						if ambiguous {
 							state.closeCode = websocket.CloseInternalServerErr
@@ -647,11 +682,13 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 					rejected = !info.HasDurableBilling() || confirmedRejection
 					if confirmedRejection && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
-						if err := appmodel.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); err != nil {
-							rejected = false
-							info.BillingOutcomeUnknown = true
-							state.closeCode = websocket.CloseInternalServerErr
-							return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+						if !info.MembershipPostpaid {
+							if err := appmodel.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); err != nil {
+								rejected = false
+								info.BillingOutcomeUnknown = true
+								state.closeCode = websocket.CloseInternalServerErr
+								return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+							}
 						}
 						// A confirmed rejection ends the call before a stream exists.
 						info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
@@ -683,17 +720,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						service.RecordChannelAffinity(c, s.lockedChannelID)
 					}
 					accepted = true
-					if event.Response != nil && event.Response.ID != "" {
-						responseID = event.Response.ID
-					}
 				}
 				accumulator.Observe(&event.ResponsesStreamResponse, incoming.body)
 			}
 			switch event.Type {
 			case "response.completed", "response.done", "response.incomplete", "response.failed", "response.cancelled", "response.canceled":
-				if event.Response != nil {
-					s.lastResponseID = event.Response.ID
-				}
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 				state.terminal = terminalOf(incoming)
 				if event.Type == "response.incomplete" {

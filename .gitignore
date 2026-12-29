@@ -44,3 +44,6 @@ skills-lock.json
 .local-releases/
 service/relayconvert/chat_responses_live_local_test.go
 service/openaicompat/chat_responses_live_local_test.go
+
+# Confirmed membership charges awaiting durable SQL delivery
+.kkai-membership-charges/

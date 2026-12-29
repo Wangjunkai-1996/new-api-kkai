@@ -29,12 +29,8 @@ func TestMembershipFailedTerminalPreservesExplicitZeroUsage(t *testing.T) {
 			info := &relaycommon.RelayInfo{UserId: user.Id, RequestId: name, ChannelMeta: &relaycommon.ChannelMeta{}, StartTime: time.Now(), UsingGroup: "gpt", IsPlayground: true, OriginModelName: "test-model", IsStream: true, StreamStatus: relaycommon.NewStreamStatus(),
 				PriceData:         types.PriceData{ModelRatio: 1, CompletionRatio: 1, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.2}},
 				MembershipPricing: &types.MembershipPricing{QuotaPerUnit: common.QuotaPerUnit, ViolationFeeBeforeGroup: 80}}
-			input, err := PrepareMembershipReservation(info, 800)
-			require.NoError(t, err)
-			record, err := model.ReserveMembershipBilling(input)
-			require.NoError(t, err)
-			require.NoError(t, ApplyMembershipReservation(info, record))
-			info.Billing = &membershipBillingSession{info: info, requestID: record.RequestID, reserved: int(record.ReservedQuota), state: record.State}
+			info.MembershipPricing.MaximumBeforeGroup = 800
+			require.Nil(t, PreConsumeBilling(c, 0, info))
 			accumulator := NewResponsesUsageAccumulator(info)
 			accumulator.Observe(&dto.ResponsesStreamResponse{Type: "response.failed", Response: &dto.OpenAIResponsesResponse{Usage: &dto.Usage{}}})
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
