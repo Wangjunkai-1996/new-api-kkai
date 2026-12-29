@@ -1,11 +1,9 @@
 package model
 
 import (
-	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"gorm.io/gorm"
 )
 
 // QualityBillingReceipt is an append-only funding receipt for ordinary relay
@@ -59,19 +57,4 @@ func RecordQualityCoverageGap(o QualityOrigin, source string, accountID, charged
 	if err := DB.Create(&receipt).Error; err != nil {
 		common.SysError("quality coverage gap receipt failed")
 	}
-}
-
-func checkBillingReceiptTx(tx *gorm.DB, c *QualityCharge) error {
-	if !strings.HasPrefix(c.BusinessKey, "relay:") && !strings.HasPrefix(c.BusinessKey, "realtime:") {
-		return nil
-	}
-	var r QualityBillingReceipt
-	err := tx.Where("tenant_id=? AND business_key=?", c.TenantID, c.BusinessKey).Take(&r).Error
-	if err != nil {
-		return qualityEvidenceError(err)
-	}
-	if r != *qualityReceipt(c) {
-		return ErrQualityReview
-	}
-	return nil
 }

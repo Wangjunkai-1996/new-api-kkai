@@ -3,8 +3,10 @@ package model
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -262,11 +264,7 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 	if err := base.Where("checked_at_ms>=? AND checked_at_ms<=?", from, through).Order("checked_at_ms,id").Limit(501).Find(&probes).Error; err != nil {
 		return err
 	}
-	var charges []QualityCharge
-	if err := tx.Where("tenant_id=0 AND group_uid=? AND sent_at_ms>=? AND sent_at_ms<?", p.GroupUID, max(start, p.EffectiveAtMS), end).Order("sent_at_ms,charge_id").Limit(10001).Find(&charges).Error; err != nil {
-		return err
-	}
-	if len(probes) > 500 || len(charges) > 10000 {
+	if len(probes) > 500 {
 		return ErrQualityCoverage
 	}
 	var abilities []Ability
@@ -279,7 +277,8 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 	if err := tx.Model(&QualityReview{}).Where("tenant_id=0 AND group_uid=? AND state=?", p.GroupUID, "open").Count(&open).Error; err != nil {
 		return err
 	}
-	s.Count = len(charges)
+	s.Count = 0
+	s.InputDigest = ""
 	s.Matched = 0
 	missing, err := QualityMissingCharges(tx, p.GroupKey, max(start, p.EffectiveAtMS), end)
 	if err != nil {
@@ -309,83 +308,115 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 	var event *QualityEvent
 	var last int64
 	j := 0
-	for _, c := range charges {
-		for j < len(probes) && probes[j].CheckedAtMS <= c.SentAtMS {
-			b := probes[j]
-			j++
-			if b.Status == "degraded" && event == nil {
-				event = &QualityEvent{StartAtMS: b.CheckedAtMS}
-			}
-			if b.Status == "passed" {
-				event = nil
-			}
-			if b.Status == "degraded" || b.Status == "passed" || b.Status == "suspected" && last != 0 {
-				last = b.CheckedAtMS
-			}
+	// Read a consistent snapshot in deterministic order. Carry probe and
+	// event state across pages, even when many dispatches share a millisecond.
+	digest := sha256.New()
+	digest.Write([]byte("quality-simulation-v2\n"))
+	const pageSize = 500
+	fromMS := max(start, p.EffectiveAtMS)
+	var afterID string
+	for {
+		q := tx.Where("tenant_id=0 AND group_uid=? AND sent_at_ms>=? AND sent_at_ms<?", p.GroupUID, fromMS, end)
+		if s.Count > 0 {
+			// Combined with sent_at_ms >= fromMS above, this is the strict
+			// successor of the last (timestamp, charge_id) pair.
+			q = q.Where("(sent_at_ms>? OR charge_id>?)", fromMS, afterID)
 		}
-		for len(gaps) > 0 && c.SentAtMS >= gaps[0].end {
-			gaps = gaps[1:]
+		var charges []QualityCharge
+		if err := q.Order("sent_at_ms,charge_id").Limit(pageSize).Find(&charges).Error; err != nil {
+			return err
 		}
-		gap := last == 0 || len(gaps) > 0 && c.SentAtMS >= gaps[0].start
-		state, _, amount := qualityDecision(c, event, "not_covered", gap)
-		if c.GPT && c.State == "settled" && c.ChargedQuota > 0 {
-			if err := CheckQualityChargeEvidence(tx, c); err != nil {
-				if !errors.Is(err, ErrQualityReview) && !errors.Is(err, gorm.ErrRecordNotFound) {
-					return err
+		if len(charges) == 0 {
+			break
+		}
+		page, err := loadQualityEvidence(tx, charges, true)
+		if err != nil {
+			return err
+		}
+		for _, c := range charges {
+			s.Count++
+			// The public JSON deliberately omits internal attribution and key
+			// accounting. Bind them too, without persisting any raw evidence.
+			data, err := common.Marshal([]any{
+				c, c.BusinessKey, c.UserID, c.Attempt, c.RetryIndex, c.AccountID, c.Epoch, c.PriorEpochQuota,
+				c.WalletUsageID, c.Tracked, c.ReservedQuota, c.AssessedQuota, c.TokenID, c.KeyUnlimited,
+				c.KeyBudget, c.KeyBudgetKnown, c.KeyChargedQuota, c.KeyUsedQuota, c.KeyReviewReason, c.ReviewReason, c.SettledAtMS,
+			})
+			if err != nil {
+				return err
+			}
+			digest.Write(data)
+			digest.Write([]byte{'\n'})
+			for j < len(probes) && probes[j].CheckedAtMS <= c.SentAtMS {
+				b := probes[j]
+				j++
+				if b.Status == "degraded" && event == nil {
+					event = &QualityEvent{StartAtMS: b.CheckedAtMS}
 				}
-				state = "review"
-			} else if !active[c.Model] || c.GroupKey != p.GroupKey {
-				state = "review"
-			} else if state != "review" {
-				// Counterfactual replay is separate from the actual incident total.
-				// A healthy group can verify the refund path without waiting for an outage.
-				replay, _, quota := qualityDecision(c, &QualityEvent{StartAtMS: c.SentAtMS}, "", false)
-				if replay == "review" {
+				if b.Status == "passed" {
+					event = nil
+				}
+				if b.Status == "degraded" || b.Status == "passed" || b.Status == "suspected" && last != 0 {
+					last = b.CheckedAtMS
+				}
+			}
+			for len(gaps) > 0 && c.SentAtMS >= gaps[0].end {
+				gaps = gaps[1:]
+			}
+			gap := last == 0 || len(gaps) > 0 && c.SentAtMS >= gaps[0].start
+			state, _, amount := qualityDecision(c, event, "not_covered", gap)
+			if c.GPT && c.State != "released" && state != "review" {
+				quota, wallet, err := page.replay(c, s.ProjectedAtMS/1000)
+				switch {
+				case errors.Is(err, ErrQualityReview), !active[c.Model], c.GroupKey != p.GroupKey:
 					state = "review"
-				}
-				if replay == "pending" {
-					wallet, err := projectedQualityWallet(tx, &c, quota, s.ProjectedAtMS/1000)
-					if errors.Is(err, ErrQualityReview) {
-						state = "review"
-					} else if err != nil {
-						return err
-					} else {
-						s.VerifiedCount++
-						s.ReplayQuota += quota
-						if state == "pending" {
-							s.WalletQuota += wallet
-							if c.Source == "membership" {
-								s.MembershipQuota += quota - wallet
-							}
-							if c.Source == "subscription" {
-								s.SubscriptionQuota += quota - wallet
-							}
+				case err != nil:
+					return err
+				case quota > 0:
+					if quota > math.MaxInt64-s.ReplayQuota || wallet < 0 || wallet > quota {
+						return ErrQualityCoverage
+					}
+					// Bind the route per debit even on a healthy day. Two
+					// changed destinations can cancel in the aggregate.
+					fmt.Fprintf(digest, "route:%d/%d\n", quota, wallet)
+					s.VerifiedCount++
+					s.ReplayQuota += quota
+					if state == "pending" {
+						s.WalletQuota += wallet
+						if c.Source == "membership" {
+							s.MembershipQuota += quota - wallet
+						}
+						if c.Source == "subscription" {
+							s.SubscriptionQuota += quota - wallet
 						}
 					}
 				}
 			}
-		} else if c.GPT && c.State != "released" {
-			state = "review"
+			switch state {
+			case "review", "awaiting_charge":
+				s.ReviewCount++
+			case "pending":
+				if amount > math.MaxInt64-s.PendingQuota {
+					return ErrQualityCoverage
+				}
+				s.PendingQuota += amount
+				s.Matched++
+			}
 		}
-		switch state {
-		case "review", "awaiting_charge":
-			s.ReviewCount++
-		case "pending":
-			s.PendingQuota += amount
-			s.Matched++
+		if len(charges) < pageSize {
+			break
 		}
+		tail := charges[len(charges)-1]
+		fromMS, afterID = tail.SentAtMS, tail.ChargeID
 	}
-	digest := sha256.New()
-	for _, v := range []any{p.GroupUID, p.PolicyVersion, p.Model, p.RuleVersion, p.GapSeconds, p.ReviewSeconds, cfg.SettlementTime, os.Getenv("KKAI_QUALITY_MODEL_ALIASES"), abilities, probes, charges, s.ReviewCount, s.PendingQuota, s.VerifiedCount, s.ReplayQuota, s.ProjectedAtMS, s.WalletQuota, s.MembershipQuota, s.SubscriptionQuota} {
+
+	for _, v := range []any{p.GroupUID, p.PolicyVersion, p.Model, p.RuleVersion, p.GapSeconds, p.ReviewSeconds, cfg.SettlementTime, os.Getenv("KKAI_QUALITY_MODEL_ALIASES"), abilities, probes, s.Count, s.Matched, s.ReviewCount, s.PendingQuota, s.VerifiedCount, s.ReplayQuota, s.ProjectedAtMS, s.WalletQuota, s.MembershipQuota, s.SubscriptionQuota} {
 		data, err := common.Marshal(v)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(digest, "%d:", len(data))
 		digest.Write(data)
-	}
-	for _, c := range charges {
-		fmt.Fprintf(digest, "/%t/%d/%d/%d/%d", c.Tracked, c.Epoch, c.AccountID, c.TokenID, c.KeyChargedQuota)
 	}
 	s.InputDigest = fmt.Sprintf("%x", digest.Sum(nil))
 	return nil
@@ -401,15 +432,19 @@ func RunQualitySimulation(ctx context.Context, fence MembershipRecoveryLeaderFen
 		return nil
 	}
 	sim := jobs[0]
-	var p QualityPolicy
-	if err := db.Take(&p, "tenant_id=0 AND group_uid=? AND version_slot=0", sim.GroupUID).Error; err != nil {
-		return err
-	}
 	sim.State = "completed"
-	if err := simulateQuality(db, &sim, p); err != nil {
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var p QualityPolicy
+		if err := tx.Take(&p, "tenant_id=0 AND group_uid=? AND version_slot=0", sim.GroupUID).Error; err != nil {
+			return err
+		}
+		return simulateQuality(tx, &sim, p)
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
 		if !errors.Is(err, ErrQualityConflict) && !errors.Is(err, ErrQualityCoverage) {
 			return err
 		}
+		sim = jobs[0]
 		sim.State = "blocked"
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -434,6 +469,32 @@ func qualityVerifyTx(tx *gorm.DB, sim *QualitySimulation, p QualityPolicy) error
 	}
 	if sim.Count == 0 || sim.ReviewCount != 0 || sim.VerifiedCount == 0 {
 		return ErrQualityCoverage
+	}
+	return nil
+}
+
+// Replaying a large day while holding the global settings lock would
+// stall settlement and lease renewal. Lock the simulation itself first,
+// then recheck the configuration under lock immediately before approval.
+// A concurrent update either fails repeatable read or changes the locked row.
+func verifyQualityApprovalTx(tx *gorm.DB, sim *QualitySimulation, cfg QualitySettings) error {
+	var p QualityPolicy
+	if err := tx.Take(&p, "tenant_id=0 AND group_uid=? AND version_slot=0", sim.GroupUID).Error; err != nil {
+		return err
+	}
+	if err := qualityVerifyTx(tx, sim, p); err != nil {
+		return err
+	}
+	var current QualitySettings
+	if err := lockForUpdate(tx).Take(&current, "tenant_id=0").Error; err != nil {
+		return err
+	}
+	locked, err := lockQualityPolicy(tx, 0, sim.GroupUID)
+	if err != nil {
+		return err
+	}
+	if current != cfg || *locked != p {
+		return ErrQualityConflict
 	}
 	return nil
 }
@@ -489,15 +550,11 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 		if sim.State != "completed" || sim.Version != in.ExpectedVersion {
 			return nil, ErrQualityConflict
 		}
-		p, err := lockQualityPolicy(tx, 0, sim.GroupUID)
-		if err != nil {
-			return nil, err
-		}
-		if err = qualityVerifyTx(tx, &sim, *p); err != nil {
+		if err := verifyQualityApprovalTx(tx, &sim, *cfg); err != nil {
 			return nil, err
 		}
 		sim.State = "verified"
-		sim.VerifiedAtMS = now
+		sim.VerifiedAtMS = time.Now().UnixMilli()
 		sim.VerifiedBy = actor
 		sim.Version++
 		return sim, tx.Save(&sim).Error
@@ -510,13 +567,13 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 			if err := lockForUpdate(tx).Take(&sim, "tenant_id=0 AND id=? AND group_uid=? AND state=?", in.SimulationID, id, "verified").Error; err != nil {
 				return nil, err
 			}
-			var p QualityPolicy
-			if err := tx.Take(&p, "tenant_id=0 AND group_uid=? AND version_slot=0", id).Error; err != nil {
+			if sim.GroupUID != id {
+				return nil, ErrQualityConflict
+			}
+			if err := verifyQualityApprovalTx(tx, &sim, *cfg); err != nil {
 				return nil, err
 			}
-			if err := qualityVerifyTx(tx, &sim, p); err != nil {
-				return nil, err
-			}
+			now = time.Now().UnixMilli()
 		}
 		return ChangeQualityPolicyTx(tx, 0, id, in.Action, in.ExpectedVersion, actor, in.Reason, now)
 	case "retry":
@@ -587,9 +644,17 @@ func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, i
 		return nil, err
 	}
 	var result []byte
+	var opts *sql.TxOptions
+	if op == "verify" || op == "groups" && in.Action == "enable" {
+		opts = &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
+	}
 	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var cfg QualitySettings
-		if err := lockForUpdate(tx).Take(&cfg, "tenant_id=0").Error; err != nil {
+		settings := tx
+		if opts == nil {
+			settings = lockForUpdate(tx)
+		}
+		if err := settings.Take(&cfg, "tenant_id=0").Error; err != nil {
 			return err
 		}
 		var prev QualityOperation
@@ -613,6 +678,6 @@ func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, i
 			return err
 		}
 		return tx.Create(&QualityOperation{ActorID: actor, Action: op, OperationKey: key, Input: string(body), Result: string(result)}).Error
-	})
+	}, opts)
 	return result, err
 }

@@ -37,7 +37,11 @@ func TestApplicationBackgroundJobsDeclareLeaderWriteBoundary(t *testing.T) {
 	require.NotEmpty(t, descriptors)
 	foundPerformanceMetricFlush := false
 	foundAuthArtifactCleanup := false
+	var qualityJobs []string
 	for _, descriptor := range descriptors {
+		if descriptor.Name == "quality-settlement" || descriptor.Name == "quality-simulation" {
+			qualityJobs = append(qualityJobs, descriptor.Name)
+		}
 		if descriptor.Name == "auth-artifact-cleanup" {
 			foundAuthArtifactCleanup = true
 			require.True(t, descriptor.RunOnStart)
@@ -66,6 +70,7 @@ func TestApplicationBackgroundJobsDeclareLeaderWriteBoundary(t *testing.T) {
 		require.True(t, descriptor.RequiresLeaderLease, descriptor.Name)
 		require.False(t, descriptor.FlushesProcessLocalState, descriptor.Name)
 	}
+	require.ElementsMatch(t, []string{"quality-settlement", "quality-simulation"}, qualityJobs)
 	require.True(t, foundPerformanceMetricFlush)
 	require.True(t, foundAuthArtifactCleanup)
 }
