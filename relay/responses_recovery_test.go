@@ -13,6 +13,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -515,7 +516,7 @@ func TestResponsesRecoveryCreatedDisconnect(t *testing.T) {
 		{"nested_search", created, "", `,"tools":[{"type":"namespace","name":"nested","tools":[{"type":"web_search"}]}]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newResponsesWSBillingFixture(t, false, 500000, 200000)
+			f := newResponsesWSBillingFixture(t, model.MembershipEnabled(), 500000, 200000)
 			body := `{"model":"ws-wallet-cancel","stream":true,"client_metadata":{"session_id":"s","thread_id":"th","turn_id":"` + common.NewRequestId() + `"},"input":[` + recoveryUser + `]` + tc.options + "}"
 			c, finished := f.startCreate(t, "original", `{"type":"response.create",`+body[1:])
 			defer common.CleanupBodyStorage(c)
