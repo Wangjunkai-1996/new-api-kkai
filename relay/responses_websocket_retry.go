@@ -61,6 +61,7 @@ type wsRetryStep struct {
 	attempt, receipt, reason               string
 	timing                                 *common.ResponsesTiming
 	turnKey, hintClient                    string
+	observation                            *responsesWSObservation
 	ws                                     bool
 	historyDigest                          string
 	localPublished, recoveryStarted        time.Time

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,6 +104,10 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 	}
 	if step.uncertain {
 		fields += " billing_uncertain=true"
+	}
+	if step.observation != nil {
+		finished := time.Now().UnixMilli()
+		fields += step.observation.stepFields(step) + " finished_ms=" + strconv.FormatInt(finished, 10)
 	}
 	common.SysLog("responses_step transport=" + transport + " outcome=" + outcome + fields + step.timing.Fields())
 }

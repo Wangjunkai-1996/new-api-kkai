@@ -40,6 +40,22 @@ NewAPI 的环境变量 `KKAI_RESPONSES_FAST_FALLBACK` 默认关闭。设为 `tru
 - 按 `age_s` 和 `receipt` 区分回执年龄与类别。HTTP 的 `output_written` 表示补发正文，`terminal_written` 表示补发结束帧。对照下一轮是否包含正确答案，分开统计两分钟内和超过两分钟的恢复。
 - `unsafe_to_repeat` 表示重发安全校验未通过。Sub2API 的 `fresh_turn_released` 仅表示独立新一轮已见旧连接释放，`fresh_turn_unavailable` 表示未能确认释放。两者都须结合后续出站、完成及客户端状态判断。
 
+### WS 未派发影子观测
+
+NewAPI 的 `KKAI_RESPONSES_WS_SHADOW` 默认开启，设为 `false` 可关闭新连接的观测。它独立于默认关闭的 `KKAI_RESPONSES_FAST_FALLBACK`。观测只补日志，不读写 Redis、不申请或消费提示、不改变重试响应、计费或派发。即使观测命中，现有快速降级仍排除工具结果。
+
+将同一时间窗内各实例的原始应用日志按时间合并、去重，保留 `responses_ws_handshake` 和全部传输的 `responses_step`。在仓库根目录运行以下离线统计。脚本只读标准输入，输出聚合 JSON。
+
+```sh
+python3 -B scripts/kkai/responses_ws_shadow.py < responses.log
+```
+
+- `handshakes` 按成功升级的连接统计，重连也算一次。版本来自 User-Agent 首个产品，受限格式之外归为 `other`，缺失为 `missing`。`headers_ok` 要求 Originator 匹配、客户端请求标识唯一有效、轮次元数据与会话及线程头一致。`compatible` 还要求版本已列入允许列表。`handshake_gaps` 的失败项可重叠。客户端自报字段不能证明其实际行为。
+- `not_dispatched.all` 和 `not_dispatched.tools` 分别按全部未派发和本步含工具回传的 Codex WS 逻辑步骤统计。`steps` 按原有 `step` 去重，`attempts` 保留尝试数。`signed_attempts` 只统计 NewAPI 已验签且符合未发送条件的尝试，普通 1013 或本地失败不计。`first_signed` 按每步首次未派发统计。`retry_versions` 按每步第二次未派发的版本列出握手兼容数、轮次匹配数、候选数和仅版本未获验证的数量。若未派发尝试中混入无影子字段的日志，`candidate_pct` 显示为 `null`。
+- `candidates / steps` 估计扩展方案可能省去第三次失败的比例。要求连续三次同一步验签未派发、无停止或断开、账务无异常且配置共享 Redis。首次允许有可信父历史的增量。第二次须在首轮收尾后重新握手，带回匹配的完整历史、选项和输入，收尾时两分钟窗口至少剩十五秒。第三次按实际升级时间距第二次收尾不足十五秒判断。后两次还要求新连接未绑定通道、握手和请求轮次匹配、客户端身份一致、版本已允许，中间没有同一轮次的其他握手。只有第三次也确认未派发才计入，以免将原本可以成功的 WS 算作收益。
+- 工具回传要求完整历史里连续的本地函数或自定义工具调用与结果一一对应，最多 16 个。保持原始顺序核对历史，不相同的重建输入、已带回输出、缺少父历史、超过 1 MiB 或 2048 项的输入均不计。日志仅追加标志、时间和限定作用域的短摘要，不记录原始头、客户端标识、工具参数、调用 ID 或结果。
+- `verdicts` 按每步首个不满足条件的原因分组。`unlisted_version` 单列仅版本未获验证的样本。`http_completed` 是同一步后续观察到 HTTP 服务端完成的数量，`candidate_http_completed` 是其中同时命中的数量。两者都不能证明客户端收到结果或会响应 426。缺日志、跨实例时钟偏差、窗口截断和旧版本混跑会影响估计。观测不验证 Redis 原子操作、真实切换和最终 POST 接管。
+
 ## 本机回归
 
 - `controller/TestCodexResponsesDrainReconnect` 用本机 `codex app-server`、隔离目录、SQLite、miniredis 和环回上游。设置 `KKAI_TEST_CODEX_WS=1` 后以钱包和会员两种模式分别运行。`unsigned-1013-disabled` 和 `unsigned-1013-after-send` 使用相同的五次重试配置。核对台账、回答条数和下一轮完整历史。`disconnect-during-continuation` 核对故障前仍走父响应增量。`tools-after-fallback` 核对两次不同的工具调用、结果和后续提问。

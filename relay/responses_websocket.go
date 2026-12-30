@@ -119,6 +119,7 @@ type responsesWSSession struct {
 	runner         ResponsesWSRequestRunner
 	request        *http.Request
 	requestID      string
+	shadow         *responsesWSShadow
 	nextEventIndex int
 	workers        sync.WaitGroup
 	closeOnce      sync.Once
@@ -157,6 +158,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	s := &responsesWSSession{ctx: ctx, cancel: cancel, client: client, runner: runner, sanitize: sanitize,
 		request: c.Request.Clone(ctx), requestID: c.GetString(common.RequestIdKey)}
+	s.shadow = observeResponsesHandshake(c)
 	if s.requestID == "" {
 		s.requestID = common.NewRequestId()
 	}
@@ -348,6 +350,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var accumulator *service.ResponsesUsageAccumulator
 	var requestDone <-chan struct{}
 	dispatched, rejected := false, false
+	bound := s.lockedChannelID != 0
+	var signedNotSent bool
 	var confirmedInterrupt bool
 	var retryStep *wsRetryStep
 	defer func() {
@@ -365,7 +369,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if info != nil && (info.ResponsesRefundFailed || info.MembershipSettlementFailed) {
 				retryStep.interrupted = false
 			}
-			retryStep.finish((dispatched && !rejected) || retainClaim, settled, state.terminal)
+			sent := (dispatched && !rejected) || retainClaim
+			if s.shadow != nil && retryStep.codex && ((!sent && retryStep.recoveryClaim == "") || signedNotSent) {
+				retryStep.observation = s.shadow.observe(c, &create.Request, bound, signedNotSent, s.ctx.Err() != nil)
+			}
+			retryStep.finish(sent, settled, state.terminal)
 			if settled && retryStep.codex {
 				s.historyParent, s.historyDigest = retryStep.completedHistory(state.terminal.body)
 			}
@@ -744,6 +752,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				finishSocket()
 				if !accepted && canResume(false) &&
 					relaychannel.ConfirmedWSNotSent(incoming.err, s.upstreamNonce, s.upstreamCreates) {
+					signedNotSent = true
 					rejected = true
 					state.retryImmediately = retryStep != nil && retryStep.codex && retryStep.tools
 					state.closeCode, state.closeReason = websocket.CloseTryAgainLater, "please reconnect"
