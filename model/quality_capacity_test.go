@@ -186,7 +186,7 @@ func TestQualityNonGPTDispatch(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return processQualityCharge(tx, next, policy, QualitySettings{SettlementTime: "01:00"}, 50000, false)
+		return processQualityCharge(tx, next, policy, QualitySettings{SettlementTime: "01:00"}, 50000, false, nil)
 	}))
 	var item QualityRefundItem
 	require.NoError(t, db.Take(&item).Error)

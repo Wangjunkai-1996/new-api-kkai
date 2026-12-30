@@ -157,4 +157,11 @@ func TestQualityGuaranteeRoutes(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"paused":true`)
 	assert.Equal(t, w.Body.String(), do("PUT", path, root, req).Body.String())
 	assert.Equal(t, 409, do("PUT", path, root, strings.Replace(req, "true", "false", 1)).Code)
+	trialPath := "admin/quality/settlement-trials"
+	trial := `{"expected_version":"2","charge_ids":["one"],"reason":"reviewed"}`
+	assert.NotContains(t, do("POST", trialPath, other, trial).Body.String(), `"success":true`)
+	assert.Equal(t, 400, do("POST", trialPath, root, strings.Replace(trial, "{", `{"paused":false,`, 1)).Code)
+	assert.Equal(t, 400, do("POST", trialPath, root, strings.Replace(trial, "{", `{"quota":10,`, 1)).Code)
+	assert.Equal(t, 409, do("POST", trialPath, root, trial).Code)
+	assert.Contains(t, do("GET", path, root, "").Body.String(), `"paused":true`)
 }

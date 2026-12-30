@@ -163,6 +163,12 @@ func TestQualityWorkerProcessChild(t *testing.T) {
 	job := QualityWorker(stage)
 	if stage != "recover" {
 		block := func(tx *gorm.DB) {
+			// The v2 duplicate-credit check also reads the outbox inside
+			// the payment transaction. Only delivery discovery runs outside
+			// it, after the page of payments has durably committed.
+			if _, inTx := tx.Statement.ConnPool.(gorm.TxCommitter); stage == "postcommit" && inTx {
+				return
+			}
 			if tx.Error == nil && tx.Statement.Table == "quality_outboxes" {
 				fmt.Println("BARRIER " + stage)
 				<-ctx.Done()

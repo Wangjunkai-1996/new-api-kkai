@@ -197,6 +197,12 @@ func applyQualityTables(ctx context.Context, db *gorm.DB, opts Options, models [
 		if err := check(tx); err != nil {
 			return err
 		}
-		return tx.Where("tenant_id=0").FirstOrCreate(&model.QualitySettings{Version: 1, SettlementTime: "01:00", Paused: initiallyPaused}).Error
+		if err := tx.Where("tenant_id=0").FirstOrCreate(&model.QualitySettings{Version: 1, SettlementTime: "01:00", Paused: initiallyPaused}).Error; err != nil {
+			return err
+		}
+		if initiallyPaused && tx.Dialector.Name() == DialectPostgres {
+			return model.TryQualityCutover(tx)
+		}
+		return nil
 	})
 }

@@ -41,20 +41,15 @@ type QualityAsyncFunding struct {
 }
 
 func latestQualityAsyncFundingTx(tx *gorm.DB, tenantID int64, key string) (*QualityAsyncFunding, error) {
-	var f QualityAsyncFunding
-	err := lockForUpdate(tx).Where("tenant_id=? AND business_key=?", tenantID, key).
-		Order("revision DESC").Take(&f).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	if err != nil {
+	f, err := qualityFundingSnapshot(tx, tenantID, key, true)
+	if err != nil || f == nil {
 		return nil, err
 	}
 	if f.Revision <= 0 || f.Quota < 0 || f.Quota > math.MaxInt32 || f.PriorEpochQuota < 0 || f.PriorEpochQuota > f.Quota ||
 		f.Epoch < 0 || f.KeyChargedQuota < 0 || f.KeyChargedQuota > math.MaxInt32 || f.KeyUsedQuota != f.KeyChargedQuota {
 		return nil, ErrQualityReview
 	}
-	return &f, nil
+	return f, nil
 }
 
 func (f *QualityAsyncFunding) appendTx(tx *gorm.DB, delta, applied, keyDelta int64) error {
@@ -64,6 +59,13 @@ func (f *QualityAsyncFunding) appendTx(tx *gorm.DB, delta, applied, keyDelta int
 	f.Revision++
 	f.Delta, f.Applied, f.KeyDelta = delta, applied, keyDelta
 	f.RecordedAtMS = time.Now().UnixMilli()
+	v2, err := qualityV2Tx(tx)
+	if err != nil {
+		return err
+	}
+	if !v2 {
+		return f.journalBridgeTx(tx)
+	}
 	return tx.Create(f).Error
 }
 
@@ -186,6 +188,11 @@ func qualityAsyncSubscriptionDeltaTx(tx *gorm.DB, sub *UserSubscription, tenantI
 	if err != nil {
 		return 0, err
 	}
+	if f == nil && qualityBridgeActive() && epoch == 0 && sub.UserId == userID && previous >= 0 && sub.AmountUsed >= previous {
+		// Only an unchanged original period can use the v1 path. Never
+		// release another request's usage after a subscription reset.
+		return delta, nil
+	}
 	if f == nil || f.State != "reserved" || f.UserID != userID || sub.UserId != userID || f.SubscriptionID != sub.Id ||
 		f.Quota != previous || delta < -previous || delta > math.MaxInt32-previous || epoch < f.Epoch {
 		return 0, ErrQualityReview
@@ -233,6 +240,9 @@ func qualityAsyncTaskKeyTx(tx *gorm.DB, task *Task, token *Token, delta int64) (
 	f, err := latestQualityAsyncFundingTx(tx, task.TenantID, fmt.Sprintf("task:%d", task.ID))
 	if err != nil {
 		return false, err
+	}
+	if f == nil && qualityBridgeActive() && task.PrivateData.TokenQuota > 0 {
+		return true, nil
 	}
 	wallet := task.PrivateData.BillingSource == TaskBillingSourceWallet
 	state := "reserved"

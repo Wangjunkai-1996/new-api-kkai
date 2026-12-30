@@ -17,19 +17,20 @@ import (
 )
 
 type QualityCommand struct {
-	SentAtMS         int64  `json:"sent_at_ms,omitempty"`
-	PriorEpochOnly   bool   `json:"prior_epoch_only,omitempty"`
-	InitialWindow    bool   `json:"initial_window,omitempty"`
-	Action           string `json:"action"`
-	GroupUID         string `json:"group_uid"`
-	Day              string `json:"day"`
-	SimulationID     string `json:"simulation_id"`
-	Reason           string `json:"reason"`
-	Evidence         string `json:"evidence"`
-	ExpectedVersion  int64  `json:"expected_version,string"`
-	SettlementTime   string `json:"settlement_time"`
-	Paused           *bool  `json:"paused"`
-	PromotionEnabled *bool  `json:"promotion_enabled"`
+	ChargeIDs        []string `json:"charge_ids,omitempty"`
+	SentAtMS         int64    `json:"sent_at_ms,omitempty"`
+	PriorEpochOnly   bool     `json:"prior_epoch_only,omitempty"`
+	InitialWindow    bool     `json:"initial_window,omitempty"`
+	Action           string   `json:"action"`
+	GroupUID         string   `json:"group_uid"`
+	Day              string   `json:"day"`
+	SimulationID     string   `json:"simulation_id"`
+	Reason           string   `json:"reason"`
+	Evidence         string   `json:"evidence"`
+	ExpectedVersion  int64    `json:"expected_version,string"`
+	SettlementTime   string   `json:"settlement_time"`
+	Paused           *bool    `json:"paused"`
+	PromotionEnabled *bool    `json:"promotion_enabled"`
 }
 type QualityGroup struct {
 	SupportsInitialWindow bool `json:"supports_initial_window,omitempty"`
@@ -127,11 +128,14 @@ func QualityGroups(ctx context.Context) ([]QualityGroup, error) {
 }
 
 func QualityPromotion(db *gorm.DB) bool {
-	if !QualityReady() || common.BatchUpdateEnabled {
+	if !QualityReady() || qualityMaintenance() || common.BatchUpdateEnabled {
 		return false
 	}
 	var cfg QualitySettings
 	if db.Take(&cfg, "tenant_id=0").Error != nil || !cfg.PromotionEnabled || cfg.Paused {
+		return false
+	}
+	if trial, err := qualityTrialTx(db, cfg); err != nil || trial != nil {
 		return false
 	}
 	var policies []QualityPolicy
@@ -151,7 +155,17 @@ func QualityAdminRead(db *gorm.DB, kind, id, group, state string, page *common.P
 	if kind == "settings" {
 		var cfg QualitySettings
 		err := q.Take(&cfg).Error
-		return cfg, err
+		if err != nil || cfg.Paused {
+			return cfg, err
+		}
+		trial, err := qualityTrialTx(db, cfg)
+		if err != nil || trial == nil {
+			return cfg, err
+		}
+		return struct {
+			QualitySettings
+			Trial *qualityTrial `json:"trial"`
+		}{cfg, trial}, nil
 	}
 	if group != "" && kind != "batches" {
 		q = q.Where("group_uid=?", group)
@@ -487,6 +501,9 @@ func simulateQuality(tx *gorm.DB, s *QualitySimulation, p QualityPolicy) error {
 }
 
 func RunQualitySimulation(ctx context.Context, fence MembershipRecoveryLeaderFence) error {
+	if qualityMaintenance() {
+		return nil
+	}
 	db := DB.WithContext(ctx)
 	var jobs []QualitySimulation
 	if err := db.Where("tenant_id=0 AND state=?", "queued").Order("day,id").Limit(1).Find(&jobs).Error; err != nil {
@@ -565,9 +582,28 @@ func verifyQualityApprovalTx(tx *gorm.DB, sim *QualitySimulation, cfg QualitySet
 
 func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityCommand, now int64, cfg *QualitySettings) (any, error) {
 	switch op {
+	case "trial":
+		return startQualityTrial(tx, cfg, in, now)
 	case "settings":
 		if cfg.Version != in.ExpectedVersion {
 			return nil, ErrQualityConflict
+		}
+		if !cfg.Paused {
+			trial, err := qualityTrialTx(tx, *cfg)
+			if err != nil {
+				return nil, err
+			}
+			if trial != nil {
+				if in.Paused == nil || !*in.Paused || in.PromotionEnabled != nil || in.SettlementTime != "" {
+					return nil, ErrQualityConflict
+				}
+				return cfg, stopQualityTrial(tx, cfg)
+			}
+		}
+		if in.Paused != nil && !*in.Paused {
+			if err := requireBridgeDrained(tx); err != nil {
+				return nil, err
+			}
 		}
 		if in.SettlementTime != "" {
 			if _, err := time.Parse("15:04", in.SettlementTime); err != nil || len(in.SettlementTime) != 5 {
@@ -714,9 +750,12 @@ func applyQualityCommand(tx *gorm.DB, actor int, op, id string, in QualityComman
 }
 
 func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, in QualityCommand) ([]byte, error) {
+	if qualityMaintenance() {
+		return nil, ErrQualityConflict
+	}
 	key = strings.TrimSpace(key)
 	in.Reason = strings.TrimSpace(in.Reason)
-	if in.SentAtMS != 0 || in.PriorEpochOnly {
+	if in.SentAtMS != 0 || in.PriorEpochOnly || op != "trial" && len(in.ChargeIDs) != 0 {
 		return nil, ErrQualityInvalid
 	}
 	if in.InitialWindow && op != "simulate" && op != "verify" && !(op == "groups" && in.Action == "enable") {
@@ -735,7 +774,7 @@ func ExecuteQualityCommand(ctx context.Context, actor int, op, id, key string, i
 		opts = &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
 	}
 	err = DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if op == "retry" && tx.Dialector.Name() == "postgres" {
+		if (op == "retry" || op == "trial") && tx.Dialector.Name() == "postgres" {
 			if err := tx.Exec("SET LOCAL lock_timeout = '40ms'").Error; err != nil {
 				return err
 			}

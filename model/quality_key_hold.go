@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"strings"
 
 	"gorm.io/gorm"
@@ -51,12 +50,16 @@ func (c *QualityCharge) verifyKeyHold(tx *gorm.DB) error {
 	} else if kind != "task" || c.Source != "wallet" {
 		return nil
 	}
-	var hold QualityAsyncFunding
-	err := tx.Where("tenant_id=? AND business_key=?", c.TenantID, c.BusinessKey).Order("revision DESC").Take(&hold).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	hold, err := qualityFundingSnapshot(tx, int64(c.TenantID), c.BusinessKey, false)
+	if err != nil {
 		return err
 	}
-	if hold.State != "key_hold" || !hold.KeyBudgetKnown || hold.UserID != c.UserID || hold.TokenID != c.TokenID {
+	if hold == nil && qualityBridgeActive() {
+		// No budget was frozen by a pre-bridge v1 membership reservation.
+		// Keep the existing release path until those reservations drain.
+		return nil
+	}
+	if hold == nil || hold.State != "key_hold" || !hold.KeyBudgetKnown || hold.UserID != c.UserID || hold.TokenID != c.TokenID {
 		c.KeyReviewReason = "missing_key_budget"
 		return nil
 	}

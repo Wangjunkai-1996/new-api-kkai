@@ -3,6 +3,8 @@ package model
 import (
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -48,12 +50,44 @@ func recordQualityDispatchProof(c *QualityCharge, sentAtMS int64) error {
 		return nil
 	}
 	proof := transportQualityProof(c, sentAtMS)
-	result := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&proof)
+	if qualityBridgeActive() {
+		return DB.Transaction(func(tx *gorm.DB) error {
+			v2, err := qualityV2Tx(tx)
+			if err != nil {
+				return err
+			}
+			if v2 {
+				return saveQualityProof(tx, proof)
+			}
+			data, err := common.Marshal(proof)
+			if err != nil {
+				return err
+			}
+			op := QualityOperation{Action: bridgeDispatchAction, OperationKey: bridgeReceiptKey(0, c.ChargeID, int64(c.Attempt)), Input: c.ChargeID, Result: string(data)}
+			result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&op)
+			if result.Error != nil || result.RowsAffected == 1 {
+				return result.Error
+			}
+			var prev QualityOperation
+			if err := tx.Where("tenant_id=0 AND actor_id=0 AND action=? AND operation_key=?", op.Action, op.OperationKey).Take(&prev).Error; err != nil {
+				return err
+			}
+			if prev.Input != op.Input || prev.Result != op.Result {
+				return ErrQualityReview
+			}
+			return nil
+		})
+	}
+	return saveQualityProof(DB, proof)
+}
+
+func saveQualityProof(db *gorm.DB, proof QualityDispatchProof) error {
+	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&proof)
 	if result.Error != nil || result.RowsAffected == 1 {
 		return result.Error
 	}
 	var existing QualityDispatchProof
-	if err := DB.Take(&existing, "charge_id=? AND attempt=?", c.ChargeID, c.Attempt).Error; err != nil {
+	if err := db.Take(&existing, "charge_id=? AND attempt=?", proof.ChargeID, proof.Attempt).Error; err != nil {
 		return err
 	}
 	if existing != proof {

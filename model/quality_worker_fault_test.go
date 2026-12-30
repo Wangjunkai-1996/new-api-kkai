@@ -25,10 +25,15 @@ func workerFaultFixture(t *testing.T, count int) (*gorm.DB, MembershipRecoveryLe
 }
 func seedWorkerFaults(t *testing.T, db *gorm.DB, count int) (*gorm.DB, MembershipRecoveryLeaderFence, int64) {
 	t.Helper()
+	return seedWorkerDay(t, db, count, "2026-12-26")
+}
+
+func seedWorkerDay(t *testing.T, db *gorm.DB, count int, day string) (*gorm.DB, MembershipRecoveryLeaderFence, int64) {
+	t.Helper()
 	require.NoError(t, db.Migrator().CreateTable(&KKAIJobLease{}))
 	fence := MembershipRecoveryLeaderFence{Name: "fault-test", Holder: "one", Fence: 3}
 	require.NoError(t, db.Create(&KKAIJobLease{LeaseName: fence.Name, Holder: fence.Holder, LeaseUntil: time.Now().Unix() + 120, Fence: fence.Fence}).Error)
-	due, err := qualityDue("2026-12-26", "01:00")
+	due, err := qualityDue(day, "01:00")
 	require.NoError(t, err)
 	sent := due - 2*time.Hour.Milliseconds()
 	require.NoError(t, db.Create(&QualityEvent{GroupUID: "uid1", EventID: "worker-event", StartAtMS: sent, EndAtMS: sent + 1000, ConfirmedUntilMS: sent + 1000, PolicyVersion: 1}).Error)

@@ -255,7 +255,7 @@ func holdQualityPostingTx(tx *gorm.DB, c *QualityCharge, item *QualityRefundItem
 	return qualityStatementState(tx, &st)
 }
 
-func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, cfg QualitySettings, now int64, failed bool) error {
+func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, cfg QualitySettings, now int64, failed bool, approved *qualityTrialItem) error {
 	// Park terminal rows outside the ready range. Funding and detection
 	// changes wake the same original charge in their committing transaction.
 	resuming := c.NextCheckMS == pausedQualityDueMS
@@ -381,6 +381,9 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 		}
 		waitProbe = running > 0
 	}
+	if approved != nil && (!payable || waitProbe || e == nil || e.EndAtMS == 0 || trialItem(item) != *approved || trialItem(old) != *approved) {
+		return ErrQualityConflict
+	}
 	if payable && !waitProbe {
 		if err := postQualityRefundTx(tx, c, &item, now); err != nil {
 			return err
@@ -460,6 +463,13 @@ func beginQualityWorkTx(tx *gorm.DB, fence MembershipRecoveryLeaderFence) error 
 // Serialize short transactions with the existing database lease fence. The
 // charge is itself the durable work identity; an interrupted page needs no ack.
 func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, chargeID string, now int64, failed, resume bool) error {
+	return processQualityDebitTx(ctx, fence, chargeID, now, failed, resume, 0)
+}
+
+func processQualityDebitTx(ctx context.Context, fence MembershipRecoveryLeaderFence, chargeID string, now int64, failed, resume bool, trialVersion int64) error {
+	if qualityMaintenance() {
+		return ErrQualityConflict
+	}
 	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := beginQualityWorkTx(tx, fence); err != nil {
 			return err
@@ -467,6 +477,35 @@ func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, 
 		var cfg QualitySettings
 		if err := lockForUpdate(tx).Take(&cfg, "tenant_id=0").Error; err != nil {
 			return err
+		}
+		if trialVersion != 0 && (cfg.Paused || cfg.Version != trialVersion) {
+			return nil
+		}
+		var trial *qualityTrial
+		var approved *qualityTrialItem
+		if !cfg.Paused {
+			var err error
+			trial, err = qualityTrialTx(tx, cfg)
+			if err != nil {
+				return err
+			}
+			if trialVersion != 0 && trial == nil {
+				return ErrQualityConflict
+			}
+			if trial != nil {
+				if trialVersion != trial.Version {
+					return nil
+				}
+				if max(now, time.Now().UnixMilli()) >= trial.ExpiresAtMS {
+					return stopQualityTrial(tx, &cfg)
+				}
+				// Only the next approved debit may advance this durable list.
+				// A previously selected normal page cannot slip payments in.
+				if trial.Items[0].ChargeID != chargeID {
+					return nil
+				}
+				approved = &trial.Items[0]
+			}
 		}
 		// Detector updates hold the group lock before waking charges. Follow
 		// that order here, then verify routing again after locking the debit.
@@ -494,11 +533,22 @@ func processQualityTx(ctx context.Context, fence MembershipRecoveryLeaderFence, 
 
 		parkedReview := c.NextCheckMS == math.MaxInt64 && c.missingQualityDispatch()
 		resuming := resume && c.NextCheckMS == pausedQualityDueMS && !cfg.Paused
-		if c.GroupUID != route.GroupUID || c.BusinessKey != route.BusinessKey || c.UserID != route.UserID || c.State != route.State || c.GPT != route.GPT || c.RefundedQuota != route.RefundedQuota || c.NextCheckMS > now && !parkedReview && !resuming {
+		if c.GroupUID != route.GroupUID || c.BusinessKey != route.BusinessKey || c.UserID != route.UserID || c.State != route.State || c.GPT != route.GPT || c.RefundedQuota != route.RefundedQuota || c.NextCheckMS > now && !parkedReview && !resuming && approved == nil {
 			return nil
 		}
-		if err := processQualityCharge(tx, &c, policy, cfg, now, failed); err != nil {
+		if approved != nil {
+			c.NextCheckMS = pausedQualityDueMS
+		}
+		if err := processQualityCharge(tx, &c, policy, cfg, now, failed, approved); err != nil {
 			return err
+		}
+		if trial != nil {
+			if c.RefundedQuota != approved.Quota || c.RefundedQuota <= 0 || time.Now().UnixMilli() >= trial.ExpiresAtMS {
+				return ErrQualityConflict
+			}
+			if err := trial.advance(tx, &cfg); err != nil {
+				return err
+			}
 		}
 		if err := tx.Model(&c).UpdateColumn("next_check_ms", c.NextCheckMS).Error; err != nil {
 			return err
@@ -649,6 +699,12 @@ func RunQualitySettlement(ctx context.Context, fence MembershipRecoveryLeaderFen
 
 // RunQualitySettlementPage reports whether either queue filled its bounded page.
 func RunQualitySettlementPage(ctx context.Context, fence MembershipRecoveryLeaderFence, now int64) (bool, error) {
+	if qualityMaintenance() {
+		return false, nil
+	}
+	if copied, err := transferBridgeReceipts(ctx, fence); err != nil || copied {
+		return copied, err
+	}
 	db := DB.WithContext(ctx)
 	queue := qualityQueueCandidates(db)
 	// Reserve half a page for scheduled debits during sustained ingestion.
@@ -657,10 +713,17 @@ func RunQualitySettlementPage(ctx context.Context, fence MembershipRecoveryLeade
 	// This read only limits discovery. processQualityTx locks the settings
 	// again so a subsequent pause stops even an already selected page.
 	var cfg QualitySettings
-	if err := db.Select("paused").Take(&cfg, "tenant_id=0").Error; err != nil {
+	if err := db.Select("paused", "version").Take(&cfg, "tenant_id=0").Error; err != nil {
 		return false, err
 	}
 	if !cfg.Paused {
+		trial, err := qualityTrialTx(db, cfg)
+		if err != nil {
+			return false, err
+		}
+		if trial != nil {
+			return false, trial.run(ctx, fence, now)
+		}
 		if err := queue.Model(&QualityCharge{}).Where("tenant_id=0 AND next_check_ms=?", pausedQualityDueMS).
 			Order("charge_id").Limit(qualityResumePage).Pluck("charge_id", &resumed).Error; err != nil {
 			return false, err

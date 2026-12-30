@@ -6,7 +6,7 @@
 
 [已确认的产品方案](product.md) · [首页交互稿](design/KKAI.html) · [首次加载和鼠标交互录像](design/KKAI-3D.mp4) · [分组原型](design/group-status.html) · [个人返还单](design/preview.html?scene=pending) · [联调样例](fixtures/case-328.json) · [通知文案草稿](materials/copy.md)
 
-退款修复、v2 扩展、历史账单排查和 PostgreSQL 回归见 [11 退款复核与验收](11-refund-reconciliation.md)。
+退款修复、v2 扩展、历史账单排查和 PostgreSQL 回归见 [11 退款复核与验收](11-refund-reconciliation.md)。分阶段切换和限量发放约束见 [12 在线升级与限量恢复](12-online-upgrade.md)。
 
 ## 各角色从哪里开始
 
