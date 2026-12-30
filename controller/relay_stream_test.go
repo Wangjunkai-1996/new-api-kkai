@@ -324,3 +324,45 @@ func TestStreamKeepAliveCancellation(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, strings.HasSuffix(recorder.Body.String(), "data: done\n\n"))
 }
+
+func TestResponsesPendingHeartbeatRetry(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	helper.SetEventStreamHeaders(c)
+	require.NoError(t, helper.PingData(c))
+	info := &relaycommon.RelayInfo{
+		RelayFormat:         types.RelayFormatOpenAIResponses,
+		ResponsesRetryGuard: true,
+	}
+	err := types.NewErrorWithStatusCode(errors.New("channel timed out"),
+		types.ErrorCodeChannelResponseTimeExceeded, http.StatusGatewayTimeout)
+	assert.False(t, shouldRetry(c, info, err, 1), "ordinary committed streams are unchanged")
+	info.ResponsesWaitBytes = c.Writer.Size()
+	assert.True(t, shouldRetry(c, info, err, 1))
+	assert.False(t, shouldRetry(c, info, err, 0))
+	info.ResponsesPossiblySent = true
+	assert.False(t, shouldRetry(c, info, err, 1))
+	info.ResponsesPossiblySent = false
+	require.NoError(t, helper.StringData(c, "real output"))
+	assert.False(t, shouldRetry(c, info, err, 1))
+}
+
+func TestResponsesPendingTimeoutAfterHeartbeat(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	helper.SetEventStreamHeaders(c)
+	require.NoError(t, helper.PingData(c))
+	err := types.NewErrorWithStatusCode(errors.New("still pending"), "responses_in_progress", http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+	writeRelayStreamError(c, types.RelayFormatOpenAIResponses, err)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 1, strings.Count(w.Body.String(), "event: error\n"))
+	assert.Contains(t, w.Body.String(), `"code":"responses_in_progress"`)
+	assert.NotContains(t, w.Body.String(), "response.completed")
+	assert.NotContains(t, w.Body.String(), "[DONE]")
+	status, ok := common.GetContextKeyType[*relaycommon.StreamStatus](c, constant.ContextKeyResponseStreamStatus)
+	require.True(t, ok)
+	assert.True(t, status.ResponseFailed())
+	assert.Equal(t, http.StatusServiceUnavailable, status.OutcomeSnapshot().ErrorStatus)
+}

@@ -539,37 +539,43 @@ func TestResponsesRecoveryInFlightUpload(t *testing.T) {
 			orig.interrupted, orig.stopped = true, tc.name == "stopped"
 			orig.finish(true, false, nil)
 			server.FastForward(tc.age * time.Second)
-			var results [2]int
+			// A racing POST can now wait for settlement. Publish the winning
+			// answer before joining both goroutines instead of holding the
+			// owner until the loser exhausts its entire wait budget.
+			var results [2]string
 			var wg sync.WaitGroup
-			var release [2]func()
 			for i := range results {
-				c, _ := recoveryContext()
+				c, w := recoveryContext()
 				c.Set(common.ResponsesTimingKey, &common.ResponsesTiming{Arrival: time.Now().Add(-tc.ingress * time.Second)})
 				wg.Go(func() {
 					info := &relaycommon.RelayInfo{}
 					request := req.Request
 					done, e := BeginResponsesHTTP(c, info, &request, req.Body)
-					if done != nil {
+					switch {
+					case done != nil:
 						assert.Nil(t, e)
-						results[i] = http.StatusOK
-						info.ResponsesPossiblySent = true
-						release[i] = done
-					} else if e != nil {
-						results[i] = e.StatusCode
+						results[i] = "dispatch"
+						info.StreamStatus = relaycommon.NewStreamStatus()
+						info.StreamStatus.MarkCompleted()
+						info.ResponsesPossiblySent, info.ResponsesSettled = true, true
+						info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_race","status":"completed","output":[` + recoveryAnswer + `]}}`))
+						done()
+					case e != nil:
+						assert.Equal(t, http.StatusBadRequest, e.StatusCode)
+						results[i] = string(e.GetErrorCode())
+					default:
+						assert.True(t, info.ResponsesRestored)
+						assert.Equal(t, 1, strings.Count(w.Body.String(), "synthetic reply"))
+						results[i] = "restored"
 					}
 				})
 			}
 			wg.Wait()
 			if tc.name == "stopped" {
-				assert.Equal(t, [2]int{http.StatusBadRequest, http.StatusBadRequest}, results)
+				assert.Equal(t, [2]string{"response_cancelled", "response_cancelled"}, results)
 				return
 			}
-			assert.ElementsMatch(t, []int{http.StatusOK, http.StatusServiceUnavailable}, results[:])
-			for _, finish := range release {
-				if finish != nil {
-					finish()
-				}
-			}
+			assert.ElementsMatch(t, []string{"dispatch", "restored"}, results[:])
 		})
 	}
 }

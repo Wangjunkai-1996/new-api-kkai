@@ -416,6 +416,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 				break
 			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+			if timing := common.ResponsesTimingFor(c); timing != nil && errors.Is(c.Request.Context().Err(), context.Canceled) {
+				timing.ClientGoneMS.Store(time.Now().UnixMilli())
+			}
 			logger.LogDebug(c, "downstream disconnected; draining upstream stream for terminal policy state")
 			clientDone = nil
 			continue

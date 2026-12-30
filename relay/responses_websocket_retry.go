@@ -634,10 +634,23 @@ func (step *wsRetryStep) checkReplay(body []byte) ([]byte, *types.NewAPIError) {
 // A POST supplies its own input. A non-Codex WS event is also self-keyed
 // by the entire payload. Only replace the exact record observed, never a
 // competing request's active lease.
-func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, create responsesWSCreateRequest) (*responsesWSMessage, *types.NewAPIError) {
-	value, err := step.awaitSettlement(ctx, previous)
-	if err != nil {
-		return nil, retryStoreUnavailable()
+func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, create responsesWSCreateRequest, stream *gin.Context) (*responsesWSMessage, *types.NewAPIError) {
+	var value string
+	var followOnly bool
+	var start time.Time
+	if stream != nil {
+		start = time.Now()
+		var apiErr *types.NewAPIError
+		value, followOnly, apiErr = step.waitPendingStream(stream, previous, start)
+		if apiErr != nil {
+			return nil, apiErr
+		}
+	} else {
+		var err error
+		value, err = step.awaitSettlement(ctx, previous)
+		if err != nil {
+			return nil, retryStoreUnavailable()
+		}
 	}
 	if value == wsRetryStopped {
 		return nil, stoppedResponsesRequest()
@@ -654,6 +667,10 @@ func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, 
 	if ctx.Err() != nil {
 		return nil, types.NewError(ctx.Err(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 	}
+	if followOnly {
+		// Another retry already started the replacement generation.
+		return nil, responsesInProgress()
+	}
 	step.regenerate = !step.httpStream || !step.matchRecovery(value)
 	step.recoveryClaim = value
 	current, err := step.claim()
@@ -661,13 +678,26 @@ func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, 
 		return nil, retryStoreUnavailable()
 	}
 	if current != "" {
-		// A concurrent request won. It may already have finished.
+		// A concurrent request won. Share the original wait budget and
+		// only restore its result. Never compete for a second generation.
+		if stream != nil && strings.HasPrefix(current, wsRetryPending) {
+			var apiErr *types.NewAPIError
+			current, _, apiErr = step.waitPendingStream(stream, current, start)
+			if apiErr != nil {
+				return nil, apiErr
+			}
+		}
 		if step.httpStream {
 			if terminal, apiErr := step.restore(current, create); terminal != nil || apiErr != nil {
 				return terminal, apiErr
 			}
 		}
 		return nil, responsesInProgress()
+	}
+	// Include the wait in the admission log even when a replacement
+	// never reaches an upstream completion.
+	if step.timing != nil {
+		step.timing.Decided = time.Now()
 	}
 	if step.ws {
 		step.logRetry("ws", "regenerating")
@@ -747,13 +777,26 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 		if c.Request != nil {
 			ctx = c.Request.Context()
 		}
-		terminal, apiErr = step.resumeGeneration(ctx, previous, create)
+		var pendingStream *gin.Context
+		if stream && step.codex && !step.compactSummary && !c.Writer.Written() {
+			pendingStream = c
+		}
+		terminal, apiErr = step.resumeGeneration(ctx, previous, create, pendingStream)
 		if apiErr != nil {
+			if timing != nil {
+				timing.Decided = time.Now()
+				if errors.Is(ctx.Err(), context.Canceled) {
+					timing.ClientGoneMS.Store(timing.Decided.UnixMilli())
+				}
+			}
 			step.logRetry("http", string(apiErr.GetErrorCode()))
 			return nil, apiErr
 		}
+		if pendingStream != nil && terminal == nil && c.Writer.Written() {
+			info.ResponsesWaitBytes = c.Writer.Size()
+		}
 	}
-	if timing != nil {
+	if timing != nil && timing.Decided.IsZero() {
 		timing.Decided = time.Now()
 	}
 	if terminal != nil {
@@ -1290,6 +1333,63 @@ func (step *wsRetryStep) matchRecovery(value string) bool {
 	return true
 }
 
+// waitPendingStream only joins an ordinary streaming Codex POST. Polling
+// and flushing run on the handler goroutine, before any upstream or billing
+// work. The deadline covers owner changes as well as a lost claim race.
+func (step *wsRetryStep) waitPendingStream(c *gin.Context, value string, start time.Time) (string, bool, *types.NewAPIError) {
+	if !strings.HasPrefix(value, wsRetryPending) {
+		return value, false, nil
+	}
+	const interval = 10 * time.Second
+	ctx := c.Request.Context()
+	wait, cancel := context.WithDeadline(ctx, start.Add(45*time.Second))
+	defer cancel()
+	nextPing := start.Add((time.Since(start)/interval + 1) * interval)
+	ping := time.NewTimer(time.Until(nextPing))
+	defer ping.Stop()
+	poll := time.NewTimer(100 * time.Millisecond)
+	defer poll.Stop()
+	delay := 250 * time.Millisecond
+	changed := false
+	for wait.Err() == nil {
+		select {
+		case <-wait.Done():
+			continue
+		case <-ping.C:
+			if wait.Err() != nil {
+				continue
+			}
+			// Commit SSE only for slow joins. Until then errors can still
+			// carry their original HTTP status.
+			helper.SetEventStreamHeaders(c)
+			c.Header("Cache-Control", "no-store")
+			if err := helper.PingData(c); err != nil {
+				return "", false, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
+			}
+			nextPing = nextPing.Add(interval)
+			ping.Reset(time.Until(nextPing))
+		case <-poll.C:
+			current, err := step.previous(wait)
+			if wait.Err() != nil {
+				continue
+			}
+			if err != nil {
+				return "", false, retryStoreUnavailable()
+			}
+			if !strings.HasPrefix(current, wsRetryPending) {
+				return current, changed, nil
+			}
+			changed = changed || current != value
+			poll.Reset(delay)
+			delay = min(2*delay, time.Second)
+		}
+	}
+	if ctx.Err() != nil {
+		return "", false, types.NewError(ctx.Err(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
+	}
+	return "", false, responsesInProgress()
+}
+
 // A request that raced the last event can join a completed response. Only
 // observe the original owner. Cancellation or a missing key never grants it.
 func (step *wsRetryStep) awaitSettlement(ctx context.Context, value string) (string, error) {
@@ -1375,7 +1475,7 @@ func (step *wsRetryStep) resume(ctx context.Context, value string, create respon
 		if state.stopRequested.Load() {
 			return stoppedResponsesRequest()
 		}
-		_, err := step.resumeGeneration(ctx, value, create)
+		_, err := step.resumeGeneration(ctx, value, create, nil)
 		return err
 	}
 	current, readErr := step.awaitSettlement(ctx, value)

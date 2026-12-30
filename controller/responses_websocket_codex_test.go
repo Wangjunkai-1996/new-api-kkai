@@ -54,6 +54,8 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 		{name: "lost-terminal-true", drain: true, drop: true},
 		{name: "lost-terminal-upgrade-426", drain: true, drop: true, forceHTTP: true},
 		{name: "http-only-lost-terminal", httpOnly: true, drop: true},
+		{name: "http-pending-text", httpOnly: true, drop: true, pending: "text"},
+		{name: "http-pending-unsupported-tools", httpOnly: true, drop: true, pending: "tools"},
 		{name: "http-only-late-terminal", httpOnly: true, drop: true, late: true},
 		{name: "http-only-late-missing-answer", httpOnly: true, drop: true, late: true, hideOutput: true},
 		{name: "http-only-done-terminal", httpOnly: true, drop: true, late: true, done: true},
@@ -93,7 +95,7 @@ type codexScenario struct {
 	lostTool, cold, signed                             bool
 	later, disableHint, late                           bool
 	done, progress, created                            bool
-	name, reasoningStatus, earlyFailure                string
+	name, reasoningStatus, earlyFailure, pending       string
 	drain, drop, forceHTTP, hideOutput, unknown, tools bool
 	httpOnly, reasoning, drift, busy                   bool
 }
@@ -109,6 +111,8 @@ type codexTrace struct {
 	turns, sockets, httpDispatches, httpAttempts  atomic.Int32
 	wsConflicts, waits, hints, upgrades, receipts atomic.Int32
 	dropped, recovered                            atomic.Bool
+	allowCompletion                               chan struct{}
+	pendingPing, sawDisconnect                    atomic.Bool
 }
 
 func (scenario codexScenario) run(t *testing.T) {
@@ -124,6 +128,9 @@ func (scenario codexScenario) run(t *testing.T) {
 	defer control.Close()
 	require.NoError(t, control.SetDeadline(time.Now().Add(20*time.Second)))
 	var trace codexTrace
+	if scenario.pending != "" {
+		trace.allowCompletion = make(chan struct{})
+	}
 	f := scenario.provider(t, control, &trace)
 	require.NoError(t, model.DB.Model(f.token).Update("remain_quota", 100000).Error)
 	if model.MembershipEnabled() {
@@ -141,6 +148,30 @@ func (scenario codexScenario) run(t *testing.T) {
 		attempt := trace.httpDispatches.Add(1)
 		body, err := io.ReadAll(r.Body)
 		if !assert.NoError(t, err) {
+			return
+		}
+		if attempt == 1 && scenario.pending != "" {
+			// The client loses the stream after creation, while the provider
+			// is still generating. Release it only after a real SSE flush.
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: "+codexPendingCreated+"\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-trace.allowCompletion:
+			case <-r.Context().Done():
+				t.Error("gateway abandoned the original before settlement")
+				return
+			case <-time.After(18 * time.Second):
+				t.Error("no heartbeat on the retry")
+				return
+			}
+			item := `{"id":"msg_1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"synthetic-reply-1","annotations":[]}]}`
+			if scenario.pending == "tools" {
+				item = `{"type":"function_call","name":"fixture_lookup","call_id":"call_old","arguments":"{}","extension":"unknown"}`
+			} else {
+				trace.turns.Add(1)
+			}
+			_, _ = fmt.Fprintf(w, `data: {"type":"response.completed","response":{"id":"resp_pending","status":"completed","output":[%s],"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}`+"\n\ndata: [DONE]\n\n", item)
 			return
 		}
 		if scenario.lostTool || regenerate {
@@ -220,6 +251,13 @@ func (scenario codexScenario) run(t *testing.T) {
 		c.Next()
 		if c.Request.Method == http.MethodPost {
 			assert.Equal(t, http.StatusOK, c.Writer.Status())
+			if scenario.pending != "" {
+				timing := common.ResponsesTimingFor(c)
+				if timing.ClientGoneMS.Load() > 0 {
+					trace.sawDisconnect.Store(true)
+					assert.Positive(t, timing.LastWriteMS.Load())
+				}
+			}
 			trace.httpAttempts.Add(1)
 		}
 	}, middleware.RequestId())
@@ -303,8 +341,8 @@ func (scenario codexScenario) run(t *testing.T) {
 		wantHTTP = 1
 	}
 	dispatches := wantHTTP
-	if scenario.earlyFailure != "" {
-		dispatches++ // The first request explicitly failed before producing an answer.
+	if scenario.earlyFailure != "" || scenario.pending == "tools" {
+		dispatches++ // Failed or completed without a restorable tool receipt.
 	}
 	assert.EqualValues(t, dispatches, trace.httpDispatches.Load(), "no repeated generation on fallback")
 	if scenario.forceHTTP || scenario.httpOnly {
@@ -317,6 +355,10 @@ func (scenario codexScenario) run(t *testing.T) {
 	}
 	if !scenario.unknown {
 		assert.Zero(t, trace.hints.Load())
+	}
+	if scenario.pending != "" {
+		assert.True(t, trace.sawDisconnect.Load())
+		assert.True(t, trace.pendingPing.Load())
 	}
 	wantCharges := 2
 	if scenario.unknown {
@@ -337,6 +379,9 @@ func (scenario codexScenario) run(t *testing.T) {
 	} else {
 		require.EqualValues(t, wantCharges, trace.turns.Load())
 		require.True(t, trace.recovered.Load(), "Codex must restore the full chain on a fresh socket")
+	}
+	if scenario.pending == "tools" {
+		wantCharges++ // Both the completed original and the replacement settled.
 	}
 	assertCodexAccounting(t, f, wantCharges)
 }
@@ -528,12 +573,46 @@ func writeCodexHTTPAnswer(t *testing.T, w http.ResponseWriter, n int32, tool boo
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
-// The proxy injects faults after billing. All retries still traverse the
+const codexPendingCreated = `{"type":"response.created","response":{"id":"resp_pending","status":"in_progress","output":[]}}`
+
+// The proxy injects transport faults. All retries still traverse the
 // gateway's own authentication, routing and accounting code.
 func (scenario codexScenario) proxy(t *testing.T, gateway string, handler http.Handler, reopen func(), trace *codexTrace) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !websocket.IsWebSocketUpgrade(r) {
+			if scenario.pending != "" {
+				req, err := http.NewRequestWithContext(r.Context(), r.Method, gateway+"/v1/responses", r.Body)
+				if !assert.NoError(t, err) {
+					return
+				}
+				req.Header = r.Header.Clone()
+				res, err := http.DefaultClient.Do(req)
+				if !assert.NoError(t, err) {
+					return
+				}
+				defer res.Body.Close()
+				if !assert.Equal(t, http.StatusOK, res.StatusCode) {
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if trace.dropped.CompareAndSwap(false, true) {
+					_, _ = io.WriteString(w, "data: "+codexPendingCreated+"\n\n")
+					return
+				}
+				if trace.pendingPing.CompareAndSwap(false, true) {
+					const ping = ": PING\n\n"
+					frame := make([]byte, len(ping))
+					if _, err := io.ReadFull(res.Body, frame); !assert.NoError(t, err) || !assert.Equal(t, ping, string(frame)) {
+						return
+					}
+					_, _ = w.Write(frame)
+					w.(http.Flusher).Flush()
+					close(trace.allowCompletion)
+				}
+				_, _ = io.Copy(w, res.Body)
+				return
+			}
 			if scenario.httpOnly && trace.dropped.CompareAndSwap(false, true) {
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, r)

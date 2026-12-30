@@ -8,12 +8,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ResponsesTiming is local to one POST. The request worker owns all fields
-// except the scanner's first output. None of these times affect billing.
+// ResponsesTiming is local to one POST. Stream callbacks and keepalive
+// writers may run on other goroutines. None of these times affect billing.
 type ResponsesTiming struct {
 	Arrival, Reading, Read, Parsed, Routed, Guard, Decided time.Time
 	FirstOutput                                            atomic.Pointer[time.Time]
 	Bytes                                                  int
+	// Successful flushes and observed cancellation, not client acknowledgements.
+	LastWriteMS, LastPingMS, ClientGoneMS atomic.Int64
 }
 
 const ResponsesTimingKey = "responses_http_timing"
@@ -49,7 +51,14 @@ func (t *ResponsesTiming) Fields() string {
 	if at := t.FirstOutput.Load(); at != nil {
 		first = *at
 	}
-	return fmt.Sprintf(" body=%s pre_read_ms=%d read_ms=%d parse_ms=%d route_ms=%d validate_ms=%d guard_ms=%d to_output_ms=%d total_output_ms=%d",
+	sinceArrival := func(at int64) int64 {
+		if t.Arrival.IsZero() || at == 0 || at < t.Arrival.UnixMilli() {
+			return -1
+		}
+		return at - t.Arrival.UnixMilli()
+	}
+	return fmt.Sprintf(" body=%s pre_read_ms=%d read_ms=%d parse_ms=%d route_ms=%d validate_ms=%d guard_ms=%d to_output_ms=%d total_output_ms=%d last_write_ms=%d last_ping_ms=%d client_gone_ms=%d",
 		size, ms(t.Arrival, t.Reading), ms(t.Reading, t.Read), ms(t.Read, t.Parsed), ms(t.Parsed, t.Routed),
-		ms(t.Routed, t.Guard), ms(t.Guard, t.Decided), ms(t.Decided, first), ms(t.Arrival, first))
+		ms(t.Routed, t.Guard), ms(t.Guard, t.Decided), ms(t.Decided, first), ms(t.Arrival, first),
+		sinceArrival(t.LastWriteMS.Load()), sinceArrival(t.LastPingMS.Load()), sinceArrival(t.ClientGoneMS.Load()))
 }
