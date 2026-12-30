@@ -160,6 +160,7 @@ func qualityCommandBody(c *gin.Context, kind string, in *model.QualityCommand) e
 	allowed := map[string][]string{
 		"groups":   {"action", "simulation_id", "initial_window"},
 		"verify":   {"initial_window"},
+		"trial":    {"charge_ids"},
 		"settings": {"settlement_time", "paused", "promotion_enabled"},
 		"simulate": {"group_uid", "day", "initial_window"},
 		"resolve":  {"action", "evidence"},

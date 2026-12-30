@@ -141,6 +141,10 @@ class MaintenanceReleaseTests(unittest.TestCase):
     def test_quality_binds_the_application_archive_to_its_own_plan(self):
         self.assert_expansion_preparation("gpt-quality-v1", "application", [3, 4])
 
+    def test_quality_v2_uses_a_distinct_application_plan(self):
+        self.assertIn("gpt-quality-v2", maintenance.ONLINE_PROTOCOLS)
+        self.assert_expansion_preparation("gpt-quality-v2", "application", [3, 4])
+
     def test_cashout_binds_the_application_archive_to_its_own_plan(self):
         self.assert_expansion_preparation("invitation-cashout-v1", "application", [3, 4])
 

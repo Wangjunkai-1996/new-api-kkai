@@ -243,6 +243,9 @@ func reserveMembershipBillingTx(tx *gorm.DB, input MembershipReservationInput, r
 			record.TokenReserved = record.ReservedQuota
 			record.TokenQuotaDebited = !token.UnlimitedQuota
 		}
+		if err := recordQualityKeyHold(tx, "membership:"+record.RequestID, &token, record.TokenReserved); err != nil {
+			return nil, err
+		}
 		token.AccessedTime = now
 		if err := tx.Save(&token).Error; err != nil {
 			return nil, err
@@ -386,11 +389,22 @@ func completeMembershipBillingTx(tx *gorm.DB, requestID string, actualQuota int6
 		if err == nil {
 			// Token administrators may reset usage or change the quota while an
 			// authorization is in flight. Never let that block the payer refund.
-			usedRefund := min(refund, max(0, int64(token.UsedQuota)))
+			allowed := refund
+			if qualityFundingReady(tx) && record.TokenQuotaDebited {
+				c := QualityCharge{BusinessKey: "membership:" + record.RequestID, UserID: record.UserID, TokenID: record.TokenID, KeyChargedQuota: record.TokenReserved, KeyUsedQuota: record.TokenReserved}
+				c.recordToken(&token)
+				if err := c.verifyKeyHold(tx); err != nil {
+					return nil, err
+				}
+				if c.KeyReviewReason != "" || int64(token.UsedQuota) < record.TokenReserved {
+					allowed = 0
+				}
+			}
+			usedRefund := min(allowed, max(0, int64(token.UsedQuota)))
 			record.TokenUsedRefundUnapplied = refund - usedRefund
 			token.UsedQuota -= int(usedRefund)
 			if record.TokenQuotaDebited {
-				quotaRefund := min(refund, max(0, int64(math.MaxInt32)-int64(token.RemainQuota)))
+				quotaRefund := min(allowed, max(0, int64(math.MaxInt32)-int64(token.RemainQuota)))
 				record.TokenRefundUnapplied = refund - quotaRefund
 				token.RemainQuota += int(quotaRefund)
 			}

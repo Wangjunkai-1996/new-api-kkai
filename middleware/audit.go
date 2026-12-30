@@ -44,6 +44,7 @@ func (w *auditResponseWriter) WriteString(s string) (int, error) {
 // 未命中的写操作回退为 action="generic"，前端展示 "METHOD route"。
 var auditRouteActions = map[string]string{
 	"POST /api/admin/quality/mail":                   "quality.mail",
+	"POST /api/admin/quality/settlement-trials":      "quality.trial",
 	"PUT /api/admin/quality/settings":                "quality.settings",
 	"PUT /api/admin/quality/groups/:id":              "quality.policy",
 	"POST /api/admin/quality/simulations":            "quality.simulate",

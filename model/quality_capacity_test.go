@@ -22,7 +22,7 @@ func TestQualitySimulationLargeDay(t *testing.T) {
 			db := qualityTestDB(t, engine)
 			t.Setenv("KKAI_QUALITY_MODEL_ALIASES", "")
 			t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
-			require.NoError(t, db.Migrator().CreateTable(&KKAIImageGeneration{}, &Task{}, &Log{}, &WalletRefundUsage{}, &SubscriptionPreConsumeRecord{}, &Ability{}, &User{}, &Token{}, &MembershipBillingRecord{}, &MembershipAccount{}, &MembershipUserState{}, &KKAIJobLease{}))
+			require.NoError(t, db.Migrator().CreateTable(&KKAIImageGeneration{}, &Task{}, &Log{}, &WalletRefundUsage{}, &WalletRefundFundingAccount{}, &SubscriptionPreConsumeRecord{}, &Ability{}, &User{}, &Token{}, &MembershipBillingRecord{}, &MembershipAccount{}, &MembershipUserState{}, &KKAIJobLease{}))
 			base := time.Date(2025, 12, 26, 10, 0, 0, 0, QualityZone).UnixMilli()
 			p := QualityPolicy{GroupUID: "g", GroupKey: "default", Mode: "off", Model: "gpt-5", PolicyVersion: 1, EffectiveAtMS: base - 60000, EvidenceState: "ok"}
 			require.NoError(t, db.Create(&p).Error)
@@ -40,19 +40,21 @@ func TestQualitySimulationLargeDay(t *testing.T) {
 			const perSource = 10001
 			var charges []QualityCharge
 			var receipts []QualityBillingReceipt
+			var proofs []QualityDispatchProof
 			var members []MembershipBillingRecord
 			for i := 0; i < perSource; i++ {
 				id := fmt.Sprintf("r%05d", i)
 				c := QualityCharge{ChargeID: id, RequestID: id, BusinessKey: "relay:" + id, GroupUID: "g", GroupKey: p.GroupKey, Model: p.Model, GPT: true, SentAtMS: base, SettledAtMS: base + 100, Attempt: 1, UserID: 17, TokenID: 5, KeyBudgetKnown: true, KeyUsedQuota: 2, KeyChargedQuota: 2, Source: "wallet", State: "settled", ChargedQuota: 2, AssessedQuota: 2}
 				charges = append(charges, c)
 				receipts = append(receipts, *qualityReceipt(&c))
+				proofs = append(proofs, testQualityTransport(c))
 				id = fmt.Sprintf("m%05d", i)
 				c.ChargeID, c.RequestID, c.BusinessKey = id, id, "membership:"+id
 				c.AccountID, c.Source, c.SentAtMS, c.SettledAtMS = 31, "membership", base+300000, base+300100
 				charges = append(charges, c)
 				members = append(members, MembershipBillingRecord{UserID: 17, RequestID: id, GroupKey: p.GroupKey, TokenID: 5, Source: "membership", AccountID: 31, DispatchedAt: c.SentAtMS / 1000, State: "settled", ChargedQuota: 2, Snapshot: `{"model_name":"gpt-5","group_key":"default"}`})
 			}
-			for _, rows := range []any{&charges, &receipts, &members} {
+			for _, rows := range []any{&charges, &receipts, &proofs, &members} {
 				require.NoError(t, db.CreateInBatches(rows, 200).Error)
 			}
 			if engine == "postgres" {
@@ -173,13 +175,18 @@ func TestQualityNonGPTDispatch(t *testing.T) {
 	first, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
 	require.NotNil(t, first)
+	first.UpdatedAtMS = 45000 - 1
 	require.NoError(t, FinishQualityAttempt(first, 45000, false))
 	next, err := FindQualityAttempt(o)
 	require.NoError(t, err)
 	require.Equal(t, "excluded", next.State)
 	require.EqualValues(t, 45000, next.SentAtMS)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
-		return processQualityCharge(tx, next, QualitySettings{SettlementTime: "01:00"}, 50000, false)
+		policy, err := lockQualityPolicy(tx, next.TenantID, next.GroupUID)
+		if err != nil {
+			return err
+		}
+		return processQualityCharge(tx, next, policy, QualitySettings{SettlementTime: "01:00"}, 50000, false, nil)
 	}))
 	var item QualityRefundItem
 	require.NoError(t, db.Take(&item).Error)
@@ -190,6 +197,7 @@ func TestQualityNonGPTDispatch(t *testing.T) {
 	retry, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
 	require.ErrorIs(t, FinishQualityAttempt(first, 46000, false), ErrQualityReview)
+	retry.UpdatedAtMS = 47000 - 1
 	require.NoError(t, FinishQualityAttempt(retry, 47000, false))
 	settled, err := SettleQualityReservation(retry.ChargeID, 10, o)
 	require.NoError(t, err)
@@ -206,6 +214,7 @@ func TestQualityNonGPTKeepsExistingFunding(t *testing.T) {
 	o.RetryIndex++
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 45000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 45000, false))
 	posted, err := SettleQualityReservation(c.ChargeID, 13, o)
 	require.NoError(t, err)
@@ -222,6 +231,7 @@ func TestQualityNonGPTKeepsExistingFunding(t *testing.T) {
 	o.RequestID = "member-test"
 	a, err = BeginQualityAttempt(o, "membership", 32)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 47000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 47000, false))
 	r := MembershipBillingRecord{RequestID: o.RequestID, UserID: 17, TokenID: 5, AccountID: 32, State: "settled", Source: "membership", ChargedQuota: 16}
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return captureQualityMembershipTx(tx, &r) }))

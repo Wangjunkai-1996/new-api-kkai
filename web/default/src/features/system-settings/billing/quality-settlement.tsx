@@ -348,7 +348,9 @@ function QualityRow(props: {
           </small>
         </div>
         {row.state === 'open' &&
-          (row.charge_id || row.end_at_ms > row.start_at_ms) && (
+          (row.charge_id ||
+            row.reason === 'model_unresolved' ||
+            row.end_at_ms > row.start_at_ms) && (
             <Button
               size='sm'
               variant='outline'

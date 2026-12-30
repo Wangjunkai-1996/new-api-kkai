@@ -18,6 +18,7 @@ var (
 	ErrQualityInvalid  = errors.New("invalid quality operation")
 	ErrQualityCoverage = errors.New("incomplete charge coverage")
 	qualityDB          atomic.Pointer[gorm.DB]
+	qualityFundingDB   atomic.Pointer[gorm.DB]
 	QualityZone        = time.FixedZone("Asia/Shanghai", 8*3600)
 )
 
@@ -140,12 +141,20 @@ type QualitySimulation struct {
 	VerifiedAtMS      int64  `gorm:"column:verified_at_ms" json:"verified_at_ms"`
 }
 
-func QualityModels() []any {
-	return append([]any{&QualitySettings{}, &QualityPolicy{}, &QualityProbe{}, &QualityEvent{}, &QualityRefundItem{}, &QualityStatement{}, &QualityBatch{}, &QualityOutbox{}, &QualityNotification{}, &QualityReview{}, &QualityOperation{}, &QualitySimulation{}, &QualityMailCampaign{}, &QualityMailDelivery{}, &QualityMailAttempt{}}, QualityLedgerModels()...)
+// The v1 model list is part of the published expansion checksum.
+func QualityV1Models() []any {
+	return append([]any{&QualitySettings{}, &QualityPolicy{}, &QualityProbe{}, &QualityEvent{}, &QualityRefundItem{}, &QualityStatement{}, &QualityBatch{}, &QualityOutbox{}, &QualityNotification{}, &QualityReview{}, &QualityOperation{}, &QualitySimulation{}, &QualityMailCampaign{}, &QualityMailDelivery{}, &QualityMailAttempt{}}, qualityV1LedgerModels()...)
 }
 
-func CheckQualitySchema(db *gorm.DB) error {
-	for _, v := range QualityModels() {
+func QualityModels() []any {
+	return append(QualityV1Models(), qualityV2LedgerModels()...)
+}
+
+func CheckQualityV1Schema(db *gorm.DB) error { return checkQualityTables(db, QualityV1Models()) }
+func CheckQualitySchema(db *gorm.DB) error   { return checkQualityTables(db, QualityModels()) }
+
+func checkQualityTables(db *gorm.DB, models []any) error {
+	for _, v := range models {
 		stmt := &gorm.Statement{DB: db}
 		if err := stmt.Parse(v); err != nil {
 			return err
@@ -157,6 +166,18 @@ func CheckQualitySchema(db *gorm.DB) error {
 		indexes, err := qualityIndexes(db, stmt.Schema.Table, v)
 		if err != nil {
 			return err
+		}
+		if db.Dialector.Name() == "postgres" && len(stmt.Schema.PrimaryFields) > 0 {
+			cols := make([]string, 0, len(stmt.Schema.PrimaryFields))
+			for _, field := range stmt.Schema.PrimaryFields {
+				cols = append(cols, field.DBName)
+			}
+			if !slices.ContainsFunc(indexes, func(idx gorm.Index) bool {
+				primary, ok := idx.PrimaryKey()
+				return ok && primary && slices.Equal(idx.Columns(), cols)
+			}) {
+				return fmt.Errorf("quality primary key missing or mismatched: %s", stmt.Schema.Table)
+			}
 		}
 		for _, want := range stmt.Schema.ParseIndexes() {
 			cols := make([]string, 0, len(want.Fields))
@@ -174,22 +195,83 @@ func CheckQualitySchema(db *gorm.DB) error {
 	return nil
 }
 
+// Subscription accounting and evidence retention continue on maintenance
+// nodes even when detection and guarantee payouts are disabled.
+func qualityFundingReady(tx *gorm.DB) bool {
+	if tx == nil {
+		return false
+	}
+	for _, db := range []*gorm.DB{qualityDB.Load(), qualityFundingDB.Load()} {
+		if db != nil && db == DB && db.Config.ConnPool == tx.Config.ConnPool {
+			return true
+		}
+	}
+	return false
+}
+
 func InitQuality(db *gorm.DB) error {
 	qualityDB.Store(nil)
-	if os.Getenv("KKAI_QUALITY_ENABLED") != "1" {
-		return nil
-	}
-	if common.BatchUpdateEnabled {
+	qualityFundingDB.Store(nil)
+	qualityBridgeDB.Store(nil)
+	qualityMaintenanceDB.Store(nil)
+	enabled := os.Getenv("KKAI_QUALITY_ENABLED") == "1"
+	bridge := os.Getenv("KKAI_QUALITY_V2_BRIDGE") == "1"
+	if bridge && (db == nil || db.Dialector.Name() != "postgres" || common.BatchUpdateEnabled) {
 		return ErrQualityCoverage
 	}
-	if err := CheckQualitySchema(db); err != nil {
+	if !enabled && !bridge {
+		if db == nil {
+			return nil
+		}
+		var installed bool
+		if db.Dialector.Name() == "postgres" {
+			if err := db.Raw(`SELECT pg_catalog.to_regclass('quality_async_fundings') IS NOT NULL
+                OR pg_catalog.to_regclass('quality_business_refunds') IS NOT NULL
+                OR pg_catalog.to_regclass('quality_dispatch_proofs') IS NOT NULL`).Scan(&installed).Error; err != nil {
+				return err
+			}
+		} else {
+			installed = db.Migrator().HasTable(&QualityAsyncFunding{})
+		}
+		if !installed {
+			return nil
+		}
+	}
+	if db == nil || enabled && common.BatchUpdateEnabled {
+		return ErrQualityCoverage
+	}
+	check := CheckQualitySchema
+	legacy := false
+	if bridge {
+		expanded, err := qualityBridgeLayout(db)
+		if err != nil {
+			return err
+		}
+		if !expanded {
+			legacy = true
+			check = CheckQualityV1Schema
+		}
+	}
+	if err := check(db); err != nil {
 		return err
 	}
 	var cfg QualitySettings
 	if err := db.First(&cfg, "tenant_id = 0").Error; err != nil {
 		return err
 	}
-	qualityDB.Store(db)
+	if bridge {
+		if !cfg.Paused {
+			return ErrQualityCoverage
+		}
+		qualityMaintenanceDB.Store(db)
+		if legacy {
+			qualityBridgeDB.Store(db)
+		}
+	}
+	qualityFundingDB.Store(db)
+	if enabled {
+		qualityDB.Store(db)
+	}
 	return nil
 }
 

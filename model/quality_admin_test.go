@@ -54,6 +54,7 @@ func testQualitySimulationAndSettlement(t *testing.T, tracked bool) {
 		require.NotNil(t, c)
 		attempt, err := BeginQualityAttempt(o, "wallet", 0)
 		require.NoError(t, err)
+		attempt.UpdatedAtMS = sent - 1
 		require.NoError(t, FinishQualityAttempt(attempt, sent, false))
 		_, err = ChangeQualityReservation(c.ChargeID, 30, "settle", true)
 		require.NoError(t, err)
@@ -102,7 +103,8 @@ func testQualitySimulationAndSettlement(t *testing.T, tracked bool) {
 	p, err = lockQualityPolicy(db, 0, p.GroupUID)
 	require.NoError(t, err)
 	require.Equal(t, "covered", p.Mode)
-	start = p.EffectiveAtMS + 100
+	// Dispatch must precede the real settlement clock.
+	start = max(p.EffectiveAtMS, time.Now().UnixMilli())
 	applyDetection(t, db, p, "degraded", start)
 	debit("live", start)
 	applyDetection(t, db, p, "passed", start+300000)
@@ -146,7 +148,7 @@ func testQualitySimulationAndSettlement(t *testing.T, tracked bool) {
 
 func TestQualityReviewResolvesAtNextDailyRun(t *testing.T) {
 	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
-	db := qualityTestDB(t, "sqlite")
+	db := qualityRegressionDB(t)
 	raw, err := os.ReadFile("../docs/kkai/gpt-quality-guarantee/development/fixtures/case-328.json")
 	require.NoError(t, err)
 	var f mixed328Fixture

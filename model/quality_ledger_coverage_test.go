@@ -51,6 +51,7 @@ func TestQualityLedgerReceiptWithoutLogs(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 55000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 55000, false))
 	require.NoError(t, db.Model(c).UpdateColumn("next_check_ms", 99999).Error)
 	c, err = SettleQualityReservation(c.ChargeID, 50, o)
@@ -68,6 +69,8 @@ func TestQualityLedgerReceiptWithoutLogs(t *testing.T) {
 	require.NoError(t, db.Take(&conflict, "charge_id=?", c.ChargeID).Error)
 	require.ErrorIs(t, CheckQualityChargeEvidence(db, conflict), ErrQualityReview)
 	require.NoError(t, db.Delete(c).Error)
+	// A missing historical debit cannot be hidden by today's alias map.
+	t.Setenv("KKAI_QUALITY_MODEL_ALIASES", `{"gpt-5.5":false}`)
 	missing, err = QualityMissingCharges(db, o.GroupKey, 55000, 56000)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, missing)
@@ -82,6 +85,7 @@ func TestQualityLedgerFinalRouteCannotReuseStaleDispatch(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 40000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 40000, false))
 	o.GroupKey = "g2"
 	c, err = SettleQualityReservation(c.ChargeID, 20, o)
@@ -101,6 +105,7 @@ func TestQualityLedgerSameGroupRetryCannotReuseDispatch(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 40000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 40000, false))
 	o.RetryIndex = 1
 	c, err = SettleQualityReservation(c.ChargeID, 20, o)
@@ -117,6 +122,7 @@ func TestQualityLedgerRejectedMembershipDispatchInvalidatesLateCallback(t *testi
 	require.NoError(t, db.Create(&r).Error)
 	a, err := BeginQualityAttempt(o, "membership", 11)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 40000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 40000, false))
 	require.NoError(t, ClearMembershipBillingRejectedAttempt(o.RequestID, 3))
 	require.ErrorIs(t, FinishQualityAttempt(a, 41000, false), ErrQualityReview)
@@ -126,6 +132,7 @@ func TestQualityLedgerRejectedMembershipDispatchInvalidatesLateCallback(t *testi
 	require.Equal(t, "rejected_dispatch", next.ReviewReason)
 	retry, err := BeginQualityAttempt(o, "membership", 11)
 	require.NoError(t, err)
+	retry.UpdatedAtMS = 42000 - 1
 	require.NoError(t, FinishQualityAttempt(retry, 42000, false))
 	next, err = FindQualityAttempt(o)
 	require.NoError(t, err)

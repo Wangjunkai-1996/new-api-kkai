@@ -32,6 +32,7 @@ func TestQualityFundingKeyResetBeforePartialSettlement(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 1000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 1000, false))
 	// The replacement period retained the same total budget but no
 	// longer includes the entire original 40-unit hold.
@@ -81,6 +82,7 @@ func TestQualityFundingReceiptInsertFailure(t *testing.T) {
 	require.NoError(t, err)
 	a, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
+	a.UpdatedAtMS = 1000 - 1
 	require.NoError(t, FinishQualityAttempt(a, 1000, false))
 	fail := errors.New("injected receipt write failure")
 	const hook = "quality:fail-final-receipt"
@@ -145,6 +147,7 @@ func TestQualityLedgerFailedSettlementReview(t *testing.T) {
 			require.NoError(t, err)
 			a, err := BeginQualityAttempt(o, "wallet", 0)
 			require.NoError(t, err)
+			a.UpdatedAtMS = 1000 - 1
 			require.NoError(t, FinishQualityAttempt(a, 1000, false))
 			other := o
 			other.UserID++
