@@ -445,9 +445,17 @@ func decideRelayRetry(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types
 		stop.Reason = "request_cancelled"
 		return stop
 	}
-	if c.Writer.Written() && (info == nil || info.RelayFormat != types.RelayFormatOpenAIRealtime || info.TargetWs != nil || apiErr.GetErrorCode() != types.ErrorCodeDoRequestFailed) {
-		stop.Reason = "response_started"
-		return stop
+	if c.Writer.Written() {
+		// A join heartbeat carries no generation output. Keep the ordinary
+		// pre-dispatch retry policy only while those are the sole bytes sent.
+		waitOnly := info != nil && info.RelayFormat == types.RelayFormatOpenAIResponses &&
+			info.ResponsesRetryGuard && info.ResponsesWaitBytes > 0 && c.Writer.Size() == info.ResponsesWaitBytes
+		realtimeDial := info != nil && info.RelayFormat == types.RelayFormatOpenAIRealtime &&
+			info.TargetWs == nil && apiErr.GetErrorCode() == types.ErrorCodeDoRequestFailed
+		if !waitOnly && !realtimeDial {
+			stop.Reason = "response_started"
+			return stop
+		}
 	}
 	if info != nil && info.TokenGroup == service.CustomTokenGroup {
 		// Only explicit rejection responses are safe to replay. Transport

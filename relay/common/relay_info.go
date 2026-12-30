@@ -222,6 +222,8 @@ type RelayInfo struct {
 	MembershipChargedQuota     int
 	MembershipBillingRequestID string
 	ResponsesRetryGuard        bool `json:"-"`
+	// Exact size of the SSE comments flushed while joining a pending POST.
+	ResponsesWaitBytes int `json:"-"`
 	// A nil replacement keeps the original outbound bytes.
 	ResponsesCheckReplay       func([]byte) ([]byte, *types.NewAPIError) `json:"-"`
 	ResponsesEarlyFailure      bool                                      `json:"-"`

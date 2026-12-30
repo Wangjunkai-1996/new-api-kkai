@@ -249,7 +249,13 @@ func ClaudeChunkData(c *gin.Context, resp dto.ClaudeResponse, data string) error
 }
 
 func ResponseChunkData(c *gin.Context, resp dto.ResponsesStreamResponse, data string) error {
-	return writeStreamEvent(c, resp.Type, data)
+	if err := writeStreamEvent(c, resp.Type, data); err != nil {
+		return err
+	}
+	if timing := common.ResponsesTimingFor(c); timing != nil {
+		timing.LastWriteMS.Store(time.Now().UnixMilli())
+	}
+	return nil
 }
 
 func writeStreamEvent(c *gin.Context, eventType, data string) error {
@@ -293,7 +299,13 @@ func PingData(c *gin.Context) error {
 	if _, err := c.Writer.Write([]byte(": PING\n\n")); err != nil {
 		return fmt.Errorf("write ping data failed: %w", err)
 	}
-	return FlushWriter(c)
+	if err := FlushWriter(c); err != nil {
+		return err
+	}
+	if timing := common.ResponsesTimingFor(c); timing != nil {
+		timing.LastPingMS.Store(time.Now().UnixMilli())
+	}
+	return nil
 }
 
 func ObjectData(c *gin.Context, object interface{}) error {

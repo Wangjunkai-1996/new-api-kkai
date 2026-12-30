@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -386,7 +387,9 @@ func TestStreamScannerHandler_ClientCancelStillProcessesTerminalUpstreamData(t *
 
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil).WithContext(ctx)
+	timing := &common.ResponsesTiming{Arrival: time.Now()}
+	c.Set(common.ResponsesTimingKey, timing)
 
 	resp := &http.Response{Body: pr}
 	info := &relaycommon.RelayInfo{
@@ -400,7 +403,7 @@ func TestStreamScannerHandler_ClientCancelStillProcessesTerminalUpstreamData(t *
 	go func() {
 		StreamScannerHandler(c, resp, info, func(data string, sr *StreamResult) {
 			count.Add(1)
-			_ = StringData(c, data)
+			_ = ResponseChunkData(c, dto.ResponsesStreamResponse{Type: "response.output_text.delta"}, data)
 			if data == "first" {
 				close(firstHandled)
 			}
@@ -417,7 +420,12 @@ func TestStreamScannerHandler_ClientCancelStillProcessesTerminalUpstreamData(t *
 		t.Fatal("timed out waiting for first chunk")
 	}
 
+	first := timing.LastWriteMS.Load()
+	require.Positive(t, first)
 	cancel()
+	// Observe the disconnect before sending [DONE]. Otherwise both can
+	// win the race for the first end reason on the original stream.
+	require.Eventually(t, func() bool { return timing.ClientGoneMS.Load() != 0 }, time.Second, time.Millisecond)
 	_, err = fmt.Fprint(pw, "data: terminal-policy-frame\ndata: [DONE]\n")
 	require.NoError(t, err)
 	select {
@@ -428,8 +436,10 @@ func TestStreamScannerHandler_ClientCancelStillProcessesTerminalUpstreamData(t *
 
 	assert.Equal(t, int64(2), count.Load(), "terminal upstream data must still be audited after disconnect")
 	assert.NotContains(t, recorder.Body.String(), "terminal-policy-frame")
+	assert.Equal(t, first, timing.LastWriteMS.Load())
 	require.NotNil(t, info.StreamStatus)
-	assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
+	assert.Equal(t, relaycommon.StreamEndReasonClientGone, info.StreamStatus.EndReason)
+	assert.ErrorIs(t, info.StreamStatus.EndError, context.Canceled)
 
 	body := recorder.Body.String()
 	assert.Contains(t, body, "first")
