@@ -28,6 +28,16 @@ var (
 	ErrImageTemporaryStorageUnavailable = errors.New("image temporary storage is unavailable")
 )
 
+// Keep the coarse archive error contract for output, sample and edit-source readers.
+var errImageDimensionsInvalid = fmt.Errorf("%w: cannot decode image dimensions", ErrImageArchiveResponseRejected)
+
+type imageArchiveFormatError struct {
+	detected string
+}
+
+func (e *imageArchiveFormatError) Error() string { return ErrImageArchiveMIMERejected.Error() }
+func (e *imageArchiveFormatError) Unwrap() error { return ErrImageArchiveMIMERejected }
+
 type ImageArchiveSourceFetcher interface {
 	FetchURL(context.Context, string, int64, int64) (*FetchedImageArchive, error)
 	FetchBase64(string, int64, int64) (*FetchedImageArchive, error)
@@ -243,16 +253,16 @@ func (fetcher *HTTPImageArchiveFetcher) writeImageFile(
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, ErrImageArchiveResponseRejected
 	}
-	detectedMIME := detectSupportedImageMIME(header[:headerSize])
-	if detectedMIME == "" || (declaredMIME != "" && declaredMIME != detectedMIME) {
-		return nil, ErrImageArchiveMIMERejected
+	detectedMIME := detectImageMIME(header[:headerSize])
+	if !isSupportedImageMIME(detectedMIME) || (declaredMIME != "" && declaredMIME != detectedMIME) {
+		return nil, &imageArchiveFormatError{detected: detectedMIME}
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, ErrImageArchiveResponseRejected
 	}
 	width, height, err := decodeImageDimensions(file, detectedMIME)
 	if err != nil || width <= 0 || height <= 0 {
-		return nil, ErrImageArchiveResponseRejected
+		return nil, errImageDimensionsInvalid
 	}
 	if int64(width) > maxPixels/int64(height) {
 		return nil, ErrImageArchivePixelsExceeded
@@ -276,11 +286,15 @@ func isSupportedImageMIME(mediaType string) bool {
 	}
 }
 
-func detectSupportedImageMIME(header []byte) string {
+func detectImageMIME(header []byte) string {
 	if len(header) >= 12 && string(header[:4]) == "RIFF" && string(header[8:12]) == "WEBP" {
 		return "image/webp"
 	}
-	mediaType := http.DetectContentType(header)
+	return http.DetectContentType(header)
+}
+
+func detectSupportedImageMIME(header []byte) string {
+	mediaType := detectImageMIME(header)
 	if isSupportedImageMIME(mediaType) {
 		return mediaType
 	}

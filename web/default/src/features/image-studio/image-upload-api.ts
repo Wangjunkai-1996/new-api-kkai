@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { api } from '@/lib/api'
 
 import { unwrapImageStudioResponse } from './api'
+import { imageErrorSchema } from './schemas'
 import type { ImageReferenceMetadata } from './types'
 
 const uploadAssetSchema = z.object({
@@ -40,6 +41,14 @@ const uploadAssetSchema = z.object({
   width: z.number().int().nonnegative().optional(),
   height: z.number().int().nonnegative().optional(),
   failure_reason: z.string().optional(),
+  image_error: imageErrorSchema
+    .refine(
+      (detail) =>
+        detail.reason === 'reference_mime_mismatch' ||
+        detail.reason === 'reference_format_unsupported'
+    )
+    .optional()
+    .catch(undefined),
 })
 
 const uploadReservationSchema = z.object({

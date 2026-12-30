@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils'
 
 import type { ImageDirectReferenceRow } from '../hooks/use-image-direct-references'
 import type { ImageReferencesController } from '../hooks/use-image-references'
+import { imageFormatLabel } from '../image-generation-error'
 
 const REFERENCE_FILE_TYPES = 'image/jpeg,image/png,image/webp'
 
@@ -74,8 +75,43 @@ function ImageReferenceStatus(props: {
   } else if (upload?.phase === 'ready') {
     label = t('Reference ready')
   } else if (upload?.error === 'validation_failed') {
-    label = t('Image could not be validated')
-  } else if (upload?.error === 'expired' || upload?.action === 'restart') {
+    const detail = upload.imageError
+    if (
+      detail?.reason === 'reference_mime_mismatch' &&
+      detail.params?.declared &&
+      detail.params.detected
+    ) {
+      label = t(
+        'Marked as {{declared}}, detected as {{detected}}. Export as JPG or PNG.',
+        {
+          declared: imageFormatLabel(detail.params.declared),
+          detected: imageFormatLabel(detail.params.detected),
+        }
+      )
+    } else if (detail?.reason === 'reference_format_unsupported') {
+      label = detail.params?.detected
+        ? t('{{format}} is not supported. Export as JPG or PNG.', {
+            format: imageFormatLabel(detail.params.detected),
+          })
+        : t('Unrecognized image format. Export as JPG or PNG.')
+    } else {
+      label = t('Image could not be validated')
+    }
+  } else if (upload?.error === 'image_dimensions_invalid') {
+    label = t('Cannot read image dimensions. Export a new copy as JPG or PNG.')
+  } else if (upload?.error === 'image_pixel_limit') {
+    label = t('Too many pixels. Reduce the image width or height.')
+  } else if (upload?.error === 'image_size_limit') {
+    label = t('File too large. Compress the image before uploading.')
+  } else if (upload?.error === 'image_content_mismatch') {
+    label = t('The uploaded data does not match the original file.')
+  } else if (upload?.error === 'invalid_upload_parts') {
+    label = t('Parts of the upload are missing or inconsistent.')
+  } else if (upload?.error === 'image_read_failed') {
+    label = t('The server could not read the uploaded file.')
+  } else if (upload?.error === 'image_validation_unavailable') {
+    label = t('Image checks are temporarily unavailable. Try again later.')
+  } else if (upload?.error === 'expired') {
     label = t('Upload expired')
   } else if (upload?.phase === 'delayed' || upload?.action === 'check') {
     label = t('Image check is taking longer')
@@ -102,7 +138,7 @@ function ImageReferenceStatus(props: {
 
   return (
     <>
-      <div className='image-reference-status text-muted-foreground text-xs'>
+      <div className='image-reference-status text-muted-foreground text-xs wrap-anywhere'>
         <span
           className={cn(
             'image-reference-phase',

@@ -11,8 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/image_studio_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -184,6 +188,91 @@ func TestImageUploadValidationAndLostCompleteResponseRecovery(t *testing.T) {
 	}
 }
 
+func captureImageUploadWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var output bytes.Buffer
+	common.LogWriterMu.Lock()
+	previous := gin.DefaultErrorWriter
+	gin.DefaultErrorWriter = &output
+	common.LogWriterMu.Unlock()
+	t.Cleanup(func() {
+		common.LogWriterMu.Lock()
+		gin.DefaultErrorWriter = previous
+		common.LogWriterMu.Unlock()
+	})
+	return &output
+}
+
+func TestImageUploadFailureSurvivesCleanup(t *testing.T) {
+	png := imageArchiveTestPNG(t, 2, 1)
+	for _, test := range []struct {
+		name        string
+		payload     []byte
+		reason      string
+		description *types.ImageErrorDescription
+	}{
+		{"mislabeled JPEG", []byte{0xff, 0xd8, 0xff, 0xe0}, "image_validation_failed", &types.ImageErrorDescription{
+			Reason: types.ImageErrorReferenceMIMEMismatch, Params: &types.ImageErrorParams{Declared: "png", Detected: "jpeg"},
+		}},
+		{"unsupported GIF", []byte("GIF89a"), "image_validation_failed", &types.ImageErrorDescription{
+			Reason: types.ImageErrorReferenceFormatUnsupported, Params: &types.ImageErrorParams{Detected: "gif"},
+		}},
+		{"unrecognized file", []byte("private file data"), "image_validation_failed", &types.ImageErrorDescription{
+			Reason: types.ImageErrorReferenceFormatUnsupported,
+		}},
+		{"truncated PNG header", png[:10], "image_dimensions_invalid", nil},
+		{"too many pixels", png, "image_pixel_limit", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db, store, ctx := newImageUploadTest(t)
+			settings := config.GlobalConfig.Get("image_studio")
+			original, err := config.ConfigToMap(settings)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, config.UpdateConfigFromMap(settings, original)) })
+			require.NoError(t, config.UpdateConfigFromMap(settings, map[string]string{"max_pixels": "1"}))
+			store.payload = test.payload
+			store.parts[0].SizeBytes = int64(len(test.payload))
+			id := createImageUploadTestReservation(t, db, store).Asset.ID
+			_, err = CompleteImageReferenceUpload(ctx, db, 7, id, []VideoAssetCompletedPart{{PartNumber: 1, ETag: "PartETag"}})
+			require.NoError(t, err)
+			pipeline, err := NewImageUploadPipeline(db, store)
+			require.NoError(t, err)
+			warnings := captureImageUploadWarnings(t)
+			event := claimImageUploadTestEvent(t, db)
+			require.NoError(t, pipeline.validate(ctx, event))
+			require.NoError(t, pipeline.validate(ctx, event))
+			failed, err := GetImageReferenceUpload(ctx, db, 7, id)
+			require.NoError(t, err)
+			assert.Equal(t, model.ImageAssetStateFailed, failed.Asset.State)
+			assert.Equal(t, test.reason, failed.Asset.FailureReason)
+			assert.Equal(t, test.description, failed.Asset.ImageError)
+			logged := warnings.String()
+			assert.Equal(t, 1, strings.Count(logged, "event=image_reference_validation_failed"))
+			assert.Contains(t, logged, fmt.Sprintf("asset_id=%d user_id=7", id))
+			logReason := test.reason
+			if test.description != nil {
+				logReason = test.description.Reason
+				if test.description.Params != nil {
+					assert.Contains(t, logged, fmt.Sprintf("detected=%q", test.description.Params.Detected))
+				}
+			}
+			assert.Contains(t, logged, "reason="+logReason+" declared=png")
+			assert.NotContains(t, logged, failed.Asset.SHA256)
+			assert.NotContains(t, logged, "private file data")
+			assert.NotContains(t, logged, "image-studio/users/")
+
+			cleaned, err := ReconcileImageReferenceUploads(ctx, db, store, 1)
+			require.NoError(t, err)
+			require.Equal(t, 1, cleaned)
+			final, err := GetImageReferenceUpload(ctx, db, 7, id)
+			require.NoError(t, err)
+			assert.Equal(t, model.ImageAssetStateDeleted, final.Asset.State)
+			assert.Equal(t, test.reason, final.Asset.FailureReason)
+			assert.Equal(t, test.description, final.Asset.ImageError)
+		})
+	}
+}
+
 func TestImageUploadValidatorCannotPublishChangedContentOrReviveAbortedAsset(t *testing.T) {
 	for _, scenario := range []string{"wrong-hash", "abort", "leader-lost"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -191,9 +280,11 @@ func TestImageUploadValidatorCannotPublishChangedContentOrReviveAbortedAsset(t *
 			reservation := createImageUploadTestReservation(t, db, store)
 			_, err := CompleteImageReferenceUpload(ctx, db, 7, reservation.Asset.ID, []VideoAssetCompletedPart{{PartNumber: 1, ETag: "PartETag"}})
 			require.NoError(t, err)
-			switch scenario {
-			case "wrong-hash":
+			// The aborted upload must not publish even if validation fails late.
+			if scenario == "wrong-hash" || scenario == "abort" {
 				require.NoError(t, db.Model(&model.KKAIImageAsset{}).Where("id = ?", reservation.Asset.ID).Update("sha256", strings.Repeat("b", 64)).Error)
+			}
+			switch scenario {
 			case "abort":
 				store.afterGet = func() {
 					_, abortErr := AbortImageReferenceUpload(ctx, db, 7, reservation.Asset.ID)
@@ -206,6 +297,7 @@ func TestImageUploadValidatorCannotPublishChangedContentOrReviveAbortedAsset(t *
 			}
 			pipeline, err := NewImageUploadPipeline(db, store)
 			require.NoError(t, err)
+			warnings := captureImageUploadWarnings(t)
 			err = pipeline.validate(ctx, claimImageUploadTestEvent(t, db))
 			if scenario == "leader-lost" {
 				require.ErrorIs(t, err, model.ErrImageExecutionFenceLost)
@@ -219,6 +311,7 @@ func TestImageUploadValidatorCannotPublishChangedContentOrReviveAbortedAsset(t *
 				assert.Equal(t, "image_content_mismatch", view.Asset.FailureReason)
 			}
 			if scenario == "abort" {
+				assert.NotContains(t, warnings.String(), "event=image_reference_validation_failed")
 				assert.Equal(t, model.ImageAssetStateDeleting, view.Asset.State)
 			}
 		})

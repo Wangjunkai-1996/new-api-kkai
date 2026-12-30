@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/image_studio_setting"
 	"gorm.io/gorm"
 )
@@ -137,7 +139,7 @@ func (pipeline *ImageUploadPipeline) validate(ctx context.Context, event model.K
 		if errors.Is(err, ErrImageTemporaryStorageUnavailable) {
 			return err
 		}
-		return pipeline.finishValidation(ctx, fence, record, nil, "image_validation_failed")
+		return pipeline.finishValidation(ctx, fence, record, nil, imageUploadValidationReason(err, record.asset.MIMEType))
 	}
 	defer archive.Remove()
 	if archive.SizeBytes != record.asset.SizeBytes || archive.SHA256 != record.asset.SHA256 {
@@ -146,8 +148,36 @@ func (pipeline *ImageUploadPipeline) validate(ctx context.Context, event model.K
 	return pipeline.finishValidation(ctx, fence, record, archive, "")
 }
 
+func imageUploadValidationReason(err error, declaredMIME string) string {
+	var format *imageArchiveFormatError
+	switch {
+	case errors.As(err, &format):
+		detected := imageDiagnosticFormat(format.detected)
+		description := &types.ImageErrorDescription{Reason: types.ImageErrorReferenceFormatUnsupported}
+		if isSupportedImageMIME(format.detected) {
+			description.Reason = types.ImageErrorReferenceMIMEMismatch
+			description.Params = &types.ImageErrorParams{Declared: imageDiagnosticFormat(declaredMIME), Detected: detected}
+		} else if detected != "invalid" {
+			description.Params = &types.ImageErrorParams{Detected: detected}
+		}
+		return StoredImageErrorMessage(description, "image_validation_failed")
+	case errors.Is(err, errImageDimensionsInvalid):
+		return "image_dimensions_invalid"
+	case errors.Is(err, ErrImageArchivePixelsExceeded):
+		return "image_pixel_limit"
+	case errors.Is(err, ErrImageArchiveTooLarge):
+		// Ingest is bounded by the declared length, not the global file limit.
+		return "image_content_mismatch"
+	case errors.Is(err, ErrImageArchiveResponseRejected):
+		return "image_read_failed"
+	default:
+		return "image_validation_failed"
+	}
+}
+
 func (pipeline *ImageUploadPipeline) finishValidation(ctx context.Context, fence model.ImageExecutionFence, record imageUploadRecord, archive *FetchedImageArchive, reason string) error {
-	return pipeline.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var published bool
+	err := pipeline.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := model.LockImageStudioCapacityTx(tx); err != nil {
 			return err
 		}
@@ -170,8 +200,21 @@ func (pipeline *ImageUploadPipeline) finishValidation(ctx context.Context, fence
 		if result.RowsAffected == 0 {
 			return nil
 		}
+		published = true
 		return tx.Model(&model.KKAIImageReferenceUpload{}).Where("asset_id = ?", record.asset.ID).Updates(map[string]any{"cleanup_at": cleanupAt, "updated_at": now.Unix()}).Error
 	})
+	if err == nil && published && reason != "" {
+		detected := ""
+		if description := readStoredImageError(reason); description != nil {
+			reason = description.Reason
+			if description.Params != nil {
+				detected = description.Params.Detected
+			}
+		}
+		logger.LogWarn(ctx, "event=image_reference_validation_failed asset_id=%d user_id=%d reason=%s declared=%s detected=%q size_bytes=%d",
+			record.asset.ID, record.asset.OwnerUserID, reason, imageDiagnosticFormat(record.asset.MIMEType), detected, record.asset.SizeBytes)
+	}
+	return err
 }
 
 func ReconcileImageReferenceUploads(ctx context.Context, db *gorm.DB, assetStore ImageAssetStore, limit int) (int, error) {

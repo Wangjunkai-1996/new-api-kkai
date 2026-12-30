@@ -21,6 +21,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   ImageUploadAction,
   ImageUploadFailure,
+  ImageUploadError,
   ImageUploadProgress,
 } from '../image-upload'
 import type { ImageReferenceMetadata } from '../types'
@@ -31,6 +32,7 @@ export type ImageDirectReferenceRow = {
   assetId?: number
   action?: ImageUploadAction
   error?: ImageUploadFailure
+  imageError?: ImageUploadError['imageError']
 }
 
 type UploadRow = {
@@ -114,6 +116,7 @@ export function useImageDirectReferences(input: {
               phase: failure?.action === 'check' ? 'delayed' : 'failed',
               action: failure?.action ?? 'resume',
               error: failure?.reason ?? 'upload_failed',
+              imageError: failure?.imageError,
               assetId: failure?.assetId ?? job.state.assetId,
               progress: job.state.progress,
             }

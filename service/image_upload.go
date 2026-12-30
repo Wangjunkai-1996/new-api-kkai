@@ -11,6 +11,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/image_studio_setting"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -44,15 +45,16 @@ type ImageUploadRequest struct {
 }
 
 type ImageUploadAssetView struct {
-	ID              int64  `json:"id"`
-	State           string `json:"state"`
-	SizeBytes       int64  `json:"size_bytes"`
-	MIMEType        string `json:"mime_type"`
-	SHA256          string `json:"sha256"`
-	Width           int    `json:"width"`
-	Height          int    `json:"height"`
-	UploadExpiresAt int64  `json:"upload_expires_at"`
-	FailureReason   string `json:"failure_reason,omitempty"`
+	ID              int64                        `json:"id"`
+	State           string                       `json:"state"`
+	SizeBytes       int64                        `json:"size_bytes"`
+	MIMEType        string                       `json:"mime_type"`
+	SHA256          string                       `json:"sha256"`
+	Width           int                          `json:"width"`
+	Height          int                          `json:"height"`
+	UploadExpiresAt int64                        `json:"upload_expires_at"`
+	FailureReason   string                       `json:"failure_reason,omitempty"`
+	ImageError      *types.ImageErrorDescription `json:"image_error,omitempty"`
 }
 
 type ImageUploadReservation struct {
@@ -78,6 +80,10 @@ func (record imageUploadRecord) view() ImageUploadReservation {
 		MIMEType: record.asset.MIMEType, SHA256: record.asset.SHA256,
 		Width: record.asset.Width, Height: record.asset.Height,
 		UploadExpiresAt: record.upload.UploadExpiresAt, FailureReason: record.asset.FailureReason,
+	}
+	// Older clients still need the replacement action for format failures.
+	if description := readStoredImageError(asset.FailureReason); description != nil {
+		asset.FailureReason, asset.ImageError = "image_validation_failed", description
 	}
 	if (asset.State == model.ImageAssetStatePendingUpload || asset.State == model.ImageAssetStateValidating) && record.upload.UploadExpiresAt <= time.Now().Unix() {
 		asset.State, asset.FailureReason = model.ImageAssetStateFailed, "upload_expired"

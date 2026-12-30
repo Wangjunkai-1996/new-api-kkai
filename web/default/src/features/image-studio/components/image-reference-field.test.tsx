@@ -133,6 +133,49 @@ describe('reference upload feedback', () => {
     expect(screen.getByLabelText('imageStudio.referenceImages')).toBeDisabled()
   })
 
+  test('explains the format mismatch and keeps retryable server errors separate', async () => {
+    const user = userEvent.setup()
+    const onRetryUpload = vi.fn()
+    const rows = new Map<number, ImageDirectReferenceRow>([
+      [
+        11,
+        {
+          phase: 'failed',
+          action: 'replace',
+          error: 'validation_failed',
+          imageError: {
+            reason: 'reference_mime_mismatch',
+            params: { declared: 'png', detected: 'webp' },
+          },
+        },
+      ],
+      [22, { phase: 'failed', action: 'restart', error: 'image_read_failed' }],
+    ])
+    render(
+      <ImageReferenceField
+        controller={controller}
+        maxReferenceImages={8}
+        uploadRows={rows}
+        onRetryUpload={onRetryUpload}
+        disabled={false}
+      />
+    )
+    const [first, second] = screen.getAllByRole('listitem')
+    expect(within(first).getByRole('status')).toHaveTextContent(
+      'forest.png · Marked as PNG, detected as WebP. Export as JPG or PNG.'
+    )
+    expect(
+      within(first).getByRole('button', { name: 'Replace image' })
+    ).toBeVisible()
+    expect(within(second).getByRole('status')).toHaveTextContent(
+      'The server could not read the uploaded file.'
+    )
+    await user.click(
+      within(second).getByRole('button', { name: 'Restart upload' })
+    )
+    expect(onRetryUpload).toHaveBeenCalledExactlyOnceWith(22)
+  })
+
   test('explains a full upload queue and offers a targeted retry', async () => {
     const user = userEvent.setup()
     const onRetryUpload = vi.fn()
