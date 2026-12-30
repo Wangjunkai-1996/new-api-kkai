@@ -83,12 +83,12 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 		require.NotNil(t, current)
 		rejected := current.resume(t.Context(), receipt, partial, &responsesWSCallState{})
 		require.NotNil(t, rejected)
-		assert.Equal(t, http.StatusConflict, rejected.StatusCode)
+		assert.Equal(t, http.StatusServiceUnavailable, rejected.StatusCode)
 	}
 	conflict = slots[owner].resume(t.Context(), receipt, create, &responsesWSCallState{})
 	require.NotNil(t, conflict)
-	assert.Equal(t, http.StatusConflict, conflict.StatusCode)
-	assert.Contains(t, conflict.Error(), "手动重试")
+	assert.Equal(t, http.StatusServiceUnavailable, conflict.StatusCode)
+	assert.Contains(t, conflict.Error(), "恢复")
 	// A completed tool creates another billable step inside the same turn.
 	follow := create
 	follow.Request.Input = common.RawMessage(`[{"type":"function_call_output","call_id":"call_a","output":"result"}]`)
@@ -134,7 +134,7 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	empty := &responsesWSCallState{}
 	conflict = other.resume(t.Context(), record, missing, empty)
 	require.NotNil(t, conflict)
-	assert.Equal(t, http.StatusConflict, conflict.StatusCode)
+	assert.Equal(t, http.StatusServiceUnavailable, conflict.StatusCode)
 	assert.Nil(t, empty.terminal)
 	assert.Empty(t, other.replay)
 	server.FastForward(28 * time.Minute)
@@ -217,12 +217,18 @@ func TestResponsesWSRetryEventIdentity(t *testing.T) {
 	require.Empty(t, prev, "pre-dispatch failure must release admission")
 	retry.finish(true, false, nil)
 	create.Body = []byte(`{ "input" : "test", "model" : "m" }`)
-	prev, err = responsesRetryStep(c, create).claim()
+	current := responsesRetryStep(c, create)
+	current.ws = true
+	prev, err = current.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, prev)
-	errAPI := first.resume(t.Context(), prev, create, &responsesWSCallState{})
-	require.NotNil(t, errAPI)
-	assert.Equal(t, http.StatusConflict, errAPI.StatusCode)
+	state := &responsesWSCallState{}
+	require.Nil(t, current.resume(t.Context(), prev, create, state))
+	defer current.finish(true, false, nil)
+	require.Nil(t, state.terminal)
+	other, err := responsesRetryStep(c, create).claim()
+	require.NoError(t, err)
+	assert.NotEmpty(t, other, "the retry owns this event until it settles")
 }
 
 func TestResponsesRetryHTTPWaitsForSettlement(t *testing.T) {
@@ -259,7 +265,7 @@ func TestResponsesRetryHTTPWaitsForSettlement(t *testing.T) {
 		require.Nil(t, done)
 		require.NotNil(t, dup)
 		assert.Equal(t, http.StatusServiceUnavailable, dup.StatusCode)
-		assert.Contains(t, dup.Error(), "自动恢复")
+		assert.Equal(t, "responses_in_progress", string(dup.GetErrorCode()))
 		replay, w := newRequest()
 		info := &relaycommon.RelayInfo{}
 		returned := make(chan bool, 1)
@@ -307,7 +313,15 @@ func TestResponsesRetryHTTPWaitsForSettlement(t *testing.T) {
 			case "no answer":
 				req, body = &original.Request, original.Body
 			}
-			done, dup = BeginResponsesHTTP(attempt, &relaycommon.RelayInfo{}, req, body)
+			info := &relaycommon.RelayInfo{}
+			done, dup = BeginResponsesHTTP(attempt, info, req, body)
+			if kind != "task" {
+				require.Nil(t, dup, kind)
+				require.NotNil(t, done, kind)
+				assert.False(t, info.ResponsesRestored)
+				done()
+				continue
+			}
 			require.Nil(t, done, kind)
 			require.NotNil(t, dup, kind)
 			assert.Equal(t, http.StatusConflict, dup.StatusCode)
@@ -354,9 +368,9 @@ func TestResponsesRetryInterruptedStreamSingleRecovery(t *testing.T) {
 		var retry responsesWSCreateRequest
 		require.NoError(t, common.UnmarshalJsonStr(body, &retry.Request))
 		done, apiErr := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &retry.Request, []byte(body))
-		require.Nil(t, done)
-		require.NotNil(t, apiErr)
-		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		require.Nil(t, apiErr)
+		require.NotNil(t, done)
+		done()
 	}
 	require.NotContains(t, server.Dump(), "recover me")
 	retry := responsesWSCreateRequest{Body: []byte(full)}
@@ -375,9 +389,9 @@ func TestResponsesRetryInterruptedStreamSingleRecovery(t *testing.T) {
 	info.ResponsesPossiblySent = true
 	done()
 	done, apiErr = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &retry.Request, retry.Body)
-	require.Nil(t, done)
-	require.NotNil(t, apiErr)
-	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+	require.Nil(t, apiErr)
+	require.NotNil(t, done)
+	done()
 }
 
 func TestResponsesRetryOrderedOutput(t *testing.T) {
@@ -396,26 +410,24 @@ func TestResponsesRetryOrderedOutput(t *testing.T) {
 	const parent = `"previous_response_id":"resp_warm",`
 	const prefix = progress + "," + reasoning
 	const complete = prefix + "," + final
-	const missing = "responses_not_restored"
-	const unknown = "responses_outcome_unknown"
 	for _, tc := range []struct {
 		name, original, history, output, tail, want string
 		cacheMiss                                   bool
 	}{
 		{"multi item terminal only", "", "", complete, complete, "terminal", true},
-		{"no body on receiving slot", "", "", complete, prefix, missing, true},
+		{"no body on receiving slot", "", "", complete, prefix, "regenerate", true},
 		{"exact prefix replay", "", "", complete, prefix, "replay", false},
-		{"wrong order", "", "", complete, reasoning + "," + progress + "," + final, missing, false},
-		{"incomplete answer", "", "", complete, prefix + "," + strings.Replace(final, "finished", "fin", 1), missing, false},
-		{"missing progress", "", "", complete, reasoning + "," + final, missing, false},
-		{"tool side effects", "", "", progress + "," + tool + "," + final, progress, unknown, false},
-		{"unknown field", "", "", complete, strings.Replace(complete, `"text":"working"`, `"text":"working","extra":true`, 1), missing, false},
-		{"too long", "", "", strings.Repeat(progress+",", 16) + final, final, unknown, false},
+		{"wrong order", "", "", complete, reasoning + "," + progress + "," + final, "regenerate", false},
+		{"incomplete answer", "", "", complete, prefix + "," + strings.Replace(final, "finished", "fin", 1), "regenerate", false},
+		{"missing progress", "", "", complete, reasoning + "," + final, "regenerate", false},
+		{"tool side effects", "", "", progress + "," + tool + "," + final, progress, "regenerate", false},
+		{"unknown field", "", "", complete, strings.Replace(complete, `"text":"working"`, `"text":"working","extra":true`, 1), "regenerate", false},
+		{"too long", "", "", strings.Repeat(progress+",", 16) + final, final, "regenerate", false},
 		{"warmup match", parent, warm + ",", complete, prefix, "replay", false},
-		{"warmup changed", parent, strings.Replace(warm, "original", "other", 1) + ",", complete, prefix, missing, false},
-		{"warmup omitted", parent, "", complete, prefix, missing, false},
-		{"warmup mismatch plain", parent, strings.Replace(warm, "original", "other", 1) + ",", final, "", missing, false},
-		{"delta no proof", parent, warm + ",", complete, prefix, missing, true},
+		{"warmup changed", parent, strings.Replace(warm, "original", "other", 1) + ",", complete, prefix, "regenerate", false},
+		{"warmup omitted", parent, "", complete, prefix, "regenerate", false},
+		{"warmup mismatch plain", parent, strings.Replace(warm, "original", "other", 1) + ",", final, "", "regenerate", false},
+		{"delta no proof", parent, warm + ",", complete, prefix, "regenerate", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -455,11 +467,11 @@ func TestResponsesRetryOrderedOutput(t *testing.T) {
 			require.NoError(t, common.Unmarshal(b, &retry.Request))
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(c, info, &retry.Request, b)
-			require.Nil(t, done)
+			require.Nil(t, e)
 			body := w.Body.String()
 			switch tc.want {
 			case "terminal", "replay":
-				require.Nil(t, e)
+				require.Nil(t, done)
 				require.True(t, info.ResponsesRestored)
 				assert.Equal(t, 1, strings.Count(body, "event: response.completed"))
 				assert.NotContains(t, body, "working")
@@ -472,9 +484,8 @@ func TestResponsesRetryOrderedOutput(t *testing.T) {
 					assert.NotContains(t, body, "finished")
 				}
 			default:
-				require.NotNil(t, e)
-				assert.Equal(t, http.StatusConflict, e.StatusCode)
-				assert.Equal(t, tc.want, string(e.GetErrorCode()))
+				require.NotNil(t, done)
+				defer done()
 				assert.Empty(t, body)
 				assert.False(t, info.ResponsesRestored)
 			}

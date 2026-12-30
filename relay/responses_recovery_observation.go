@@ -13,6 +13,9 @@ func (step *wsRetryStep) traceFields() string {
 		return ""
 	}
 	fields := " step=" + common.GenerateHMAC("responses-retry-log:" + step.key)[:16]
+	if step.reason != "" {
+		fields += " reason=" + step.reason
+	}
 	if step.attempt != "" {
 		fields += " attempt=" + step.attempt
 	}
@@ -25,10 +28,14 @@ func (step *wsRetryStep) traceFields() string {
 func receiptKind(value string) string {
 	payload := strings.TrimPrefix(value, wsDeltaProof)
 	switch {
+	case payload == wsRetryStopped:
+		return "stopped"
 	case strings.HasPrefix(payload, wsRetryPending):
 		return "pending"
 	case strings.HasPrefix(payload, wsInterrupted):
 		return "interrupted"
+	case strings.HasPrefix(payload, wsToolReceipt):
+		return "tool_batch"
 	case strings.HasPrefix(payload, wsSequenceReceipt):
 		return "sequence"
 	case strings.HasPrefix(payload, wsReasoningReceipt):
@@ -77,7 +84,7 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 		outcome = "not_dispatched"
 	case value == step.recoveryClaim:
 		outcome = "returned_undispatched"
-	case success && value == wsRetryBlocked:
+	case success && strings.HasPrefix(value, wsRetryBlocked+":"):
 		outcome = "completed_unsupported"
 	case success:
 		outcome = "completed"
@@ -87,7 +94,7 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 		outcome = "recovery_unconfirmed"
 	case step.interrupted && step.replayBlocked:
 		outcome = "unsafe_to_repeat"
-	case step.interrupted && value != wsRetryBlocked:
+	case step.interrupted && receiptKind(value) == "interrupted":
 		outcome = "interrupted_no_output"
 	}
 	fields := step.traceFields() + " receipt=" + receiptKind(value)

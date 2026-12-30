@@ -235,7 +235,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 			if s.ctx.Err() != nil {
 				return nil
 			}
-			s.sendError(envelope.EventID, streamID, types.NewErrorWithStatusCode(errors.New("another response.create is already in progress on this websocket connection"), types.ErrorCodeInvalidRequest, http.StatusConflict, types.ErrOptionWithSkipRetry()))
+			s.sendError(envelope.EventID, streamID, responsesInProgress())
 			continue
 		}
 		requestID := fmt.Sprintf("%s-ws-%d", s.requestID, s.nextEventIndex)
@@ -470,6 +470,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if apiErr := step.resume(c.Request.Context(), previous, create, state); apiErr != nil {
 				return apiErr
 			}
+		}
+		if state.terminal != nil {
 			if step.replay != nil {
 				if err := s.writeClient(websocket.TextMessage, step.replay); err != nil {
 					state.terminal = nil
@@ -740,16 +742,16 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		case incoming := <-state.inbox:
 			if incoming.err != nil {
 				finishSocket()
-				if !accepted && sentControl == nil && pendingControl == nil && stopErr == nil &&
-					!accumulator.HasMeasuredUsage() && !accumulator.HasReportedUsage() && !info.StreamStatus.HasErrors() &&
+				if !accepted && canResume(false) &&
 					relaychannel.ConfirmedWSNotSent(incoming.err, s.upstreamNonce, s.upstreamCreates) {
 					rejected = true
+					state.retryImmediately = retryStep != nil && retryStep.codex && retryStep.tools
 					state.closeCode, state.closeReason = websocket.CloseTryAgainLater, "please reconnect"
 					info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 					return types.NewErrorWithStatusCode(errors.New("服务暂时繁忙，本次请求尚未发出，请稍后重试。"), types.ErrorCodeDoRequestFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 				}
-				// A plain disconnect is not proof of rejection. A fresh HTTP
-				// attempt can recover only a turn with no output or tools.
+				// A plain disconnect is not proof of rejection. Keep the original
+				// accounting outcome even if a later POST starts a new generation.
 				if retryStep != nil {
 					retryStep.interrupted = canResume(true)
 					retryStep.createdOnly = createdOnly
