@@ -283,6 +283,7 @@ func TestResponsesWSRequestRunnerSharesRedisSuccessLimitWithHTTP(t *testing.T) {
 }
 
 type responsesWSBillingTest struct {
+	redisServer  *miniredis.Miniredis
 	httpUpstream http.HandlerFunc
 	httpDone     chan struct{}
 	user         *model.User
@@ -369,8 +370,8 @@ func newResponsesWSBillingTest(t *testing.T, expression string, handle func(*web
 	require.NoError(t, model.DB.Model(token).Update("remain_quota", 3000).Error)
 
 	fixture := &responsesWSBillingTest{user: user, token: token, done: make(chan struct{}), upstreamDone: make(chan struct{}), httpDone: make(chan struct{}, 1)}
-	redisServer := miniredis.RunT(t)
-	redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+	fixture.redisServer = miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: fixture.redisServer.Addr()})
 	common.RDB, common.RedisEnabled = redisClient, true
 	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
 	var upstreamClosed sync.Once
@@ -1022,7 +1023,7 @@ func TestResponsesStreamOutcomesPreserveAccounting(t *testing.T) {
 					assert.Equal(t, http.StatusOK, response.StatusCode)
 					if tc.failed {
 						assert.Contains(t, string(body), "response.created")
-						assert.Contains(t, string(body), "event: error")
+						assert.Equal(t, 1, strings.Count(string(body), "event: error\n"))
 						assert.NotContains(t, string(body), "sensitive upstream detail")
 					} else {
 						assert.Contains(t, string(body), terminal)

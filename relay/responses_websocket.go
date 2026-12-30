@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -96,10 +97,12 @@ type responsesWSControl struct {
 // Only the request worker reads or changes billing state. Socket readers pass
 // bounded messages to it; cancellation never performs an independent refund.
 type responsesWSCallState struct {
-	inbox    chan responsesWSMessage
-	controls chan responsesWSControl
-	done     chan struct{}
-	terminal *responsesWSMessage
+	inbox            chan responsesWSMessage
+	controls         chan responsesWSControl
+	stopRequested    atomic.Bool
+	retryImmediately bool
+	done             chan struct{}
+	terminal         *responsesWSMessage
 	// Guarded by stateMu. Validate the target before occupying the single
 	// control slot so a stale interrupt cannot crowd out the current one.
 	interruptID, interruptStream string
@@ -135,9 +138,9 @@ type responsesWSSession struct {
 	// These fields belong to the serial request worker and describe the actual
 	// established connection. Per-request token/user data is never stored here.
 	completedResponses map[string]bool
-	// Only an output-free warmup on this socket proves the history omitted
-	// by the next delta. Keep no input or answer text on the session.
-	warmupParent, warmupDigest string
+	// Only a verified warmup or a settled response on this socket can
+	// extend the history proof. No input or answer text is retained.
+	historyParent, historyDigest string
 	// Owned by the serial request worker. Count warmups, never controls.
 	upstreamNonce   string
 	upstreamCreates int
@@ -201,6 +204,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 				s.stateMu.Lock()
 				if state := s.current; state != nil && state.interruptID == control.interruptID &&
 					(streamID == "" || streamID == state.interruptStream) {
+					state.stopRequested.Store(true)
 					select {
 					case state.controls <- control:
 						state.interruptID = ""
@@ -215,6 +219,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 				s.sendError(envelope.EventID, streamID, newResponsesWSInvalidRequestError(fmt.Errorf("unsupported websocket event %q", eventType)))
 				continue
 			}
+			state.stopRequested.Store(true)
 			select {
 			case state.controls <- responsesWSControl{body: message, eventID: envelope.EventID, streamID: streamID}:
 			case <-state.done:
@@ -283,6 +288,11 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		outgoing := state.terminal
 		if apiErr != nil && outgoing == nil {
 			if body, err := buildResponsesWSErrorPayload(envelope.EventID, streamID, apiErr, upstreamURLs...); err == nil {
+				if state.retryImmediately && apiErr.StatusCode == http.StatusServiceUnavailable && !state.stopRequested.Load() {
+					if hinted, err := ojson.SetBytes(body, "headers.retry-after", "0"); err == nil {
+						body = hinted
+					}
+				}
 				outgoing = &responsesWSMessage{kind: websocket.TextMessage, body: s.publicMessage(nil, body)}
 			}
 		}
@@ -342,10 +352,23 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var retryStep *wsRetryStep
 	defer func() {
 		if retryStep != nil {
-			settled := apiErr == nil && info != nil && info.ResponsesSettled && !info.ResponsesBillingUncertain() &&
+			if dispatched {
+				retryStep.attempt = kkaiattribution.WSAttemptTag(kkaiattribution.WSInterruptField(s.upstreamNonce), s.upstreamCreates)
+			}
+			retryStep.uncertain = info != nil && info.ResponsesBillingUncertain()
+			settled := apiErr == nil && info != nil && info.ResponsesSettled && !retryStep.uncertain &&
 				state.terminal != nil && info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)
-			retainClaim := info != nil && (info.ResponsesPossiblySent || info.ResponsesBillingUncertain())
+			retainClaim := info != nil && (info.ResponsesPossiblySent || retryStep.uncertain)
+			// A stop queued just as the upstream disconnected can lose the
+			// select race. It must still veto an automatic second generation.
+			retryStep.stopped = state.stopRequested.Load()
+			if info != nil && (info.ResponsesRefundFailed || info.MembershipSettlementFailed) {
+				retryStep.interrupted = false
+			}
 			retryStep.finish((dispatched && !rejected) || retainClaim, settled, state.terminal)
+			if settled && retryStep.codex {
+				s.historyParent, s.historyDigest = retryStep.completedHistory(state.terminal.body)
+			}
 		}
 	}()
 	var ingressSteps []relaycommon.RequestPluginStep
@@ -435,6 +458,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		return apiErr
 	}
 	if step := responsesRetryStep(c, create); step != nil {
+		step.ws = true
+		if s.lockedChannelID != 0 {
+			step.hintClient = ""
+		}
 		previous, err := step.claim()
 		if err != nil {
 			return retryStoreUnavailable()
@@ -452,8 +479,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			}
 			return nil
 		}
-		if step.parent != "" && step.parent == s.warmupParent {
-			step.historyDigest = s.warmupDigest
+		if step.parent != "" && step.parent == s.historyParent {
+			step.historyDigest = s.historyDigest
 		}
 		retryStep = step
 	}
@@ -468,6 +495,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 		info = relaycommon.GenRelayInfoResponses(c, &create.Request)
 		info.ResponsesRetryGuard = retryStep != nil
+		if retryStep != nil {
+			info.ResponsesCheckReplay = retryStep.checkReplay
+		}
 		if s.deployment != nil {
 			info.TrackWSSettlement = s.deployment.TrackSettlement
 		}
@@ -520,6 +550,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if info == nil {
 				info = relaycommon.GenRelayInfoResponses(c, &create.Request)
 				info.ResponsesRetryGuard = retryStep != nil
+				if retryStep != nil {
+					info.ResponsesCheckReplay = retryStep.checkReplay
+				}
 				if s.deployment != nil {
 					info.TrackWSSettlement = s.deployment.TrackSettlement
 				}
@@ -622,6 +655,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 	}
 
+	logInterrupt := func(outcome string) {
+		attempt := kkaiattribution.WSAttemptTag(kkaiattribution.WSInterruptField(s.upstreamNonce), s.upstreamCreates)
+		common.SysLog("responses_interrupt outcome=" + outcome + retryStep.traceFields() + " attempt=" + attempt)
+	}
 	// The request plugins' reply check reads the text of the response before
 	// the client gets it; without a reply or report instance the events go
 	// out untouched.
@@ -687,16 +724,15 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	idle := time.NewTimer(timeout)
 	defer idle.Stop()
 	accepted := false
-	// Metadata can arrive before any usable text or tool event. Preserve
-	// acceptance for billing even if the client needs another transport.
-	hasOutput := false
+	var sawEvent, createdOnly bool
 	var pendingControl []byte
 	var sentControl []byte
 	var interruptible, interruptRequested, interruptSent bool
 	// cancelled is set once the response.cancel of a stop went upstream.
 	cancelled := false
-	canResume := func() bool {
-		return !interruptRequested && !hasOutput && sentControl == nil && pendingControl == nil && stopErr == nil &&
+	canResume := func(upstreamClosed bool) bool {
+		return (!sawEvent || (upstreamClosed && createdOnly && s.ctx.Err() == nil)) &&
+			!state.stopRequested.Load() && !interruptRequested && sentControl == nil && pendingControl == nil && stopErr == nil &&
 			!accumulator.HasMeasuredUsage() && !accumulator.HasReportedUsage() && !info.StreamStatus.HasErrors()
 	}
 	for {
@@ -715,7 +751,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				// A plain disconnect is not proof of rejection. A fresh HTTP
 				// attempt can recover only a turn with no output or tools.
 				if retryStep != nil {
-					retryStep.interrupted = canResume()
+					retryStep.interrupted = canResume(true)
+					retryStep.createdOnly = createdOnly
 				}
 				// A private refusal that did not verify is an ordinary disconnect.
 				var closeErr *websocket.CloseError
@@ -730,6 +767,8 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				return types.NewErrorWithStatusCode(incoming.err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 			}
+			// Even a second frame that is subsequently ignored ends this exception.
+			createdOnly = false
 			var event struct {
 				dto.ResponsesStreamResponse
 				ResponseID string `json:"response_id"`
@@ -765,6 +804,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					responseID = id
 				}
 				if event.Type == "response.created" && event.Response != nil && event.Response.ID != "" && !warmup && !interruptRequested {
+					createdOnly = !sawEvent && retryStep != nil && retryStep.codex && !retryStep.replayBlocked && emptyWSCreation(incoming.body, event.Response)
 					interruptible = interruptible || incoming.interruptible
 					s.stateMu.Lock()
 					state.interruptID, state.interruptStream = responseID, create.StreamID
@@ -781,7 +821,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						state.closeCode = websocket.CloseInternalServerErr
 						info.BillingOutcomeUnknown = true
 						info.StreamStatus.RecordError("invalid interruption receipt")
-						common.SysLog("responses_interrupt outcome=unconfirmed")
+						logInterrupt("unconfirmed")
 						return types.NewErrorWithStatusCode(errors.New("invalid interruption receipt"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
 					}
 					if event.Type != "response.incomplete" {
@@ -801,14 +841,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						event.Type = "response.failed"
 					}
 				}
-				switch event.Type {
-				case "response.created", "response.in_progress", "response.queued":
-					if event.Response == nil || len(event.Response.Output) != 0 {
-						hasOutput = true
-					}
-				default:
-					hasOutput = true
-				}
+				sawEvent = true
 				idle.Reset(timeout)
 				info.SetFirstResponseTime()
 				if !warmup && info.WSFirstOutputMs == nil {
@@ -920,18 +953,18 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				consume()
 				if warmup && stopErr == nil && create.Request.PreviousResponseID == "" &&
-					event.Type == "response.completed" && event.Response != nil && event.Response.ID != "" &&
+					(event.Type == "response.completed" || event.Type == "response.done") && event.Response != nil && event.Response.ID != "" &&
 					string(event.Response.Status) == `"completed"` && len(event.Response.Output) == 0 {
 					var history []any
 					if common.DecodeJsonNumbers(bytes.NewReader(create.Request.Input), &history) == nil && len(history) > 0 {
-						s.warmupParent = common.GenerateHMAC("responses-parent:" + event.Response.ID)
-						s.warmupDigest = responsesHistoryDigest(history)
+						s.historyParent = common.GenerateHMAC("responses-parent:" + event.Response.ID)
+						s.historyDigest = responsesHistoryDigest(history)
 					}
 				}
 				if confirmedInterrupt {
-					common.SysLog("responses_interrupt outcome=confirmed")
+					logInterrupt("confirmed")
 				} else if interruptRequested && (event.Type == "response.completed" || event.Type == "response.done") {
-					common.SysLog("responses_interrupt outcome=natural_end")
+					logInterrupt("natural_end")
 				}
 				return nil
 			}
@@ -981,11 +1014,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				if !interruptible {
 					// Older peers and HTTP bridges must finish the original turn.
 					// Its terminal is the only truthful continuation point.
-					common.SysLog("responses_interrupt outcome=draining")
+					logInterrupt("draining")
 					continue
 				}
 				interruptSent = true
-				common.SysLog("responses_interrupt outcome=forwarding")
+				logInterrupt("forwarding")
 			}
 			if pendingControl != nil || sentControl != nil {
 				s.sendError(control.eventID, control.streamID, newResponsesWSInvalidRequestError(errors.New("a response control event is already pending")))
@@ -1006,7 +1039,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				continue
 			}
 			if retryStep != nil {
-				retryStep.interrupted = canResume()
+				retryStep.interrupted = canResume(false)
 			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonTimeout, context.DeadlineExceeded)
 			state.closeCode = websocket.CloseInternalServerErr
@@ -1014,7 +1047,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		case <-idle.C:
 			finishSocket()
 			if retryStep != nil {
-				retryStep.interrupted = canResume()
+				retryStep.interrupted = canResume(false)
 			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonTimeout, context.DeadlineExceeded)
 			state.closeCode, state.closeReason = websocket.CloseInternalServerErr, "upstream response timed out"
@@ -1025,7 +1058,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			return nil
 		case <-s.ctx.Done():
 			if retryStep != nil {
-				retryStep.interrupted = canResume()
+				retryStep.interrupted = canResume(false)
 			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, s.ctx.Err())
 			if !accumulator.HasMeasuredUsage() || (info.HasDurableBilling() && !accumulator.HasReportedUsage()) {
@@ -1304,6 +1337,30 @@ func buildResponsesWSCreatePayload(c *gin.Context, info *relaycommon.RelayInfo, 
 		return nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 	}
 	return event, nil
+}
+
+// An empty creation proves acceptance but delivers no output. Never treat a
+// tool, usage, partial result or unfamiliar envelope as an empty creation.
+func emptyWSCreation(body []byte, r *dto.OpenAIResponsesResponse) bool {
+	if strings.TrimSpace(r.ID) == "" || string(r.Status) != `"in_progress"` || r.Output == nil || len(r.Output) != 0 ||
+		r.Usage != nil || r.Error != nil || r.IncompleteDetails != nil {
+		return false
+	}
+	valid := true
+	ojson.GetBytesNoCopy(body, "@this").ForEach(func(key, value ojson.Result) bool {
+		switch key.Str {
+		case "type", "sequence_number", "stream_id", "response_id":
+		case "response":
+			valid = !value.Get("output_text").Exists() && !value.Get("call_id").Exists() &&
+				!value.Get("delta").Exists() && !value.Get("tool_usage").Exists() &&
+				!value.Get("tool_calls").Exists() && !value.Get("function_call").Exists() &&
+				(r.Tools == nil || responsesReplayToolsSafe(value.Get("tools").Value(), true, true))
+		default:
+			valid = false
+		}
+		return valid
+	})
+	return valid
 }
 
 func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {

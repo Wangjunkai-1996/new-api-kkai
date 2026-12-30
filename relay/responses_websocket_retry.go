@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -25,7 +26,7 @@ import (
 
 // Only the gateway that claimed this step can publish a receipt. No prompt,
 // assistant text, API key or client-provided identifier is stored in Redis.
-const wsReceiptTTL = 2 * time.Minute
+const wsTakeoverTTL = 2 * time.Minute
 const wsClaimTTL = 30 * time.Minute
 const wsRetryBlocked = "blocked"
 const wsRetryPending = "pending:"
@@ -36,16 +37,35 @@ const wsSequenceReceipt = "sequence-v1:"
 // never the individual messages or their count in shared storage.
 const wsMaxReceiptItems = 16
 
-const wsInterrupted = "interrupted-v1:"
+// Only v2 writers checked both the original request and channel overrides.
+const wsInterrupted = "interrupted-v2:"
 
-// Only a completed, client-visible text item is eligible. Keep at most
-// 16 MiB of short-lived items within this process, never in shared storage.
+// Older readers must decline this permission: an accepted request may
+// already have performed a hosted search before its socket disappeared.
+const wsCreatedOnly = "created:"
+
+// Older readers must never authorize a delta using only its suffix.
+const wsDeltaProof = "history-v2:"
+
+// Retain only completed, client-visible text for at most the lifetime
+// of its deduplication record. Bound the in-process cache to 512 items
+// of at most 32 KiB each. Never put text in shared storage.
 var recentResponseText = hot.NewHotCache[string, []byte](hot.LRU, 512).
-	WithTTL(wsReceiptTTL).WithJanitor().Build()
+	WithTTL(wsClaimTTL).WithJanitor().Build()
 
 type wsRetryStep struct {
+	replayBlocked                          bool
+	tools, stopped, uncertain              bool
+	attempt, receipt                       string
+	timing                                 *common.ResponsesTiming
+	turnKey, hintClient                    string
+	ws                                     bool
 	historyDigest                          string
-	codex, interrupted                     bool
+	localPublished, recoveryStarted        time.Time
+	httpStream                             bool
+	receiptAge                             time.Duration
+	ingressTime                            time.Duration
+	codex, interrupted, createdOnly        bool
 	tailCount                              int
 	prefix                                 wsOutputPrefix
 	recoveryClaim                          string
@@ -63,6 +83,7 @@ type wsReceipt struct {
 	Output  string
 	wsOutputPrefix
 	Parent       string
+	History      string `json:",omitempty"`
 	InputHash    string
 	InputCount   int
 	InputTokens  int
@@ -240,11 +261,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	if len(req.ClientMetadata) == 0 && create.EventID == "" {
 		return nil
 	}
-	var meta struct {
-		Session string `json:"session_id"`
-		Thread  string `json:"thread_id"`
-		Turn    string `json:"turn_id"`
-	}
+	var meta responsesTurn
 	var fields map[string]any
 	if common.DecodeJsonNumbers(bytes.NewReader(create.Body), &fields) != nil {
 		return nil
@@ -252,7 +269,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	var delivered string
 	var prefix wsOutputPrefix
 	var tailCount int
-	var codex bool
+	var codex, tools bool
 	var items []any
 	var identity []string
 	if common.Unmarshal(req.ClientMetadata, &meta) == nil && meta.Session != "" && meta.Thread != "" && meta.Turn != "" {
@@ -313,6 +330,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 				foundNewInput = true
 			}
 			if strings.HasSuffix(kind, "_output") || item["call_id"] != nil || item["role"] == "tool" {
+				tools = true
 				start = i
 				foundNewInput = true
 			}
@@ -345,8 +363,9 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		return nil
 	}
 	step := &wsRetryStep{
-		key: "ws:step:" + common.GenerateHMAC(string(scope)), owner: wsRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
-		codex: codex, tailCount: tailCount, options: common.GenerateHMAC(string(options)),
+		replayBlocked: tools || !responsesReplaySafe(fields, items, true),
+		key:           "ws:step:" + common.GenerateHMAC(string(scope)), owner: wsRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
+		codex: codex, tools: tools, tailCount: tailCount, options: common.GenerateHMAC(string(options)),
 		delivered: delivered, prefix: prefix, input: items,
 	}
 	if req.PreviousResponseID != "" {
@@ -354,8 +373,135 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	}
 	if common.RedisEnabled {
 		step.redis = common.RDB
+		if codex && responsesFastFallback() {
+			step.turnKey = meta.key(c)
+			if client := fallbackClient(c); client != "" && step.turnKey != "" && handshakeTurn(c) == step.turnKey {
+				step.hintClient = client
+			}
+		}
 	}
 	return step
+}
+
+// Tool declarations are common even on a plain Codex question. Permit local
+// functions and read-only search, but never retry unknown or mutating tools.
+func responsesReplayToolsSafe(value any, namespace, allowSearch bool) bool {
+	tools, ok := value.([]any)
+	if !ok {
+		return value == nil
+	}
+	for _, raw := range tools {
+		tool, _ := raw.(map[string]any)
+		switch tool["type"] {
+		case "web_search", "web_search_preview":
+			if !allowSearch {
+				return false
+			}
+			fallthrough
+		case "function", "custom":
+			if tool["tools"] != nil {
+				return false
+			}
+		case "namespace":
+			if !namespace || tool["tools"] == nil || !responsesReplayToolsSafe(tool["tools"], false, allowSearch) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func responsesReplaySafe(fields map[string]any, input []any, allowSearch bool) bool {
+	if (fields["background"] != nil && fields["background"] != false) || fields["conversation"] != nil ||
+		fields["prompt"] != nil || fields["previous_response_id"] != nil || !responsesReplayToolsSafe(fields["tools"], true, allowSearch) {
+		return false
+	}
+	if choice, ok := fields["tool_choice"].(map[string]any); ok && !responsesReplayToolsSafe([]any{choice}, false, allowSearch) {
+		return false
+	}
+	// Completed tool history may precede a new user question. Never resend
+	// a pending batch, including one injected by a channel override.
+	current := true
+	for i := len(input) - 1; i >= 0; i-- {
+		item, _ := input[i].(map[string]any)
+		switch item["type"] {
+		case nil, "message", "additional_tools":
+		case "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output":
+			if current {
+				return false
+			}
+		default:
+			return false
+		}
+		if (current && (item["role"] == "tool" || item["call_id"] != nil)) || !responsesReplayToolsSafe(item["tools"], true, allowSearch) {
+			return false
+		}
+		if item["role"] == "assistant" {
+			current = false
+		}
+		parts, _ := item["content"].([]any)
+		for _, raw := range parts {
+			part, _ := raw.(map[string]any)
+			if part["file_id"] != nil || part["type"] == "input_file" || part["type"] == "item_reference" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Channel conversion can inject hosted tools. A normal request still goes
+// through, but it cannot grant a retry. Reject unsafe takeovers before I/O.
+func (step *wsRetryStep) checkReplay(body []byte) ([]byte, *types.NewAPIError) {
+	if !step.codex || (step.replayBlocked && step.recoveryClaim == "") {
+		return nil, nil
+	}
+	var replacement []byte
+	if step.createdOnly {
+		// Remove optional hosted search from this takeover alone. Keep raw
+		// client tool schemas and history intact, then check the final bytes.
+		doc := ojson.NewDoc(body)
+		tools := doc.Get("tools").Array()
+		local := make([]common.RawMessage, 0, len(tools))
+		for _, tool := range tools {
+			if kind := tool.Get("type").Str; kind != "web_search" && kind != "web_search_preview" {
+				local = append(local, common.RawMessage(tool.Raw))
+			}
+		}
+		choice := doc.Get("tool_choice")
+		if choice.Type == ojson.String && choice.Str != "auto" && choice.Str != "none" &&
+			(choice.Str != "required" || len(local) != len(tools)) {
+			step.logRetry("http_stream", "unsafe_to_repeat")
+			return nil, duplicateResponsesRequest(wsRetryBlocked)
+		}
+		if len(local) != len(tools) {
+			if relaycommon.SetJSONMember(doc, "", "tools", local) != nil {
+				step.logRetry("http_stream", "unsafe_to_repeat")
+				return nil, duplicateResponsesRequest(wsRetryBlocked)
+			}
+			body = doc.Bytes()
+			replacement = body
+		}
+	}
+	var fields map[string]any
+	err := common.UnmarshalNoCopy(body, &fields)
+	input, array := fields["input"].([]any)
+	_, text := fields["input"].(string)
+	// A native delta is already bound to a verified parent by inputProof.
+	if parent, ok := fields["previous_response_id"].(string); ok && (parent == "" || common.GenerateHMAC("responses-parent:"+parent) == step.parent) {
+		delete(fields, "previous_response_id")
+	}
+	if !step.replayBlocked && err == nil && (array || text) && responsesReplaySafe(fields, input, !step.createdOnly) {
+		return replacement, nil
+	}
+	step.replayBlocked = true
+	if step.recoveryClaim != "" {
+		step.logRetry("http_stream", "unsafe_to_repeat")
+		return nil, duplicateResponsesRequest(wsRetryBlocked)
+	}
+	return nil, nil
 }
 
 // BeginResponsesHTTP guards both the ordinary relay and the Responses task
@@ -378,6 +524,10 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	if len(req.ClientMetadata) == 0 {
 		return nil, nil
 	}
+	timing := common.ResponsesTimingFor(c)
+	if timing != nil {
+		timing.Guard = time.Now()
+	}
 	if body == nil {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
@@ -393,21 +543,36 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	if step == nil {
 		return nil, nil
 	}
+	step.httpStream = stream
+	step.timing = timing
+	if timing != nil {
+		timing.Bytes = len(body)
+		// A large POST can arrive before the cutoff but finish validation
+		// later. Credit only this request's server-measured ingress time.
+		// A stalled upload cannot hold a permission open indefinitely.
+		if stream && step.codex && !step.tools && !timing.Arrival.IsZero() && timing.Guard.After(timing.Arrival) {
+			step.ingressTime = min(timing.Guard.Sub(timing.Arrival), wsTakeoverTTL)
+		}
+	}
 	previous, err := step.claim()
 	if err == nil && stream && previous != "" && step.codex {
 		previous, err = step.awaitSettlement(c.Request.Context(), previous)
-		if err == nil && step.canRecover(previous) && c.Request.Context().Err() == nil {
+		if err == nil && step.matchRecovery(previous) && c.Request.Context().Err() == nil {
 			// Only one full-history HTTP fallback may replace an interrupted
 			// attempt. A second disconnect cannot mint another permission.
 			step.recoveryClaim = previous
 			previous, err = step.claim()
-			if err == nil && previous == "" {
-				step.logRetry("http_stream", "resuming_interrupted")
-			}
 		}
 	}
+	if timing != nil {
+		timing.Decided = time.Now()
+	}
 	if err != nil {
+		step.logRetry("http", "store_unavailable")
 		return nil, retryStoreUnavailable()
+	}
+	if previous == "" && step.recoveryClaim != "" {
+		step.logRetry("http_stream", "resuming_interrupted")
 	}
 	if previous != "" {
 		if !stream {
@@ -440,27 +605,23 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	}
 	info.ResponsesRetryGuard = true
 	if stream {
+		info.ResponsesCheckReplay = step.checkReplay
 		info.ResponsesCompleted = func(data []byte) {
 			step.httpReceipt = step.completionReceipt(data)
 		}
 	}
 	return func() {
+		info.ResponsesCheckReplay = nil
 		info.ResponsesCompleted = nil
 		// A partial wallet debit on disconnect is not a successful terminal.
 		completed := info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)
-		if stream && info.StreamStatus != nil && info.StreamStatus.EndedWithoutEvent() && !info.ResponsesSettled {
-			step.interrupted = true
+		if stream && info.StreamStatus != nil && !info.ResponsesSettled && !info.ResponsesRefundFailed && !info.MembershipSettlementFailed {
+			step.stopped = c.Request.Context().Err() != nil
+			step.interrupted = info.StreamStatus.EndedWithoutEvent() || info.ResponsesEarlyFailure
 		}
-		uncertain := info.ResponsesBillingUncertain()
-		step.finish(info.ResponsesPossiblySent || info.ResponsesSettled || uncertain, info.ResponsesSettled && completed && !uncertain, nil)
+		step.uncertain = info.ResponsesBillingUncertain()
+		step.finish(info.ResponsesPossiblySent || info.ResponsesSettled || step.uncertain, info.ResponsesSettled && completed && !step.uncertain, nil)
 	}, nil
-}
-
-// Only log duplicate decisions, never a raw request, token, response ID or
-// Redis key. A server-side write is not proof of delivery to the user.
-func (step *wsRetryStep) logRetry(transport, outcome string) {
-	tag := common.GenerateHMAC("responses-retry-log:" + step.key)[:16]
-	common.SysLog("responses_retry transport=" + transport + " outcome=" + outcome + " step=" + tag)
 }
 
 func retryStoreUnavailable() *types.NewAPIError {
@@ -471,12 +632,12 @@ func retryStoreUnavailable() *types.NewAPIError {
 // that the answer was generated. All of them still prevent a fresh dispatch.
 func decodeWSReceipt(value string) (wsReceipt, bool) {
 	marker := ""
-	payload := value
-	if !strings.HasPrefix(value, "{") {
+	payload, delta := strings.CutPrefix(value, wsDeltaProof)
+	if !strings.HasPrefix(payload, "{") {
 		for _, tag := range []string{wsReasoningReceipt, wsSequenceReceipt} {
-			if strings.HasPrefix(value, tag) {
+			if strings.HasPrefix(payload, tag) {
 				marker = tag
-				payload = value[len(tag):]
+				payload = payload[len(tag):]
 				break
 			}
 		}
@@ -484,7 +645,7 @@ func decodeWSReceipt(value string) (wsReceipt, bool) {
 	var r wsReceipt
 	ok := strings.HasPrefix(payload, "{") && common.UnmarshalJsonStr(payload, &r) == nil &&
 		r.ID != "" && len(r.ID) <= 256 && r.Output != "" && r.InputHash != "" && r.InputCount > 0 && r.Options != "" &&
-		marker == r.marker() && (r.Reasoning == "" || r.Sequence == "")
+		marker == r.marker() && (r.Reasoning == "" || r.Sequence == "") && delta == (r.Parent != "")
 	return r, ok
 }
 
@@ -506,34 +667,53 @@ func duplicateResponsesRequest(previous string) *types.NewAPIError {
 // Standalone installations without Redis coordinate only within this process.
 var localWSSteps sync.Map
 
+type localWSRecord struct {
+	value     string
+	published time.Time
+}
+
 func (step *wsRetryStep) claim() (string, error) {
 	if step.redis == nil {
 		if common.RedisEnabled {
 			return "", errors.New("retry store unavailable")
 		}
+		owner := localWSRecord{value: step.owner}
 		if step.recoveryClaim != "" {
-			if localWSSteps.CompareAndSwap(step.key, step.recoveryClaim, step.owner) {
+			before := localWSRecord{step.recoveryClaim, step.localPublished}
+			if !before.published.IsZero() && time.Since(before.published) < wsTakeoverTTL+step.ingressTime && localWSSteps.CompareAndSwap(step.key, before, owner) {
 				return "", nil
 			}
 			return step.previous(context.Background())
 		}
-		if value, hit := localWSSteps.LoadOrStore(step.key, step.owner); hit {
-			return value.(string), nil
+		if v, hit := localWSSteps.LoadOrStore(step.key, owner); hit {
+			record := v.(localWSRecord)
+			step.localPublished = record.published
+			return step.readReceipt(record.value, time.Since(record.published)), nil
 		}
-		// The owning request always releases or replaces the claim in its defer.
 		return "", nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var ok bool
 	var err error
-	if step.recoveryClaim == "" {
+	if step.recoveryClaim == "" && step.turnKey != "" {
+		ok, err = step.redis.Eval(ctx, claimResponsesTurn, []string{step.key, step.turnKey}, step.owner, wsClaimTTL.Milliseconds(), wsTakeoverTTL.Milliseconds(), step.ws, step.hintClient).Bool()
+	} else if step.recoveryClaim == "" {
 		ok, err = step.redis.SetNX(ctx, step.key, step.owner, wsClaimTTL).Result()
 	} else {
-		const take = `if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('PTTL',KEYS[1]) <= tonumber(ARGV[3]) then return 0 end
-redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[4])
+		step.recoveryStarted = time.Now()
+		const take = `local ttl=redis.call('PTTL',KEYS[1])
+if redis.call('GET',KEYS[1]) ~= ARGV[1] or ttl <= tonumber(ARGV[3]) then return 0 end
+redis.call('SET',KEYS[1],ARGV[2],'PX',ttl)
+if KEYS[2] then
+ redis.call('DEL',KEYS[2])
+end
 return 1`
-		ok, err = step.redis.Eval(ctx, take, []string{step.key}, step.recoveryClaim, step.owner, (wsClaimTTL - wsReceiptTTL).Milliseconds(), wsClaimTTL.Milliseconds()).Bool()
+		keys := []string{step.key}
+		if step.turnKey != "" {
+			keys = append(keys, step.turnKey)
+		}
+		ok, err = step.redis.Eval(ctx, take, keys, step.recoveryClaim, step.owner, (wsClaimTTL - wsTakeoverTTL - step.ingressTime).Milliseconds()).Bool()
 	}
 	if err != nil {
 		return "", err
@@ -579,20 +759,46 @@ return 1`
 func (step *wsRetryStep) previous(ctx context.Context) (string, error) {
 	if step.redis == nil {
 		if value, ok := localWSSteps.Load(step.key); ok {
-			return value.(string), nil
+			record := value.(localWSRecord)
+			step.localPublished = record.published
+			return step.readReceipt(record.value, time.Since(record.published)), nil
 		}
 		return wsRetryBlocked, nil
 	}
-	const read = `local value = redis.call('GET',KEYS[1])
-if not value then return ARGV[2] end
-if string.sub(value,1,string.len(ARGV[3])) == ARGV[3] then return value end
-if redis.call('PTTL',KEYS[1]) <= tonumber(ARGV[1]) then return ARGV[2] end
-return value`
-	value, err := step.redis.Eval(ctx, read, []string{step.key}, (wsClaimTTL - wsReceiptTTL).Milliseconds(), wsRetryBlocked, wsRetryPending).Text()
-	if err == nil && value == "" {
+	const read = `return {redis.call('GET',KEYS[1]),redis.call('PTTL',KEYS[1])}`
+	pair, err := step.redis.Eval(ctx, read, []string{step.key}).Slice()
+	if err != nil {
+		return "", err
+	}
+	if len(pair) != 2 {
 		return "", errors.New("invalid retry receipt")
 	}
-	return value, err
+	ttl, valid := pair[1].(int64)
+	if !valid || ttl <= 0 || ttl > wsClaimTTL.Milliseconds() {
+		return wsRetryBlocked, nil
+	}
+	value, valid := pair[0].(string)
+	if !valid || value == "" {
+		return "", errors.New("invalid retry receipt")
+	}
+	return step.readReceipt(value, wsClaimTTL-time.Duration(ttl)*time.Millisecond), nil
+}
+
+func (step *wsRetryStep) readReceipt(value string, age time.Duration) string {
+	step.receipt = receiptKind(value)
+	if strings.HasPrefix(value, wsRetryPending) {
+		return value
+	}
+	step.receiptAge = age
+	// Re-delivering a completed answer never grants another execution.
+	// Only an interrupted step needs the shorter, one-use permission.
+	if age >= wsClaimTTL || (!step.codex && age >= wsTakeoverTTL) {
+		return wsRetryBlocked
+	}
+	if strings.HasPrefix(strings.TrimPrefix(value, wsDeltaProof), wsInterrupted) && age >= wsTakeoverTTL+step.ingressTime {
+		return wsRetryBlocked
+	}
+	return value
 }
 
 const renewWSClaim = `if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
@@ -603,49 +809,100 @@ func (step *wsRetryStep) publish(value string) {
 		step.stopRenewal()
 		step.stopRenewal = nil
 	}
+	handback := value != "" && value == step.recoveryClaim
 	if step.redis == nil {
 		key := step.key
+		owner := localWSRecord{value: step.owner}
 		if value == "" {
-			localWSSteps.CompareAndDelete(key, step.owner)
+			localWSSteps.CompareAndDelete(key, owner)
 			return
 		}
-		if localWSSteps.CompareAndSwap(key, step.owner, value) {
-			if value != wsRetryBlocked {
-				time.AfterFunc(wsReceiptTTL, func() { localWSSteps.CompareAndSwap(key, value, wsRetryBlocked) })
-			}
-			time.AfterFunc(wsClaimTTL, func() {
-				// Both timers may be ready when a suspended process resumes.
-				if !localWSSteps.CompareAndDelete(key, value) {
-					localWSSteps.CompareAndDelete(key, wsRetryBlocked)
-				}
-			})
+		record := localWSRecord{value, time.Now()}
+		if handback {
+			record.published = step.localPublished
+		}
+		if localWSSteps.CompareAndSwap(key, owner, record) {
+			time.AfterFunc(time.Until(record.published.Add(wsClaimTTL)), func() { localWSSteps.CompareAndDelete(key, record) })
 		}
 		return
+	}
+	// Return an undispatched attempt with only its original budget. A lease
+	// renewal after a long stall cannot revive an expired permission.
+	if handback && time.Since(step.recoveryStarted) >= wsTakeoverTTL {
+		value = wsRetryBlocked
+		handback = false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	const finish = `if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
  if ARGV[2] == '' then return redis.call('DEL',KEYS[1]) end
- redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[3])
+ local ttl=ARGV[3]
+ if ARGV[4]=='1' then
+   ttl=redis.call('PTTL',KEYS[1])
+   if ttl<=0 then return 0 end
+ end
+ redis.call('SET',KEYS[1],ARGV[2],'PX',ttl)
  return 1`
-	if n, err := step.redis.Eval(ctx, finish, []string{step.key}, step.owner, value, wsClaimTTL.Milliseconds()).Int(); err != nil || n != 1 {
-		common.SysError("WebSocket retry receipt could not be published")
+	if n, err := step.redis.Eval(ctx, finish, []string{step.key}, step.owner, value, wsClaimTTL.Milliseconds(), handback).Int(); err != nil || n != 1 {
+		common.SysError("WebSocket retry receipt could not be published" + step.traceFields())
 	}
 }
 
-// The process-local cache key binds a delta to its exact warmup input.
-// A matching last step or parent ID alone is not sufficient to supply text.
+// Hash items in wire order so the same history can be verified whether it
+// arrived in one POST or over a warmup followed by multiple WS tool steps.
+// Keep only the digest on the socket.
 func responsesHistoryDigest(input []any) string {
-	data, err := common.Marshal(input)
-	if err != nil || len(input) == 0 {
+	if len(input) == 0 {
 		return ""
 	}
-	return common.GenerateHMAC("ws-history:" + string(data))
+	return extendResponsesHistory("", input)
+}
+
+func extendResponsesHistory(prefix string, items []any) string {
+	for _, item := range items {
+		b, err := common.Marshal(item)
+		if err != nil {
+			return ""
+		}
+		prefix = common.GenerateHMAC("ws-history-v2:" + prefix + ":" + string(b))
+	}
+	return prefix
+}
+
+func validResponseCompletion(kind, id, status string) bool {
+	return (kind == "response.completed" || kind == "response.done") && status == "completed" &&
+		id != "" && len(id) <= 256 && strings.TrimSpace(id) == id
+}
+
+// Bind the next delta to all prior input and output, even across tool steps.
+// An unverified parent cannot seed a new chain.
+func (step *wsRetryStep) completedHistory(body []byte) (string, string) {
+	if step.tailCount != 0 || len(step.input) == 0 || (step.parent != "" && step.historyDigest == "") {
+		return "", ""
+	}
+	var event struct {
+		Type     string
+		Response struct {
+			ID, Status string
+			Error      any
+			Output     []any
+		}
+	}
+	if common.DecodeJsonNumbers(bytes.NewReader(body), &event) != nil || event.Response.Error != nil ||
+		!validResponseCompletion(event.Type, event.Response.ID, event.Response.Status) || len(event.Response.Output) == 0 {
+		return "", ""
+	}
+	prefix := extendResponsesHistory(step.historyDigest, step.input)
+	if prefix == "" {
+		return "", ""
+	}
+	return common.GenerateHMAC("responses-parent:" + event.Response.ID), extendResponsesHistory(prefix, event.Response.Output)
 }
 
 func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSMessage) {
 	if !dispatched {
 		step.publish(step.recoveryClaim)
+		step.logFinish(step.recoveryClaim, false)
 		return
 	}
 	value := wsRetryBlocked
@@ -657,15 +914,24 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 	if success && step.finalText != nil && value != wsRetryBlocked {
 		recentResponseText.Set(common.GenerateHMAC(step.key+value+step.historyDigest), step.finalText)
 	}
-	if !success && step.interrupted && step.codex && step.tailCount == 0 && step.recoveryClaim == "" {
+	if !success && step.interrupted && !step.stopped && !step.replayBlocked && step.codex && step.tailCount == 0 && step.recoveryClaim == "" &&
+		(step.parent == "" || step.historyDigest != "") {
 		if proof, ok := step.inputProof(); ok {
 			data, err := common.Marshal(proof)
 			if err == nil {
-				value = wsInterrupted + string(data)
+				value = string(data)
+				if step.createdOnly {
+					value = wsCreatedOnly + value
+				}
+				value = wsInterrupted + value
+				if proof.Parent != "" {
+					value = wsDeltaProof + value
+				}
 			}
 		}
 	}
 	step.publish(value)
+	step.logFinish(value, success)
 }
 
 // A completion proves one final text answer and every preceding output item.
@@ -676,6 +942,7 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 		Response struct {
 			ID     string              `json:"id"`
 			Status string              `json:"status"`
+			Error  any                 `json:"error"`
 			Output []common.RawMessage `json:"output"`
 			Usage  struct {
 				Input  int `json:"input_tokens"`
@@ -684,11 +951,11 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 			} `json:"usage"`
 		} `json:"response"`
 	}
-	if common.UnmarshalNoCopy(body, &event) != nil || event.Type != "response.completed" {
+	if common.UnmarshalNoCopy(body, &event) != nil {
 		return wsRetryBlocked
 	}
 	r := event.Response
-	if r.ID == "" || len(r.ID) > 256 || r.Status != "completed" || len(r.Output) < 1 || len(r.Output) > wsMaxReceiptItems || len(step.input) == 0 {
+	if !validResponseCompletion(event.Type, r.ID, r.Status) || r.Error != nil || len(r.Output) < 1 || len(r.Output) > wsMaxReceiptItems || len(step.input) == 0 {
 		return wsRetryBlocked
 	}
 	var answer wsRetryItem
@@ -736,7 +1003,11 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 			step.finalText = data
 		}
 	}
-	return prefix.marker() + string(data)
+	value := prefix.marker() + string(data)
+	if proof.Parent != "" {
+		value = wsDeltaProof + value
+	}
+	return value
 }
 
 func (step *wsRetryStep) inputProof() (wsReceipt, bool) {
@@ -744,25 +1015,36 @@ func (step *wsRetryStep) inputProof() (wsReceipt, bool) {
 	if err != nil || len(step.input) == 0 {
 		return wsReceipt{}, false
 	}
-	return wsReceipt{Parent: step.parent, Options: step.options, InputHash: common.GenerateHMAC(string(input)), InputCount: len(step.input)}, true
+	return wsReceipt{Parent: step.parent, History: step.historyDigest, Options: step.options, InputHash: common.GenerateHMAC(string(input)), InputCount: len(step.input)}, true
 }
 
 func (step *wsRetryStep) matchesInput(r wsReceipt) bool {
-	if r.InputCount <= 0 || len(step.input) < r.InputCount || r.Options != step.options ||
-		(step.parent != "" && step.parent != r.Parent) ||
-		(len(step.input) != r.InputCount && (r.Parent == "" || step.parent != "")) {
+	if r.InputCount <= 0 || len(step.input) < r.InputCount || r.Options != step.options {
 		return false
 	}
-	suffix, err := common.Marshal(step.input[len(step.input)-r.InputCount:])
+	split := len(step.input) - r.InputCount
+	if r.Parent != "" && step.parent == "" {
+		if split == 0 || r.History == "" || responsesHistoryDigest(step.input[:split]) != r.History {
+			return false
+		}
+	} else if r.Parent != step.parent || split != 0 {
+		return false
+	}
+	suffix, err := common.Marshal(step.input[split:])
 	return err == nil && common.GenerateHMAC(string(suffix)) == r.InputHash
 }
 
-func (step *wsRetryStep) canRecover(value string) bool {
-	data, ok := strings.CutPrefix(value, wsInterrupted)
+func (step *wsRetryStep) matchRecovery(value string) bool {
+	payload, delta := strings.CutPrefix(value, wsDeltaProof)
+	data, ok := strings.CutPrefix(payload, wsInterrupted)
+	data, createdOnly := strings.CutPrefix(data, wsCreatedOnly)
 	var r wsReceipt
-	return ok && step.codex && step.parent == "" && step.tailCount == 0 &&
-		common.UnmarshalJsonStr(data, &r) == nil && step.matchesInput(r) &&
-		(r.Parent == "" || len(step.input) > r.InputCount)
+	if !ok || step.replayBlocked || !step.codex || step.parent != "" || step.tailCount != 0 ||
+		common.UnmarshalJsonStr(data, &r) != nil || delta != (r.Parent != "") || !step.matchesInput(r) {
+		return false
+	}
+	step.createdOnly = createdOnly
+	return true
 }
 
 // A request that raced the last event can join a completed response. Only
@@ -809,16 +1091,7 @@ func (step *wsRetryStep) restore(value string, create responsesWSCreateRequest) 
 		if !step.codex || step.delivered != "" || (step.tailCount > 0 && step.prefix == (wsOutputPrefix{})) || step.parent != "" {
 			return nil, duplicateResponsesRequest(value)
 		}
-		history := ""
-		if receipt.Parent != "" {
-			// matchesInput only verified the delta. Bind the rest of the
-			// rebuilt input to the exact warmup observed by the owner.
-			history = responsesHistoryDigest(step.input[:len(step.input)-receipt.InputCount])
-			if history == "" {
-				return nil, duplicateResponsesRequest(value)
-			}
-		}
-		item, found, err := recentResponseText.Get(common.GenerateHMAC(step.key + value + history))
+		item, found, err := recentResponseText.Get(common.GenerateHMAC(step.key + value + receipt.History))
 		if err != nil || !found {
 			return nil, duplicateResponsesRequest(value)
 		}
@@ -850,7 +1123,11 @@ func (step *wsRetryStep) resume(ctx context.Context, value string, create respon
 			return retryStoreUnavailable()
 		}
 		value = current
-		if step.canRecover(value) {
+		if step.matchRecovery(value) {
+			if !state.stopRequested.Load() && ctx.Err() == nil {
+				state.retryImmediately = step.createdOnly
+				step.offerHTTP(ctx, value)
+			}
 			state.closeCode, state.closeReason = websocket.CloseTryAgainLater, "retry with full input"
 			step.logRetry("ws", "awaiting_http_recovery")
 			return types.NewErrorWithStatusCode(errors.New("连接暂时中断，正在尝试恢复，请稍候。"), types.ErrorCodeDoRequestFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())

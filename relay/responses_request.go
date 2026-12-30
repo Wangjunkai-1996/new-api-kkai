@@ -68,7 +68,7 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		var closer io.Closer
 		checkPersistent := info.RelayMode == relayconstant.RelayModeResponses && dto.IsGPT63Astra(req.Model)
 		filterImages := !responsesImageGenerationAllowedGroup(info.UsingGroup)
-		if checkPersistent || filterImages {
+		if checkPersistent || filterImages || info.ResponsesCheckReplay != nil {
 			jsonData, err := storage.Bytes()
 			if err != nil {
 				return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
@@ -76,18 +76,26 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 			if checkPersistent {
 				info.PersistentReasoning = isAstraPersistentRequest(jsonData)
 			}
+			var filtered bool
 			if filterImages {
-				jsonData, filtered, err := enforceResponsesImageGenerationGroupPolicy(jsonData, info.UsingGroup)
+				jsonData, filtered, err = enforceResponsesImageGenerationGroupPolicy(jsonData, info.UsingGroup)
 				if err != nil {
 					return nil, nil, nil, newResponsesImageGenerationPolicyError(err)
 				}
-				if filtered {
-					storage, err = common.CreateBodyStorage(jsonData)
-					if err != nil {
-						return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
-					}
-					closer = storage
+			}
+			if info.ResponsesCheckReplay != nil {
+				if replacement, apiErr := info.ResponsesCheckReplay(jsonData); apiErr != nil {
+					return nil, nil, nil, apiErr
+				} else if replacement != nil {
+					jsonData, filtered = replacement, true
 				}
+			}
+			if filtered {
+				storage, err = common.CreateBodyStorage(jsonData)
+				if err != nil {
+					return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+				}
+				closer = storage
 			}
 		}
 		if apiErr := requestplugin.PassThrough(c, info, storage); apiErr != nil {
@@ -140,6 +148,13 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 	}
 	if apiErr = requestplugin.Egress(c, info, jsonData); apiErr != nil {
 		return nil, nil, nil, apiErr
+	}
+	if info.ResponsesCheckReplay != nil {
+		if replacement, apiErr := info.ResponsesCheckReplay(jsonData); apiErr != nil {
+			return nil, nil, nil, apiErr
+		} else if replacement != nil {
+			jsonData = replacement
+		}
 	}
 
 	if info.RelayMode == relayconstant.RelayModeResponses {

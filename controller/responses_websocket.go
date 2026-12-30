@@ -133,6 +133,11 @@ func newResponsesWSRequestRunner(c *gin.Context) relay.ResponsesWSRequestRunner 
 }
 
 func ResponsesWebSocket(c *gin.Context) {
+	if relay.ConsumeResponsesHTTPHint(c) {
+		c.Header("Cache-Control", "no-store")
+		c.AbortWithStatus(http.StatusUpgradeRequired)
+		return
+	}
 	requestID := c.GetString(common.RequestIdKey)
 	runner := newResponsesWSRequestRunner(c)
 	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
