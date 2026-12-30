@@ -160,8 +160,10 @@ func TestApplyInternalAttributionWSTTFT(t *testing.T) {
 		info := &relaycommon.RelayInfo{UserId: 42, TokenId: 77, RequestId: "req-ws", OriginModelName: "gpt-5", RelayFormat: tc.format}
 		headers := make(http.Header)
 		headers.Set(wsttft.Header, "client-override")
+		headers.Set(kkaiattribution.WSInterruptHeader, "client-override")
 		require.NoError(t, applyInternalAttributionHeadersForURL(headers, http.MethodGet, tc.url, "", nil, info))
 		require.Equal(t, tc.want, headers.Get(wsttft.Header))
+		require.Equal(t, tc.want, headers.Get(kkaiattribution.WSInterruptHeader))
 	}
 }
 

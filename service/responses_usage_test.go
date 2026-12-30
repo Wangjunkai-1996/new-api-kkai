@@ -72,6 +72,21 @@ func TestResponsesUsageAccumulatorTerminalAccounting(t *testing.T) {
 	}
 }
 
+func TestResponsesUsageReportedInterruptionPreservesZero(t *testing.T) {
+	info := &relaycommon.RelayInfo{OriginModelName: "gpt-4o", StreamStatus: relaycommon.NewStreamStatus()}
+	info.SetEstimatePromptTokens(100)
+	acc := NewResponsesUsageAccumulator(info)
+	acc.Observe(&dto.ResponsesStreamResponse{Type: "response.output_text.delta", Delta: "discarded"})
+	var event dto.ResponsesStreamResponse
+	require.NoError(t, common.UnmarshalJsonStr(`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"interrupted"},"usage":{"input_tokens":0,"output_tokens":0}}}`, &event))
+	acc.Observe(&event)
+	require.True(t, acc.HasReportedUsage())
+	usage := acc.FinishReported()
+	assert.Zero(t, usage.CompletionTokens)
+	assert.Zero(t, usage.PromptTokens)
+	assert.Zero(t, acc.Finish().TotalTokens)
+}
+
 func TestResponsesUsageAccumulatorInterruptedTextFallback(t *testing.T) {
 	for _, withUsage := range []bool{false, true} {
 		name := "disconnect without terminal usage"

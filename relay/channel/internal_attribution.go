@@ -50,6 +50,7 @@ func applyInternalAttributionHeadersForURL(
 	info *relaycommon.RelayInfo,
 ) error {
 	headers.Del(wsttft.Header)
+	headers.Del(kkaiattribution.WSInterruptHeader)
 	applied, err := internalAttributionSigner.Apply(headers, method, upstreamURL, authority, internalAttributionClaims(c, info))
 	if !applied && err == nil && strings.HasPrefix(upstreamURL, "wss://") {
 		applied, err = internalAttributionSigner.Apply(headers, method, "https://"+strings.TrimPrefix(upstreamURL, "wss://"), authority, internalAttributionClaims(c, info))
@@ -59,6 +60,7 @@ func applyInternalAttributionHeadersForURL(
 	if applied {
 		if method == http.MethodGet && info != nil && info.RelayFormat == types.RelayFormatOpenAIResponses {
 			headers.Set(wsttft.Header, "1")
+			headers.Set(kkaiattribution.WSInterruptHeader, "1")
 		}
 		headers.Del("X-Session-Id")
 		if sessionID := service.KKAIPolicyClientSessionID(c); sessionID != "" {

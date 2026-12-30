@@ -349,3 +349,105 @@ func TestResponsesRetryInterruptedStreamSingleRecovery(t *testing.T) {
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
 }
+
+func TestResponsesRetryOrderedOutput(t *testing.T) {
+	t.Setenv("KKAI_RESPONSES_REASONING_RECEIPTS", "true")
+	server := miniredis.RunT(t)
+	old, enabled := common.RDB, common.RedisEnabled
+	common.RDB, common.RedisEnabled = redis.NewClient(&redis.Options{Addr: server.Addr()}), true
+	t.Cleanup(func() { _ = common.RDB.Close(); common.RDB, common.RedisEnabled = old, enabled })
+	const meta = `"model":"m","stream":true,"client_metadata":{"turn_id":"t","thread_id":"th","session_id":"s"}`
+	const user = `{"role":"user","content":"ask"}`
+	const warm = `{"role":"developer","content":"original context"}`
+	const progress = `{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"working"}]}`
+	const reasoning = `{"type":"reasoning","summary":[],"encrypted_content":"opaque"}`
+	const final = `{"type":"message","phase":"final_answer","id":"msg_done","role":"assistant","content":[{"type":"output_text","text":"finished"}]}`
+	const tool = `{"type":"function_call","name":"lookup","call_id":"a","arguments":"{}"}`
+	const parent = `"previous_response_id":"resp_warm",`
+	const prefix = progress + "," + reasoning
+	const complete = prefix + "," + final
+	const missing = "responses_not_restored"
+	const unknown = "responses_outcome_unknown"
+	for _, tc := range []struct {
+		name, original, history, output, tail, want string
+		cacheMiss                                   bool
+	}{
+		{"multi item terminal only", "", "", complete, complete, "terminal", true},
+		{"no body on receiving slot", "", "", complete, prefix, missing, true},
+		{"exact prefix replay", "", "", complete, prefix, "replay", false},
+		{"wrong order", "", "", complete, reasoning + "," + progress + "," + final, missing, false},
+		{"incomplete answer", "", "", complete, prefix + "," + strings.Replace(final, "finished", "fin", 1), missing, false},
+		{"missing progress", "", "", complete, reasoning + "," + final, missing, false},
+		{"tool side effects", "", "", progress + "," + tool + "," + final, progress, unknown, false},
+		{"unknown field", "", "", complete, strings.Replace(complete, `"text":"working"`, `"text":"working","extra":true`, 1), missing, false},
+		{"too long", "", "", strings.Repeat(progress+",", 16) + final, final, unknown, false},
+		{"warmup match", parent, warm + ",", complete, prefix, "replay", false},
+		{"warmup changed", parent, strings.Replace(warm, "original", "other", 1) + ",", complete, prefix, missing, false},
+		{"warmup omitted", parent, "", complete, prefix, missing, false},
+		{"warmup mismatch plain", parent, strings.Replace(warm, "original", "other", 1) + ",", final, "", missing, false},
+		{"delta no proof", parent, warm + ",", complete, prefix, missing, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("id", 13)
+			c.Set("token_id", 18)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			metadata := strings.Replace(meta, `"turn_id":"t"`, `"turn_id":"`+tc.name+`"`, 1)
+			create, _, err := normalizeResponsesWSTestMessage([]byte(`{"type":"response.create",` + metadata + "," + tc.original + `"input":[` + user + `]}`))
+			require.NoError(t, err)
+			owner := responsesRetryStep(c, create)
+			require.NotNil(t, owner)
+			if tc.original != "" && !tc.cacheMiss {
+				var history []any
+				require.NoError(t, common.UnmarshalJsonStr("["+warm+"]", &history))
+				owner.historyDigest = responsesHistoryDigest(history)
+			}
+			prev, err := owner.claim()
+			require.NoError(t, err)
+			require.Empty(t, prev)
+			terminal := &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_order","status":"completed","output":[` + tc.output + `]}}`)}
+			if tc.cacheMiss {
+				// Publish the shared receipt only, as seen by another slot.
+				owner.publish(owner.completionReceipt(terminal.body))
+			} else {
+				owner.finish(true, true, terminal)
+			}
+			for _, private := range []string{"working", "finished", "opaque", "original context"} {
+				assert.NotContains(t, server.Dump(), private)
+			}
+			input := tc.history + user
+			if tc.tail != "" {
+				input += "," + tc.tail
+			}
+			b := []byte("{" + metadata + `,"input":[` + input + `]}`)
+			var retry responsesWSCreateRequest
+			require.NoError(t, common.Unmarshal(b, &retry.Request))
+			info := &relaycommon.RelayInfo{}
+			done, e := BeginResponsesHTTP(c, info, &retry.Request, b)
+			require.Nil(t, done)
+			body := w.Body.String()
+			switch tc.want {
+			case "terminal", "replay":
+				require.Nil(t, e)
+				require.True(t, info.ResponsesRestored)
+				assert.Equal(t, 1, strings.Count(body, "event: response.completed"))
+				assert.NotContains(t, body, "working")
+				assert.NotContains(t, body, "opaque")
+				if tc.want == "replay" {
+					assert.Contains(t, body, `"output_index":2`)
+					assert.Equal(t, 1, strings.Count(body, "finished"))
+				} else {
+					assert.NotContains(t, body, "response.output_item.done")
+					assert.NotContains(t, body, "finished")
+				}
+			default:
+				require.NotNil(t, e)
+				assert.Equal(t, http.StatusConflict, e.StatusCode)
+				assert.Equal(t, tc.want, string(e.GetErrorCode()))
+				assert.Empty(t, body)
+				assert.False(t, info.ResponsesRestored)
+			}
+		})
+	}
+}
