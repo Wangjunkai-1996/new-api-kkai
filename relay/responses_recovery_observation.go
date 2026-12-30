@@ -49,7 +49,10 @@ func receiptKind(value string) string {
 }
 
 func (step *wsRetryStep) logRetry(transport, outcome string) {
-	fields := step.traceFields()
+	fields := step.traceFields() + step.observationFields()
+	if step.obs.match != "" {
+		fields += " receipt_match=" + step.obs.match
+	}
 	if step.receipt != "" {
 		age := "lt120"
 		switch {
@@ -99,6 +102,21 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 		outcome = "interrupted_no_output"
 	}
 	fields := step.traceFields() + " receipt=" + receiptKind(value)
+	if step.obs.enabled {
+		fields += step.observationFields() + " publish=" + step.obs.published
+		fields += " dispatch=" + step.obs.dispatch + " settled_completion=" + strconv.FormatBool(step.obs.settled)
+		if step.obs.published == "stored" {
+			if tag := step.observeRecord(value); tag != "" {
+				fields += " obs_write=" + tag
+			}
+		}
+		if step.obs.tail != "" {
+			fields += " output_count=" + strconv.Itoa(step.obs.items) + " output_kind=" + step.obs.tail + " output_changed=" + strconv.FormatBool(step.obs.outputChanged)
+			if step.obs.detail != "" {
+				fields += " receipt_detail=" + step.obs.detail
+			}
+		}
+	}
 	if step.tools {
 		fields += " tools=true"
 	}

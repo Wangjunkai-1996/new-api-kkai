@@ -56,6 +56,7 @@ var recentResponseText = hot.NewHotCache[string, []byte](hot.LRU, 512).
 	WithTTL(wsClaimTTL).WithJanitor().Build()
 
 type wsRetryStep struct {
+	obs                                    responsesObservation
 	replayBlocked, regenerate              bool
 	tools, stopped, uncertain              bool
 	attempt, receipt, reason               string
@@ -442,6 +443,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		return nil
 	}
 	step := &wsRetryStep{
+		obs:           responsesObservation{enabled: codex && common.GetEnvOrDefaultBool("KKAI_RESPONSES_WS_SHADOW", true), inputBytes: len(req.Input)},
 		replayBlocked: tools || !responsesReplaySafe(fields, items, true),
 		key:           "ws:step:" + common.GenerateHMAC(string(scope)), owner: wsRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
 		codex: codex, tools: tools, tailCount: tailCount, options: common.GenerateHMAC(string(options)),
@@ -821,8 +823,10 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	}
 	info.ResponsesRetryGuard = true
 	if stream {
+		info.ResponsesObserveOutput = step.obs.enabled
 		info.ResponsesCheckReplay = step.checkReplay
 		info.ResponsesCompleted = func(data []byte) {
+			step.obs.outputChanged = info.ResponsesOutputChanged
 			step.httpReceipt = step.completionReceipt(data)
 		}
 	}
@@ -836,6 +840,9 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 			step.interrupted = info.StreamStatus.EndedWithoutEvent() || info.ResponsesEarlyFailure
 		}
 		step.uncertain = info.ResponsesBillingUncertain()
+		if info.ResponsesObservedHTTP {
+			step.obs.dispatch = "http_response"
+		}
 		step.finish(info.ResponsesPossiblySent || info.ResponsesSettled || step.uncertain, info.ResponsesSettled && completed && !step.uncertain, nil)
 	}, nil
 }
@@ -1017,6 +1024,7 @@ func (step *wsRetryStep) previous(ctx context.Context) (string, error) {
 }
 
 func (step *wsRetryStep) readReceipt(value string, age time.Duration) string {
+	step.obs.readTag = step.observeRecord(value)
 	step.receipt = receiptKind(value)
 	if strings.HasPrefix(value, wsRetryPending) {
 		return value
@@ -1038,12 +1046,17 @@ func (step *wsRetryStep) publish(value string) {
 		step.stopRenewal()
 		step.stopRenewal = nil
 	}
+	if step.obs.enabled {
+		step.obs.published = "lost"
+	}
 	handback := value != "" && value == step.recoveryClaim
 	if step.redis == nil {
 		key := step.key
 		owner := localWSRecord{value: step.owner}
 		if value == "" {
-			localWSSteps.CompareAndDelete(key, owner)
+			if localWSSteps.CompareAndDelete(key, owner) {
+				step.obs.published = "released"
+			}
 			return
 		}
 		record := localWSRecord{value, time.Now()}
@@ -1051,6 +1064,7 @@ func (step *wsRetryStep) publish(value string) {
 			record.published = step.localPublished
 		}
 		if localWSSteps.CompareAndSwap(key, owner, record) {
+			step.obs.published = "stored"
 			time.AfterFunc(time.Until(record.published.Add(wsClaimTTL)), func() { localWSSteps.CompareAndDelete(key, record) })
 		}
 		return
@@ -1074,6 +1088,10 @@ func (step *wsRetryStep) publish(value string) {
  return 1`
 	if n, err := step.redis.Eval(ctx, finish, []string{step.key}, step.owner, value, wsClaimTTL.Milliseconds(), handback, step.leaseExtension.Milliseconds()).Int(); err != nil || n != 1 {
 		common.SysError("WebSocket retry receipt could not be published" + step.traceFields())
+	} else if value == "" {
+		step.obs.published = "released"
+	} else {
+		step.obs.published = "stored"
 	}
 }
 
@@ -1129,6 +1147,15 @@ func (step *wsRetryStep) completedHistory(body []byte) (string, string) {
 }
 
 func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSMessage) {
+	if step.obs.enabled {
+		step.obs.settled = success
+		if step.obs.dispatch == "" {
+			step.obs.dispatch = "not_sent"
+			if dispatched {
+				step.obs.dispatch = "possibly_sent"
+			}
+		}
+	}
 	if !dispatched {
 		step.publish(step.recoveryClaim)
 		step.logFinish(step.recoveryClaim, false)
@@ -1192,11 +1219,36 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 	}
 	step.reason = "invalid_completion"
 	if common.UnmarshalNoCopy(body, &event) != nil {
+		step.observeCompletion(body, nil, "decode")
 		return wsRetryBlocked
 	}
 	r := event.Response
 	if !validResponseCompletion(event.Type, r.ID, r.Status) || r.Error != nil || len(r.Output) < 1 || len(r.Output) > wsMaxReceiptItems || len(step.input) == 0 {
+		if step.obs.enabled {
+			invalid := "input_empty"
+			switch {
+			case event.Type != "response.completed" && event.Type != "response.done":
+				invalid = "event"
+			case r.Status != "completed":
+				invalid = "status"
+			case !validResponseCompletion(event.Type, r.ID, r.Status):
+				invalid = "response_id"
+			case r.Error != nil:
+				invalid = "response_error"
+			case len(r.Output) == 0:
+				invalid = "output_empty"
+				if r.Output == nil {
+					invalid = "output_absent_or_null"
+				}
+			case len(r.Output) > wsMaxReceiptItems:
+				invalid = "output_limit"
+			}
+			step.observeCompletion(body, r.Output, invalid)
+		}
 		return wsRetryBlocked
+	}
+	if step.obs.enabled {
+		defer step.observeCompletion(body, r.Output, "")
 	}
 	step.reason = ""
 	step.finalText = nil
@@ -1436,7 +1488,22 @@ func (step *wsRetryStep) restore(value string, create responsesWSCreateRequest) 
 		step.reason = "no_receipt"
 		return nil, nil
 	}
-	if !step.matchesInput(receipt) || receipt.wsOutputPrefix != step.prefix {
+	inputOK := step.matchesInput(receipt)
+	if step.obs.enabled {
+		switch {
+		case receipt.Options != step.options:
+			step.obs.match = "options_mismatch"
+		case !inputOK:
+			step.obs.match = "input_mismatch"
+		case receipt.wsOutputPrefix != step.prefix:
+			step.obs.match = "prefix_mismatch"
+		case step.delivered != receipt.Output:
+			step.obs.match = "output_mismatch"
+		default:
+			step.obs.match = "matched"
+		}
+	}
+	if !inputOK || receipt.wsOutputPrefix != step.prefix {
 		step.reason = "history_mismatch"
 		return nil, nil
 	}

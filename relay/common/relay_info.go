@@ -221,6 +221,9 @@ type RelayInfo struct {
 	MembershipAssessedQuota    int
 	MembershipChargedQuota     int
 	MembershipBillingRequestID string
+	ResponsesObservedHTTP      bool `json:"-"`
+	ResponsesObserveOutput     bool `json:"-"`
+	ResponsesOutputChanged     bool `json:"-"`
 	ResponsesRetryGuard        bool `json:"-"`
 	// Exact size of the SSE comments flushed while joining a pending POST.
 	ResponsesWaitBytes int `json:"-"`

@@ -169,7 +169,11 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 		if streamResponse.Response != nil {
 			service.ApplyResponsesUsage(&reportedUsage, streamResponse.Response.Usage)
+			original := data
 			data = string(rewriteSGLangResponsesCreatedAt(info, []byte(data), "response.created_at", streamResponse.Response.CreatedAt))
+			if info.ResponsesObserveOutput && info.ResponsesCompleted != nil && (streamResponse.Type == "response.completed" || streamResponse.Type == "response.done") {
+				info.ResponsesOutputChanged = original != data && ojson.Get(original, "response.output").Raw != ojson.Get(data, "response.output").Raw
+			}
 		}
 		// A token limit is a valid billed termination, not a provider failure.
 		tokenLimited := false

@@ -9,7 +9,7 @@ import sys
 
 VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(-(alpha|beta|rc)\.[0-9]{1,3}(\.[0-9]{1,3})?)?")
 TAG = re.compile(r"[0-9a-f]{16}")
-EVENT = re.compile(r"(?:^|\| )(responses_ws_handshake|responses_step) (.+)")
+EVENT = re.compile(r"(?:^|\| )(responses_ws_handshake|responses_step|responses_retry) (.+)")
 SHAPES = {"user", "batch", "delta", "oversize", "unknown_parent", "incomplete_batch", "other", "tail"}
 # Mirror responsesHintTTL and wsTakeoverTTL for shadow=v1.
 HINT_MS, TAKEOVER_MS = 15_000, 120_000
@@ -95,14 +95,137 @@ def classify(rows, openings):
     return "candidate"
 
 
+COMPLETED = {"completed", "completed_unsupported"}
+WAITS = {"awaiting_http_recovery", "awaiting_http_regeneration"}
+STEP_OUTCOMES = COMPLETED | {"not_dispatched", "returned_undispatched", "unsafe_to_repeat",
+                            "unconfirmed", "interrupted_no_output", "stop_requested", "recovery_unconfirmed"}
+RETRIES = WAITS | {"regenerating", "regenerating_with_channel_options", "regenerating_with_original_tools",
+                   "terminal_ready", "terminal_written", "terminal_write_failed", "output_written",
+                   "output_write_failed", "resuming_interrupted", "store_unavailable",
+                   "http_hint_ready", "http_hint_consumed", "responses_in_progress", "response_cancelled"}
+DETAIL = re.compile(
+    r"decode|event|status|response_id|response_error|output_(?:empty|absent_or_null|limit)|input_empty|"
+    r"missing_input|invalid_tool_batch|oversize|count|item_type|interleaved_tool|prefix_phase|schema|other_(?:tail|prefix)|"
+    r"tool_(?:call_id|call_id_type|duplicate_id|name|name_type|argument_missing|argument_type|argument_empty|status|field_type)|"
+    r"message_phase|reasoning_(?:tail|disabled|status_null|status)|(?:message|commentary)_(?:role|status|content_type|"
+    r"part_limit|part_type|text|annotations|logprobs|empty|schema)|"
+    r"(?:tool|reasoning|(?:message|commentary)(?:_part)?)_(?:duplicate_field|"
+    r"(?:turn_marker|caller_extension|channel_extension|image_extension|unknown)_(?:null|value))")
+ROUTE = re.compile(r"(?:^|\s)(ingress_ws_observe|ingress_ws_reconnect|ingress_ws_commit) (.+)")
+
+
+def label(row, key, choices):
+    return row[key] if row.get(key) in choices else "unknown"
+
+
+def compare_tag(previous, row, key):
+    old, new = previous.get(key, ""), row.get(key, "")
+    if not TAG.fullmatch(old) or not TAG.fullmatch(new):
+        return "unknown"
+    return "same" if old == new else "different"
+
+
+def summarize_recovery(records, routes):
+    """Join exact stored-record reads. An absent writer is never proof of no settlement."""
+    counts = defaultdict(Counter)
+    waits = {k: defaultdict(Counter) for k in WAITS}
+    for rows in records.values():
+        stored = {}
+        pending = Counter()
+        for event, row in rows:
+            transport = label(row, "transport", {"http", "http_stream", "ws"})
+            if event == "responses_retry":
+                retry = label(row, "outcome", RETRIES)
+                counts["retry"][transport + "." + retry] += 1
+                receipt = label(row, "receipt", {"stopped", "pending", "interrupted", "tool_batch",
+                                                  "sequence", "reasoning", "text"})
+                counts["read"][retry + "." + receipt] += 1
+                match = label(row, "receipt_match", {"options_mismatch", "input_mismatch", "prefix_mismatch",
+                                                     "output_mismatch", "matched"})
+                counts["receipt_match"][retry + "." + match] += 1
+                if retry in WAITS and transport == "ws":
+                    pending[retry] += 1
+                if retry == "terminal_written" and transport == "http_stream":
+                    for kind, n in pending.items():
+                        waits[kind]["http_restored"]["5+" if n >= 5 else str(n)] += 1
+                    pending.clear()
+                if retry == "regenerating":
+                    prior = stored.get(row.get("obs_read"), {})
+                    state = label(prior, "outcome", STEP_OUTCOMES)
+                    same_input = compare_tag(prior, row, "obs_input")
+                    same_options = compare_tag(prior, row, "obs_options")
+                    counts["regenerating"][f"{transport}.{state}.input_{same_input}.options_{same_options}"] += 1
+                continue
+
+            state = label(row, "outcome", STEP_OUTCOMES)
+            counts["finish"][transport + "." + state] += 1
+            dispatch = label(row, "dispatch", {"ws_written", "http_response", "not_sent", "possibly_sent"})
+            settled = label(row, "settled_completion", {"true", "false"})
+            counts["dispatch"][dispatch + ".settled_" + settled] += 1
+            if TAG.fullmatch(row.get("obs_read", "")):
+                counts["after_claim"][transport + "." + dispatch + "." + state] += 1
+            publish = label(row, "publish", {"stored", "lost", "released"})
+            counts["publish"][state + "." + publish] += 1
+            if publish == "stored" and TAG.fullmatch(row.get("obs_write", "")) and state != "returned_undispatched":
+                stored[row["obs_write"]] = row
+            size = label(row, "obs_size", {"lt64k", "64k_1m", "1m_4m", "ge4m"})
+            counts["input_size"][transport + "." + size] += 1
+            if state in COMPLETED:
+                changed = label(row, "output_changed", {"true", "false"})
+                counts["output_changed"][transport + "." + changed] += 1
+                items = timestamp(row, "output_count")
+                bucket = "unknown" if not re.fullmatch(r"[0-9]{1,2}", row.get("output_count", "")) else (
+                    str(items) if items <= 1 else "2_4" if items <= 4 else "5_16" if items <= 16 else "over_limit")
+                kind = label(row, "output_kind", {"none", "oversize", "message", "function_call", "custom_tool_call",
+                                                "reasoning", "web_search_call", "mcp_call", "tool_search_call", "other"})
+                counts["output"][transport + "." + state + "." + bucket + "." + kind] += 1
+                if state == "completed_unsupported":
+                    detail = row.get("receipt_detail", "")
+                    counts["rejected"][transport + "." + (detail if DETAIL.fullmatch(detail) else "unknown")] += 1
+                if transport in ("http", "http_stream"):
+                    for kind, n in pending.items():
+                        waits[kind]["http_completed"]["5+" if n >= 5 else str(n)] += 1
+                    pending.clear()
+            if transport == "ws":
+                observed = routes.get(row.get("attempt"), set())
+                counts["ws_join"][state + (".matched" if observed else ".unmatched")] += 1
+                for kind in observed:
+                    counts["ws_evidence"][state + "." + kind] += 1
+        for kind, n in pending.items():
+            waits[kind]["no_http_completion_seen"]["5+" if n >= 5 else str(n)] += 1
+    return dict(counts, waits=waits)
+
+
 def summarize(lines):
     versions = defaultdict(Counter)
     openings = defaultdict(list)
     steps = defaultdict(list)
-    gaps = Counter()
+    gaps, clients = Counter(), Counter()
+    records = defaultdict(list)
+    routes = defaultdict(set)
     for line in lines:
         match = EVENT.search(line)
         if not match:
+            # Optional sanitized Sub2 event lines, joined only by a WS attempt.
+            route = ROUTE.search(line)
+            if route:
+                fields = dict(p.split("=", 1) for p in route[2].split() if "=" in p)
+                tag = fields.get("attempt", "")
+                if TAG.fullmatch(tag):
+                    evidence = routes[tag]
+                    if route[1] == "ingress_ws_observe":
+                        stage = label(fields, "stage", {"before_write", "write_unknown", "awaiting_first_event",
+                                                        "event", "terminal_seen", "unsuccessful",
+                                                        "client_write_failed", "terminal_written"})
+                        evidence.add("stage_" + stage)
+                    elif route[1] == "ingress_ws_commit":
+                        evidence.add("commit_" + label(fields, "result", {"confirmed", "skipped"}))
+                    else:
+                        reason = label(fields, "outcome", {"owner_conflict", "unconfirmed", "fresh_turn_not_sent",
+                                                           "owner_unavailable", "handoff_conflict", "capacity_full",
+                                                           "original_unavailable", "binding_unavailable"})
+                        turn = label(fields, "prior_turn", {"same", "different"})
+                        evidence.add(reason + "." + turn)
             continue
         event, fields = match.groups()
         row = dict(part.split("=", 1) for part in fields.split() if "=" in part)
@@ -110,6 +233,9 @@ def summarize(lines):
             if row.get("shadow") != "v1":
                 continue
             count_handshake(versions[version(row)], row)
+            ua = label(row, "ua_class", {"missing", "parsed", "multiple", "product_format", "version_format"})
+            origin = label(row, "origin_class", {"missing", "multiple", "matched", "mismatch"})
+            clients[ua + "." + origin] += 1
             for key in ("origin_ok", "request_ok", "turn_ok", "allowed", "redis"):
                 if row.get(key) != "true":
                     gaps[key] += 1
@@ -118,6 +244,9 @@ def summarize(lines):
             continue
         step = row.get("step", "")
         if not TAG.fullmatch(step):
+            continue
+        records[step].append((event, row))
+        if event == "responses_retry":
             continue
         if step in steps or (row.get("transport") == "ws" and row.get("outcome") == "not_dispatched"):
             steps[step].append(row)
@@ -155,7 +284,8 @@ def summarize(lines):
         groups[group] = dict(counts, steps=total, candidates=candidates,
                             candidate_pct=round(100 * candidates / total, 2) if complete else None,
                             verdicts=verdicts, retry_versions=retries)
-    return dict(handshakes=versions, handshake_gaps=gaps, not_dispatched=groups)
+    return dict(handshakes=versions, handshake_gaps=gaps, handshake_classes=clients,
+                not_dispatched=groups, recovery=summarize_recovery(records, routes))
 
 
 if __name__ == "__main__":

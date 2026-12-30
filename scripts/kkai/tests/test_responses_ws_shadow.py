@@ -22,6 +22,48 @@ def attempt(opened, finished, *, step="a"*16, **changes):
 
 
 class TestResponsesWSShadow(unittest.TestCase):
+    def test_regeneration_and_exact_record(self):
+        step = " step=" + "b"*16
+        rec = "a"*16
+        tags = " obs_input=" + "c"*16 + " obs_options=" + "d"*16
+        write = "responses_step transport=ws outcome=completed_unsupported publish=stored" + step + tags
+        read = "responses_retry transport=http outcome=regenerating" + step
+        waiting = "responses_retry transport=ws outcome=awaiting_http_regeneration" + step
+        lines = [write + " obs_write=" + rec + " receipt_detail=tool_caller_extension_null",
+                 write + " obs_write=" + "e"*16 + " receipt_detail=private"]
+        lines += [waiting] * 5
+        lines += [read + tags + " obs_read=" + rec, read + " obs_input=oversize obs_read=" + rec,
+                  read + tags + " obs_read=" + "f"*16, "responses_step transport=http_stream outcome=completed" + step]
+        result = summarize(lines)
+        self.assertEqual(0, result["not_dispatched"]["all"]["steps"])
+        recovery = result["recovery"]
+        self.assertEqual({"ws.tool_caller_extension_null": 1, "ws.unknown": 1}, recovery["rejected"])
+        self.assertEqual({"http.completed_unsupported.input_same.options_same": 1,
+                          "http.completed_unsupported.input_unknown.options_unknown": 1,
+                          "http.unknown.input_unknown.options_unknown": 1}, recovery["regenerating"])
+        self.assertEqual({"5+": 1}, recovery["waits"]["awaiting_http_regeneration"]["http_completed"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn(rec, json.dumps(result))
+
+    def test_retry_streams_are_separate(self):
+        step = " step=" + "b"*16
+        tag = " attempt=" + "5"*16
+        lines = ["responses_ws_handshake shadow=v1 version=private ua_class=product_format origin_class=mismatch",
+                 "responses_retry transport=ws outcome=awaiting_http_recovery" + step,
+                 "responses_retry transport=ws outcome=private receipt_match=private" + step,
+                 "responses_step transport=ws outcome=unsafe_to_repeat dispatch=ws_written" + step + tag,
+                 "responses_step transport=ws outcome=unconfirmed" + step,
+                 "ingress_ws_reconnect outcome=owner_conflict prior_turn=same" + tag,
+                 "ingress_ws_observe stage=private" + tag]
+        data = summarize(lines)
+        self.assertEqual(data["handshake_classes"], {"product_format.mismatch": 1})
+        recovery = data["recovery"]
+        self.assertEqual({"unsafe_to_repeat.matched": 1, "unconfirmed.unmatched": 1}, recovery["ws_join"])
+        self.assertEqual(1, recovery["ws_evidence"]["unsafe_to_repeat.owner_conflict.same"])
+        self.assertEqual({"1": 1}, recovery["waits"]["awaiting_http_recovery"]["no_http_completion_seen"])
+        self.assertNotIn("private", json.dumps(data))
+        self.assertNotIn("5"*16, json.dumps(data))
+
     def test_steps_not_retries(self):
         lines = (attempt(100, 200, bound="true", shape="delta", frame_ok="false") +
                  attempt(300, 400) + attempt(500, 600) + attempt(700, 800))

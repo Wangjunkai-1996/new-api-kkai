@@ -41,9 +41,32 @@ func observeResponsesHandshake(c *gin.Context) *responsesWSShadow {
 			version = "missing"
 		}
 	}
+	uaClass := "parsed"
+	product, _, _ := strings.Cut(h.Get("User-Agent"), " ")
+	origin, _, hasVersion := strings.Cut(product, "/")
+	switch {
+	case len(h.Values("User-Agent")) == 0:
+		uaClass = "missing"
+	case len(h.Values("User-Agent")) > 1:
+		uaClass = "multiple"
+	case origin == "" || !hasVersion:
+		uaClass = "product_format"
+	case version == "other":
+		uaClass = "version_format"
+	}
+	originClass := "matched"
+	switch {
+	case len(h.Values("Originator")) == 0:
+		originClass = "missing"
+	case len(h.Values("Originator")) > 1:
+		originClass = "multiple"
+	case !client.originOK:
+		originClass = "mismatch"
+	}
 	turn := handshakeTurn(c)
 	fields := fmt.Sprintf(" shadow=v1 opened_ms=%d version=%s allowed=%t origin_ok=%t request_ok=%t turn_ok=%t redis=%t",
 		opened, version, client.allowed, client.originOK, client.requestOK, turn != "", common.RedisEnabled && common.RDB != nil)
+	fields += " ua_class=" + uaClass + " origin_class=" + originClass
 	if turn != "" {
 		fields += " turn_tag=" + common.GenerateHMAC("responses-shadow-turn:" + turn)[:16]
 	}
