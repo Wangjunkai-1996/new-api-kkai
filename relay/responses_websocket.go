@@ -665,6 +665,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 	}
 
+	if dispatched && retryStep != nil {
+		retryStep.obs.dispatch = "ws_written"
+	}
 	logInterrupt := func(outcome string) {
 		attempt := kkaiattribution.WSAttemptTag(kkaiattribution.WSInterruptField(s.upstreamNonce), s.upstreamCreates)
 		common.SysLog("responses_interrupt outcome=" + outcome + retryStep.traceFields() + " attempt=" + attempt)
@@ -693,6 +696,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	terminalOf := func(incoming responsesWSMessage) *responsesWSMessage {
 		if socket != nil && stopErr == nil && incoming.kind == websocket.TextMessage {
 			if body := socket.Terminal(incoming.body); body != nil {
+				if retryStep != nil && retryStep.obs.enabled && !bytes.Equal(incoming.body, body) {
+					retryStep.obs.outputChanged = ojson.GetBytesNoCopy(incoming.body, "response.output").Raw != ojson.GetBytesNoCopy(body, "response.output").Raw
+				}
 				incoming.body = body
 			}
 			stopErr = socket.Stopped()

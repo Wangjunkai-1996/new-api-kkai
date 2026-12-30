@@ -44,13 +44,18 @@ NewAPI 的环境变量 `KKAI_RESPONSES_FAST_FALLBACK` 默认关闭。设为 `tru
 
 NewAPI 的 `KKAI_RESPONSES_WS_SHADOW` 默认开启，设为 `false` 可关闭新连接的观测。它独立于默认关闭的 `KKAI_RESPONSES_FAST_FALLBACK`。观测只补日志，不读写 Redis、不申请或消费提示、不改变重试响应、计费或派发。即使观测命中，现有快速降级仍排除工具结果。
 
-将同一时间窗内各实例的原始应用日志按时间合并、去重，保留 `responses_ws_handshake` 和全部传输的 `responses_step`。在仓库根目录运行以下离线统计。脚本只读标准输入，输出聚合 JSON。
+将同一时间窗内各实例的原始应用日志按时间合并、去重，保留 `responses_ws_handshake` 和全部传输的 `responses_step`、`responses_retry`。在仓库根目录运行以下离线统计。脚本只读标准输入，输出聚合 JSON。
 
 ```sh
 python3 -B scripts/kkai/responses_ws_shadow.py < responses.log
 ```
 
 - `handshakes` 按成功升级的连接统计，重连也算一次。版本来自 User-Agent 首个产品，受限格式之外归为 `other`，缺失为 `missing`。`headers_ok` 要求 Originator 匹配、客户端请求标识唯一有效、轮次元数据与会话及线程头一致。`compatible` 还要求版本已列入允许列表。`handshake_gaps` 的失败项可重叠。客户端自报字段不能证明其实际行为。
+- `handshake_classes` 把握手产品、版本和来源异常按固定类别分组。可选合并 Sub2 的 `ingress_ws_observe`、`ingress_ws_commit` 和 `ingress_ws_reconnect` 脱敏事件行。只用 WS 的 `attempt` 关联，`ws_join` 中未匹配数必须结合两端采集范围看。HTTP 没有该关联。只提供 NewAPI 日志时不计算跨服务命中率。
+- `recovery.waits` 按步骤统计等待恢复和等待重新生成的 WS 尝试次数，遇到该步 HTTP 完成后重新计数。截断窗口只说明尚未见到完成。补发请另看 `retry` 的 `output_written`、`terminal_written` 和 `terminal_ready`。这些事件不计入未派发的候选估算。
+- `recovery.rejected` 按传输和固定结构特征统计拒绝，`output` 为项数分桶和末项类别，`output_changed` 比较终帧处理前后的 output 原始 JSON，变化可能只涉及编码。`publish` 记录发布或释放是否成功，`read`、`receipt_match` 记录重试读到的类型和校验结果。
+- `regenerating` 仅在同一步读到与已成功发布记录完全对应的摘要时才比较前态、历史和选项。只对至多 1 MiB 且不超过 2048 项的本次输入计算历史摘要，剔除回传的输出尾部并衔接已验证父历史。超限、缺父历史或缺任一记录都不能推断相等。大输入按 `input_size` 分桶。日志摘要只用于分析，不能授权恢复或重新生成。
+- `dispatch` 和 `after_claim` 分开记录 WS 写出、收到 HTTP 响应、可能已发送及未发出。`settled_completion` 仅表示服务端成功终帧且结算确定。观察到重新生成获准不等于模型执行或发生二次收费。统计使用现有 `KKAI_RESPONSES_WS_SHADOW` 开关，日志不包含原始头、工具名、参数、结果、推理或未知字段名。
 - `not_dispatched.all` 和 `not_dispatched.tools` 分别按全部未派发和本步含工具回传的 Codex WS 逻辑步骤统计。`steps` 按原有 `step` 去重，`attempts` 保留尝试数。`signed_attempts` 只统计 NewAPI 已验签且符合未发送条件的尝试，普通 1013 或本地失败不计。`first_signed` 按每步首次未派发统计。`retry_versions` 按每步第二次未派发的版本列出握手兼容数、轮次匹配数、候选数和仅版本未获验证的数量。若未派发尝试中混入无影子字段的日志，`candidate_pct` 显示为 `null`。
 - `candidates / steps` 估计扩展方案可能省去第三次失败的比例。要求连续三次同一步验签未派发、无停止或断开、账务无异常且配置共享 Redis。首次允许有可信父历史的增量。第二次须在首轮收尾后重新握手，带回匹配的完整历史、选项和输入，收尾时两分钟窗口至少剩十五秒。第三次按实际升级时间距第二次收尾不足十五秒判断。后两次还要求新连接未绑定通道、握手和请求轮次匹配、客户端身份一致、版本已允许，中间没有同一轮次的其他握手。只有第三次也确认未派发才计入，以免将原本可以成功的 WS 算作收益。
 - 工具回传要求完整历史里连续的本地函数或自定义工具调用与结果一一对应，最多 16 个。保持原始顺序核对历史，不相同的重建输入、已带回输出、缺少父历史、超过 1 MiB 或 2048 项的输入均不计。日志仅追加标志、时间和限定作用域的短摘要，不记录原始头、客户端标识、工具参数、调用 ID 或结果。

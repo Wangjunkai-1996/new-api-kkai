@@ -1,0 +1,72 @@
+package relay
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestReceiptObservationPreservesDecisions(t *testing.T) {
+	const tool = `{"type":"function_call","call_id":"private_id","name":"private_name","arguments":"{}"}`
+	for _, tc := range []struct{ name, output, reason, detail string }{
+		{"text", recoveryAnswer, "", ""},
+		{"call", tool, "", ""},
+		{"empty", "", "invalid_completion", "output_empty"},
+		{"limit", strings.Repeat(tool+",", 16) + tool, "invalid_completion", "output_limit"},
+		{"noarg", strings.Replace(tool, `,"arguments":"{}"`, "", 1), "unsupported_tool_batch", "tool_argument_missing"},
+		{"badname", strings.Replace(tool, `"private_name"`, "false", 1), "unsupported_tool_batch", "tool_name_type"},
+		{"duplicate", tool + "," + tool, "unsupported_tool_batch", "tool_duplicate_id"},
+		{"caller", tool[:len(tool)-1] + `,"caller":null}`, "unsupported_tool_batch", "tool_caller_extension_null"},
+		{"unknown", tool[:len(tool)-1] + `,"sensitive":"secret"}`, "unsupported_tool_batch", "tool_unknown_value"},
+		{"message", recoveryAnswer[:len(recoveryAnswer)-1] + `,"end_turn":null}`, "unsupported_item", "message_turn_marker_null"},
+		{"part", strings.Replace(recoveryAnswer, `"text":`, `"sensitive":null,"text":`, 1), "unsupported_item", "message_part_unknown_null"},
+		{"reason", `{"type":"reasoning","status":null},` + tool, "unsupported_tool_batch", "reasoning_status_null"},
+		{"comment", `{"type":"message","phase":"commentary","channel":"secret"},` + tool, "unsupported_tool_batch", "commentary_channel_extension_value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := recoveryContext()
+			req := recoveryRequest(t, "turn", recoveryUser, false)
+			body := []byte(`{"type":"response.completed","response":{"id":"resp_test","status":"completed","output":[` + tc.output + `]}}`)
+			t.Setenv("KKAI_RESPONSES_WS_SHADOW", "false")
+			original := responsesRetryStep(c, req)
+			want := original.completionReceipt(body)
+			require.Empty(t, original.observationFields())
+			t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+			step := responsesRetryStep(c, req)
+			require.Equal(t, want, step.completionReceipt(body))
+			assert.Equal(t, tc.reason, step.reason)
+			assert.Equal(t, tc.detail, step.obs.detail)
+			assert.Equal(t, tc.reason != "", want == wsRetryBlocked)
+		})
+	}
+}
+
+func TestReceiptObservationCorrelation(t *testing.T) {
+	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+	c, _ := recoveryContext()
+	original := responsesRetryStep(c, recoveryRequest(t, "turn", recoveryUser, true))
+	var prefix []any
+	require.NoError(t, common.UnmarshalJsonStr("["+recoveryHistory+"]", &prefix))
+	original.historyDigest = responsesHistoryDigest(prefix)
+	full := responsesRetryStep(c, recoveryRequest(t, "turn", recoveryHistory+","+recoveryUser, false))
+	require.Equal(t, original.observedInput(), full.observedInput())
+	different := responsesRetryStep(c, recoveryRequest(t, "turn", strings.Replace(recoveryHistory, "original", "changed", 1)+","+recoveryUser, false))
+	require.Equal(t, full.key, different.key)
+	require.NotEqual(t, full.observedInput(), different.observedInput())
+	record := wsRetryBlocked + ":private_unique_record"
+	originalTag := original.observeRecord(record)
+	require.NotEmpty(t, originalTag)
+	require.Equal(t, record, full.readReceipt(record, 0))
+	require.Contains(t, full.observationFields(), "obs_read="+originalTag)
+	require.NotEqual(t, originalTag, full.observeRecord(record+"2"))
+	for _, secret := range []string{"private", "same question", "original history", full.key, full.options} {
+		assert.NotContains(t, full.observationFields(), secret)
+	}
+	require.Empty(t, full.observeRecord(wsRetryBlocked))
+	different.obs.inputTag = ""
+	different.obs.inputBytes = 2 << 20
+	assert.Equal(t, "oversize", different.observedInput())
+}
