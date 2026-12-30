@@ -49,13 +49,19 @@ Follow its scope-specific reading limits, safety gates and cleanup rules.
 
 Respect explicit limits and production freezes. “提交推送” alone means
 validate, commit and push the requested changes on `develop` without deploying.
+When the user also asks to ship with a later release, register each verified
+commit under runbook 00 `跨对话待发布` after the push.
 “上线”, “发布”, “提交推送上线”, “前端上线” and “后端上线” all authorize and
 require pushing both application branches before deploying the requested scope.
 Complete acceptance and closeout under the same authorization.
 
 1. Validate and commit the requested changes on `develop`. Push to its
    same-name remote branch and verify its full SHA before integration.
-2. Integrate only approved changes into `production/kkrich`. Verify the final
+2. On every application release, reread the NewAPI pending records and
+   reconcile them with the full branch differences and deployed components
+   under runbook 00 `跨对话待发布`. Include verified changes already approved
+   for this scope across conversations. Account for each deferred item.
+   Integrate only approved changes into `production/kkrich`. Verify the final
    commit including any applicable application pin, then push it to the
    same-name remote branch.
 3. Follow runbook 00 `源码同步` for target selection and Git access via Clash.
