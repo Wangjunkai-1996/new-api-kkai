@@ -99,6 +99,7 @@ type RelayInfo struct {
 	TokenUnlimited     bool
 	StartTime          time.Time
 	UpstreamHeaderTime time.Time
+	WSFirstOutputMs    *int64 `json:"-"`
 	// Zero means no timing comment; otherwise stores milliseconds plus one.
 	sub2TTFTMs        uint64
 	FirstResponseTime time.Time
@@ -1599,6 +1600,7 @@ func (info *RelayInfo) ResetAttemptTiming() {
 		return
 	}
 	info.UpstreamHeaderTime = time.Time{}
+	info.WSFirstOutputMs = nil
 	info.FirstResponseTime = info.StartTime.Add(-time.Second)
 	atomic.StoreUint64(&info.sub2TTFTMs, 0)
 	info.isFirstResponse = true

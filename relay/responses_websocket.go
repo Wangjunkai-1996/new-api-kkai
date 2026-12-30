@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/pkg/wsmanager"
+	"github.com/QuantumNous/new-api/pkg/wsttft"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -75,9 +76,11 @@ type responsesWSErrorEvent struct {
 }
 
 type responsesWSMessage struct {
-	kind int
-	body []byte
-	err  error
+	kind       int
+	body       []byte
+	err        error
+	receivedAt time.Time
+	sub2Ms     *int64
 }
 
 // responsesWSControl is a client control event (response.cancel) whose
@@ -594,6 +597,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	// reply check reads the rest of the text first, and a response it
 	// stopped ends with the error instead.
 	var responseID string
+	warmup := bytes.Equal(bytes.TrimSpace(create.Generate), []byte("false"))
 	if s.completedResponses == nil {
 		s.completedResponses = make(map[string]bool)
 	}
@@ -737,6 +741,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				idle.Reset(timeout)
 				info.SetFirstResponseTime()
+				if !warmup && info.WSFirstOutputMs == nil {
+					incoming.recordFirstOutput(info, event.Type)
+				}
 				if event.Type == "error" {
 					var rejection responsesWSErrorEvent
 					_ = common.Unmarshal(incoming.body, &rejection)
@@ -1206,10 +1213,14 @@ func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {
 		limit = int64(appconstant.StreamScannerMaxBufferMB) << 20
 	}
 	target.SetReadLimit(limit)
+	field := wsttft.Field(s.upstreamNonce)
 	s.workers.Go(func() {
 		for {
 			kind, body, err := target.ReadMessage()
-			incoming := responsesWSMessage{kind: kind, body: body, err: err}
+			incoming := responsesWSMessage{kind: kind, body: body, err: err, receivedAt: time.Now()}
+			if err == nil && field != "" {
+				incoming.body, incoming.sub2Ms = wsttft.Extract(body, field)
+			}
 			if state := s.getCurrent(); state != nil {
 				select {
 				case state.inbox <- incoming:
@@ -1232,12 +1243,25 @@ func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {
 				s.shutdown(code, "upstream connection closed")
 				return
 			}
-			if writeErr := s.writeClient(kind, body); writeErr != nil {
+			if writeErr := s.writeClient(kind, incoming.body); writeErr != nil {
 				s.shutdown(websocket.CloseInternalServerErr, "")
 				return
 			}
 		}
 	})
+}
+
+// Only an event accepted by the current turn's stream and response ID checks
+// may establish TTFT. Both intervals end at the same content-bearing frame.
+func (m responsesWSMessage) recordFirstOutput(info *relaycommon.RelayInfo, eventType string) {
+	if info.StartTime.IsZero() || !m.receivedAt.After(info.StartTime) || !wsttft.StartsOutput(eventType, m.body) {
+		return
+	}
+	ms := wsttft.Millis(m.receivedAt.Sub(info.StartTime))
+	info.WSFirstOutputMs = &ms
+	if m.sub2Ms != nil && *m.sub2Ms > 0 && *m.sub2Ms <= ms {
+		info.SetSub2TTFTMs(*m.sub2Ms)
+	}
 }
 
 func (s *responsesWSSession) getCurrent() *responsesWSCallState {

@@ -54,6 +54,11 @@ type responsesWSBillingFixture struct {
 
 func newResponsesWSBillingFixture(t *testing.T, member bool, startingQuota int, memberQuota int64) *responsesWSBillingFixture {
 	t.Helper()
+	return newResponsesWSBillingFixtureWithNonce(t, member, startingQuota, memberQuota, "")
+}
+
+func newResponsesWSBillingFixtureWithNonce(t *testing.T, member bool, startingQuota int, memberQuota int64, nonce string) *responsesWSBillingFixture {
+	t.Helper()
 	database := setupRelayChannelDB(t)
 	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Token{}))
 	previousRedis, previousBatch, previousLogs := common.RedisEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled
@@ -105,7 +110,8 @@ func newResponsesWSBillingFixture(t *testing.T, member bool, startingQuota int, 
 	ctx, cancel := context.WithCancel(context.Background())
 	state := &responsesWSCallState{inbox: make(chan responsesWSMessage), controls: make(chan responsesWSControl, 1), done: make(chan struct{})}
 	session := &responsesWSSession{ctx: ctx, cancel: cancel, client: downstream, target: target, current: state,
-		lockedModel: "ws-wallet-cancel", lockedChannelID: channel.Id, lockedGroup: "ws-wallet", lockedKey: channel.Key,
+		upstreamNonce: nonce,
+		lockedModel:   "ws-wallet-cancel", lockedChannelID: channel.Id, lockedGroup: "ws-wallet", lockedKey: channel.Key,
 		lockedContext: map[constant.ContextKey]any{
 			constant.ContextKeyChannelId: channel.Id, constant.ContextKeyChannelType: channel.Type,
 			constant.ContextKeyChannelKey: channel.Key, constant.ContextKeyChannelBaseUrl: channel.GetBaseURL(),
@@ -136,10 +142,16 @@ func (f *responsesWSBillingFixture) context(request *http.Request, id string) *g
 
 func (f *responsesWSBillingFixture) start(t *testing.T, id string) <-chan *types.NewAPIError {
 	t.Helper()
+	_, finished := f.startCreate(t, id, `{"type":"response.create","model":"ws-wallet-cancel","input":"hello"}`)
+	return finished
+}
+
+func (f *responsesWSBillingFixture) startCreate(t *testing.T, id, body string) (*gin.Context, <-chan *types.NewAPIError) {
+	t.Helper()
 	session, upstream := f.session, f.upstream
 	state := session.current
 	ctx := session.ctx
-	create, _, err := normalizeResponsesWSTestMessage([]byte(`{"type":"response.create","model":"ws-wallet-cancel","input":"hello"}`))
+	create, _, err := normalizeResponsesWSTestMessage([]byte(body))
 	require.NoError(t, err)
 	c := f.context(httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(create.Body)).WithContext(ctx), id)
 	finished := make(chan *types.NewAPIError, 1)
@@ -156,7 +168,7 @@ func (f *responsesWSBillingFixture) start(t *testing.T, id string) <-chan *types
 		require.NoError(t, err)
 	}
 	assert.Contains(t, string(request), `"type":"response.create"`)
-	return finished
+	return c, finished
 }
 
 func runResponsesWSBilling(t *testing.T, member, completed bool) {
