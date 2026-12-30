@@ -212,8 +212,14 @@ func qualityFundingReady(tx *gorm.DB) bool {
 func InitQuality(db *gorm.DB) error {
 	qualityDB.Store(nil)
 	qualityFundingDB.Store(nil)
+	qualityBridgeDB.Store(nil)
+	qualityMaintenanceDB.Store(nil)
 	enabled := os.Getenv("KKAI_QUALITY_ENABLED") == "1"
-	if !enabled {
+	bridge := os.Getenv("KKAI_QUALITY_V2_BRIDGE") == "1"
+	if bridge && (db == nil || db.Dialector.Name() != "postgres" || common.BatchUpdateEnabled) {
+		return ErrQualityCoverage
+	}
+	if !enabled && !bridge {
 		if db == nil {
 			return nil
 		}
@@ -234,12 +240,33 @@ func InitQuality(db *gorm.DB) error {
 	if db == nil || enabled && common.BatchUpdateEnabled {
 		return ErrQualityCoverage
 	}
-	if err := CheckQualitySchema(db); err != nil {
+	check := CheckQualitySchema
+	legacy := false
+	if bridge {
+		expanded, err := qualityBridgeLayout(db)
+		if err != nil {
+			return err
+		}
+		if !expanded {
+			legacy = true
+			check = CheckQualityV1Schema
+		}
+	}
+	if err := check(db); err != nil {
 		return err
 	}
 	var cfg QualitySettings
 	if err := db.First(&cfg, "tenant_id = 0").Error; err != nil {
 		return err
+	}
+	if bridge {
+		if !cfg.Paused {
+			return ErrQualityCoverage
+		}
+		qualityMaintenanceDB.Store(db)
+		if legacy {
+			qualityBridgeDB.Store(db)
+		}
 	}
 	qualityFundingDB.Store(db)
 	if enabled {

@@ -191,6 +191,19 @@ func testQualityExpansion(t *testing.T, driver gorm.Dialector) {
 		afterFailure, err := PlanQualityV2Expansion(db)
 		require.NoError(t, err)
 		require.Equal(t, "v1_ready", afterFailure)
+		// A second process owns the cutover key. The actual migration must
+		// abandon even a fully validated expansion rather than block traffic.
+		sqlDB.SetMaxOpenConns(2)
+		busy := db.Begin()
+		require.NoError(t, busy.Error)
+		defer busy.Rollback()
+		require.NoError(t, model.TryQualityCutover(busy))
+		err = ApplyQualityV2Expansion(ctx, db, Options{Offline: true})
+		require.ErrorContains(t, err, "billing transaction in progress")
+		require.NoError(t, busy.Rollback().Error)
+		afterBusy, err := PlanQualityV2Expansion(db)
+		require.NoError(t, err)
+		require.Equal(t, "v1_ready", afterBusy)
 	} else {
 		require.Equal(t, "partial", state)
 	}

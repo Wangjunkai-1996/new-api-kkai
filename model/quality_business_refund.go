@@ -136,6 +136,13 @@ func qualityTaskAdjustmentTx(tx *gorm.DB, task *Task, target, tokenTarget int) (
 	if pd.BillingState != TaskBillingStateCompleted || !qualityFundingReady(tx) || task.TenantID != 0 {
 		return taskAdjustNormally, nil
 	}
+	v2, err := qualityV2Tx(tx)
+	if err != nil {
+		return 0, err
+	}
+	if !v2 {
+		return taskAdjustNormally, qualityLegacyTaskAdjustmentTx(tx, task, target-task.Quota, tokenTarget-pd.TokenQuota)
+	}
 	key := fmt.Sprintf("task:%d", task.ID)
 	var c QualityCharge
 	// Serialize the payer before the debit, just like the settlement worker.
@@ -144,7 +151,6 @@ func qualityTaskAdjustmentTx(tx *gorm.DB, task *Task, target, tokenTarget int) (
 		return 0, err
 	}
 	var f *QualityAsyncFunding
-	var err error
 	if pd.BillingSource == TaskBillingSourceSubscription {
 		f, err = latestQualityAsyncFundingTx(tx, task.TenantID, key)
 		if err != nil {
