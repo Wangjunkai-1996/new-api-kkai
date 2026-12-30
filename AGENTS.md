@@ -19,7 +19,8 @@ builds, releases, deployment status, blue-green slots,
 rollback or `api.kkai.win`, read the complete NewAPI release entry at
 `docs/runbooks/00-newapi-release.md` in the confirmed infrastructure checkout.
 Use the user's explicit selection, otherwise check only the sibling
-`../kkai-infra/docs/runbooks/00-newapi-release.md`. Verify the Git root,
+`../kkai-infra/docs/runbooks/00-newapi-release.md` of the main application
+worktree identified by `git worktree list --porcelain`. Verify the Git root,
 Makefile, status and manual deployment scripts. Ask only if missing, invalid
 or conflicting. Never search historical clones. The workstation symlink
 is only a shortcut. Always use the selected repository file if they differ.
@@ -46,14 +47,23 @@ Follow its scope-specific reading limits, safety gates and cleanup rules.
 
 **Automatic release scope**
 
-Explicit limits and production freezes take precedence. “提交推送” alone means
-validate, commit and push the requested application changes on `develop`.
-“上线” authorizes scoped local release integration and delivery through
-closeout without a Git push. “提交推送上线” also requests a push of the
-integrated `production/kkrich` release including any resulting application
-pin commit. Respect explicit branch limits. Report synchronization and
-delivery independently.
-Never extend application push authorization to the infrastructure repository.
+Respect explicit limits and production freezes. “提交推送” alone means
+validate, commit and push the requested changes on `develop` without deploying.
+“上线”, “发布”, “提交推送上线”, “前端上线” and “后端上线” all authorize and
+require pushing both application branches before deploying the requested scope.
+Complete acceptance and closeout under the same authorization.
+
+1. Validate and commit the requested changes on `develop`. Push to its
+   same-name remote branch and verify its full SHA before integration.
+2. Integrate only approved changes into `production/kkrich`. Verify the final
+   commit including any applicable application pin, then push it to the
+   same-name remote branch.
+3. Follow runbook 00 `源码同步` for target selection and Git access via Clash.
+   Before building, reusing artifacts or invoking a live release wrapper,
+   read both remote refs and match each to its own verified full SHA.
+   Any failed push, unknown result or mismatch pauses the release until
+   resolved and reverified. Record both results. Never push the infrastructure
+   repository under application release authorization.
 
 Honor “前端上线” and “后端上线” without expanding scope. For an unqualified
 release, identify the intended changes first. Skip production access and
@@ -146,10 +156,10 @@ Require `kkai-newapi-manual-deploy self-test`, `make newapi-status` reporting
 `HEALTHY`, and verified installed SHA, protocol and version/slot/rollout-ID
 support. Only then update `KKAI_INFRA_SHA` in
 `scripts/kkai/manual-deployment-contract.env`, validate and commit that change
-locally on `production/kkrich`. Continue normal delivery from the clean resulting
-commit with fresh evidence. Stop on any failed gate or unexpected mismatch.
-This prerequisite grants no other upgrade, migration or Git push authority.
-Honor a separately requested application push under the scope rules above.
+on `production/kkrich`. Push and verify the resulting application commit under
+the rules above before collecting fresh build evidence. Stop on any failed
+gate or unexpected mismatch. This prerequisite grants no other upgrade,
+migration or infrastructure push authority.
 
 The executing agent identifies affected workflows, runs scoped checks and
 prepares the private, redacted schema evidence from the exact source and fresh
