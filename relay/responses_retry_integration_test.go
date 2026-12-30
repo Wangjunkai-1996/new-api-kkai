@@ -126,11 +126,12 @@ func TestResponsesFailedWalletSettlementCannotRestoreSuccess(t *testing.T) {
 	state := &responsesWSCallState{}
 	apiErr := step.resume(t.Context(), prior, retry, state)
 	require.NotNil(t, apiErr)
-	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+	assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
+	assert.Equal(t, websocket.CloseTryAgainLater, state.closeCode)
 	assert.Nil(t, state.terminal)
 }
 
-func TestResponsesRetryPartialWalletStreamStaysFenced(t *testing.T) {
+func TestResponsesRetryPartialWalletStreamRequiresFullInput(t *testing.T) {
 	server := miniredis.RunT(t)
 	previous, enabled := common.RDB, common.RedisEnabled
 	common.RDB, common.RedisEnabled = redis.NewClient(&redis.Options{Addr: server.Addr()}), true
@@ -156,7 +157,7 @@ func TestResponsesRetryPartialWalletStreamStaysFenced(t *testing.T) {
 	require.NotEmpty(t, previousResult)
 	apiErr = step.resume(t.Context(), previousResult, create, &responsesWSCallState{})
 	require.NotNil(t, apiErr)
-	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+	assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
 }
 
 func TestResponsesRetryCannotChargeRejectionFeeTwice(t *testing.T) {
@@ -230,10 +231,9 @@ func checkDisconnectedRefund(t *testing.T, failRefund bool) {
 	if failRefund {
 		require.Less(t, key.RemainQuota, 500000)
 		finish, dup := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-		require.Nil(t, finish)
-		require.NotNil(t, dup)
-		assert.Equal(t, http.StatusConflict, dup.StatusCode)
-		assert.Contains(t, dup.Error(), "暂时无法确认")
+		require.Nil(t, dup)
+		require.NotNil(t, finish)
+		finish()
 		return
 	}
 	assert.EqualValues(t, 500000, key.RemainQuota)

@@ -131,7 +131,8 @@ func TestResponsesWebSocketInterrupt(t *testing.T) {
 			if kind == "incomplete" {
 				send(initial)
 				replay := readResponsesWSTestEvent(t, f.client)
-				require.EqualValues(t, http.StatusConflict, replay["status"])
+				require.EqualValues(t, http.StatusBadRequest, replay["status"])
+				require.Contains(t, fmt.Sprint(replay["error"]), "response_cancelled")
 			}
 			send(interrupt)
 			send(`{"type":"response.create","model":"ws-billing","previous_response_id":"resp_1","input":"continue"}`)
@@ -211,7 +212,7 @@ func TestResponsesWebSocketStopThenDisconnect(t *testing.T) {
 			res, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
 			require.NoError(t, err)
 			require.NoError(t, res.Body.Close())
-			assert.Equal(t, http.StatusConflict, res.StatusCode)
+			assert.Equal(t, http.StatusBadRequest, res.StatusCode)
 			assert.EqualValues(t, 1, f.connections.Load())
 			assertCodexAccounting(t, f, 0)
 		})

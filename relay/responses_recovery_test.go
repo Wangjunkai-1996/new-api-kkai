@@ -92,9 +92,10 @@ func TestResponsesRecoveryDeltaHistory(t *testing.T) {
 				info := &relaycommon.RelayInfo{}
 				done, e := BeginResponsesHTTP(ctx, info, &retry.Request, retry.Body)
 				if prefix != recoveryHistory+"," {
-					require.Nil(t, done)
-					require.NotNil(t, e)
-					assert.Equal(t, 409, e.StatusCode)
+					require.Nil(t, e)
+					require.NotNil(t, done)
+					assert.False(t, info.ResponsesRestored)
+					done()
 					assert.Empty(t, w.Body.String())
 					continue
 				}
@@ -139,9 +140,9 @@ func TestResponsesRecoveryDeadlineAfterUndispatchedAttempt(t *testing.T) {
 		advance(2 * time.Second)
 		done()
 		done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-		require.Nil(t, done)
-		require.NotNil(t, e)
-		assert.Equal(t, http.StatusConflict, e.StatusCode)
+		require.Nil(t, e)
+		require.NotNil(t, done)
+		done()
 	}
 	t.Run("redis", func(t *testing.T) { server := recoveryRedis(t); run(t, server.FastForward) })
 	t.Run("local", func(t *testing.T) {
@@ -187,10 +188,6 @@ func waitForHTTPRecovery(t *testing.T, c *gin.Context, req responsesWSCreateRequ
 	require.NotEmpty(t, prior)
 	e := step.resume(t.Context(), prior, req, &responsesWSCallState{})
 	require.NotNil(t, e)
-	if step.tools {
-		require.Equal(t, http.StatusConflict, e.StatusCode)
-		return
-	}
 	require.Equal(t, http.StatusServiceUnavailable, e.StatusCode)
 }
 
@@ -210,7 +207,7 @@ func TestResponsesRecoveryHintAfterVerifiedReconnect(t *testing.T) {
 	require.NoError(t, err)
 	e := wrong.resume(t.Context(), prior, drift, &responsesWSCallState{})
 	require.NotNil(t, e)
-	require.Equal(t, http.StatusConflict, e.StatusCode)
+	require.Equal(t, http.StatusServiceUnavailable, e.StatusCode)
 	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(turn)))
 
 	waitForHTTPRecovery(t, recoveryHandshake(turn), req)
@@ -248,9 +245,9 @@ func TestResponsesRecoveryHintAfterVerifiedReconnect(t *testing.T) {
 	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(turn)))
 	c, _ := recoveryContext()
 	done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &drift.Request, drift.Body)
-	require.Nil(t, done)
-	require.NotNil(t, e)
-	assert.Equal(t, http.StatusConflict, e.StatusCode)
+	require.Nil(t, e)
+	require.NotNil(t, done)
+	done()
 	info := &relaycommon.RelayInfo{}
 	done, e = BeginResponsesHTTP(c, info, &req.Request, req.Body)
 	require.Nil(t, e)
@@ -259,9 +256,9 @@ func TestResponsesRecoveryHintAfterVerifiedReconnect(t *testing.T) {
 	info.StreamStatus = relaycommon.NewStreamStatus()
 	done()
 	done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-	require.Nil(t, done)
-	require.NotNil(t, e)
-	assert.Equal(t, http.StatusConflict, e.StatusCode)
+	require.Nil(t, e)
+	require.NotNil(t, done)
+	done()
 }
 
 func TestResponsesRecoveryHintVeto(t *testing.T) {
@@ -317,9 +314,9 @@ func TestResponsesRecoveryHintVeto(t *testing.T) {
 				server.FastForward(120 * time.Second)
 				post, _ := recoveryContext()
 				done, e := BeginResponsesHTTP(post, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-				require.Nil(t, done)
-				require.NotNil(t, e)
-				require.Equal(t, http.StatusConflict, e.StatusCode)
+				require.Nil(t, e)
+				require.NotNil(t, done)
+				done()
 			case "handback", "settled":
 				post, _ := recoveryContext()
 				info := &relaycommon.RelayInfo{}
@@ -377,9 +374,9 @@ func TestResponsesRecoveryLateHTTPText(t *testing.T) {
 			c.Set(common.ResponsesTimingKey, &common.ResponsesTiming{Arrival: time.Now().Add(-60 * time.Second)})
 			result := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(c, result, &retry.Request, retry.Body)
-			require.Nil(t, done)
-			require.NotNil(t, e)
-			assert.Equal(t, http.StatusConflict, e.StatusCode)
+			require.Nil(t, e)
+			require.NotNil(t, done)
+			done()
 			assert.False(t, result.ResponsesRestored)
 			assert.Empty(t, w.Body.String())
 		})
@@ -446,15 +443,15 @@ func TestResponsesRecoveryCompaction(t *testing.T) {
 			c, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(c, info, &req.Request, req.Body)
-			require.Nil(t, done, "a retry must never dispatch another request")
+			require.Nil(t, e)
 			require.Equal(t, tc.restore, info.ResponsesRestored)
 			if !tc.restore {
-				require.NotNil(t, e)
-				assert.Equal(t, http.StatusConflict, e.StatusCode)
+				require.NotNil(t, done)
 				assert.Empty(t, w.Body.String())
+				done()
 				return
 			}
-			require.Nil(t, e)
+			require.Nil(t, done)
 			body := w.Body.String()
 			assert.Equal(t, 1, strings.Count(body, "synthetic reply"))
 			assert.Equal(t, 1, strings.Count(body, "event: response.completed"))
@@ -466,9 +463,9 @@ func TestResponsesRecoveryCompaction(t *testing.T) {
 			other := summaryRequest(t, tc.trigger, "other", history)
 			c, w = recoveryContext()
 			done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &other.Request, other.Body)
-			require.Nil(t, done)
-			require.NotNil(t, e)
-			assert.Equal(t, http.StatusConflict, e.StatusCode)
+			require.Nil(t, e)
+			require.NotNil(t, done)
+			done()
 			assert.Empty(t, w.Body.String())
 		})
 	}
@@ -519,13 +516,12 @@ func TestResponsesRecoveryInFlightUpload(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		age, ingress time.Duration
-		admit        bool
 	}{
-		{"in_time", 145, 65, true},
-		{"late_arrival", 145, 24, false},
-		{"stalled", 245, 150, false},
-		{"tool_batch", 145, 65, false},
-		{"stopped", 145, 65, false},
+		{"in_time", 145, 65},
+		{"late_arrival", 145, 24},
+		{"stalled", 245, 150},
+		{"tool_batch", 145, 65},
+		{"stopped", 145, 65},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := recoveryRedis(t)
@@ -545,6 +541,7 @@ func TestResponsesRecoveryInFlightUpload(t *testing.T) {
 			server.FastForward(tc.age * time.Second)
 			var results [2]int
 			var wg sync.WaitGroup
+			var release [2]func()
 			for i := range results {
 				c, _ := recoveryContext()
 				c.Set(common.ResponsesTimingKey, &common.ResponsesTiming{Arrival: time.Now().Add(-tc.ingress * time.Second)})
@@ -556,17 +553,22 @@ func TestResponsesRecoveryInFlightUpload(t *testing.T) {
 						assert.Nil(t, e)
 						results[i] = http.StatusOK
 						info.ResponsesPossiblySent = true
-						done()
+						release[i] = done
 					} else if e != nil {
 						results[i] = e.StatusCode
 					}
 				})
 			}
 			wg.Wait()
-			if tc.admit {
-				assert.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, results[:])
-			} else {
-				assert.Equal(t, [2]int{http.StatusConflict, http.StatusConflict}, results)
+			if tc.name == "stopped" {
+				assert.Equal(t, [2]int{http.StatusBadRequest, http.StatusBadRequest}, results)
+				return
+			}
+			assert.ElementsMatch(t, []int{http.StatusOK, http.StatusServiceUnavailable}, results[:])
+			for _, finish := range release {
+				if finish != nil {
+					finish()
+				}
 			}
 		})
 	}
@@ -594,9 +596,9 @@ func TestResponsesRecoveryRejectsInvalidDone(t *testing.T) {
 			finish()
 			retry, w := recoveryContext()
 			done, e := BeginResponsesHTTP(retry, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-			require.Nil(t, done)
-			require.NotNil(t, e)
-			assert.Equal(t, http.StatusConflict, e.StatusCode)
+			require.Nil(t, e)
+			require.NotNil(t, done)
+			done()
 			assert.Empty(t, w.Body.String())
 		})
 	}
@@ -651,60 +653,49 @@ func TestResponsesRecoveryCreatedDisconnect(t *testing.T) {
 			require.NoError(t, common.UnmarshalBodyReusable(post, &req.Request))
 			info := &relaycommon.RelayInfo{OriginModelName: req.Request.Model, Request: &req.Request, RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses}
 			done, apiErr := BeginResponsesHTTP(post, info, &req.Request, []byte(body))
-			if apiErr == nil {
-				require.NotNil(t, done)
-				_, outbound, closer, prepareErr := PrepareResponsesRequest(post, info, &req.Request)
-				if tc.name != "empty" {
-					done()
-					require.Nil(t, outbound)
-					require.NotNil(t, prepareErr)
-					assert.Equal(t, http.StatusConflict, prepareErr.StatusCode)
-					return
-				}
-				require.Nil(t, prepareErr)
-				data, err := io.ReadAll(outbound)
-				require.NoError(t, err)
-				require.NoError(t, closer.Close())
+			require.Nil(t, apiErr)
+			require.NotNil(t, done)
+			defer done()
+			_, outbound, closer, prepareErr := PrepareResponsesRequest(post, info, &req.Request)
+			require.Nil(t, prepareErr)
+			data, err := io.ReadAll(outbound)
+			require.NoError(t, err)
+			require.NoError(t, closer.Close())
+			if tc.name == "empty" {
 				assert.NotContains(t, string(data), "web_search")
 				assert.Contains(t, string(data), "lookup")
 				assert.Contains(t, string(data), "9007199254740993")
-				info.ResponsesPossiblySent = true
-				done()
-				done, apiErr = BeginResponsesHTTP(post, info, &req.Request, []byte(body))
 			} else {
-				require.NotEqual(t, "empty", tc.name)
+				assert.JSONEq(t, body, string(data), "a fresh generation must preserve the request")
 			}
-			require.Nil(t, done)
-			require.NotNil(t, apiErr)
-			assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+			info.ResponsesPossiblySent = true
 		})
 	}
 }
 
-func TestResponsesRecoveryDispatchSafety(t *testing.T) {
+func TestResponsesRecoveryPreservesChannelOptions(t *testing.T) {
 	recoveryRedis(t)
 	for _, tc := range []struct {
 		name, options, input string
-		allow                bool
 	}{
-		{"client_tools", `"tools":[{"type":"web_search"},{"type":"namespace","name":"local","tools":[{"type":"function","name":"read"}]}],`, recoveryUser, true},
-		{"completed_batch", "", `{"type":"function_call","call_id":"a","name":"local"},{"type":"function_call_output","call_id":"a","output":"ok"},` + recoveryAnswer + "," + recoveryUser, true},
-		{"unresolved_batch", "", `{"type":"function_call_output","call_id":"a","output":"ok"},` + recoveryUser, false},
-		{"summary_without_completion", "", recoveryUser, false},
-		{"hosted_mcp", `"tools":[{"type":"mcp","server_label":"write"}],`, recoveryUser, false},
-		{"nested_mcp", `"tools":[{"type":"namespace","tools":[{"type":"mcp"}]}],`, recoveryUser, false},
-		{"background", `"background":true,`, recoveryUser, false},
-		{"conversation", `"conversation":"other",`, recoveryUser, false},
-		{"unrecognized", `"tools":[{"type":"other"}],`, recoveryUser, false},
-		{"inline_mcp", "", `{"type":"additional_tools","role":"developer","tools":[{"type":"mcp"}]},` + recoveryUser, false},
-		{"file_reference", "", `{"role":"user","content":[{"type":"input_file","file_id":"private"}]}`, false},
-		{"forced_action", `"tool_choice":{"type":"mcp"},`, recoveryUser, false},
-		{"reference", "", `{"type":"item_reference","id":"private"},` + recoveryUser, false},
-		{"tool_output", "", `{"type":"function_call_output","call_id":"call_x","output":"ok"}`, false},
-		{"cancelled", "", recoveryUser, false},
-		{"first_override", "", recoveryUser, false},
-		{"batch_override", "", recoveryUser, false},
-		{"retry_override", "", recoveryUser, false},
+		{"client_tools", `"tools":[{"type":"web_search"},{"type":"namespace","name":"local","tools":[{"type":"function","name":"read"}]}],`, recoveryUser},
+		{"completed_batch", "", `{"type":"function_call","call_id":"a","name":"local"},{"type":"function_call_output","call_id":"a","output":"ok"},` + recoveryAnswer + "," + recoveryUser},
+		{"unresolved_batch", "", `{"type":"function_call_output","call_id":"a","output":"ok"},` + recoveryUser},
+		{"summary_without_completion", "", recoveryUser},
+		{"hosted_mcp", `"tools":[{"type":"mcp","server_label":"write"}],`, recoveryUser},
+		{"nested_mcp", `"tools":[{"type":"namespace","tools":[{"type":"mcp"}]}],`, recoveryUser},
+		{"background", `"background":true,`, recoveryUser},
+		{"conversation", `"conversation":"other",`, recoveryUser},
+		{"unrecognized", `"tools":[{"type":"other"}],`, recoveryUser},
+		{"inline_mcp", "", `{"type":"additional_tools","role":"developer","tools":[{"type":"mcp"}]},` + recoveryUser},
+		{"file_reference", "", `{"role":"user","content":[{"type":"input_file","file_id":"private"}]}`},
+		{"forced_action", `"tool_choice":{"type":"mcp"},`, recoveryUser},
+		{"reference", "", `{"type":"item_reference","id":"private"},` + recoveryUser},
+		{"tool_output", "", `{"type":"function_call_output","call_id":"call_x","output":"ok"}`},
+		{"cancelled", "", recoveryUser},
+		{"first_override", "", recoveryUser},
+		{"batch_override", "", recoveryUser},
+		{"retry_override", "", recoveryUser},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"model":"m","stream":true,` + tc.options + `"client_metadata":{"session_id":"s","thread_id":"th","turn_id":"` + tc.name + `"},"input":[` + tc.input + `]}`)
@@ -717,12 +708,7 @@ func TestResponsesRecoveryDispatchSafety(t *testing.T) {
 				c, _ := recoveryContext()
 				info := &relaycommon.RelayInfo{OriginModelName: "m", Request: &req.Request, RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses}
 				finish, apiErr := BeginResponsesHTTP(c, info, &req.Request, body)
-				if i == 1 && !tc.allow && tc.name != "retry_override" {
-					require.Nil(t, finish)
-					require.NotNil(t, apiErr)
-					require.Equal(t, http.StatusConflict, apiErr.StatusCode)
-					return
-				}
+				require.False(t, info.ResponsesRestored)
 				require.Nil(t, apiErr)
 				require.NotNil(t, finish)
 				common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
@@ -733,17 +719,21 @@ func TestResponsesRecoveryDispatchSafety(t *testing.T) {
 				if tc.name == "batch_override" && i == 0 {
 					common.SetContextKey(c, constant.ContextKeyChannelParamOverride, map[string]any{"input": []any{map[string]any{"type": "function_call_output", "call_id": "a", "output": "ok"}}})
 				}
-				_, _, closer, apiErr := PrepareResponsesRequest(c, info, &req.Request)
+				_, outbound, closer, apiErr := PrepareResponsesRequest(c, info, &req.Request)
+				require.Nil(t, apiErr)
+				data, err := io.ReadAll(outbound)
+				require.NoError(t, err)
 				if closer != nil {
 					require.NoError(t, closer.Close())
 				}
-				if i == 1 && override {
-					finish()
-					require.NotNil(t, apiErr)
-					require.Equal(t, http.StatusConflict, apiErr.StatusCode)
-					return
+				if override {
+					assert.Contains(t, string(data), "mcp")
 				}
-				require.Nil(t, apiErr)
+				if i == 1 {
+					var outboundRequest struct{ Input common.RawMessage }
+					require.NoError(t, common.Unmarshal(data, &outboundRequest))
+					assert.JSONEq(t, string(req.Request.Input), string(outboundRequest.Input))
+				}
 				info.ResponsesPossiblySent = true
 				info.StreamStatus = relaycommon.NewStreamStatus()
 				if tc.name == "hosted_mcp" || tc.name == "cancelled" {
@@ -760,4 +750,128 @@ func TestResponsesRecoveryDispatchSafety(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestResponsesRecoveryDeliveredToolBatch(t *testing.T) {
+	server := recoveryRedis(t)
+	const first = `{"type":"function_call","id":"fc_one","call_id":"call_a","name":"fixture_read","arguments":"{\"n\":1}","status":"completed"}`
+	const second = `{"type":"custom_tool_call","call_id":"call_b","name":"fixture_edit","input":"synthetic patch"}`
+	const batch = first + "," + second
+	c, _ := recoveryContext()
+	req := recoveryRequest(t, "batch", recoveryUser, false)
+	req.Request.Stream = common.GetPointer(true)
+	owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
+	finish, e := BeginResponsesHTTP(c, owner, &req.Request, req.Body)
+	require.Nil(t, e)
+	require.NotNil(t, finish)
+	owner.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_tools","status":"completed","output":[` + batch + `]}}`))
+	owner.StreamStatus.MarkCompleted()
+	owner.ResponsesSettled = true
+	finish()
+	for _, raw := range []string{"fixture_read", "fixture_edit", "call_a", "synthetic patch"} {
+		assert.NotContains(t, server.Dump(), raw)
+	}
+
+	for _, tc := range []struct {
+		name, tail string
+		delivered  bool
+	}{
+		{"all", batch, true},
+		{"without provider metadata", strings.NewReplacer(`"id":"fc_one",`, "", `,"status":"completed"`, "").Replace(batch), true},
+		{"partial", first, false},
+		{"different tool", strings.Replace(batch, "fixture_edit", "fixture_write", 1), false},
+		{"changed arguments", strings.Replace(batch, "1}", "2}", 1), false},
+		{"unfinished", strings.Replace(batch, "completed", "in_progress", 1), false},
+		{"duplicate id", strings.Replace(batch, "call_b", "call_a", 1), false},
+		{"wrong order", second + "," + first, false},
+		{"extra final text", batch + "," + recoveryAnswer, false},
+		{"missing", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := recoveryUser
+			if tc.tail != "" {
+				input += "," + tc.tail
+			}
+			retry := recoveryRequest(t, "batch", input, false)
+			retry.Request.Stream = common.GetPointer(true)
+			ctx, w := recoveryContext()
+			info := &relaycommon.RelayInfo{}
+			done, e := BeginResponsesHTTP(ctx, info, &retry.Request, retry.Body)
+			require.Nil(t, e)
+			assert.Equal(t, tc.delivered, info.ResponsesRestored)
+			if tc.delivered {
+				require.Nil(t, done)
+				assert.Contains(t, w.Body.String(), "resp_tools")
+				assert.Contains(t, w.Body.String(), `"output":[]`)
+				assert.NotContains(t, w.Body.String(), "output_item")
+				assert.NotContains(t, w.Body.String(), "call_a")
+				return
+			}
+			require.NotNil(t, done)
+			require.Empty(t, w.Body.String())
+			done()
+		})
+	}
+}
+
+func TestResponsesRecoveryMultipartText(t *testing.T) {
+	server := recoveryRedis(t)
+	c, _ := recoveryContext()
+	req := recoveryRequest(t, "text", recoveryUser, false)
+	req.Request.Stream = common.GetPointer(true)
+	const answer = `{"type":"message","id":"msg_text","role":"assistant","status":"completed","content":[{"type":"output_text","text":"first part"},{"type":"output_text","text":"second part"}]}`
+	step := responsesRetryStep(c, req)
+	prev, err := step.claim()
+	require.NoError(t, err)
+	require.Empty(t, prev)
+	step.finish(true, true, &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_text","status":"completed","output":[` + answer + `]}}`)})
+	assert.NotContains(t, server.Dump(), "first part")
+	for _, delivered := range []bool{false, true} {
+		if delivered {
+			req = recoveryRequest(t, "text", recoveryUser+","+answer, false)
+			req.Request.Stream = common.GetPointer(true)
+		}
+		ctx, w := recoveryContext()
+		info := &relaycommon.RelayInfo{}
+		done, e := BeginResponsesHTTP(ctx, info, &req.Request, req.Body)
+		require.Nil(t, e)
+		require.Nil(t, done)
+		require.True(t, info.ResponsesRestored)
+		raw := w.Body.String()
+		assert.Equal(t, 1, strings.Count(raw, "event: response.completed"))
+		if delivered {
+			assert.NotContains(t, raw, "output_item")
+		} else {
+			assert.Equal(t, 1, strings.Count(raw, "first part"))
+			assert.Equal(t, 1, strings.Count(raw, "second part"))
+			assert.Less(t, strings.Index(raw, "first part"), strings.Index(raw, "second part"))
+		}
+	}
+}
+
+func TestResponsesRecoveryRenewsOldClaim(t *testing.T) {
+	server := recoveryRedis(t)
+	c, _ := recoveryContext()
+	req := recoveryRequest(t, "lease", recoveryUser, false)
+	req.Request.Stream = common.GetPointer(true)
+	step := responsesRetryStep(c, req)
+	require.NoError(t, server.Set(step.key, "blocked"))
+	server.SetTTL(step.key, time.Second)
+	done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
+	require.Nil(t, e)
+	require.NotNil(t, done)
+	done()
+	assert.Equal(t, time.Second, server.TTL(step.key), "no dispatch must not extend an old receipt")
+
+	info := &relaycommon.RelayInfo{}
+	done, e = BeginResponsesHTTP(c, info, &req.Request, req.Body)
+	require.Nil(t, e)
+	require.NotNil(t, done)
+	server.FastForward(5 * time.Second)
+	other := responsesRetryStep(c, req)
+	prior, err := other.claim()
+	require.NoError(t, err)
+	require.NotEmpty(t, prior, "the new generation must still own the step")
+	info.ResponsesPossiblySent = true
+	done()
 }
