@@ -26,6 +26,18 @@ func qualityBridgeActive() bool {
 	return DB != nil && qualityBridgeDB.Load() == DB
 }
 
+// QualityRuntimeMode attests initialized billing and detection on this process.
+// A bridge remains in maintenance even after it observes the v2 tables.
+func QualityRuntimeMode() string {
+	if !QualityReady() || qualityFundingDB.Load() != DB {
+		return "unready"
+	}
+	if qualityMaintenance() {
+		return "bridge"
+	}
+	return "v2"
+}
+
 // Only a complete, paused v1 installation may opt into live expansion.
 // A process restarted on the expanded database must pass normal v2 checks.
 func qualityBridgeLayout(tx *gorm.DB) (bool, error) {

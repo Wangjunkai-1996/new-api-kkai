@@ -301,6 +301,12 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 		}
 		return qualityStatementState(tx, &prev)
 	}
+	wasReview := c.State == "review"
+	if !failed && approved == nil {
+		if err := autoRecheckQualityCharge(tx, c, &item, now); err != nil {
+			return err
+		}
+	}
 	old := item
 	var e *QualityEvent
 	var reason string
@@ -369,7 +375,9 @@ func processQualityCharge(tx *gorm.DB, c *QualityCharge, policy *QualityPolicy, 
 	// A pending item checked after it was already payable survived a
 	// pause (including v1), or a deferred retry. Dirtying its schedule
 	// must not bypass the bounded recovery queue.
-	catchUp := !resuming && old.State == "pending" && old.CheckedMS >= payAfter
+	// Dispatch recovery can move the debit to another day. Never post in
+	// that transaction: the next pass takes the settled origin lock first.
+	catchUp := wasReview || !resuming && old.State == "pending" && old.CheckedMS >= payAfter
 	payable := item.State == "pending" && now >= payAfter && !cfg.Paused && !catchUp
 	waitProbe := reason == "awaiting_probe"
 	if payable && !waitProbe && e != nil && e.EndAtMS == 0 {

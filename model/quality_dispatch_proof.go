@@ -114,6 +114,10 @@ func (p *QualityDispatchProof) matches(c QualityCharge, r *QualityReview) bool {
 		r.StartAtMS != 0 && r.StartAtMS != c.SentAtMS {
 		return false
 	}
+	if r.ActorID == 0 && (r.Evidence != qualityAutoDispatch || p.Origin != "transport" ||
+		(r.Reason != "missing_dispatch" && r.Reason != "async_reset")) {
+		return false
+	}
 	switch r.Reason {
 	case "missing_dispatch":
 		return p.GPT && r.StartAtMS == 0

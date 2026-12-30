@@ -23,9 +23,11 @@ func bridgeFixture(t *testing.T) (*gorm.DB, QualityOrigin, UserSubscription, Mem
 	require.Error(t, InitQuality(db))
 	t.Setenv("KKAI_QUALITY_V2_BRIDGE", "1")
 	require.ErrorIs(t, InitQuality(db), ErrQualityCoverage)
+	assert.Equal(t, "unready", QualityRuntimeMode())
 	require.NoError(t, db.Model(&QualitySettings{}).Where("tenant_id=0").Update("paused", true).Error)
 	require.NoError(t, InitQuality(db))
 	require.True(t, QualityReady())
+	assert.Equal(t, "bridge", QualityRuntimeMode())
 	require.NoError(t, db.Migrator().CreateTable(&KKAIJobLease{}))
 	fence := MembershipRecoveryLeaderFence{Name: "bridge", Holder: "elected", Fence: 3}
 	require.NoError(t, db.Create(&KKAIJobLease{LeaseName: fence.Name, Holder: fence.Holder, LeaseUntil: time.Now().Unix() + 90, Fence: fence.Fence}).Error)
@@ -114,6 +116,7 @@ func TestQualityBridgeFence(t *testing.T) {
 	require.NoError(t, waiter.Commit().Error)
 	assert.False(t, qualityBridgeActive())
 	assert.True(t, qualityMaintenance())
+	assert.Equal(t, "bridge", QualityRuntimeMode())
 }
 
 func TestQualityBridgeSubscriptionAndDispatchAcrossExpansion(t *testing.T) {
@@ -153,6 +156,7 @@ func TestQualityBridgeSubscriptionAndDispatchAcrossExpansion(t *testing.T) {
 	require.ErrorIs(t, requireBridgeDrained(db), ErrQualityConflict)
 	t.Setenv("KKAI_QUALITY_V2_BRIDGE", "0")
 	require.NoError(t, InitQuality(db))
+	assert.Equal(t, "v2", QualityRuntimeMode())
 	_, err = ExecuteQualityCommand(ctx, 7, "settings", "", "guard", unpause)
 	require.ErrorIs(t, err, ErrQualityConflict)
 	stale := fence

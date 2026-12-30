@@ -15,6 +15,19 @@
 
 例如旧期预扣 20，新期增扣 10，另有其他请求使用 7。业务先退 15 后，订阅恢复 10、钱包补偿 5，保障仅再补钱包 15。若保障先退 30，业务退款目标依然可以下调，但新的实际入账为 0。两种顺序最终均保留其他请求使用的 7，Key 只恢复一次。
 
+## 后台自动重查
+
+日结执行者在现有单笔事务内处理到期的复核项，仍受租约、暂停和名单限制。复核项按原有五分钟间隔重查，不在推理链路上追加查询。暂停时只更新复核结果和日单，不发放。限量试付期间只处理原名单，禁止自动扩大授权。已到期后才核实的凭证按现有补批规则排至下一次日结。
+
+| 情况 | 自动处理条件 |
+| --- | --- |
+| 原扣失败后正常结算成功、资金冲突消失 | 已结算，存在唯一对应的系统复核单，原扣、付款人、资金分配和历史入账核对通过。不会代替计费系统补扣。 |
+| 旧版 HTTP 日志晚到 | 仍须同时满足原子实扣和唯一匹配的同库 HTTP 记录。入账前出现重复或冲突时重新隔离，修复后再次核查。 |
+| 派发回执晚到 | 只接受最终尝试的独立 transport 回执，核对请求、模型、分组、时间和实扣。重新按派发时间判定事件和消费日，下一轮按已结算原单重新加锁。 |
+| 异步订阅跨期 | 需要相符的 transport 回执和可核实的资金拆分，或能确证原权益已失效、符合补入钱包条件。不能挪用新周期额度。 |
+
+系统重查保留原单号，记录版本、重查时间和系统身份。自动核实资金的标记为 `automatic:debit`，自动核实派发的标记为 `automatic:transport`。标记本身不能替代原始凭证。短暂冻结、锁冲突、通知失败沿用各自的重试队列。多个冲突、人工处理后再次出现的争议、无法归属的模型或派发、检测争议区间以及账实矛盾仍需独立核查。需要归档证明的记录继续走原审批流程。Key 证据不足时仅记录未恢复原因，不凭当前限额推断历史预算。
+
 ## 数据库与启用边界
 
 - 此版本的保障功能需要 `gpt-quality-v2`。新增 `quality_async_fundings`、`quality_business_refunds` 和 `quality_dispatch_proofs`，分别保存预扣和资金变动（含订阅代次、任务与会员 Key 预算）、业务冲退明细和派发凭证。既有 `gpt-quality-v1` 计划与校验值保留。v1 就绪不能证明 v2 就绪。
@@ -53,7 +66,7 @@ psql -X -h 127.0.0.1 -p "$QUALITY_LOAD_postgres_PORT" -U postgres -d quality_loa
 
 ```sh
 go test -mod=readonly ./model -count=1 -timeout=220s -v \
-  -run '^TestQuality(Paused|Async|Wallet|Recovery|Subscription|Mixed|Ledger|Batch|Parked|Postgres|WorkerFault|OpenEvent)' \
+  -run '^TestQuality(AutoRecheck|Paused|Async|Wallet|Recovery|Subscription|Mixed|Ledger|Batch|Parked|Postgres|WorkerFault|OpenEvent)' \
   -skip 'TestQualityWorkerFaultConcurrentBacklog|/^(mysql|sqlite)$'
 go test -mod=readonly ./router ./service ./relay ./relay/channel ./relay/channel/openai \
   -run '^TestQuality' -count=1 -timeout=140s

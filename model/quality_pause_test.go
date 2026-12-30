@@ -565,7 +565,7 @@ func TestQualityOpenEventDelayedProbeGrace(t *testing.T) {
 }
 
 func TestQualityPausedLegacyAliasRequiresUniqueHTTPRoute(t *testing.T) {
-	db, f, due := workerFaultFixture(t, 4)
+	db, f, due := workerFaultFixture(t, 6)
 	require.NoError(t, db.Migrator().CreateTable(&Log{}))
 	require.NoError(t, db.Where("tenant_id=0").Delete(&QualityDispatchProof{}).Error)
 	for _, table := range []any{&QualityCharge{}, &QualityBillingReceipt{}} {
@@ -574,22 +574,36 @@ func TestQualityPausedLegacyAliasRequiresUniqueHTTPRoute(t *testing.T) {
 	for _, v := range []struct{ id, path string }{
 		{"bill-00000", "/v1/realtime"}, {"bill-00001", "/v1/responses"},
 		{"bill-00002", "/v1/chat/completions"}, {"bill-00002", "/v1/realtime"},
-		{"bill-00003", "/v1/responses"},
+		{"bill-00003", "/v1/responses"}, {"bill-00004", "/v1/responses"}, {"bill-00005", "/v1/responses"},
 	} {
 		log := Log{RequestId: v.id, Type: LogTypeConsume, UserId: 17, Quota: 3, CreatedAt: (due - 2*time.Hour.Milliseconds()) / 1000, Other: `{"request_path":"` + v.path + `"}`}
-		if v.id == "bill-00003" {
+		switch v.id {
+		case "bill-00003":
 			log.Quota = 2
+		case "bill-00004":
+			log.Other = `{"request_path":"/v1/realtime","request_path":"/v1/responses"}`
+		case "bill-00005":
+			log.Other = `{"request_path":"/v1/responses"`
 		}
 		require.NoError(t, db.Create(&log).Error)
 	}
 	require.NoError(t, RunQualitySettlement(t.Context(), f, due))
+	if db.Dialector.Name() != "postgres" {
+		// Only same-database PostgreSQL logs can attest a legacy HTTP route.
+		// Without this proof even the single matching log must stay in review.
+		checkWorkerAccounting(t, db, 0, 0)
+		var reviews int64
+		require.NoError(t, db.Model(&QualityReview{}).Where("state='open'").Count(&reviews).Error)
+		require.EqualValues(t, 6, reviews)
+		return
+	}
 	checkWorkerAccounting(t, db, 1, 1)
 	var credit QualityCredit
 	require.NoError(t, db.Take(&credit).Error)
 	assert.Equal(t, "bill-00001", credit.ChargeID)
 	var reviews int64
 	require.NoError(t, db.Model(&QualityReview{}).Where("state='open'").Count(&reviews).Error)
-	assert.EqualValues(t, 3, reviews)
+	assert.EqualValues(t, 5, reviews)
 }
 
 func TestQualityWalletKeyBudgetAtFirstDebit(t *testing.T) {

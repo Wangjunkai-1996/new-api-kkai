@@ -254,6 +254,7 @@ LABEL org.opencontainers.image.title="KKAI New API" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.licenses="AGPL-3.0 AND GPL-3.0-or-later" \
       io.kkrich.schema-contract="${KKAI_SCHEMA_CONTRACT}" \
+      io.kkrich.quality-v2="bridge-v1" \
       io.kkrich.websocket-drain="1" \
       io.kkrich.image-worker-drain="1" \
       io.kkrich.membership-recovery-control="1" \

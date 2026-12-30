@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/kkaimigrate"
 	"gorm.io/gorm"
 )
@@ -26,6 +27,7 @@ type TenantRuntimeSnapshot struct {
 	SchemaAtStartup        string                     `json:"schema_at_startup"`
 	ResellerReadyAtStartup bool                       `json:"reseller_ready_at_startup"`
 	BackgroundJobsEnabled  bool                       `json:"background_jobs_enabled"`
+	QualityMode            string                     `json:"quality_mode"`
 	SchemaContract         kkaimigrate.SchemaContract `json:"schema_contract"`
 }
 
@@ -34,6 +36,7 @@ func CaptureTenantRuntime(db *gorm.DB) TenantRuntimeSnapshot {
 		Protocol: "tenant-online-v1", PlanChecksum: kkaimigrate.TenantOnlinePlanChecksum(),
 		TenantAware: true, Version: common.Version, StartTime: common.StartTime,
 		NodeRole: common.CurrentNodeRole(), SchemaManagement: common.SchemaManagementMode,
+		QualityMode:          model.QualityRuntimeMode(),
 		TenantRoutingEnabled: strings.EqualFold(strings.TrimSpace(os.Getenv("TENANT_ROUTING_ENABLED")), "true"),
 		SeparateLogDatabase:  strings.TrimSpace(os.Getenv("LOG_SQL_DSN")) != "",
 		SchemaAtStartup:      "unready", BackgroundJobsEnabled: common.CanRunWriteBackgroundJobs(),
