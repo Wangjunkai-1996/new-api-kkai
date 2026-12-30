@@ -142,3 +142,49 @@ func TestQualityTrialTenMixedFunding(t *testing.T) {
 	require.NoError(t, db.Take(&cfg).Error)
 	assert.True(t, cfg.Paused)
 }
+
+// A known conflict on the second debit must reject the entire scope before
+// a worker can post the first one, even if its pending snapshot looks valid.
+func TestQualityTrialPreflightAfterRecheck(t *testing.T) {
+	for _, scenario := range []string{"late_recheck", "open_review", "changed_debit", "prior_delivery"} {
+		t.Run(scenario, func(t *testing.T) {
+			db, fence, due := trialFixture(t, 2)
+			setQualityPaused(t, 1, true, "freeze")
+			require.NoError(t, RunQualitySettlement(t.Context(), fence, due))
+			cmd := QualityCommand{ExpectedVersion: 2, Reason: "bounded", ChargeIDs: []string{"bill-00000", "bill-00001"}}
+			var c QualityCharge
+			require.NoError(t, db.Take(&c, "charge_id=?", cmd.ChargeIDs[1]).Error)
+			switch scenario {
+			case "late_recheck", "open_review":
+				r := QualityReview{ID: "r2", GroupUID: c.GroupUID, ChargeID: c.ChargeID, State: "open", StartAtMS: c.SentAtMS, Reason: "funding_conflict", Version: 1}
+				if scenario == "late_recheck" {
+					r.State, r.Evidence, r.ResolvedAtMS = "recheck", qualityAutoDebit, due+1
+				}
+				require.NoError(t, db.Create(&r).Error)
+			case "changed_debit":
+				require.NoError(t, db.Model(&QualityBillingReceipt{}).Where("request_id=?", c.RequestID).UpdateColumn("charged_quota", 4).Error)
+			case "prior_delivery":
+				require.NoError(t, db.Create(&QualityOutbox{ChargeID: c.ChargeID, UserID: c.UserID, Quota: 3}).Error)
+			}
+			err := db.Transaction(func(tx *gorm.DB) error {
+				var cfg QualitySettings
+				if err := lockForUpdate(tx).Take(&cfg, "tenant_id=0").Error; err != nil {
+					return err
+				}
+				_, err := startQualityTrial(tx, &cfg, cmd, due+2)
+				return err
+			})
+			require.ErrorIs(t, err, ErrQualityConflict)
+			var cfg QualitySettings
+			require.NoError(t, db.Take(&cfg).Error)
+			assert.True(t, cfg.Paused)
+			assert.EqualValues(t, 2, cfg.Version)
+			var scopes int64
+			require.NoError(t, db.Model(&QualityOperation{}).Where("action=?", "trial_scope").Count(&scopes).Error)
+			assert.Zero(t, scopes)
+			var credits int64
+			require.NoError(t, db.Model(&QualityCredit{}).Count(&credits).Error)
+			assert.Zero(t, credits)
+		})
+	}
+}

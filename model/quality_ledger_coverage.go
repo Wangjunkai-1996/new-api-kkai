@@ -22,7 +22,7 @@ func QualityMissingCharges(tx *gorm.DB, groupKey string, startMS, endMS int64) (
 		Select("business_key,user_id,group_key,model AS evidence, (atomic AND (sent_at_ms>0 OR EXISTS ("+
 			"SELECT 1 FROM quality_charges qc JOIN quality_reviews qr ON qr.tenant_id=qc.tenant_id AND qr.charge_id=qc.charge_id AND qr.group_uid=qc.group_uid "+
 			"WHERE qc.tenant_id=0 AND qc.business_key=quality_billing_receipts.business_key AND qc.review_reason='dispatch_verified' "+
-			"AND qr.state='recheck' AND qr.actor_id>0 AND qr.evidence<>'' AND qr.start_at_ms=quality_billing_receipts.sent_at_ms AND qr.end_at_ms=qc.sent_at_ms AND qr.resolved_at_ms>=qr.end_at_ms))) AS valid").
+			"AND qr.state='recheck' AND "+qualityVerifiedReviewerSQL+" AND qr.evidence<>'' AND qr.start_at_ms=quality_billing_receipts.sent_at_ms AND qr.end_at_ms=qc.sent_at_ms AND qr.resolved_at_ms>=qr.end_at_ms))) AS valid").
 		Where("tenant_id=0 AND group_key=? AND observed_at_ms>=? AND observed_at_ms<? AND charged_quota>0", groupKey, startMS, endMS)
 	missing, err := missingQualitySources(tx, receipts, groupKey, false)
 	if err != nil {
@@ -112,7 +112,7 @@ func missingQualitySources(tx, source *gorm.DB, group string, membership bool) (
 				AND d.business_key=c.business_key AND d.group_uid=c.group_uid AND d.group_key=c.group_key
 				AND d.model=c.model AND d.gpt=c.gpt AND d.started_at_ms>0 AND d.started_at_ms<=d.sent_at_ms
 				AND d.sent_at_ms=c.sent_at_ms AND d.sent_at_ms<=c.settled_at_ms
-				AND qr.state='recheck' AND qr.actor_id>0 AND qr.evidence<>'' AND qr.end_at_ms=d.sent_at_ms
+				AND qr.state='recheck' AND ` + qualityVerifiedReviewerSQL + ` AND (qr.actor_id>0 OR d.origin='transport') AND qr.evidence<>'' AND qr.end_at_ms=d.sent_at_ms
 				AND qr.resolved_at_ms>=qr.end_at_ms AND (qr.start_at_ms=0 OR qr.start_at_ms=d.sent_at_ms)
 				AND ((qr.reason='missing_dispatch' AND qr.start_at_ms=0 AND d.gpt AND d.origin='transport')
 					OR (qr.reason='async_reset' AND qr.start_at_ms>0 AND c.source='subscription' AND d.gpt

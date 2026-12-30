@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 )
 
@@ -121,7 +122,7 @@ func loadQualityEvidence(tx *gorm.DB, charges []QualityCharge, preview bool) (*q
 	if err := p.loadLegacyHTTPRoutes(tx, charges); err != nil {
 		return nil, err
 	}
-	if err := loadQualityIndex(tx.Where("tenant_id=0 AND state='recheck' AND reason IN ('missing_dispatch','model_unresolved','async_reset') AND end_at_ms>0 AND actor_id>0 AND resolved_at_ms>0 AND evidence<>''"), "charge_id", p.verified, func(r *QualityReview) string { return r.ChargeID }); err != nil {
+	if err := loadQualityIndex(tx.Table("quality_reviews AS qr").Where("tenant_id=0 AND state='recheck' AND reason IN ('missing_dispatch','model_unresolved','async_reset') AND end_at_ms>0 AND "+qualityVerifiedReviewerSQL+" AND resolved_at_ms>0 AND evidence<>''"), "charge_id", p.verified, func(r *QualityReview) string { return r.ChargeID }); err != nil {
 		return nil, err
 	}
 	if err := loadQualityIndex(tx.Select("id", "quota").Where("tenant_id=0"), "id", p.users, func(u *User) int { return u.Id }); err != nil {
@@ -207,6 +208,7 @@ type qualityHTTPRoute struct {
 	UserID, TokenID  int
 	Quota, CreatedAt int64
 	Path             string
+	Metadata         string
 }
 
 func (r *qualityHTTPRoute) matches(c QualityCharge) bool {
@@ -232,22 +234,39 @@ func (p *qualityEvidencePage) loadLegacyHTTPRoutes(tx *gorm.DB, charges []Qualit
 		return nil
 	}
 	// Installations with separate or archived logs need audited evidence.
-	var available bool
-	if err := tx.Raw("SELECT to_regclass('logs') IS NOT NULL").Scan(&available).Error; err != nil || !available {
+	var logs struct{ Available, UniqueJSON bool }
+	if err := tx.Raw(`SELECT to_regclass('logs') IS NOT NULL AS available,
+		current_setting('server_version_num')::integer >= 160000 AS unique_json`).Scan(&logs).Error; err != nil || !logs.Available {
 		return err
+	}
+	// PostgreSQL 16 added IS JSON WITH UNIQUE KEYS. Older versions must
+	// validate the original (not jsonb-normalized) keys before trusting a path.
+	pathColumn := "min(CASE WHEN other IS JSON OBJECT WITH UNIQUE KEYS THEN other::json->>'request_path' END) AS path"
+	if !logs.UniqueJSON {
+		// Oversized historical metadata stays in review. Bound a 500-row
+		// result to at most 8 MiB of metadata, never retaining it on the page.
+		pathColumn = "min(CASE WHEN octet_length(other) <= 16384 THEN other END) AS metadata"
 	}
 	p.httpRoutes = make(map[string]*qualityHTTPRoute, len(ids))
 	for batch := range slices.Chunk(ids, 500) {
 		var routes []qualityHTTPRoute
 		err := tx.Model(&Log{}).Select(`request_id,min(user_id) AS user_id,min(token_id) AS token_id,
-			min(quota) AS quota,min(created_at) AS created_at,
-			min(CASE WHEN other IS JSON OBJECT WITH UNIQUE KEYS THEN other::json->>'request_path' END) AS path`).
+			min(quota) AS quota,min(created_at) AS created_at,`+pathColumn).
 			Where("type=? AND request_id IN ?", LogTypeConsume, batch).
 			Group("request_id").Having("count(*)=1 AND min(tenant_id)=0").Scan(&routes).Error
 		if err != nil {
 			return err
 		}
 		for i := range routes {
+			if !logs.UniqueJSON {
+				var metadata map[string]any
+				err := common.UnmarshalStrict([]byte(routes[i].Metadata), &metadata)
+				routes[i].Metadata = ""
+				if err != nil {
+					continue
+				}
+				routes[i].Path, _ = metadata["request_path"].(string)
+			}
 			p.httpRoutes[routes[i].RequestID] = &routes[i]
 		}
 	}

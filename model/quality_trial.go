@@ -66,6 +66,8 @@ func startQualityTrial(tx *gorm.DB, cfg *QualitySettings, in QualityCommand, now
 	}
 	seen := make(map[string]bool)
 	trial := qualityTrial{Version: cfg.Version + 1, ExpiresAtMS: now + (10 * time.Minute).Milliseconds()}
+	charges := make([]QualityCharge, 0, len(in.ChargeIDs))
+	var dues []int64
 	for _, id := range in.ChargeIDs {
 		if id == "" || len(id) > 40 || strings.TrimSpace(id) != id || seen[id] {
 			return nil, ErrQualityInvalid
@@ -86,17 +88,53 @@ func startQualityTrial(tx *gorm.DB, cfg *QualitySettings, in QualityCommand, now
 		if err := tx.Take(&st, "tenant_id=0 AND statement_id=? AND user_id=?", item.StatementID, item.UserID).Error; err != nil {
 			return nil, err
 		}
-		var event QualityEvent
-		if err := tx.Take(&event, "tenant_id=0 AND group_uid=? AND event_id=?", c.GroupUID, item.EventID).Error; err != nil {
-			return nil, err
-		}
 		if !validQualityEvidence(c) || c.ChargeID != id || c.UserID != item.UserID ||
-			c.RefundedQuota != 0 || c.ChargedQuota-c.OtherRefundedQuota != item.PendingQuota || st.Day != item.Day || item.Day != QualityDay(c.SentAtMS) ||
-			event.EndAtMS <= 0 || event.PolicyVersion != item.PolicyVersion || c.SentAtMS != item.SentAtMS || c.SentAtMS < event.StartAtMS ||
-			c.SentAtMS >= event.EndAtMS || now < qualityPayAfter(st.DueAtMS, c.SettledAtMS) {
+			c.RefundedQuota != 0 || c.ChargedQuota-c.OtherRefundedQuota != item.PendingQuota ||
+			st.Day != item.Day || item.Day != QualityDay(c.SentAtMS) || c.SentAtMS != item.SentAtMS || st.DueAtMS <= 0 {
 			return nil, ErrQualityConflict
 		}
+		if err := checkQualityCreditHistory(tx, &c, &item); err != nil {
+			if errors.Is(err, ErrQualityReview) {
+				return nil, ErrQualityConflict
+			}
+			return nil, err
+		}
+		charges = append(charges, c)
+		dues = append(dues, st.DueAtMS)
 		trial.Items = append(trial.Items, trialItem(item))
+	}
+	// Reject a known conflict anywhere in the scope before allowing its first
+	// payment. Preview once without reserving funds. Posting still revalidates
+	// each debit under the origin locks in its own transaction.
+	page, err := loadQualityEvidence(tx, charges, true)
+	if err != nil {
+		return nil, qualityEvidenceError(err)
+	}
+	for i, c := range charges {
+		quota, _, err := page.replay(c, now/1000)
+		if err != nil && !errors.Is(err, ErrQualityReview) && !errors.Is(err, ErrQualityWalletFrozen) && !errors.Is(err, ErrQualityCoverage) {
+			return nil, err
+		}
+		if err != nil || quota != trial.Items[i].Quota {
+			return nil, ErrQualityConflict
+		}
+	}
+	// Take policy locks only after the funding reads. Use the same event and
+	// latest resolution time as the worker, including automatic rechecks.
+	for i, c := range charges {
+		policy, err := lockQualityPolicy(tx, c.TenantID, c.GroupUID)
+		if err != nil {
+			return nil, err
+		}
+		event, _, blocked, resolvedAt, err := policy.qualityEvidence(tx, c, now)
+		if err != nil {
+			return nil, err
+		}
+		item := trial.Items[i]
+		if blocked || event == nil || event.EndAtMS <= 0 || event.EventID != item.EventID ||
+			event.PolicyVersion != item.PolicyVersion || now < qualityPayAfter(dues[i], max(c.SettledAtMS, resolvedAt)) {
+			return nil, ErrQualityConflict
+		}
 	}
 	data, err := common.Marshal(trial)
 	if err != nil {
