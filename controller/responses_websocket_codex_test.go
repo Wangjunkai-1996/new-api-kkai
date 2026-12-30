@@ -252,6 +252,9 @@ func (scenario codexScenario) run(t *testing.T) {
 	if proxy != nil {
 		proxy.Close()
 	}
+	// Direct HTTP recovery bypasses the fault proxy. Its final response can
+	// reach the CLI before the gateway has counted the attempt and settled it.
+	srv.Close()
 	require.Equal(t, scenario.drop, trace.dropped.Load())
 	wantHTTP := 0
 	if scenario.httpOnly || scenario.unknown {

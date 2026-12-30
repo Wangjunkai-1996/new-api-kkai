@@ -16,6 +16,9 @@ func (step *wsRetryStep) traceFields() string {
 	if step.attempt != "" {
 		fields += " attempt=" + step.attempt
 	}
+	if step.compactSummary {
+		fields += " compaction=summary"
+	}
 	return fields
 }
 
