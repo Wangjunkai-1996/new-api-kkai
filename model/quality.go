@@ -216,10 +216,10 @@ func InitQuality(db *gorm.DB) error {
 	qualityMaintenanceDB.Store(nil)
 	enabled := os.Getenv("KKAI_QUALITY_ENABLED") == "1"
 	bridge := os.Getenv("KKAI_QUALITY_V2_BRIDGE") == "1"
-	if bridge && (db == nil || db.Dialector.Name() != "postgres" || common.BatchUpdateEnabled) {
+	if bridge && (!enabled || db == nil || db.Dialector.Name() != "postgres" || common.BatchUpdateEnabled) {
 		return ErrQualityCoverage
 	}
-	if !enabled && !bridge {
+	if !enabled {
 		if db == nil {
 			return nil
 		}

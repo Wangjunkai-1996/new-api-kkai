@@ -380,3 +380,60 @@ func TestQualityBridgeBusinessRefundReplay(t *testing.T) {
 	require.NoError(t, db.Model(&QualityBusinessRefund{}).Count(&n).Error)
 	assert.Zero(t, n)
 }
+
+func TestQualityBridgeRequiresDetection(t *testing.T) {
+	db, _, _, _ := bridgeFixture(t)
+	for _, layout := range []string{"v1", "v2"} {
+		if layout == "v2" {
+			expandBridgeFixture(t, db)
+		}
+		t.Run(layout, func(t *testing.T) {
+			t.Setenv("KKAI_QUALITY_ENABLED", "0")
+			require.ErrorIs(t, InitQuality(db), ErrQualityCoverage)
+			assert.Equal(t, "unready", QualityRuntimeMode())
+		})
+		require.NoError(t, InitQuality(db))
+		assert.Equal(t, "bridge", QualityRuntimeMode())
+	}
+}
+
+func TestQualityBridgeFundingReplay(t *testing.T) {
+	for _, scenario := range []string{"identical", "conflicting"} {
+		t.Run(scenario, func(t *testing.T) {
+			db, o, _, fence := bridgeFixture(t)
+			task := Task{UserId: o.UserID, Group: o.GroupKey}
+			require.NoError(t, db.Create(&task).Error)
+			_, err := ReserveTaskBilling(t.Context(), task.ID, TaskBillingReservationRequest{Quota: 20, TokenID: o.TokenID, Source: "subscription"})
+			require.NoError(t, err)
+			f, err := readBridgeFunding(db, 0, fmt.Sprintf("task:%d", task.ID))
+			require.NoError(t, err)
+			require.NotNil(t, f)
+			expandBridgeFixture(t, db)
+			t.Setenv("KKAI_QUALITY_V2_BRIDGE", "0")
+			require.NoError(t, InitQuality(db))
+			// Simulate a restored revision whose transfer marker is still pending.
+			if scenario == "conflicting" {
+				f.KeyUsedQuota++
+			}
+			require.NoError(t, db.Create(f).Error)
+			moved, err := transferBridgeReceipts(t.Context(), fence)
+			if scenario == "conflicting" {
+				require.ErrorIs(t, err, ErrQualityReview)
+				require.ErrorIs(t, requireBridgeDrained(db), ErrQualityConflict)
+			} else {
+				require.NoError(t, err)
+				assert.True(t, moved)
+				require.NoError(t, requireBridgeDrained(db))
+				moved, err = transferBridgeReceipts(t.Context(), fence)
+				require.NoError(t, err)
+				assert.False(t, moved)
+			}
+			var stored []QualityAsyncFunding
+			require.NoError(t, db.Find(&stored).Error)
+			assert.Equal(t, []QualityAsyncFunding{*f}, stored)
+			var cfg QualitySettings
+			require.NoError(t, db.Take(&cfg).Error)
+			assert.True(t, cfg.Paused)
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // A subscription or Key reserved on v1 can settle on v2, including after
@@ -57,15 +58,22 @@ func readBridgeFunding(tx *gorm.DB, tenantID int64, key string) (*QualityAsyncFu
 		// The transfer may have committed between two READ COMMITTED
 		// statements. A stored marker alone is never a substitute for the
 		// actual row in v2 (for example after a partial restore).
-		var moved QualityAsyncFunding
-		if err := tx.Take(&moved, "tenant_id=? AND business_key=? AND revision=?", tenantID, key, f.Revision).Error; err != nil {
-			return nil, qualityEvidenceError(err)
-		}
-		if moved != *f {
-			return nil, ErrQualityReview
+		if err := verifyBridgeFunding(tx, f); err != nil {
+			return nil, err
 		}
 	}
 	return f, nil
+}
+
+func verifyBridgeFunding(tx *gorm.DB, f *QualityAsyncFunding) error {
+	var moved QualityAsyncFunding
+	if err := tx.Take(&moved, "tenant_id=? AND business_key=? AND revision=?", f.TenantID, f.BusinessKey, f.Revision).Error; err != nil {
+		return qualityEvidenceError(err)
+	}
+	if moved != *f {
+		return ErrQualityReview
+	}
+	return nil
 }
 
 func decodeBridgeFunding(op QualityOperation) (*QualityAsyncFunding, error) {
@@ -155,8 +163,15 @@ func transferBridgeReceipts(ctx context.Context, fence MembershipRecoveryLeaderF
 				if err != nil {
 					return err
 				}
-				if err := tx.Create(f).Error; err != nil {
-					return err
+				result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(f)
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected == 0 {
+					// Only an exact match permits advancing the transfer marker.
+					if err := verifyBridgeFunding(tx, f); err != nil {
+						return err
+					}
 				}
 			case bridgeDispatchAction:
 				var proof QualityDispatchProof
