@@ -225,6 +225,10 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				}
 			}
 			if sawSuccessfulTerminal {
+				if info.ResponsesCompleted != nil && streamResponse.Type == "response.completed" {
+					// The owner publishes recovery data only after settlement.
+					info.ResponsesCompleted(common.StringToByteSlice(data))
+				}
 				if downstreamWriteErr != nil {
 					sr.Stop(downstreamWriteErr)
 				} else {

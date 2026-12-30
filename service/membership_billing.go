@@ -177,6 +177,7 @@ func (s *membershipBillingSession) Refund(c *gin.Context) {
 		return
 	}
 	if s.info.BillingOutcomeUnknown || membershipStreamIncomplete(s.info) || s.info.MembershipHasBillableUsage || s.info.MembershipViolationFee != 0 || s.info.MembershipAssessedQuota > 0 {
+		s.info.ResponsesRefundFailed = s.info.ResponsesRetryGuard
 		s.state = "settlement_pending"
 		if err := MarkMembershipBillingUncertain(s.requestID, s.info.ChannelId, "refund_without_confirmed_zero"); err != nil {
 			logger.LogError(c, "membership release deferred: "+err.Error())
@@ -185,6 +186,7 @@ func (s *membershipBillingSession) Refund(c *gin.Context) {
 	}
 	record, err := model.ReleaseMembershipBilling(s.requestID)
 	if err != nil {
+		s.info.ResponsesRefundFailed = s.info.ResponsesRetryGuard
 		s.state = "settlement_pending"
 		err = errors.Join(err, persistMembershipTerminalFailure(s.info, s.requestID, 0, true))
 		logger.LogError(c, "membership release failed: "+err.Error())
