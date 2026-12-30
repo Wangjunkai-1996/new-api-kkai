@@ -37,6 +37,14 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 	t.Setenv("TEST_RESPONSES_SQL_DSN", "")
 	t.Setenv("TEST_RESPONSES_LOG_SQL_DSN", "")
 	for _, scenario := range []codexScenario{
+		{name: "commentary-partial-http", drain: true, drop: true, forceHTTP: true},
+		{name: "commentary-partial-ws", drain: true, drop: true},
+		{name: "commentary-two-progress", drain: true, drop: true, forceHTTP: true},
+		{name: "commentary-mixed-reasoning", reasoning: true, drain: true, drop: true, forceHTTP: true},
+		{name: "commentary-body-lost", drain: true, drop: true, forceHTTP: true},
+		{name: "commentary-ws", drain: true, drop: true},
+		{name: "commentary-drift", drain: true, drop: true, forceHTTP: true, drift: true},
+		{name: "commentary-before-final", drain: true, drop: true, forceHTTP: true},
 		{name: "lost-terminal-false", drain: true},
 		{name: "lost-terminal-true", drain: true, drop: true},
 		{name: "lost-terminal-upgrade-426", drain: true, drop: true, forceHTTP: true},
@@ -288,13 +296,33 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 			input := 0
 			if !warm {
 				input = 10
+				if strings.HasPrefix(scenario.name, "commentary-") && n == 1 {
+					messages := []string{"synthetic-progress"}
+					if scenario.name == "commentary-two-progress" {
+						messages = append(messages, "synthetic-next")
+					}
+					for i, progress := range messages {
+						midID := fmt.Sprintf("msg_progress_%d", i)
+						mid := gin.H{"id": midID, "type": "message", "role": "assistant", "phase": "commentary", "status": "in_progress", "content": []any{}}
+						write("response.output_item.added", gin.H{"output_index": i, "item": mid})
+						write("response.output_text.delta", gin.H{"output_index": i, "item_id": midID, "content_index": 0, "delta": progress})
+						mid["status"] = "completed"
+						mid["content"] = []any{gin.H{"type": "output_text", "text": progress, "annotations": []string{}}}
+						write("response.output_item.done", gin.H{"output_index": i, "item": mid})
+						if scenario.drift {
+							mid["content"] = []any{gin.H{"type": "output_text", "text": "different"}}
+						}
+						output = append(output, mid)
+					}
+					item["phase"] = "final_answer"
+				}
 				if scenario.reasoning && n == 1 {
 					reasoning := gin.H{"type": "reasoning", "id": "rs_1", "summary": []any{gin.H{"type": "summary_text", "text": "fixture-only"}}, "encrypted_content": "opaque-fixture"}
 					if scenario.reasoningStatus != "" {
 						reasoning["status"] = scenario.reasoningStatus
 					}
-					write("response.output_item.added", gin.H{"output_index": 0, "item": reasoning})
-					write("response.output_item.done", gin.H{"output_index": 0, "item": reasoning})
+					write("response.output_item.added", gin.H{"output_index": len(output), "item": reasoning})
+					write("response.output_item.done", gin.H{"output_index": len(output), "item": reasoning})
 					if scenario.drift {
 						reasoning["encrypted_content"] = "different"
 					}
@@ -406,6 +434,24 @@ func (scenario codexScenario) proxy(t *testing.T, gateway string, handler http.H
 			}
 			if event.Type == "error" && event.Status == http.StatusConflict {
 				trace.wsConflicts.Add(1)
+			}
+			if (scenario.name == "commentary-body-lost" || strings.HasPrefix(scenario.name, "commentary-partial-")) && !trace.dropped.Load() && strings.HasPrefix(event.Type, "response.output") {
+				var seq struct {
+					Index int `json:"output_index"`
+				}
+				require.NoError(t, common.Unmarshal(frame, &seq))
+				if seq.Index == 1 {
+					if scenario.name == "commentary-body-lost" || event.Type == "response.output_item.done" {
+						continue
+					}
+					if event.Type == "response.output_text.delta" {
+						var data map[string]any
+						require.NoError(t, common.Unmarshal(frame, &data))
+						data["delta"] = "synthetic-"
+						frame, err = common.Marshal(data)
+						require.NoError(t, err)
+					}
+				}
 			}
 			if scenario.hideOutput && !trace.dropped.Load() && (event.Type == "response.output_item.done" ||
 				(scenario.name == "lost-all-output" && strings.HasPrefix(event.Type, "response.output"))) {

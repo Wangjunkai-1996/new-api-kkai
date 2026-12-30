@@ -30,6 +30,11 @@ const wsClaimTTL = 30 * time.Minute
 const wsRetryBlocked = "blocked"
 const wsRetryPending = "pending:"
 const wsReasoningReceipt = "reasoning-v1:"
+const wsSequenceReceipt = "sequence-v1:"
+
+// Bound the work done to validate a rebuilt output. Store a single digest,
+// never the individual messages or their count in shared storage.
+const wsMaxReceiptItems = 16
 
 const wsInterrupted = "interrupted-v1:"
 
@@ -39,21 +44,24 @@ var recentResponseText = hot.NewHotCache[string, []byte](hot.LRU, 512).
 	WithTTL(wsReceiptTTL).WithJanitor().Build()
 
 type wsRetryStep struct {
-	codex, hasTail, interrupted            bool
+	historyDigest                          string
+	codex, interrupted                     bool
+	tailCount                              int
+	prefix                                 wsOutputPrefix
 	recoveryClaim                          string
 	finalText, replay                      []byte
 	key, owner, options, delivered, parent string
-	reasoning, httpReceipt                 string
+	httpReceipt                            string
 	input                                  []any
 	redis                                  *redis.Client
 	stopRenewal                            func()
 }
 
 type wsReceipt struct {
-	ID           string
-	Options      string
-	Output       string
-	Reasoning    string `json:",omitempty"`
+	ID      string
+	Options string
+	Output  string
+	wsOutputPrefix
 	Parent       string
 	InputHash    string
 	InputCount   int
@@ -125,6 +133,70 @@ func reasoningDigest(item map[string]any) string {
 	return common.GenerateHMAC("responses-reasoning:" + string(data))
 }
 
+// Preserve the old wire format for plain text and a single reasoning item.
+// New ordered receipts have a distinct wire prefix so old slots fail closed.
+type wsOutputPrefix struct {
+	Reasoning string `json:",omitempty"`
+	Sequence  string `json:",omitempty"`
+}
+
+func (p wsOutputPrefix) marker() string {
+	if p.Sequence != "" {
+		return wsSequenceReceipt
+	}
+	if p.Reasoning != "" {
+		return wsReasoningReceipt
+	}
+	return ""
+}
+
+// Only complete commentary and verified reasoning may precede a final text.
+// Use the same normalization on provider output and Codex's rebuilt history.
+func responsesOutputPrefix(items []any) (wsOutputPrefix, bool) {
+	if len(items) == 0 {
+		return wsOutputPrefix{}, true
+	}
+	if len(items) >= wsMaxReceiptItems {
+		return wsOutputPrefix{}, false
+	}
+	var ordered strings.Builder
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		switch item["type"] {
+		case "reasoning":
+			if !common.GetEnvOrDefaultBool("KKAI_RESPONSES_REASONING_RECEIPTS", true) {
+				return wsOutputPrefix{}, false
+			}
+			digest := reasoningDigest(item)
+			if digest == "" {
+				return wsOutputPrefix{}, false
+			}
+			if len(items) == 1 {
+				return wsOutputPrefix{Reasoning: digest}, true
+			}
+			ordered.WriteString("r" + digest)
+		case "message":
+			if item["phase"] != "commentary" {
+				return wsOutputPrefix{}, false
+			}
+			data, err := common.Marshal(item)
+			var msg wsRetryItem
+			if err != nil || common.UnmarshalStrict(data, &msg) != nil || msg.Phase != "commentary" {
+				return wsOutputPrefix{}, false
+			}
+			msg.Phase = ""
+			digest := msg.textDigest()
+			if digest == "" {
+				return wsOutputPrefix{}, false
+			}
+			ordered.WriteString("c" + digest)
+		default:
+			return wsOutputPrefix{}, false
+		}
+	}
+	return wsOutputPrefix{Sequence: common.GenerateHMAC("ws-sequence:" + ordered.String())}, true
+}
+
 // Parallel results can arrive in a different order on HTTP fallback. Only
 // canonicalize the contiguous batch for admission, never the wire or receipt.
 func retryBatchIdentity(input []any) []any {
@@ -177,8 +249,10 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	if common.DecodeJsonNumbers(bytes.NewReader(create.Body), &fields) != nil {
 		return nil
 	}
-	var delivered, reasoning string
-	var codex, hasTail bool
+	var delivered string
+	var prefix wsOutputPrefix
+	var tailCount int
+	var codex bool
 	var items []any
 	var identity []string
 	if common.Unmarshal(req.ClientMetadata, &meta) == nil && meta.Session != "" && meta.Thread != "" && meta.Turn != "" {
@@ -192,7 +266,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 			items = []any{input}
 		}
 		// Codex may append already delivered output when rebuilding a chain.
-		// Only an exact single text answer can authorize a completion receipt.
+		// Keep the original step identity even for an unsupported or partial tail.
 		end := len(items)
 		for end > 1 {
 			last, _ := items[end-1].(map[string]any)
@@ -200,28 +274,27 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 			if last["role"] != "assistant" && kind != "reasoning" && !strings.HasSuffix(kind, "_call") {
 				break
 			}
-			if end == len(items) {
+			end--
+		}
+		tail := items[end:]
+		tailCount = len(tail)
+		if tailCount > 0 && tailCount <= wsMaxReceiptItems {
+			last, _ := tail[tailCount-1].(map[string]any)
+			var answer wsRetryItem
+			if last["type"] == "message" && last["phase"] != "commentary" {
 				data, _ := common.Marshal(last)
-				var answer wsRetryItem
 				if common.UnmarshalStrict(data, &answer) == nil {
 					delivered = answer.textDigest()
 				}
-			} else if end == len(items)-1 && kind == "reasoning" {
-				reasoning = reasoningDigest(last)
-				if reasoning == "" {
-					delivered = ""
+				if delivered != "" {
+					tail = tail[:tailCount-1]
 				}
-			} else {
-				delivered = ""
 			}
-			end--
-		}
-		hasTail = end != len(items)
-		if end == len(items)-1 {
-			// A disconnect can leave just the reasoning item before the answer.
-			last, _ := items[end].(map[string]any)
-			if digest := reasoningDigest(last); digest != "" {
-				reasoning, hasTail = digest, false
+			var valid bool
+			prefix, valid = responsesOutputPrefix(tail)
+			if !valid || (prefix.Sequence != "" && delivered != "" && answer.Phase != "final_answer") {
+				// An unrecognized tail can neither match nor receive cached text.
+				delivered, prefix = "", wsOutputPrefix{}
 			}
 		}
 		items = items[:end]
@@ -273,8 +346,8 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	}
 	step := &wsRetryStep{
 		key: "ws:step:" + common.GenerateHMAC(string(scope)), owner: wsRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
-		codex: codex, hasTail: hasTail, options: common.GenerateHMAC(string(options)),
-		delivered: delivered, reasoning: reasoning, input: items,
+		codex: codex, tailCount: tailCount, options: common.GenerateHMAC(string(options)),
+		delivered: delivered, prefix: prefix, input: items,
 	}
 	if req.PreviousResponseID != "" {
 		step.parent = common.GenerateHMAC("responses-parent:" + req.PreviousResponseID)
@@ -397,11 +470,21 @@ func retryStoreUnavailable() *types.NewAPIError {
 // An old owner token, an expired receipt or corrupt data cannot establish
 // that the answer was generated. All of them still prevent a fresh dispatch.
 func decodeWSReceipt(value string) (wsReceipt, bool) {
-	payload, extended := strings.CutPrefix(value, wsReasoningReceipt)
+	marker := ""
+	payload := value
+	if !strings.HasPrefix(value, "{") {
+		for _, tag := range []string{wsReasoningReceipt, wsSequenceReceipt} {
+			if strings.HasPrefix(value, tag) {
+				marker = tag
+				payload = value[len(tag):]
+				break
+			}
+		}
+	}
 	var r wsReceipt
 	ok := strings.HasPrefix(payload, "{") && common.UnmarshalJsonStr(payload, &r) == nil &&
 		r.ID != "" && len(r.ID) <= 256 && r.Output != "" && r.InputHash != "" && r.InputCount > 0 && r.Options != "" &&
-		extended == (r.Reasoning != "")
+		marker == r.marker() && (r.Reasoning == "" || r.Sequence == "")
 	return r, ok
 }
 
@@ -550,6 +633,16 @@ func (step *wsRetryStep) publish(value string) {
 	}
 }
 
+// The process-local cache key binds a delta to its exact warmup input.
+// A matching last step or parent ID alone is not sufficient to supply text.
+func responsesHistoryDigest(input []any) string {
+	data, err := common.Marshal(input)
+	if err != nil || len(input) == 0 {
+		return ""
+	}
+	return common.GenerateHMAC("ws-history:" + string(data))
+}
+
 func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSMessage) {
 	if !dispatched {
 		step.publish(step.recoveryClaim)
@@ -562,9 +655,9 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 		value = step.httpReceipt
 	}
 	if success && step.finalText != nil && value != wsRetryBlocked {
-		recentResponseText.Set(common.GenerateHMAC(step.key+value), step.finalText)
+		recentResponseText.Set(common.GenerateHMAC(step.key+value+step.historyDigest), step.finalText)
 	}
-	if !success && step.interrupted && step.codex && !step.hasTail && step.recoveryClaim == "" {
+	if !success && step.interrupted && step.codex && step.tailCount == 0 && step.recoveryClaim == "" {
 		if proof, ok := step.inputProof(); ok {
 			data, err := common.Marshal(proof)
 			if err == nil {
@@ -575,8 +668,8 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 	step.publish(value)
 }
 
-// The stored receipt describes exactly one final text answer, optionally
-// preceded by one matching reasoning item. It never contains the content.
+// A completion proves one final text answer and every preceding output item.
+// Never acknowledge a partial sequence or replay a tool.
 func (step *wsRetryStep) completionReceipt(body []byte) string {
 	var event struct {
 		Type     string `json:"type"`
@@ -595,7 +688,7 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 		return wsRetryBlocked
 	}
 	r := event.Response
-	if r.ID == "" || len(r.ID) > 256 || r.Status != "completed" || len(r.Output) < 1 || len(r.Output) > 2 || len(step.input) == 0 {
+	if r.ID == "" || len(r.ID) > 256 || r.Status != "completed" || len(r.Output) < 1 || len(r.Output) > wsMaxReceiptItems || len(step.input) == 0 {
 		return wsRetryBlocked
 	}
 	var answer wsRetryItem
@@ -606,34 +699,32 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 	if output == "" {
 		return wsRetryBlocked
 	}
-	var reasoning, prefix string
-	if len(r.Output) == 2 {
-		if !common.GetEnvOrDefaultBool("KKAI_RESPONSES_REASONING_RECEIPTS", true) {
+	var prefix wsOutputPrefix
+	if len(r.Output) > 1 {
+		items := make([]any, len(r.Output)-1)
+		for i := range items {
+			if common.DecodeJsonNumbers(bytes.NewReader(r.Output[i]), &items[i]) != nil {
+				return wsRetryBlocked
+			}
+		}
+		var valid bool
+		prefix, valid = responsesOutputPrefix(items)
+		if !valid || (prefix.Sequence != "" && (!step.codex || answer.Phase != "final_answer")) {
 			return wsRetryBlocked
 		}
-		var item map[string]any
-		if common.DecodeJsonNumbers(bytes.NewReader(r.Output[0]), &item) != nil {
-			return wsRetryBlocked
-		}
-		reasoning = reasoningDigest(item)
-		if reasoning == "" {
-			return wsRetryBlocked
-		}
-		// Old slots must not acknowledge a receipt whose extra proof they ignore.
-		prefix = wsReasoningReceipt
 	}
 	proof, ok := step.inputProof()
 	if !ok {
 		return wsRetryBlocked
 	}
-	proof.ID, proof.Output, proof.Reasoning = r.ID, output, reasoning
+	proof.ID, proof.Output, proof.wsOutputPrefix = r.ID, output, prefix
 	proof.InputTokens, proof.OutputTokens, proof.TotalTokens = r.Usage.Input, r.Usage.Output, r.Usage.Total
 	data, err := common.Marshal(proof)
 	if err != nil {
 		return wsRetryBlocked
 	}
 	item := r.Output[len(r.Output)-1]
-	if step.codex && len(item) <= 32<<10 && answer.ID != "" {
+	if step.codex && (step.parent == "" || step.historyDigest != "") && len(item) <= 32<<10 && answer.ID != "" {
 		// Rebuild only the validated public fields. Do not cache other wire
 		// bytes or allow duplicate JSON fields to change replay semantics.
 		visible := map[string]any{"type": "message", "id": answer.ID, "role": "assistant", "status": "completed",
@@ -645,7 +736,7 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 			step.finalText = data
 		}
 	}
-	return prefix + string(data)
+	return prefix.marker() + string(data)
 }
 
 func (step *wsRetryStep) inputProof() (wsReceipt, bool) {
@@ -669,7 +760,7 @@ func (step *wsRetryStep) matchesInput(r wsReceipt) bool {
 func (step *wsRetryStep) canRecover(value string) bool {
 	data, ok := strings.CutPrefix(value, wsInterrupted)
 	var r wsReceipt
-	return ok && step.codex && step.parent == "" && !step.hasTail && step.reasoning == "" &&
+	return ok && step.codex && step.parent == "" && step.tailCount == 0 &&
 		common.UnmarshalJsonStr(data, &r) == nil && step.matchesInput(r) &&
 		(r.Parent == "" || len(step.input) > r.InputCount)
 }
@@ -711,22 +802,27 @@ func (step *wsRetryStep) restore(value string, create responsesWSCreateRequest) 
 		}
 	}
 	receipt, valid := decodeWSReceipt(value)
-	if !valid || !step.matchesInput(receipt) || receipt.Reasoning != step.reasoning ||
-		(receipt.Reasoning != "" && !common.GetEnvOrDefaultBool("KKAI_RESPONSES_REASONING_RECEIPTS", true)) {
+	if !valid || !step.matchesInput(receipt) || receipt.wsOutputPrefix != step.prefix {
 		return nil, duplicateResponsesRequest(value)
 	}
 	if step.delivered != receipt.Output {
-		// Never overwrite a partial/different item, replay tool calls, or
-		// disclose cached output to an unverified delta-only request.
-		if !step.codex || step.hasTail || step.parent != "" ||
-			(receipt.Parent != "" && len(step.input) == receipt.InputCount) {
+		if !step.codex || step.delivered != "" || (step.tailCount > 0 && step.prefix == (wsOutputPrefix{})) || step.parent != "" {
 			return nil, duplicateResponsesRequest(value)
 		}
-		item, found, err := recentResponseText.Get(common.GenerateHMAC(step.key + value))
+		history := ""
+		if receipt.Parent != "" {
+			// matchesInput only verified the delta. Bind the rest of the
+			// rebuilt input to the exact warmup observed by the owner.
+			history = responsesHistoryDigest(step.input[:len(step.input)-receipt.InputCount])
+			if history == "" {
+				return nil, duplicateResponsesRequest(value)
+			}
+		}
+		item, found, err := recentResponseText.Get(common.GenerateHMAC(step.key + value + history))
 		if err != nil || !found {
 			return nil, duplicateResponsesRequest(value)
 		}
-		output := map[string]any{"type": "response.output_item.done", "output_index": 0, "item": common.RawMessage(item)}
+		output := map[string]any{"type": "response.output_item.done", "output_index": step.tailCount, "item": common.RawMessage(item)}
 		if create.StreamID != "" {
 			output["stream_id"] = create.StreamID
 		}

@@ -128,6 +128,16 @@ func ResponsesRefusalUsageDelta(event *dto.ResponsesStreamResponse, seenByPart m
 }
 
 func (a *ResponsesUsageAccumulator) Finish() *dto.Usage {
+	return a.finish(a.info.HasDurableBilling() && a.reportedUsage)
+}
+
+// FinishReported preserves explicit zero counts in a validated interruption
+// receipt. Discarded partial items may have produced deltas without a charge.
+func (a *ResponsesUsageAccumulator) FinishReported() *dto.Usage {
+	return a.finish(a.reportedUsage)
+}
+
+func (a *ResponsesUsageAccumulator) finish(authoritative bool) *dto.Usage {
 	if a.finished {
 		return a.usage
 	}
@@ -141,7 +151,7 @@ func (a *ResponsesUsageAccumulator) Finish() *dto.Usage {
 		a.imageCounter.Commit(a.info)
 		a.imageCommitted = true
 	}
-	if a.usage.CompletionTokens == 0 && !(a.info.HasDurableBilling() && a.reportedUsage) {
+	if a.usage.CompletionTokens == 0 && !authoritative {
 		if output := a.outputText.String(); output != "" {
 			a.usage.CompletionTokens = tokenkit.Count(a.info.GetUpstreamModelName(), output)
 		}
@@ -150,7 +160,7 @@ func (a *ResponsesUsageAccumulator) Finish() *dto.Usage {
 	// that produced any event but no usage still owes its input tokens unless
 	// upstream reported an explicit failure.
 	billsPrompt := a.usage.CompletionTokens != 0 || (a.started && !a.info.StreamStatus.ResponseFailed())
-	if a.usage.PromptTokens == 0 && billsPrompt && !(a.info.HasDurableBilling() && a.reportedUsage) {
+	if a.usage.PromptTokens == 0 && billsPrompt && !authoritative {
 		a.usage.PromptTokens = a.info.GetEstimatePromptTokens()
 	}
 	a.usage.TotalTokens = a.usage.PromptTokens + a.usage.CompletionTokens
