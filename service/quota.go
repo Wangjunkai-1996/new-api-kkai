@@ -3,9 +3,11 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -118,25 +120,75 @@ func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
 	return common.QuotaFromDecimalChecked(quota)
 }
 
-// PreWssConsumeQuota raises the ordinary Realtime reservation to the price
-// of all usage so far. The closing settlement owns the final charge, including
-// any credit for an initial hold or a later, cheaper pricing tier.
-func PreWssConsumeQuota(ctx *gin.Context, info *relaycommon.RelayInfo, total *dto.RealtimeUsage) (int, error) {
-	session, ok := info.Billing.(*BillingSession)
-	if !ok || session.qualityID != "" || info.UsePrice || info.PriceData.UsePrice || total.TotalTokens == 0 {
+// PreWssConsumeQuota charges the usage of one Realtime response and returns
+// the quota it charged.
+func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.RealtimeUsage) (int, error) {
+	if relayInfo.UsePrice {
 		return 0, nil
 	}
-	tiered, target, _ := realtimeTieredQuota(info, total)
-	if !tiered {
-		target = realtimeAudioQuota(info, info.GetUpstreamModelName(), total)
-	}
-	// Even a trusted wallet must cover confirmed use before the next turn.
-	// Subscription reservations check only the selected plan and API key.
-	if err := session.ReserveBeforeSubmit(target); err != nil {
+	userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
+	if err != nil {
 		return 0, err
 	}
-	logger.LogInfo(ctx, common.LogText("realtime cumulative quota: %d", target))
-	return target, nil
+
+	token, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
+	if err != nil {
+		return 0, err
+	}
+
+	modelName := relayInfo.OriginModelName
+	textInputTokens := usage.InputTokenDetails.TextTokens
+	textOutTokens := usage.OutputTokenDetails.TextTokens
+	audioInputTokens := usage.InputTokenDetails.AudioTokens
+	audioOutTokens := usage.OutputTokenDetails.AudioTokens
+	groupRatio := ratio_setting.GetGroupRatio(relayInfo.UsingGroup)
+	modelRatio, _, _ := ratio_setting.GetModelRatio(modelName)
+
+	autoGroup, exists := common.GetContextKey(ctx, constant.ContextKeyAutoGroup)
+	if exists {
+		groupRatio = ratio_setting.GetGroupRatio(autoGroup.(string))
+		logger.LogDebug(ctx, "final group ratio: %f", groupRatio)
+		relayInfo.UsingGroup = autoGroup.(string)
+	}
+
+	actualGroupRatio := groupRatio
+	userGroupRatio, ok := ratio_setting.GetGroupGroupRatio(relayInfo.UserGroup, relayInfo.UsingGroup)
+	if ok {
+		actualGroupRatio = userGroupRatio
+	}
+
+	quotaInfo := QuotaInfo{
+		InputDetails: TokenDetails{
+			TextTokens:  textInputTokens,
+			AudioTokens: audioInputTokens,
+		},
+		OutputDetails: TokenDetails{
+			TextTokens:  textOutTokens,
+			AudioTokens: audioOutTokens,
+		},
+		ModelName:  modelName,
+		UsePrice:   relayInfo.UsePrice,
+		ModelRatio: modelRatio,
+		GroupRatio: actualGroupRatio,
+	}
+
+	quota, clamp := calculateAudioQuota(quotaInfo)
+	noteQuotaClamp(relayInfo, clamp)
+
+	if userQuota < int64(quota) {
+		return 0, fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(userQuota), logger.FormatQuota(quota))
+	}
+
+	if !token.UnlimitedQuota && token.RemainQuota < quota {
+		return 0, fmt.Errorf("token quota is not enough, token remain quota: %s, need quota: %s", logger.FormatQuota(token.RemainQuota), logger.FormatQuota(quota))
+	}
+
+	err = PostConsumeQuota(relayInfo, quota, 0, false)
+	if err != nil {
+		return 0, err
+	}
+	logger.LogInfo(ctx, common.LogText("realtime streaming consume quota success, quota: %d", quota))
+	return quota, nil
 }
 
 // Both incremental billing and final pricing must round the same cumulative

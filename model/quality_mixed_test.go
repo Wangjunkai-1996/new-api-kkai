@@ -66,8 +66,6 @@ func seedMixed328(t *testing.T, db *gorm.DB, f mixed328Fixture, expires int64) (
 		case "wallet":
 			c.BusinessKey = "relay:" + c.RequestID
 			require.NoError(t, db.Create(qualityReceipt(&c)).Error)
-			proofc := testQualityTransport(c)
-			require.NoError(t, db.Create(&proofc).Error)
 		default:
 			t.Fatalf("unexpected charge source %q", c.Source)
 		}
@@ -101,7 +99,7 @@ func TestQualityMixed328(t *testing.T) {
 		{"expired_before_payment", paid/1000 - 1, 1640000, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := qualityRegressionDB(t)
+			db := qualityTestDB(t, "sqlite")
 			used, fence := seedMixed328(t, db, f, tc.expires)
 			reader := QualityReader{DB: db, UserID: f.UserID, Visible: map[string]string{"fast": "Fast"}}
 			page := &common.PageInfo{Page: 1, PageSize: 10}

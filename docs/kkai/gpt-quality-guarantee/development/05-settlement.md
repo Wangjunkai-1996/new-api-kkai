@@ -20,7 +20,7 @@
 
 - 现有 `main.go` 创建 `newApplicationBackgroundJobs`，`background_jobs.go` 使用 `service.BackgroundJobRegistry`。`service/background_job.go` 将进程本地刷新、只读和 Leader 写任务分开。可参考 `service/membership_billing_recovery.go` 的 `RegisterMembershipBillingRecoveryJob` 注入 worker ID。新增独立日结与通知任务，均声明 `WritesData=true`、`RequiresLeaderLease=true`、`RunOnStart=true`。建议每分钟检查到期工作，结算频率仍为每天一次。复用取消上下文，停机不追加无租约资金写入。
 - `service/background_job_leader.go` 续租失败会取消上下文，`service/kkai_leader_lease.go` 在接管时递增 Fence。普通回调只有上下文，不自动证明写入仍有资格。获取本任期的租约名、holder、fence 快照，核对与注入的 worker ID 一致。旧回调不得借新任期身份继续。资金事务首先锁租约并对照数据库时间、持有人和 fence，再核对执行开关版本。参考 `model/membership_billing_recovery_scan.go` 的 `RequireMembershipRecoveryLeaderTx`，提取通用能力或同等实现，保持原会员任务不变。
-- 批次领取使用条件更新和领取版本，按 PostgreSQL 的数据库时间确认租约过期后才可接手。领取事务短，不在锁内进行外部 I/O。执行提交时再次匹配领取版本、当前任期和暂停版本。模型层统一使用 `lockForUpdate(tx)` 加行锁。区分租约时间现有的秒单位与保障事实的毫秒单位。
+- 批次领取使用条件更新和领取版本，数据库时间过期才可接手。领取事务短，不在锁内进行外部 I/O。执行提交时再次匹配领取版本、当前任期和暂停版本。MySQL 5.7 不依赖 SKIP LOCKED，模型层统一 `lockForUpdate(tx)`。SQLite 先取得写锁。区分租约时间现有的秒单位与保障事实的毫秒单位。
 - 预算建议起步每页 100 笔，每轮按剩余时间和队列量提前让出，注入时钟测试。按 `(sent_at_ms,charge_id)` 确定性翻页，分组交替处理。主扫描冻结上界，游标仅在本页所有行均已落为完成或可恢复待办后推进。**只依赖游标会漏掉回填到旧时间的记录**。扣费终态、事件重建、争议解除、其他冲退变化同事务登记重查原因和版本，定期对账扫漏。只有对账确定此前未退时才补差。
 
 ## 配套数据模型（拟新增）
@@ -37,7 +37,7 @@
 | `quality_outbox` | 唯一 `(topic,object_id,revision)`，领取状态、下次尝试时间、错误分类 | 资金事务写入明细变化事实。汇总器按版本消费，生成个人消息，不逐笔对外发送。 |
 | `quality_notifications` | 唯一 `(user_id,delivery_day)`，稳定通知 ID、关联消费日单、内容版本、已读版本 | 同一发送日跨组、跨消费日补退合并；当天补充更新同一条，旧已读回执不覆盖新版本。 |
 | `quality_simulations` 与试算明细 | `simulation_id`、组、证据范围、候选规则及覆盖版本、输入水位、差额分类、核对人、时间、状态 | 与正式批次和凭证隔离，试算唯一范围只在运行内生效。 |
-| `quality_operations` | 唯一 `(actor_id,action,idempotency_key)`，请求摘要、对象、预期版本、结果引用与审计时间 | 控制台操作可查证重放。组合索引使用长度受限的标识，审计正文单独存储。 |
+| `quality_operations` | 唯一 `(actor_id,action,idempotency_key)`，请求摘要、对象、预期版本、结果引用与审计时间 | 控制台操作可查证重放。索引按定长 ID 设计，避免把大文本直接拼接进 MySQL 组合索引。 |
 
 ### 资金事务与对账
 
@@ -64,6 +64,6 @@
 
 本地 `pkg/kkaimigrate/catalog.go` 包含 RC49 记录。`runtime_contract_bridge.go` 和 `runtime_contract_feature.go` 都引用会员恢复版本，`contract.go` 还声明独立在线扩展。不能用目录最大编号、profile 名称或推断的下一版号决定实际迁移。
 
-- 从当前目标源码设计纯新增的兼容扩展。先检查 `runtime_schema.go`、两个 profile、目录校验和扩展回执的相互约束，选择经项目验证的兼容契约与对应迁移方案。在隔离 PostgreSQL 库验证新增表、唯一键、索引、字段类型和扩展回执。禁止修改已发布历史校验和或在请求路径上自动建表。
+- 从当前目标源码设计纯新增的兼容扩展。先检查 `runtime_schema.go`、两个 profile、目录校验和扩展回执的相互约束，选择经项目验证的兼容契约与对应迁移方案。新增表、唯一键、索引、字段类型和回执均需三库验证。禁止修改已发布历史校验和或在请求路径上自动建表。
 - 开发验收要证明旧应用能忽略新增表、新应用在表或索引未就绪时保持功能关闭、相邻回退版本能继续服务。实际迁移须单独授权。以后构建与发布从项目手册重新核对实时只读证据、来源、实际镜像和回退兼容性。本说明没有取得任何生产证据。
 - 故障时分开暂停资金执行、停止新保障和撤下宣传。保留原始证据、用户资格、领取版本和进度，不能删表、倒冲用户或用关闭分组强行截断当前事件。回退版本若不再能采集进行中事件或实扣，须先安排兼容采集和可回补方案；因故障确需紧急回退时，标记证据缺口并人工核对，不能推定恢复。恢复前按凭证盘点未知项，从原批继续。

@@ -22,7 +22,6 @@ import (
 func main() {
 	var (
 		qualityExpand, qualityProof      string
-		qualityExpandV2                  string
 		dsn                              string
 		dsnFromStdin                     bool
 		dryRun                           bool
@@ -110,27 +109,12 @@ func main() {
 	flag.StringVar(&walletRefundExpand, "wallet-refund-expand", "", "optional wallet refund schema: plan, check, or root-proof apply")
 	flag.StringVar(&walletRefundProof, "wallet-refund-controller-proof", "", "fixed wallet refund proof mount for apply")
 	flag.StringVar(&qualityExpand, "quality-expand", "", "optional quality guarantee schema: plan, check, or root-proof apply")
-	flag.StringVar(&qualityExpandV2, "quality-expand-v2", "", "quality guarantee funding evidence schema: plan, check, or root-proof apply")
 	flag.StringVar(&qualityProof, "quality-controller-proof", "", "root controller proof for quality expansion")
 	flag.Parse()
-	var v1Requested, v2Requested, proofRequested bool
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "quality-expand":
-			v1Requested = true
-		case "quality-expand-v2":
-			v2Requested = true
-		case "quality-controller-proof":
-			proofRequested = true
-		}
-	})
-	if v1Requested || v2Requested || proofRequested {
-		if v1Requested == v2Requested || qualityExpand == "" && qualityExpandV2 == "" {
-			log.Fatal("choose exactly one quality expansion version")
-		}
+	if qualityExpand != "" || qualityProof != "" {
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "quality-expand", "quality-expand-v2", "quality-controller-proof", "dsn", "dsn-stdin", "timeout", "json":
+			case "quality-expand", "quality-controller-proof", "dsn", "dsn-stdin", "timeout", "json":
 			default:
 				log.Fatalf("--quality-expand cannot be combined with --%s", f.Name)
 			}
@@ -144,11 +128,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		run := runQualityExpansion
-		if qualityExpandV2 != "" {
-			run, qualityExpand = runQualityV2Expansion, qualityExpandV2
-		}
-		if err := run(ctx, dsn, qualityExpand, qualityProof, os.Stdout); err != nil {
+		if err := runQualityExpansion(ctx, dsn, qualityExpand, qualityProof, os.Stdout); err != nil {
 			log.Fatalf("KKAI quality expansion: %v", err)
 		}
 		return

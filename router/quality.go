@@ -32,7 +32,6 @@ func registerQualityRoutes(r *gin.RouterGroup) {
 	admin.GET("/simulations", controller.QualityAdmin("simulations"))
 	admin.GET("/simulations/:id", controller.QualityAdmin("simulations"))
 	admin.PUT("/groups/:id", middleware.PlatformRootSessionOriginGuard(), middleware.CriticalRateLimit(), controller.QualityAdmin("groups"))
-	admin.POST("/settlement-trials", middleware.PlatformRootSessionOriginGuard(), middleware.CriticalRateLimit(), controller.QualityAdmin("trial"))
 	admin.PUT("/settings", middleware.PlatformRootSessionOriginGuard(), middleware.CriticalRateLimit(), controller.QualityAdmin("settings"))
 	admin.POST("/simulations", middleware.PlatformRootSessionOriginGuard(), middleware.CriticalRateLimit(), controller.QualityAdmin("simulate"))
 	admin.POST("/simulations/:id/verify", middleware.PlatformRootSessionOriginGuard(), middleware.CriticalRateLimit(), controller.QualityAdmin("verify"))

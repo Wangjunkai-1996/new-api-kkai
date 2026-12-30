@@ -1,6 +1,5 @@
 {
   "translation": {
-    "Recheck uses the original billing and dispatch records. Missing evidence keeps the charge under review.": "La vérification utilise les données de facturation et d’envoi d’origine. Si les justificatifs sont insuffisants, le débit reste en attente de vérification.",
     "Review my GPT protection record": "Vérifier ma garantie GPT",
     "Please check the protection period and refund destination for request {{id}}.": "Merci de vérifier la période de garantie et la destination du remboursement de la requête {{id}}.",
     "Latest": "Dernier contrôle",

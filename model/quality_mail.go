@@ -177,9 +177,6 @@ func UnsubscribeQualityMail(db *gorm.DB, token string) error {
 }
 
 func RunQualityMail(ctx context.Context, actor int, in QualityMailRequest) (QualityMailReport, error) {
-	if qualityMaintenance() {
-		return QualityMailReport{}, ErrQualityConflict
-	}
 	return runQualityMail(DB.WithContext(ctx), actor, in, common.SendNotificationEmail, QualityPromotion)
 }
 

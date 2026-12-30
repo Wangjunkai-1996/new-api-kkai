@@ -152,10 +152,6 @@ export function QualityConfirm(props: {
   const op = operation(target)
   const [now] = useState(() => Date.now())
   const initialWindow = target.kind === 'simulate' && target.initialWindow
-  const review = target.kind === 'resolve' ? target.review : undefined
-  const recheck = Boolean(
-    review?.charge_id || review?.reason === 'model_unresolved'
-  )
   const yesterday = beijing(now - 86400000).slice(0, 10)
   const form = useForm<z.infer<typeof fields>>({
     resolver: zodResolver(fields),
@@ -165,7 +161,8 @@ export function QualityConfirm(props: {
       paused: false,
       promotion_enabled: false,
       settlement_time: '01:00',
-      action: recheck ? 'recheck' : '',
+      action:
+        target.kind === 'resolve' && !target.review.charge_id ? '' : 'recheck',
       evidence: '',
       ...(target.kind === 'settings' ? target.settings : {}),
     },
@@ -296,34 +293,25 @@ export function QualityConfirm(props: {
                     className='bg-background mt-1 block h-9 w-full rounded-md border px-2'
                     {...form.register('action')}
                   >
-                    {recheck && <option value='recheck'>{t('Recheck')}</option>}
-                    {!recheck && target.review.end_at_ms > 0 && (
-                      <>
-                        <option disabled value=''>
-                          —
-                        </option>
-                        <option value='confirm_eligible'>
-                          {t('Confirm eligible')}
-                        </option>
-                        <option value='confirm_excluded'>
-                          {t('Confirm excluded')}
-                        </option>
-                      </>
+                    {target.review.charge_id && (
+                      <option value='recheck'>{t('Recheck')}</option>
                     )}
+                    {!target.review.charge_id &&
+                      target.review.end_at_ms > 0 && (
+                        <>
+                          <option disabled value=''>
+                            —
+                          </option>
+                          <option value='confirm_eligible'>
+                            {t('Confirm eligible')}
+                          </option>
+                          <option value='confirm_excluded'>
+                            {t('Confirm excluded')}
+                          </option>
+                        </>
+                      )}
                   </select>
                 </label>
-                {review?.request_id && (
-                  <p className='wrap-anywhere'>
-                    {t('Request ID')} · <bdi>{review.request_id}</bdi>
-                  </p>
-                )}
-                {review?.charge_id && (
-                  <p className='text-muted-foreground'>
-                    {t(
-                      'Recheck uses the original billing and dispatch records. Missing evidence keeps the charge under review.'
-                    )}
-                  </p>
-                )}
                 <label>
                   {t('Evidence reference')}
                   <Input

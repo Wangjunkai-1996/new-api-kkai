@@ -66,41 +66,11 @@ func TestQualityGuaranteeRoutes(t *testing.T) {
 	other := newSession(802, common.RoleCommonUser, "other")
 	root := newSession(803, common.RoleRootUser, "admin")
 	require.Equal(t, 503, do("GET", "quality/self/notifications", owner, "").Code)
-	require.NoError(t, kkaimigrate.ApplyQualityV2Expansion(context.Background(), db, kkaimigrate.Options{Offline: true}))
+	require.NoError(t, kkaimigrate.ApplyQualityExpansion(context.Background(), db, kkaimigrate.Options{Offline: true}))
 	t.Setenv("KKAI_QUALITY_ENABLED", "1")
 	require.NoError(t, model.InitQuality(db))
 	require.NoError(t, db.Create(&model.QualityCharge{ChargeID: "one", BusinessKey: "relay:q", UserID: 801, RequestID: "q", GroupKey: "secret", GroupUID: "hidden", Model: "gpt-5", ChargedQuota: 42}).Error)
 	require.NoError(t, db.Create(&model.QualityRefundItem{ChargeID: "one", ItemID: "item", UserID: 801, State: "pending", PendingQuota: 42, Day: "2026-12-26"}).Error)
-	t.Run("dispatch evidence", func(t *testing.T) {
-		t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "false")
-		t.Setenv("KKAI_QUALITY_MODEL_ALIASES", "")
-		require.NoError(t, db.Create(&model.QualityPolicy{GroupUID: "protected", GroupKey: "default", Model: "gpt-5", Mode: "covered", PolicyVersion: 1}).Error)
-		o := model.QualityOrigin{UserID: 801, GroupKey: "default", Model: "gpt-5", BusinessKey: "relay:dispatch", RequestID: "dispatch"}
-		c, _, err := model.StartQualityReservation(o, "wallet", 0)
-		require.NoError(t, err)
-		require.NotNil(t, c)
-		_, err = model.SettleQualityReservation(c.ChargeID, 20, o)
-		require.NoError(t, err)
-		var review model.QualityReview
-		require.NoError(t, db.Take(&review, "charge_id=?", c.ChargeID).Error)
-		list := do("GET", "admin/quality/reviews?state=open&group_uid=protected", root, "")
-		require.Equal(t, 200, list.Code, list.Body.String())
-		assert.Contains(t, list.Body.String(), `"request_id":"dispatch"`)
-		assert.Contains(t, list.Body.String(), `"settled_at_ms":`)
-		path := "admin/quality/reviews/" + review.ID + "/resolve"
-		req := `{"action":"recheck","sent_at_ms":1700000000000,"expected_version":"1","reason":"verified","evidence":"request-log"}`
-		assert.NotContains(t, do("POST", path, other, req).Body.String(), `"success":true`)
-		assert.Equal(t, 400, do("POST", path, root, strings.Replace(req, "{", `{"charged_quota":200,`, 1)).Code)
-		w := do("POST", path, root, req)
-		require.Equal(t, 400, w.Code, w.Body.String())
-		assert.Equal(t, 400, do("POST", path, root, strings.Replace(req, `"sent_at_ms":1700000000000`, `"prior_epoch_only":true`, 1)).Code)
-		require.NoError(t, db.Take(&review, "id=?", review.ID).Error)
-		assert.Equal(t, "open", review.State)
-		require.NoError(t, db.Take(c, "charge_id=?", c.ChargeID).Error)
-		assert.Zero(t, c.SentAtMS)
-		assert.EqualValues(t, 20, c.ChargedQuota)
-		assert.Zero(t, c.RefundedQuota)
-	})
 	t.Run("mail boundaries", func(t *testing.T) {
 		path := "admin/quality/mail"
 		require.Equal(t, 200, do("GET", path, root, "").Code)
@@ -157,11 +127,4 @@ func TestQualityGuaranteeRoutes(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"paused":true`)
 	assert.Equal(t, w.Body.String(), do("PUT", path, root, req).Body.String())
 	assert.Equal(t, 409, do("PUT", path, root, strings.Replace(req, "true", "false", 1)).Code)
-	trialPath := "admin/quality/settlement-trials"
-	trial := `{"expected_version":"2","charge_ids":["one"],"reason":"reviewed"}`
-	assert.NotContains(t, do("POST", trialPath, other, trial).Body.String(), `"success":true`)
-	assert.Equal(t, 400, do("POST", trialPath, root, strings.Replace(trial, "{", `{"paused":false,`, 1)).Code)
-	assert.Equal(t, 400, do("POST", trialPath, root, strings.Replace(trial, "{", `{"quota":10,`, 1)).Code)
-	assert.Equal(t, 409, do("POST", trialPath, root, trial).Code)
-	assert.Contains(t, do("GET", path, root, "").Body.String(), `"paused":true`)
 }

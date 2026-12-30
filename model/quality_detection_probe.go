@@ -446,7 +446,7 @@ func RefreshQualityPolicies(ctx context.Context, fence MembershipRecoveryLeaderF
 	var alerts []QualityPolicy
 	err := qualityProbeTx(ctx, func(tx *gorm.DB) error {
 		alerts = nil
-		if err := beginQualityWorkTx(tx, fence); err != nil {
+		if err := RequireMembershipRecoveryLeaderTx(tx, fence); err != nil {
 			return err
 		}
 		if err := reconcileQualityCatalogTx(tx, 0, nowMS, nil, &alerts); err != nil {

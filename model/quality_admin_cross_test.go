@@ -22,7 +22,6 @@ func qualitySimulationFixture(t *testing.T, base, sent int64) (*gorm.DB, *Qualit
 	require.NotNil(t, c)
 	attempt, err := BeginQualityAttempt(o, "wallet", 0)
 	require.NoError(t, err)
-	attempt.UpdatedAtMS = sent - 1
 	require.NoError(t, FinishQualityAttempt(attempt, sent, false))
 	_, err = ChangeQualityReservation(c.ChargeID, 30, "settle", true)
 	require.NoError(t, err)
@@ -134,11 +133,9 @@ func TestQualityOpenEventPaysBeforeFirstMissingRound(t *testing.T) {
 	applyDetection(t, db, p, "degraded", base)
 	now := base + 4200000
 	check := func() {
-		policy, err := lockQualityPolicy(db, 0, p.GroupUID)
-		require.NoError(t, err)
 		for _, offset := range []int64{0, qualityIntervalMS - 1, qualityIntervalMS, qualityIntervalMS + 1} {
 			c := QualityCharge{ChargeID: "q", GroupKey: p.GroupKey, GroupUID: p.GroupUID, SentAtMS: base + offset}
-			event, _, review, _, err := policy.qualityEvidence(db, c, now)
+			event, _, review, _, err := qualityEvidence(db, c, now)
 			require.NoError(t, err)
 			require.NotNil(t, event)
 			require.Equal(t, offset >= qualityIntervalMS, review, "offset %d", offset)

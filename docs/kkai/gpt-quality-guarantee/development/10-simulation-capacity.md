@@ -20,7 +20,6 @@
 
 ## 定向复验
 
-- `TestQualitySimulationLargeDay/postgres` 使用各 10,001 笔钱包和会员原单，覆盖同毫秒翻页、恢复边界、尾页变更和反向漏记。另一个连接在翻页时提交迟到更正，并在复验中并发暂停，确认不会签发旧审批。
-- 在本机隔离 PostgreSQL 实例中为本次试算单独准备空库 `quality_test`。日结测试也使用该库名，不能复用已写入的测试库。设置 `QUALITY_TEST_postgres_PORT` 和 `QUALITY_CAPACITY_postgres=1` 后执行 `go test ./model -run '^TestQualitySimulationLargeDay$/^postgres$' -v -count=1 -timeout=120s`，按[验收清单 S01](06-acceptance.md)核对子测试结果。
-- `TestQualitySimulationInterruptedPage` 校验取消、过期租约和安全重跑。
+- `TestQualitySimulationLargeDay` 使用各 10,001 笔钱包和会员原单，覆盖同毫秒翻页、恢复边界、尾页变更、反向漏记及跨库核验。SQLite 默认运行。若要覆盖 PostgreSQL 或 MySQL，为各引擎准备专用本机空库 `quality_test`，设置对应 `QUALITY_TEST_postgres_PORT` 或 `QUALITY_TEST_mysql_PORT` 及 `QUALITY_CAPACITY_postgres=1` 或 `QUALITY_CAPACITY_mysql=1`，按该测试名单独运行。测试拒绝非空库。
+- `TestQualitySimulationInterruptedPage` 校验取消、过期租约和安全重跑。两个真实数据库还在翻页时提交迟到更正，并在复验中并发暂停，确认不会签发旧审批。
 - `TestQualityNonGPTDispatch` 和 `TestQualityNonGPTKeepsExistingFunding` 覆盖排除原因、旧回调、模型切换、预扣结算及会员原单。

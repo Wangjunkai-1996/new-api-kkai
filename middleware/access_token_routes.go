@@ -62,7 +62,6 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/quality/simulations":             accessTokenSessionRule,
 	"GET /api/admin/quality/simulations/:id":         accessTokenSessionRule,
 	"PUT /api/admin/quality/groups/:id":              accessTokenSessionRule,
-	"POST /api/admin/quality/settlement-trials":      accessTokenSessionRule,
 	"PUT /api/admin/quality/settings":                accessTokenSessionRule,
 	"POST /api/admin/quality/simulations":            accessTokenSessionRule,
 	"POST /api/admin/quality/simulations/:id/verify": accessTokenSessionRule,

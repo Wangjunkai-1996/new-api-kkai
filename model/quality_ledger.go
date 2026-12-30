@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -75,11 +74,7 @@ type QualitySubscriptionEpoch struct {
 
 func (QualitySubscriptionEpoch) TableName() string { return "quality_subscription_epochs" }
 
-func QualityLedgerModels() []any { return append(qualityV1LedgerModels(), qualityV2LedgerModels()...) }
-func qualityV2LedgerModels() []any {
-	return []any{&QualityAsyncFunding{}, &QualityBusinessRefund{}, &QualityDispatchProof{}}
-}
-func qualityV1LedgerModels() []any {
+func QualityLedgerModels() []any {
 	return []any{&QualityCharge{}, &QualityCredit{}, &QualitySubscriptionEpoch{}, &QualityBillingReceipt{}}
 }
 
@@ -119,161 +114,86 @@ type qualityAllocation struct {
 	quota            int64
 }
 
-// A task correction or membership settlement already owns its business
-// row before touching the debit. Acquire the same root before the charge.
-// Ordinary relay and realtime use the charge itself as their root.
-func lockQualityOriginTx(tx *gorm.DB, route *QualityCharge) error {
-	kind, key, ok := strings.Cut(route.BusinessKey, ":")
-	if !ok || (kind != "task" && kind != "image" && kind != "membership") {
-		return nil
+// ApplyQualityRefundTx requires the caller's fenced transaction. Every
+// error, including review, must roll it back before changing item status.
+func ApplyQualityRefundTx(tx *gorm.DB, charge *QualityCharge, batchID string, nowMS int64) (int64, error) {
+	if tx == nil || charge == nil || charge.ChargeID == "" || batchID == "" || nowMS <= 0 || common.BatchUpdateEnabled {
+		return 0, ErrQualityReview
 	}
-	if kind != "membership" {
-		id, err := strconv.ParseInt(key, 10, 64)
-		if err != nil || id <= 0 {
-			return ErrQualityReview
-		}
-		var row any = &Task{}
-		if kind == "image" {
-			row = &KKAIImageGeneration{}
-		}
-		if err := lockForUpdate(tx).Select("id").Where("id=? AND user_id=?", id, route.UserID).Take(row).Error; err != nil {
-			return qualityEvidenceError(err)
-		}
-	}
-	var user User
-	if err := lockForUpdate(tx).Select("id").Where("id=? AND tenant_id=?", route.UserID, route.TenantID).Take(&user).Error; err != nil {
-		return qualityEvidenceError(err)
-	}
-	return nil
-}
-
-func (item *QualityRefundItem) hasPosting() bool {
-	return item.State == "credited" || item.BatchID != "" || item.KeyRestoredQuota != 0
-}
-
-// The charge lock serializes business corrections and guarantee credits.
-// Allocation uniqueness alone cannot stop a second posting if its route
-// changed (for example, membership expired after the first posting).
-func checkQualityCreditHistory(tx *gorm.DB, c *QualityCharge, item *QualityRefundItem) error {
-	if item == nil {
-		item = &QualityRefundItem{}
-		err := tx.Where("tenant_id=? AND charge_id=?", c.TenantID, c.ChargeID).Take(item).Error
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-	}
-	if item.ItemID != "" && (item.UserID != c.UserID || item.TenantID != c.TenantID || item.ChargeID != c.ChargeID) {
-		return ErrQualityReview
-	}
-	if c.RefundedQuota == 0 {
-		if item.hasPosting() || c.KeyRestoredQuota != 0 {
-			return ErrQualityReview
-		}
-	} else if c.RefundedQuota < 0 || c.OtherRefundedQuota < 0 || c.OtherRefundedQuota > c.ChargedQuota ||
-		c.RefundedQuota != c.ChargedQuota-c.OtherRefundedQuota || item.State != "credited" ||
-		item.BatchID == "" || item.PendingQuota != 0 || item.KeyRestoredQuota != c.KeyRestoredQuota {
-		return ErrQualityReview
-	}
-	var credits []QualityCredit
-	if err := tx.Where("charge_id=?", c.ChargeID).Find(&credits).Error; err != nil {
-		return err
-	}
-	left := c.RefundedQuota
-	for _, credit := range credits {
-		if credit.TenantID != c.TenantID || credit.UserID != c.UserID || credit.ItemID == "" || credit.ItemID != item.ItemID ||
-			credit.BatchID != item.BatchID || credit.Quota <= 0 || credit.Quota > left {
-			return ErrQualityReview
-		}
-		left -= credit.Quota
-	}
-	if left != 0 {
-		return ErrQualityReview
-	}
-	// The worker publishes the outbox and the final item in one commit.
-	var out QualityOutbox
-	err := tx.Where("charge_id=?", c.ChargeID).Take(&out).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		if item.State == "credited" {
-			return ErrQualityReview
-		}
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if item.State != "credited" || out.TenantID != c.TenantID || out.UserID != c.UserID ||
-		out.StatementID != item.StatementID || out.Quota != c.RefundedQuota {
-		return ErrQualityReview
-	}
-	return nil
-}
-
-// The worker holds the origin, charge and item locks. Reconcile the persisted
-// decision with the current debit before changing balances.
-func creditQualityFundsTx(tx *gorm.DB, charge *QualityCharge, item *QualityRefundItem, batchID string, nowMS int64) error {
 	var c QualityCharge
 	if err := lockForUpdate(tx).Where("charge_id = ? AND tenant_id = ? AND user_id = ?", charge.ChargeID, charge.TenantID, charge.UserID).Take(&c).Error; err != nil {
-		return err
+		return 0, err
 	}
-	if c.BusinessKey != charge.BusinessKey || c.GroupUID != charge.GroupUID || c.SentAtMS != charge.SentAtMS ||
-		c.RefundedQuota != 0 || c.ChargedQuota <= 0 || c.ChargedQuota > math.MaxInt32 ||
-		c.OtherRefundedQuota < 0 || c.OtherRefundedQuota >= c.ChargedQuota {
-		return ErrQualityReview
+	if c.TenantID != 0 || c.UserID <= 0 || c.State != "settled" || !c.GPT || c.GroupUID == "" || c.SentAtMS <= 0 || c.ChargedQuota <= 0 || c.OtherRefundedQuota < 0 || c.OtherRefundedQuota > c.ChargedQuota || c.RefundedQuota < 0 {
+		return 0, ErrQualityReview
 	}
+	// The worker may already have parked this item in memory. Preserve
+	// its scheduling decision while refreshing the financial fields.
 	c.NextCheckMS = charge.NextCheckMS
 	amount := c.ChargedQuota - c.OtherRefundedQuota
-	var saved QualityRefundItem
-	if err := lockForUpdate(tx).Where("charge_id = ? AND tenant_id = ? AND user_id = ?", c.ChargeID, c.TenantID, c.UserID).Take(&saved).Error; err != nil {
-		return err
+	if amount <= 0 || c.RefundedQuota > amount {
+		return 0, ErrQualityReview
 	}
-	if saved != *item || item.State != "pending" || item.PendingQuota != amount {
-		return ErrQualityReview
+	var item QualityRefundItem
+	if err := lockForUpdate(tx).Where("charge_id = ? AND tenant_id = ? AND user_id = ?", c.ChargeID, c.TenantID, c.UserID).Take(&item).Error; err != nil {
+		return 0, err
 	}
-	if err := checkQualityCreditHistory(tx, &c, item); err != nil {
-		return err
+	if c.RefundedQuota > 0 {
+		var total int64
+		if err := tx.Model(&QualityCredit{}).Where("charge_id = ? AND item_id = ?", c.ChargeID, item.ItemID).Select("COALESCE(SUM(quota),0)").Scan(&total).Error; err != nil {
+			return 0, err
+		}
+		if total != amount || total != c.RefundedQuota {
+			return 0, ErrQualityReview
+		}
+		*charge = c
+		return c.KeyRestoredQuota, nil
+	}
+	if item.State != "pending" || item.PendingQuota != amount {
+		return 0, ErrQualityReview
+	}
+	if err := CheckQualityChargeEvidence(tx, c); err != nil {
+		return 0, err
 	}
 	var user User
 	if err := lockForUpdate(tx).Where("id = ? AND tenant_id = ?", c.UserID, c.TenantID).First(&user).Error; err != nil {
-		return qualityEvidenceError(err)
-	}
-	if err := CheckQualityChargeEvidence(tx, c); err != nil {
-		return err
+		return 0, qualityEvidenceError(err)
 	}
 	parts, err := qualityReturnFundsTx(tx, &c, &user, amount, nowMS/1000)
 	if err != nil {
-		return qualityEvidenceError(err)
+		return 0, qualityEvidenceError(err)
 	}
 	left := amount
 	for _, part := range parts {
 		if part.quota <= 0 || part.quota > left {
-			return ErrQualityReview
+			return 0, ErrQualityReview
 		}
 		left -= part.quota
 		credit := QualityCredit{CreditID: common.GetUUID(), ChargeID: c.ChargeID, ItemID: item.ItemID, BatchID: batchID, TenantID: c.TenantID, UserID: c.UserID, AllocationKey: part.key, Destination: part.destination, Quota: part.quota, CreditedAtMS: nowMS}
 		if err := tx.Create(&credit).Error; err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if left != 0 {
-		return ErrQualityReview
+		return 0, ErrQualityReview
 	}
 	if err := qualityRestoreTokenTx(tx, &c); err != nil {
-		return err
+		return 0, err
 	}
 	c.RefundedQuota = amount
 	c.UpdatedAtMS = nowMS
 	if err := qualityChanged(tx.Model(&c).Where("refunded_quota = 0 AND other_refunded_quota = ? AND state = ?", c.OtherRefundedQuota, "settled").Updates(map[string]any{"refunded_quota": amount, "key_restored_quota": c.KeyRestoredQuota, "key_review_reason": c.KeyReviewReason, "updated_at_ms": nowMS})); err != nil {
-		return err
+		return 0, err
 	}
 	*charge = c
-	return nil
+	return c.KeyRestoredQuota, nil
 }
 
 func qualityReturnFundsTx(tx *gorm.DB, c *QualityCharge, user *User, amount, now int64) ([]qualityAllocation, error) {
 	var wallet int64
 	switch c.Source {
 	case "wallet":
-		return postQualityWalletRefundTx(tx, c, user, amount, "quality_refund")
+		return qualityWalletTx(tx, c, user, amount)
 	case "membership":
 		_, state, err := lockMembershipUserTx(tx, c.UserID)
 		if err != nil {
@@ -297,57 +217,33 @@ func qualityReturnFundsTx(tx *gorm.DB, c *QualityCharge, user *User, amount, now
 			}
 		}
 	case "subscription":
-		return qualityReturnSubscriptionTx(tx, c, amount, now, c.ChargeID)
+		var sub UserSubscription
+		err := lockForUpdate(tx).Where("id = ?", c.AccountID).Take(&sub).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		if err == nil && sub.UserId != c.UserID {
+			return nil, ErrQualityReview
+		}
+		epoch, err := qualityEpochTx(tx, int(c.AccountID), false)
+		if err != nil {
+			return nil, err
+		}
+		wallet, err = qualitySubscriptionWallet(c, sub, epoch, amount, now)
+		if err != nil {
+			return nil, err
+		}
+		if amount > wallet {
+			if err := qualityChanged(tx.Model(&sub).Where("amount_used >= ?", amount-wallet).UpdateColumn("amount_used", gorm.Expr("amount_used - ?", amount-wallet))); err != nil {
+				return nil, err
+			}
+		}
 	default:
 		return nil, ErrQualityReview
 	}
-	return qualityCreditEntitlementTx(tx, c, amount, wallet, c.ChargeID)
-}
-
-func qualityReturnSubscriptionTx(tx *gorm.DB, c *QualityCharge, amount, now int64, reference string) ([]qualityAllocation, error) {
-	var sub UserSubscription
-	err := lockForUpdate(tx).Where("id = ?", c.AccountID).Take(&sub).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-	if err == nil && sub.UserId != c.UserID {
-		return nil, ErrQualityReview
-	}
-	epoch, err := qualityEpochTx(tx, int(c.AccountID), false)
-	if err != nil {
-		return nil, err
-	}
-	wallet, err := qualitySubscriptionWallet(c, sub, epoch, amount, now)
-	if err != nil {
-		return nil, err
-	}
-	if amount > wallet {
-		if err := qualityChanged(tx.Model(&sub).Where("amount_used >= ?", amount-wallet).UpdateColumn("amount_used", gorm.Expr("amount_used - ?", amount-wallet))); err != nil {
-			return nil, err
-		}
-	}
-	return qualityCreditEntitlementTx(tx, c, amount, wallet, reference)
-}
-
-func qualityCreditEntitlementTx(tx *gorm.DB, c *QualityCharge, amount, wallet int64, reference string) ([]qualityAllocation, error) {
 	var parts []qualityAllocation
 	if wallet > 0 {
-		if !WalletRefundTrackingEnabled() {
-			installed, err := qualityWalletLedgerInstalled(tx)
-			if err != nil {
-				return nil, err
-			}
-			if installed {
-				tracked, err := walletRefundAccountTracked(tx, c.UserID)
-				if err != nil {
-					return nil, err
-				}
-				if tracked {
-					return nil, ErrQualityWalletFrozen
-				}
-			}
-		}
-		if err := creditWalletGiftTx(tx, c.UserID, wallet, "quality_compensation", reference); err != nil {
+		if err := creditWalletGiftTx(tx, c.UserID, wallet, "quality_compensation", c.ChargeID); err != nil {
 			return nil, err
 		}
 		parts = append(parts, qualityAllocation{"expired", "wallet", wallet})
@@ -356,6 +252,74 @@ func qualityCreditEntitlementTx(tx *gorm.DB, c *QualityCharge, amount, wallet in
 		parts = append(parts, qualityAllocation{fmt.Sprintf("%s:%d", c.Source, c.AccountID), c.Source, amount - wallet})
 	}
 	return parts, nil
+}
+
+func qualityWalletTx(tx *gorm.DB, c *QualityCharge, user *User, amount int64) ([]qualityAllocation, error) {
+	if c.Tracked && !WalletRefundTrackingEnabled() {
+		return nil, ErrQualityReview
+	}
+	if WalletRefundTrackingEnabled() {
+		tracked, err := walletRefundAccountTracked(tx, c.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if tracked != c.Tracked {
+			return nil, ErrQualityReview
+		}
+	}
+	if !c.Tracked {
+		return []qualityAllocation{{"balance", "wallet", amount}}, increaseUserQuotaWithDB(tx, c.UserID, amount)
+	}
+	if c.WalletUsageID == "" || c.OtherRefundedQuota != 0 {
+		return nil, ErrQualityReview
+	}
+	var usage WalletRefundUsage
+	if err := lockForUpdate(tx).Where("request_id = ? AND user_id = ?", c.WalletUsageID, c.UserID).Take(&usage).Error; err != nil {
+		return nil, err
+	}
+	if usage.State != "settle" || usage.FinalQuota != amount || usage.UnfundedQuota < 0 || usage.UnfundedQuota > amount {
+		return nil, ErrQualityReview
+	}
+	var allocations []WalletRefundUsageAllocation
+	if err := lockForUpdate(tx).Where("request_id = ? AND quota > 0", usage.RequestID).Order("lot_id").Find(&allocations).Error; err != nil {
+		return nil, err
+	}
+	var parts []qualityAllocation
+	left := amount
+	if debt := usage.UnfundedQuota; debt > 0 {
+		if user.Quota > -debt {
+			return nil, ErrQualityReview
+		}
+		left -= debt
+		parts = append(parts, qualityAllocation{"debt", "wallet", debt})
+	}
+	for _, a := range allocations {
+		if a.Quota > left {
+			return nil, ErrQualityReview
+		}
+		var lot WalletRefundFundingLot
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", a.LotID, c.UserID).Take(&lot).Error; err != nil {
+			return nil, err
+		}
+		if !lot.balanced() || lot.ConsumedQuota < a.Quota || lot.FrozenQuota > 0 {
+			return nil, ErrQualityReview
+		}
+		if err := qualityChanged(tx.Model(&lot).Where("consumed_quota >= ?", a.Quota).Updates(map[string]any{"consumed_quota": gorm.Expr("consumed_quota - ?", a.Quota), "available_quota": gorm.Expr("available_quota + ?", a.Quota)})); err != nil {
+			return nil, err
+		}
+		parts = append(parts, qualityAllocation{"lot:" + strconv.FormatInt(a.LotID, 10), "wallet", a.Quota})
+		left -= a.Quota
+	}
+	if left != 0 {
+		return nil, ErrQualityReview
+	}
+	if err := increaseUserQuotaWithDB(tx, c.UserID, amount); err != nil {
+		return nil, err
+	}
+	if err := classifyWalletRefundChange(tx, c.UserID, user.Quota, user.Quota+amount, "quality_refund", c.ChargeID); err != nil {
+		return nil, err
+	}
+	return parts, bumpRefundWalletVersion(tx, c.UserID)
 }
 
 func qualityRestoreTokenTx(tx *gorm.DB, c *QualityCharge) error {
@@ -374,20 +338,10 @@ func qualityRestoreTokenTx(tx *gorm.DB, c *QualityCharge) error {
 	if c.KeyReviewReason != "" {
 		return nil
 	}
-	if err := c.verifyKeyHold(tx); err != nil {
-		return err
-	}
-	if c.KeyReviewReason != "" {
-		return nil
-	}
-	if !c.KeyBudgetKnown {
-		c.KeyReviewReason = "missing_key_budget"
-		return nil
-	}
 	budget, valid := qualityTokenBudget(&token)
 	if c.KeyChargedQuota < 0 || c.KeyChargedQuota > math.MaxInt || c.KeyUsedQuota < 0 ||
 		int64(token.UsedQuota) < c.KeyUsedQuota || int64(token.RemainQuota) > math.MaxInt-c.KeyChargedQuota ||
-		token.UnlimitedQuota != c.KeyUnlimited || !token.UnlimitedQuota && (!valid || budget != c.KeyBudget) {
+		token.UnlimitedQuota != c.KeyUnlimited || c.KeyBudgetKnown && !token.UnlimitedQuota && (!valid || budget != c.KeyBudget) {
 		c.KeyReviewReason = "limit_changed"
 		return nil
 	}

@@ -1,6 +1,5 @@
 {
   "translation": {
-    "Recheck uses the original billing and dispatch records. Missing evidence keeps the charge under review.": "複核會核對原始扣費與傳送紀錄。憑證不足時，該筆扣費將保留在複核佇列中。",
     "Review my GPT protection record": "核對降智保障紀錄",
     "Please check the protection period and refund destination for request {{id}}.": "請幫我核對請求 {{id}} 的保障時段和額度去向。",
     "Latest": "檢視最新檢測",
