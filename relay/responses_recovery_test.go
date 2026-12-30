@@ -403,6 +403,118 @@ func TestResponsesRecoveryLateHTTPText(t *testing.T) {
 	}
 }
 
+func summaryRequest(t *testing.T, trigger, phase, input string) responsesWSCreateRequest {
+	t.Helper()
+	meta, err := common.Marshal(`{"request_kind":"compaction","compaction":{"implementation":"responses","strategy":"memento","trigger":"` + trigger + `","phase":"` + phase + `"}}`)
+	require.NoError(t, err)
+	body := `{"model":"m","stream":true,"tools":[],"client_metadata":{"session_id":"s","thread_id":"th","turn_id":"summary","x-codex-turn-metadata":` + string(meta) + `},"input":[` + input + `]}`
+	req := responsesWSCreateRequest{Body: []byte(body)}
+	require.NoError(t, common.Unmarshal(req.Body, &req.Request))
+	return req
+}
+
+func TestResponsesRecoveryCompaction(t *testing.T) {
+	t.Setenv("KKAI_RESPONSES_REASONING_RECEIPTS", "true")
+	const history = recoveryHistory + `,{"type":"function_call","call_id":"call_1","name":"lookup"},{"type":"function_call_output","call_id":"call_1","output":"prior result"},` + recoveryUser
+	const reasoning = `{"type":"reasoning","id":"rs","status":null,"summary":[],"encrypted_content":"opaque"}`
+	for _, tc := range []struct {
+		name, trigger, phase, prefix string
+		restore                      bool
+	}{
+		{"manual", "manual", "standalone_turn", reasoning, true},
+		{"before turn", "auto", "pre_turn", strings.Replace(reasoning, "null", `"completed"`, 1), true},
+		{"after tool", "auto", "mid_turn", reasoning, true},
+		{"unrecognized", "auto", "other", reasoning, false},
+		{"tool output", "auto", "mid_turn", `{"type":"function_call","name":"lookup","call_id":"call_2"}`, false},
+		{"unfinished", "auto", "mid_turn", strings.Replace(reasoning, "null", `"in_progress"`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := recoveryRedis(t)
+			req := summaryRequest(t, tc.trigger, tc.phase, history)
+			c, _ := recoveryContext()
+			owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
+			finish, e := BeginResponsesHTTP(c, owner, &req.Request, req.Body)
+			require.Nil(t, e)
+			require.NotNil(t, finish)
+			owner.StreamStatus.MarkCompleted()
+			owner.ResponsesSettled = true
+			owner.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp","status":"completed","output":[` + tc.prefix + "," + recoveryAnswer + `]}}`))
+			finish()
+			assert.NotContains(t, server.Dump(), "synthetic reply")
+			assert.NotContains(t, server.Dump(), "opaque")
+
+			c, w := recoveryContext()
+			info := &relaycommon.RelayInfo{}
+			done, e := BeginResponsesHTTP(c, info, &req.Request, req.Body)
+			require.Nil(t, done, "a retry must never dispatch another request")
+			require.Equal(t, tc.restore, info.ResponsesRestored)
+			if !tc.restore {
+				require.NotNil(t, e)
+				assert.Equal(t, http.StatusConflict, e.StatusCode)
+				assert.Empty(t, w.Body.String())
+				return
+			}
+			require.Nil(t, e)
+			body := w.Body.String()
+			assert.Equal(t, 1, strings.Count(body, "synthetic reply"))
+			assert.Equal(t, 1, strings.Count(body, "event: response.completed"))
+			assert.NotContains(t, body, "opaque")
+			assert.NotContains(t, body, "function_call")
+			assert.NotContains(t, body, "prior result")
+
+			// The same step in a different phase must not receive cached text.
+			other := summaryRequest(t, tc.trigger, "other", history)
+			c, w = recoveryContext()
+			done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &other.Request, other.Body)
+			require.Nil(t, done)
+			require.NotNil(t, e)
+			assert.Equal(t, http.StatusConflict, e.StatusCode)
+			assert.Empty(t, w.Body.String())
+		})
+	}
+}
+
+func TestResponsesRecoveryCompactionPending(t *testing.T) {
+	enabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = enabled })
+	synctest.Test(t, func(t *testing.T) {
+		req := summaryRequest(t, "manual", "standalone_turn", recoveryUser)
+		c, _ := recoveryContext()
+		// The virtual clock stops before the local record's expiry timer.
+		defer localWSSteps.Delete(responsesRetryStep(c, req).key)
+		owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
+		finish, e := BeginResponsesHTTP(c, owner, &req.Request, req.Body)
+		require.Nil(t, e)
+		require.NotNil(t, finish)
+
+		// The original request completes after the normal retry budget.
+		time.AfterFunc(4050*time.Millisecond, func() {
+			owner.StreamStatus.MarkCompleted()
+			owner.ResponsesSettled = true
+			owner.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp","status":"completed","output":[` + recoveryAnswer + `]}}`))
+			finish()
+		})
+		stopped, empty := recoveryContext()
+		ctx, cancel := context.WithCancel(stopped.Request.Context())
+		stopped.Request = stopped.Request.WithContext(ctx)
+		time.AfterFunc(100*time.Millisecond, cancel)
+		aborted := &relaycommon.RelayInfo{}
+		done, _ := BeginResponsesHTTP(stopped, aborted, &req.Request, req.Body)
+		require.Nil(t, done)
+		assert.False(t, aborted.ResponsesRestored)
+		assert.Empty(t, empty.Body.String())
+
+		retry, w := recoveryContext()
+		info := &relaycommon.RelayInfo{}
+		done, e = BeginResponsesHTTP(retry, info, &req.Request, req.Body)
+		require.Nil(t, done)
+		require.Nil(t, e)
+		require.True(t, info.ResponsesRestored)
+		assert.Equal(t, 1, strings.Count(w.Body.String(), "synthetic reply"))
+	})
+}
+
 func TestResponsesRecoveryInFlightUpload(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -578,6 +690,7 @@ func TestResponsesRecoveryDispatchSafety(t *testing.T) {
 		{"client_tools", `"tools":[{"type":"web_search"},{"type":"namespace","name":"local","tools":[{"type":"function","name":"read"}]}],`, recoveryUser, true},
 		{"completed_batch", "", `{"type":"function_call","call_id":"a","name":"local"},{"type":"function_call_output","call_id":"a","output":"ok"},` + recoveryAnswer + "," + recoveryUser, true},
 		{"unresolved_batch", "", `{"type":"function_call_output","call_id":"a","output":"ok"},` + recoveryUser, false},
+		{"summary_without_completion", "", recoveryUser, false},
 		{"hosted_mcp", `"tools":[{"type":"mcp","server_label":"write"}],`, recoveryUser, false},
 		{"nested_mcp", `"tools":[{"type":"namespace","tools":[{"type":"mcp"}]}],`, recoveryUser, false},
 		{"background", `"background":true,`, recoveryUser, false},
@@ -595,6 +708,9 @@ func TestResponsesRecoveryDispatchSafety(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"model":"m","stream":true,` + tc.options + `"client_metadata":{"session_id":"s","thread_id":"th","turn_id":"` + tc.name + `"},"input":[` + tc.input + `]}`)
+			if tc.name == "summary_without_completion" {
+				body = summaryRequest(t, "manual", "standalone_turn", tc.input).Body
+			}
 			var req responsesWSCreateRequest
 			require.NoError(t, common.Unmarshal(body, &req.Request))
 			for i := 0; i < 2; i++ {

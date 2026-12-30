@@ -62,7 +62,7 @@ type wsRetryStep struct {
 	ws                                     bool
 	historyDigest                          string
 	localPublished, recoveryStarted        time.Time
-	httpStream                             bool
+	httpStream, compactSummary             bool
 	receiptAge                             time.Duration
 	ingressTime                            time.Duration
 	codex, interrupted, createdOnly        bool
@@ -353,6 +353,11 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	if err != nil {
 		return nil
 	}
+	var summary string
+	if codex && tailCount == 0 && req.PreviousResponseID == "" && c.Request != nil &&
+		c.Request.Method == http.MethodPost && c.Request.URL.Path == "/v1/responses" && req.IsStream(c.Request) {
+		summary = codexSummaryMetadata(fields, items)
+	}
 	// Keep provider extensions. Only transport metadata and rebuilt history
 	// may vary for a safe acknowledgement. Option drift remains a conflict.
 	for _, key := range []string{"input", "previous_response_id", "client_metadata", "stream", "stream_options", "generate", "stream_id", "event_id"} {
@@ -371,6 +376,13 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	if req.PreviousResponseID != "" {
 		step.parent = common.GenerateHMAC("responses-parent:" + req.PreviousResponseID)
 	}
+	if summary != "" {
+		// Keep the same deduplication key. A changed request must neither
+		// consume this summary nor claim a second generation.
+		step.compactSummary = true
+		step.replayBlocked = true
+		step.options = common.GenerateHMAC("compact-summary:" + step.options + ":" + summary)
+	}
 	if common.RedisEnabled {
 		step.redis = common.RDB
 		if codex && responsesFastFallback() {
@@ -381,6 +393,49 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		}
 	}
 	return step
+}
+
+// Codex requests a text summary on the ordinary Responses endpoint. History
+// can include previous tool results, but this request must have no tools.
+func codexSummaryMetadata(fields map[string]any, input []any) string {
+	client, _ := fields["client_metadata"].(map[string]any)
+	raw, _ := client["x-codex-turn-metadata"].(string)
+	if raw == "" || len(raw) > 8192 || len(input) == 0 || fields["conversation"] != nil || fields["prompt"] != nil {
+		return ""
+	}
+	if tools, ok := fields["tools"].([]any); fields["tools"] != nil && (!ok || len(tools) != 0) {
+		return ""
+	}
+	if choice := fields["tool_choice"]; choice != nil && choice != "auto" && choice != "none" {
+		return ""
+	}
+	if background := fields["background"]; background != nil && background != false {
+		return ""
+	}
+	var meta struct {
+		Kind       string `json:"request_kind"`
+		Compaction struct{ Implementation, Strategy, Phase, Trigger string }
+	}
+	if common.UnmarshalJsonStr(raw, &meta) != nil || meta.Kind != "compaction" {
+		return ""
+	}
+	m := meta.Compaction
+	manual := m.Trigger == "manual" && m.Phase == "standalone_turn"
+	auto := m.Trigger == "auto" && (m.Phase == "pre_turn" || m.Phase == "mid_turn")
+	if m.Implementation != "responses" || m.Strategy != "memento" || (!manual && !auto) {
+		return ""
+	}
+	last, _ := input[len(input)-1].(map[string]any)
+	if last["role"] != "user" || (last["type"] != nil && last["type"] != "message") {
+		return ""
+	}
+	for _, rawItem := range input {
+		item, _ := rawItem.(map[string]any)
+		if item["type"] == "compaction_trigger" || item["tools"] != nil {
+			return ""
+		}
+	}
+	return raw
 }
 
 // Tool declarations are common even on a plain Codex question. Permit local
@@ -959,7 +1014,8 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 		return wsRetryBlocked
 	}
 	var answer wsRetryItem
-	if common.UnmarshalStrict(r.Output[len(r.Output)-1], &answer) != nil {
+	if common.UnmarshalStrict(r.Output[len(r.Output)-1], &answer) != nil ||
+		(step.compactSummary && (answer.Status != "completed" || answer.ID == "")) {
 		return wsRetryBlocked
 	}
 	output := answer.textDigest()
@@ -967,7 +1023,24 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 		return wsRetryBlocked
 	}
 	var prefix wsOutputPrefix
-	if len(r.Output) > 1 {
+	if step.compactSummary && len(r.Output) > 1 {
+		// Summary retries resend the original history, without reasoning.
+		// Verify every preceding item before retaining just the final text.
+		if !common.GetEnvOrDefaultBool("KKAI_RESPONSES_REASONING_RECEIPTS", true) {
+			return wsRetryBlocked
+		}
+		for _, raw := range r.Output[:len(r.Output)-1] {
+			var reason struct {
+				Type, ID  string
+				Status    *string
+				Summary   []common.RawMessage
+				Encrypted *string `json:"encrypted_content"`
+			}
+			if common.UnmarshalStrict(raw, &reason) != nil || reason.Type != "reasoning" || (reason.Status != nil && *reason.Status != "completed") {
+				return wsRetryBlocked
+			}
+		}
+	} else if len(r.Output) > 1 {
 		items := make([]any, len(r.Output)-1)
 		for i := range items {
 			if common.DecodeJsonNumbers(bytes.NewReader(r.Output[i]), &items[i]) != nil {
@@ -1053,9 +1126,16 @@ func (step *wsRetryStep) awaitSettlement(ctx context.Context, value string) (str
 	if !strings.HasPrefix(value, wsRetryPending) {
 		return value, nil
 	}
-	wait, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	timeout := 2500 * time.Millisecond
+	delays := []time.Duration{100, 250, 500, 1000}
+	if step.compactSummary {
+		// Join a late completion on this POST instead of uploading the entire history again.
+		timeout = 5 * time.Second
+		delays = slices.Repeat([]time.Duration{200}, 25)
+	}
+	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	for _, d := range []time.Duration{100, 250, 500, 1000} {
+	for _, d := range delays {
 		timer := time.NewTimer(d * time.Millisecond)
 		select {
 		case <-wait.Done():
