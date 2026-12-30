@@ -49,6 +49,10 @@ func Distribute() func(c *gin.Context) {
 		})
 		service.AppendTaskPluginIdentityFilter(c, c.GetString("expected_task_plugin_key"))
 		modelRequest, shouldSelectChannel, err := getModelRequest(c)
+		timing := common.ResponsesTimingFor(c)
+		if timing != nil {
+			timing.Parsed = time.Now()
+		}
 		if err != nil {
 			abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
@@ -134,6 +138,9 @@ func Distribute() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, status, apiErr.Error())
 				return
 			}
+		}
+		if timing != nil {
+			timing.Routed = time.Now()
 		}
 		c.Next()
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {

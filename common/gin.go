@@ -88,7 +88,14 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	contentLength := c.Request.ContentLength
 
 	// 使用新的存储系统
+	timing := ResponsesTimingFor(c)
+	if timing != nil {
+		timing.Reading = time.Now()
+	}
 	storage, err := CreateBodyStorageFromReader(c.Request.Body, contentLength, maxBytes)
+	if timing != nil {
+		timing.Read = time.Now()
+	}
 	_ = c.Request.Body.Close()
 
 	if err != nil {

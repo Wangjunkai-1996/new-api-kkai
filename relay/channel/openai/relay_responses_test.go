@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -156,6 +157,57 @@ func TestOaiResponsesStreamHandlerMarksLocallyEstimatedUsage(t *testing.T) {
 				require.Positive(t, usage.CompletionTokens)
 			}
 			require.True(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+		})
+	}
+}
+
+func TestOaiResponsesStreamEarlyFailure(t *testing.T) {
+	const created = `data: {"type":"response.created","response":{"id":"r1","status":"in_progress","output":[]}}` + "\n\n"
+	const progress = `data: {"type":"response.in_progress","response":{"id":"r1","status":"in_progress","output":[]}}` + "\n\n"
+	const failure = `data: {"type":"response.failed","response":{"id":"r1","status":"failed","output":[],"error":{"code":"server_error","message":"temporary failure"}}}` + "\n\n"
+	const flat = `data: {"type":"error","code":"server_error","message":"temporary failure"}` + "\n\n"
+	const tool = `data: {"type":"response.output_item.added","item":{"type":"function_call","call_id":"call_1","name":"lookup"}}` + "\n\n"
+	const delta = `data: {"type":"response.output_text.delta","delta":"hello"}` + "\n\n"
+	for _, tc := range []struct {
+		name, body string
+		eligible   bool
+	}{
+		{"explicit_failure", created + failure, true},
+		{"flat_error", created + flat, true},
+		{"empty_progress", created + progress + failure, true},
+		{"several_empty_progress", created + progress + progress + flat, true},
+		{"missing_created", progress + failure, false},
+		{"duplicate_created", created + created + failure, false},
+		{"progress_eof", created + progress, false},
+		{"progress_other_id", created + strings.Replace(progress, "r1", "r2", 1) + progress + failure, false},
+		{"progress_missing_output", created + strings.Replace(progress, `,"output":[]`, "", 1) + failure, false},
+		{"progress_wrong_status", created + strings.Replace(progress, `"in_progress"`, `"completed"`, 1) + flat, false},
+		{"progress_usage", created + strings.Replace(progress, `"output":[]`, `"output":[],"usage":{}`, 1) + failure, false},
+		{"progress_output", created + strings.Replace(progress, "[]", `[{"type":"function_call"}]`, 1) + failure, false},
+		{"progress_delta", created + strings.Replace(progress, `"response":`, `"delta":"x","response":`, 1) + flat, false},
+		{"progress_output_text", created + strings.Replace(progress, `"output":[]`, `"output":[],"output_text":"x"`, 1) + failure, false},
+		{"progress_missing_id", created + strings.Replace(progress, `"id":"r1",`, "", 1) + flat, false},
+		{"malformed_event", created + "data: {invalid}\n\n" + progress + flat, false},
+		{"unrecognized", created + strings.Replace(progress, "response.in_progress", "response.unknown", 1) + failure, false},
+		{"late_tool", created + progress + tool + progress + failure, false},
+		{"mismatched_error", created + progress + strings.Replace(flat, `"code"`, `"response_id":"r2","code"`, 1), false},
+		{"error_with_delta", created + progress + strings.Replace(flat, `"code"`, `"delta":"x","code"`, 1), false},
+		{"bare_eof", created, false},
+		{"wrong_response", created + strings.Replace(failure, "r1", "r2", 1), false},
+		{"business_error", created + strings.Replace(flat, "server_error", "context_length_exceeded", 1), false},
+		{"cancelled", created + strings.Replace(failure, "response.failed", "response.cancelled", 1), false},
+		{"started_tool", created + tool + failure, false},
+		{"visible_text", created + delta + flat, false},
+		{"terminal_tool", created + strings.Replace(failure, `"output":[]`, `"output":[{"type":"function_call","call_id":"c"}]`, 1), false},
+		{"reported_usage", created + strings.Replace(failure, `"output":[]`, `"output":[],"usage":{"input_tokens":1,"total_tokens":1}`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, resp, info := newResponsesStreamHandlerTest(t, tc.body)
+			info.ResponsesRetryGuard = true
+			_, err := OaiResponsesStreamHandler(c, info, resp)
+			require.NotNil(t, err)
+			assert.Equal(t, tc.eligible, info.ResponsesEarlyFailure)
+			assert.False(t, info.ResponsesSettled)
 		})
 	}
 }

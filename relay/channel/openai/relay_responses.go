@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/pkg/wsttft"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -130,18 +132,25 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	sawSuccessfulTerminal := false
 	var downstreamWriteErr error
 	resetResponsesStreamDiagnostics(c, resp.StatusCode)
+	timing := common.ResponsesTimingFor(c)
+	info.ResponsesEarlyFailure = false
+	var createdID string
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		common.SetContextKey(c, constant.ContextKeyResponsesStreamEventCount,
-			common.GetContextKeyInt(c, constant.ContextKeyResponsesStreamEventCount)+1)
+		count := common.GetContextKeyInt(c, constant.ContextKeyResponsesStreamEventCount) + 1
+		common.SetContextKey(c, constant.ContextKeyResponsesStreamEventCount, count)
 
 		// 检查当前数据是否包含 completed 状态和 usage 信息
 		var streamResponse dto.ResponsesStreamResponse
 		if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil {
+			createdID = ""
 			markResponsesStreamFailure(c, "stream.decode_error", "", err.Error(), true)
 			logger.LogError(c, common.LogText("failed to unmarshal stream response: %s", err.Error()))
 			sr.Error(err)
 			return
+		}
+		if info.ResponsesRetryGuard && (count == 1 || createdID != "") {
+			createdID = responsesEarlyFailureID(createdID, count, &streamResponse, data)
 		}
 		if info.HasDurableBilling() && streamResponse.Response != nil && !service.HasReportedResponsesUsage(ojson.Get(data, "response.usage")) {
 			streamResponse.Response.Usage = nil
@@ -172,6 +181,10 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				common.SetContextKey(c, constant.ContextKeyAdminRejectReason, "openai_responses_incomplete_reason=content_filter")
 			}
 		}
+		if timing != nil && timing.FirstOutput.Load() == nil && wsttft.StartsOutput(streamResponse.Type, []byte(data)) {
+			now := time.Now()
+			timing.FirstOutput.CompareAndSwap(nil, &now)
+		}
 		if responsesStreamEventStartsSemanticOutput(&streamResponse, data) {
 			common.SetContextKey(c, constant.ContextKeyResponsesStreamOutputStarted, true)
 		}
@@ -186,7 +199,11 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			}
 		}
 		if upstreamErr := responsesStreamError(&streamResponse); upstreamErr != nil {
-			markResponsesStreamFailure(c, streamResponse.Type, responsesStreamErrorCode(responsesStreamOpenAIError(&streamResponse)), upstreamErr.Error(), true)
+			code := responsesStreamErrorCode(responsesStreamOpenAIError(&streamResponse))
+			info.ResponsesEarlyFailure = createdID != "" && (streamResponse.Type == "response.failed" || streamResponse.Type == "error") &&
+				code == "server_error" && upstreamErr.StatusCode >= 500 && upstreamErr.GetPolicyEvidence() == "" &&
+				downstreamWriteErr == nil && !accumulator.HasMeasuredUsage() && !accumulator.HasReportedUsage()
+			markResponsesStreamFailure(c, streamResponse.Type, code, upstreamErr.Error(), true)
 			streamErr = upstreamErr
 			sr.Stop(upstreamErr)
 			return
@@ -225,7 +242,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				}
 			}
 			if sawSuccessfulTerminal {
-				if info.ResponsesCompleted != nil && streamResponse.Type == "response.completed" {
+				if info.ResponsesCompleted != nil && (streamResponse.Type == "response.completed" || streamResponse.Type == "response.done") {
 					// The owner publishes recovery data only after settlement.
 					info.ResponsesCompleted(common.StringToByteSlice(data))
 				}
@@ -291,6 +308,52 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	toolUsage.commit(info, sawSuccessfulTerminal)
 	committedTools = true
 	return usage, nil
+}
+
+// Only creation, empty progress for the same response, and an explicit
+// failure may authorize retry. Once lost, eligibility cannot be regained.
+func responsesEarlyFailureID(id string, count int, event *dto.ResponsesStreamResponse, data string) string {
+	r := event.Response
+	if count == 1 && event.Type == "response.created" && r != nil {
+		id = r.ID
+	} else if event.Type != "response.in_progress" && event.Type != "response.failed" && event.Type != "error" {
+		return ""
+	}
+	if strings.TrimSpace(id) == "" {
+		return ""
+	}
+	// Reject unfamiliar payloads, including output or usage on the envelope.
+	valid := true
+	ojson.Parse(data).ForEach(func(key, value ojson.Result) bool {
+		switch key.Str {
+		case "type", "sequence_number":
+		case "response":
+			valid = !value.Get("output_text").Exists() && !value.Get("call_id").Exists() && !value.Get("delta").Exists()
+		case "response_id":
+			valid = value.Str == id
+		case "error", "code", "message", "param":
+			valid = event.Type == "error"
+		default:
+			valid = false
+		}
+		return valid
+	})
+	if !valid {
+		return ""
+	}
+	if event.Type == "error" && r == nil {
+		return id
+	}
+	if r == nil || r.ID != id || r.Usage != nil || r.Output == nil || len(r.Output) != 0 || r.IncompleteDetails != nil {
+		return ""
+	}
+	if event.Type == "response.failed" && string(r.Status) == `"failed"` {
+		return id
+	}
+	if (event.Type == "response.created" || event.Type == "response.in_progress") && r.Error == nil && string(r.Status) == `"in_progress"` {
+		return id
+	}
+	return ""
 }
 
 func rewriteSGLangResponsesCreatedAt(info *relaycommon.RelayInfo, payload []byte, path string, createdAt dto.IntValue) []byte {

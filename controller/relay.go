@@ -320,7 +320,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 func writeRelayStreamError(c *gin.Context, format types.RelayFormat, apiError *types.NewAPIError) {
 	// 心跳提交响应头后，最终错误继续通过同一个流返回。
 	status, _ := common.GetContextKeyType[*relaycommon.StreamStatus](c, constant.ContextKeyResponseStreamStatus)
-	if format == types.RelayFormatOpenAIResponses && status.ResponseFailed() {
+	// The native Responses handler records a terminal error before it
+	// reaches the wire. It still needs one sanitized downstream event.
+	if format == types.RelayFormatOpenAIResponses && status.ResponseFailed() &&
+		!common.GetContextKeyBool(c, constant.ContextKeyResponsesStreamTerminalError) {
 		return
 	}
 	if status == nil {

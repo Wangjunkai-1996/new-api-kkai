@@ -221,13 +221,16 @@ type RelayInfo struct {
 	MembershipAssessedQuota    int
 	MembershipChargedQuota     int
 	MembershipBillingRequestID string
-	ResponsesRetryGuard        bool         `json:"-"`
-	ResponsesRestored          bool         `json:"-"`
-	ResponsesCompleted         func([]byte) `json:"-"`
-	ResponsesWSNonce           string       `json:"-"`
-	ResponsesPossiblySent      bool         `json:"-"`
-	ResponsesRefundFailed      bool         `json:"-"`
-	ResponsesSettled           bool         `json:"-"`
+	ResponsesRetryGuard        bool `json:"-"`
+	// A nil replacement keeps the original outbound bytes.
+	ResponsesCheckReplay       func([]byte) ([]byte, *types.NewAPIError) `json:"-"`
+	ResponsesEarlyFailure      bool                                      `json:"-"`
+	ResponsesRestored          bool                                      `json:"-"`
+	ResponsesCompleted         func([]byte)                              `json:"-"`
+	ResponsesWSNonce           string                                    `json:"-"`
+	ResponsesPossiblySent      bool                                      `json:"-"`
+	ResponsesRefundFailed      bool                                      `json:"-"`
+	ResponsesSettled           bool                                      `json:"-"`
 	BillingOutcomeUnknown      bool
 	MembershipHasBillableUsage bool
 	BillingHasReportedUsage    bool

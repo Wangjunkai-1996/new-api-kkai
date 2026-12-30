@@ -161,3 +161,59 @@ func TestResponsesWebSocketInterrupt(t *testing.T) {
 		})
 	}
 }
+
+// Disconnect after a stop was accepted but before a terminal arrived. The
+// otherwise identical full POST must not start another generation.
+func TestResponsesWebSocketStopThenDisconnect(t *testing.T) {
+	for _, kind := range []string{"response.interrupt", "response.cancel"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newResponsesWSBillingTest(t, `tier("input",p*2)`, func(up *websocket.Conn, r *http.Request) {
+				_ = up.SetReadDeadline(time.Now().Add(5 * time.Second))
+				if _, _, err := up.ReadMessage(); !assert.NoError(t, err) {
+					return
+				}
+				field := kkaiattribution.WSInterruptField(r.Header.Get(kkaiattribution.NonceHeader))
+				if !assert.NotEmpty(t, field) {
+					return
+				}
+				created := fmt.Sprintf(`{"%s":true,"type":"response.created","response":{"status":"in_progress","id":"resp_stop","output":[]}}`, field)
+				if !assert.NoError(t, up.WriteMessage(websocket.TextMessage, []byte(created))) {
+					return
+				}
+				_, data, err := up.ReadMessage()
+				if assert.NoError(t, err) {
+					assert.Equal(t, kind, gjson.GetBytes(data, "type").Str)
+				}
+			})
+			t.Cleanup(func() { require.NoError(t, relaychannel.InitInternalAttribution()) })
+			t.Setenv("KKAI_ATTRIBUTION_ORIGINS", f.channel.GetBaseURL())
+			t.Setenv("KKAI_ATTRIBUTION_SECRET", "0123456789abcdef0123456789abcdef")
+			t.Setenv("KKAI_ATTRIBUTION_CONFIG_FILE", "")
+			require.NoError(t, relaychannel.InitInternalAttribution())
+			require.NoError(t, model.DB.Model(f.token).Update("remain_quota", 100000).Error)
+			if model.MembershipEnabled() {
+				activateCodexMembership(t, f.user.Id)
+			}
+			const fields = `"model":"ws-billing","stream":true,"client_metadata":{"session_id":"s","thread_id":"s","turn_id":"stop"},"input":[{"role":"user","content":"synthetic"}]`
+			require.NoError(t, f.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create",`+fields+`}`)))
+			require.Equal(t, "response.created", readResponsesWSTestEvent(t, f.client)["type"])
+			require.NoError(t, f.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"`+kind+`","response_id":"resp_stop"}`)))
+			require.Equal(t, "error", readResponsesWSTestEvent(t, f.client)["type"])
+			f.closeAndWait(t)
+			f.httpUpstream = func(w http.ResponseWriter, r *http.Request) {
+				t.Error("stopped generation was dispatched again")
+				w.WriteHeader(http.StatusBadGateway)
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.gatewayURL+"/v1/responses", strings.NewReader("{"+fields+"}"))
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer sk-"+f.token.Key)
+			req.Header.Set("Content-Type", "application/json")
+			res, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			assert.Equal(t, http.StatusConflict, res.StatusCode)
+			assert.EqualValues(t, 1, f.connections.Load())
+			assertCodexAccounting(t, f, 0)
+		})
+	}
+}

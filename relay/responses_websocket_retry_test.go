@@ -58,6 +58,7 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	conflict := slots[1-owner].resume(t.Context(), results[1-owner], create, &responsesWSCallState{})
 	require.NotNil(t, conflict)
 	assert.Equal(t, http.StatusServiceUnavailable, conflict.StatusCode)
+	slots[owner].historyDigest = responsesHistoryDigest([]any{map[string]any{"role": "developer", "content": "prior history"}})
 	slots[owner].finish(true, true, &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"synthetic answer"}]}]}}`)})
 	retry := create
 	retry.StreamID = "new"
@@ -105,6 +106,7 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	c.Set("id", 123)
 	c.Set(string(constant.ContextKeyTenantID), int64(2))
 	next = append(next, responsesRetryStep(c, create))
+	c.Set(string(constant.ContextKeyTenantID), int64(0))
 	for _, other := range next {
 		require.NotNil(t, other)
 		prev, err := other.claim()
@@ -116,9 +118,25 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	prev, err := step.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, prev, "a late retry must not acquire a second billable request")
-	conflict = step.resume(t.Context(), prev, retry, &responsesWSCallState{})
+	late := &responsesWSCallState{}
+	require.Nil(t, step.resume(t.Context(), prev, retry, late))
+	require.NotNil(t, late.terminal)
+	assert.Contains(t, string(late.terminal.body), `"id":"resp_1"`)
+	assert.NotContains(t, string(late.terminal.body), "synthetic answer")
+	assert.Empty(t, step.replay)
+	// Another slot has only the digest. A missing body cannot be invented.
+	missing := retry
+	missing.Request.Input = common.RawMessage(`[{"role":"developer","content":"prior history"},{"role":"user","content":"synthetic prompt"}]`)
+	other := responsesRetryStep(c, missing)
+	record, err := other.claim()
+	require.NoError(t, err)
+	require.NotEmpty(t, record)
+	empty := &responsesWSCallState{}
+	conflict = other.resume(t.Context(), record, missing, empty)
 	require.NotNil(t, conflict)
 	assert.Equal(t, http.StatusConflict, conflict.StatusCode)
+	assert.Nil(t, empty.terminal)
+	assert.Empty(t, other.replay)
 	server.FastForward(28 * time.Minute)
 	prev, err = step.claim()
 	require.NoError(t, err)
@@ -139,7 +157,7 @@ func TestResponsesWSLocalLateRetry(t *testing.T) {
 		c.Set("id", 9)
 		c.Set("token_id", 4)
 		const user = `{"role":"user","content":"question"}`
-		const answer = `{"type":"message","role":"assistant","phase":"final_answer","status":"completed","content":[{"type":"output_text","text":"answer"}]}`
+		const answer = `{"type":"message","id":"msg_local","role":"assistant","phase":"final_answer","status":"completed","content":[{"type":"output_text","text":"answer"}]}`
 		create, _, err := normalizeResponsesWSTestMessage([]byte(`{"type":"response.create","model":"m","client_metadata":{"turn_id":"turn","thread_id":"thread","session_id":"local"},"input":[` + user + `]}`))
 		require.NoError(t, err)
 		step := responsesRetryStep(c, create)
@@ -147,16 +165,27 @@ func TestResponsesWSLocalLateRetry(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, prev)
 		step.finish(true, true, &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_local","status":"completed","output":[` + answer + `]}}`)})
+		missing := create
 		create.Request.Input = common.RawMessage("[" + user + "," + answer + "]")
 		retry := responsesRetryStep(c, create)
 		time.Sleep(121 * time.Second)
 		synctest.Wait()
+		lost := responsesRetryStep(c, missing)
+		previous, err := lost.claim()
+		require.NoError(t, err)
+		require.NotEmpty(t, previous)
+		restored := &responsesWSCallState{}
+		require.Nil(t, lost.resume(t.Context(), previous, missing, restored))
+		require.NotNil(t, restored.terminal)
+		assert.Contains(t, string(lost.replay), `"text":"answer"`)
 		prev, err = retry.claim()
 		require.NoError(t, err)
 		require.NotEmpty(t, prev)
-		apiErr := retry.resume(t.Context(), prev, create, &responsesWSCallState{})
-		require.NotNil(t, apiErr)
-		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		late := &responsesWSCallState{}
+		require.Nil(t, retry.resume(t.Context(), prev, create, late))
+		require.NotNil(t, late.terminal)
+		assert.Contains(t, string(late.terminal.body), `"id":"resp_local"`)
+		assert.Empty(t, retry.replay)
 		time.Sleep(28 * time.Minute)
 		synctest.Wait()
 		prev, err = retry.claim()
@@ -313,6 +342,7 @@ func TestResponsesRetryInterruptedStreamSingleRecovery(t *testing.T) {
 	previous, err := owner.claim()
 	require.NoError(t, err)
 	require.Empty(t, previous)
+	owner.historyDigest = responsesHistoryDigest([]any{map[string]any{"role": "assistant", "content": "previous"}})
 	owner.interrupted = true
 	owner.finish(true, false, nil)
 	const full = `{` + meta + `,"input":[{"role":"assistant","content":"previous"},` + user + `]}`
