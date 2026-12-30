@@ -437,3 +437,37 @@ func TestQualityBridgeFundingReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestQualityBridgeRejectsAmbiguousEvidence(t *testing.T) {
+	for _, action := range []string{bridgeDispatchAction, bridgeFundingAction} {
+		t.Run(action, func(t *testing.T) {
+			db, o, _, fence := bridgeFixture(t)
+			if action == bridgeDispatchAction {
+				a, err := BeginQualityAttempt(o, "wallet", 0)
+				require.NoError(t, err)
+				require.NoError(t, FinishQualityAttempt(a, time.Now().UnixMilli(), false))
+			} else {
+				task := Task{UserId: o.UserID, Group: o.GroupKey}
+				require.NoError(t, db.Create(&task).Error)
+				_, err := ReserveTaskBilling(t.Context(), task.ID, TaskBillingReservationRequest{Quota: 20, TokenID: o.TokenID, Source: "subscription"})
+				require.NoError(t, err)
+			}
+			var op QualityOperation
+			require.NoError(t, db.Take(&op, "action=?", action).Error)
+			require.NotEmpty(t, op.Result)
+			// A decoder that keeps only the last UserID would accept this.
+			require.NoError(t, db.Model(&op).Update("result", `{"UserID":-1,`+op.Result[1:]).Error)
+			expandBridgeFixture(t, db)
+			t.Setenv("KKAI_QUALITY_V2_BRIDGE", "0")
+			require.NoError(t, InitQuality(db))
+			_, err := transferBridgeReceipts(t.Context(), fence)
+			require.ErrorIs(t, err, ErrQualityReview)
+			require.ErrorIs(t, requireBridgeDrained(db), ErrQualityConflict)
+			for _, table := range []any{&QualityAsyncFunding{}, &QualityDispatchProof{}, &QualityCredit{}} {
+				var n int64
+				require.NoError(t, db.Model(table).Count(&n).Error)
+				assert.Zero(t, n)
+			}
+		})
+	}
+}
