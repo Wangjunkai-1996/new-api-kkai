@@ -44,6 +44,13 @@ export type ImageUploadFailure =
   | 'capacity'
   | 'validation_pending'
   | 'validation_failed'
+  | 'image_size_limit'
+  | 'image_pixel_limit'
+  | 'image_dimensions_invalid'
+  | 'image_content_mismatch'
+  | 'image_read_failed'
+  | 'image_validation_unavailable'
+  | 'invalid_upload_parts'
   | 'expired'
   | 'unavailable'
 
@@ -55,7 +62,8 @@ export class ImageUploadError extends Error {
   constructor(
     readonly reason: ImageUploadFailure,
     readonly action: ImageUploadAction,
-    readonly assetId?: number
+    readonly assetId?: number,
+    readonly imageError?: ImageReferenceAsset['image_error']
   ) {
     super(reason)
   }
@@ -206,12 +214,6 @@ async function uploadPartWithSharedLimit(
     waitingForPart.values().next().value?.()
   }
 }
-
-const rejectedImageReasons = new Set([
-  'image_validation_failed',
-  'image_size_limit',
-  'image_content_mismatch',
-])
 
 function isUnavailableAsset(error: unknown): boolean {
   if (!isAxiosError(error)) return false
@@ -373,7 +375,11 @@ export async function uploadImageReference(input: {
     validating = next.phase === 'validating'
     onProgress({ ...next, assetId: next.assetId ?? assetId })
   }
-  const restart = (reason: ImageUploadFailure): never => {
+  const failSession = (
+    reason: ImageUploadFailure,
+    action: 'restart' | 'replace' = 'restart',
+    imageError?: ImageReferenceAsset['image_error']
+  ): never => {
     const current = readReceipt(storageKey)
     if (
       current?.key === receipt.key &&
@@ -385,7 +391,7 @@ export async function uploadImageReference(input: {
         // The row can still recover when storage is blocked.
       }
     }
-    throw new ImageUploadError(reason, 'restart', assetId)
+    throw new ImageUploadError(reason, action, assetId, imageError)
   }
   const requireUsableAsset = (asset: ImageReferenceAsset): void => {
     if (
@@ -397,17 +403,35 @@ export async function uploadImageReference(input: {
       throw new ImageUploadError('unavailable', 'replace', assetId)
     }
     if (
-      asset.state === 'deleted' ||
-      asset.state === 'deleting' ||
-      asset.failure_reason === 'upload_expired'
+      asset.state !== 'failed' &&
+      asset.state !== 'deleting' &&
+      asset.state !== 'deleted'
     ) {
-      restart('expired')
+      return
     }
-    if (asset.state === 'failed') {
-      if (rejectedImageReasons.has(asset.failure_reason ?? '')) {
-        throw new ImageUploadError('validation_failed', 'replace', assetId)
-      }
-      restart('validation_failed')
+
+    // Cleanup can finish before the first poll. Preserve the original failure.
+    switch (asset.failure_reason) {
+      case 'image_validation_failed':
+        return failSession('validation_failed', 'replace', asset.image_error)
+      case 'image_dimensions_invalid':
+      case 'image_size_limit':
+      case 'image_pixel_limit':
+        return failSession(asset.failure_reason, 'replace')
+      case 'image_read_failed':
+      case 'image_validation_unavailable':
+      case 'image_content_mismatch':
+        return failSession(asset.failure_reason)
+      case 'invalid_upload_manifest':
+      case 'invalid_upload_parts':
+      case 'upload_parts_changed':
+        return failSession('invalid_upload_parts')
+      case 'upload_expired':
+        return failSession('expired')
+      default:
+        return failSession(
+          asset.state === 'failed' ? 'validation_failed' : 'expired'
+        )
     }
   }
 
@@ -447,9 +471,9 @@ export async function uploadImageReference(input: {
     requireUsableAsset(asset)
     if (asset.state === 'ready') return asset
     if (asset.state === 'pending_upload') {
-      if (reservation.expires_at <= Date.now() / 1000) restart('expired')
+      if (reservation.expires_at <= Date.now() / 1000) failSession('expired')
       if (file.size > reservation.max_size_bytes) {
-        throw new ImageUploadError('validation_failed', 'replace', assetId)
+        throw new ImageUploadError('image_size_limit', 'replace', assetId)
       }
       if (checkOnly) {
         throw new ImageUploadError('upload_failed', 'resume', assetId)
@@ -491,7 +515,7 @@ export async function uploadImageReference(input: {
       throw new ImageUploadError('capacity', 'resume', assetId)
     }
     if (code === 'image_upload_expired') {
-      restart('expired')
+      failSession('expired')
     }
     if (isUnavailableAsset(error)) {
       throw new ImageUploadError('unavailable', 'replace', assetId)

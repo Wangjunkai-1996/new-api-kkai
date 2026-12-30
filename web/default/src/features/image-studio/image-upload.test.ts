@@ -245,7 +245,7 @@ test('expired and terminal sessions can allocate a fresh receipt on explicit ret
     action: 'restart',
   })
   await expect(upload()).rejects.toMatchObject({
-    reason: 'validation_failed',
+    reason: 'image_validation_unavailable',
     action: 'restart',
   })
   await expect(upload()).resolves.toMatchObject({ state: 'ready' })
@@ -268,6 +268,65 @@ test.each([
   expect(getImageUpload).not.toHaveBeenCalled()
   expect(puts).toHaveLength(0)
 })
+
+test('preserves detected formats on the affected row even after cleanup', async () => {
+  const response = reservation(1, 'deleted', 'image_validation_failed')
+  response.asset.image_error = {
+    reason: 'reference_mime_mismatch',
+    params: { declared: 'png', detected: 'jpeg' },
+  }
+  vi.mocked(createImageUpload).mockResolvedValueOnce(
+    reservation(1, 'validating')
+  )
+  vi.mocked(getImageUpload).mockResolvedValueOnce(response)
+  const { result } = renderHook(useImageDirectReferences, {
+    initialProps: {
+      enabled: true,
+      userId: 11,
+      files: [image(1)],
+      fileIds: [1],
+      metadata: [metadata(1)],
+    },
+  })
+  await waitFor(() =>
+    expect(result.current.rows.get(1)).toMatchObject({
+      phase: 'failed',
+      action: 'replace',
+      error: 'validation_failed',
+      imageError: response.asset.image_error,
+    })
+  )
+  expect(result.current.ready).toBe(false)
+})
+
+test('a corrected format can be uploaded without reusing the failed receipt', async () => {
+  const corrected = reservation(1)
+  corrected.asset.mime_type = 'image/jpeg'
+  vi.mocked(createImageUpload)
+    .mockResolvedValueOnce(reservation(1, 'failed', 'image_validation_failed'))
+    .mockResolvedValueOnce(corrected)
+  await expect(upload()).rejects.toMatchObject({ action: 'replace' })
+  const file = new File([image(1)], 'reference.jpg', { type: 'image/jpeg' })
+  await expect(upload({ file })).resolves.toMatchObject({ state: 'ready' })
+  const calls = vi.mocked(createImageUpload).mock.calls
+  expect(calls[1][1]).not.toBe(calls[0][1])
+})
+
+test.each([
+  ['image_dimensions_invalid', 'replace'],
+  ['image_pixel_limit', 'replace'],
+  ['image_size_limit', 'replace'],
+  ['image_content_mismatch', 'restart'],
+  ['image_read_failed', 'restart'],
+] as const)(
+  'keeps %s distinct from expiration during cleanup',
+  async (reason, action) => {
+    vi.mocked(createImageUpload).mockResolvedValueOnce(
+      reservation(1, 'deleting', reason)
+    )
+    await expect(upload()).rejects.toMatchObject({ reason, action })
+  }
+)
 
 test('rechecking validation only queries the affected ID and handles temporary unavailability', async () => {
   vi.mocked(getImageUpload).mockRejectedValueOnce(

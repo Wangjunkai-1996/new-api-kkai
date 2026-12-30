@@ -24,7 +24,7 @@ import type { ImageGeneration } from './types'
 export const IMAGE_CONTENT_POLICY_ERROR_KEY =
   'This image request was blocked because it did not pass the content safety review. Review and revise your prompt or reference images before submitting it again. If you submit violating content again or try to bypass the review, your platform account may be suspended.'
 
-function formatLabel(format: string): string {
+export function imageFormatLabel(format: string): string {
   if (format === 'jpeg') return 'JPG'
   if (format === 'webp') return 'WebP'
   return format.toUpperCase()
@@ -70,7 +70,7 @@ export function getImageErrorReason(
     case 'reference_format_unsupported': {
       const index = error.params?.reference_index
       if (error.params?.detected) {
-        const format = formatLabel(error.params.detected)
+        const format = imageFormatLabel(error.params.detected)
         return index
           ? t(
               'Reference image {{index}} uses a file format this service cannot open ({{format}}).',
@@ -96,8 +96,8 @@ export function getImageErrorReason(
       const detected = error.params?.detected
       if (declared && detected) {
         const formats = {
-          declared: formatLabel(declared),
-          detected: formatLabel(detected),
+          declared: imageFormatLabel(declared),
+          detected: imageFormatLabel(detected),
         }
         return index
           ? t(
