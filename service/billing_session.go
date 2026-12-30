@@ -124,12 +124,13 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	return tokenErr
 }
 
-// Refund 退还所有预扣费，幂等安全，异步执行。
+// Refund 幂等退还预扣费。受防重保护的 Responses 必须先确认退款，再释放本次请求。
 func (s *BillingSession) Refund(c *gin.Context) {
 	s.mu.Lock()
 	if s.qualityID != "" && !s.settled && !s.refunded {
 		defer s.mu.Unlock()
 		if _, err := model.ChangeQualityReservation(s.qualityID, 0, "release", false); err != nil {
+			s.relayInfo.ResponsesRefundFailed = s.relayInfo.ResponsesRetryGuard
 			common.SysError("quality reservation release failed, charge=" + s.qualityID)
 			return
 		}
@@ -176,26 +177,38 @@ func (s *BillingSession) Refund(c *gin.Context) {
 	if s.relayInfo.TrackWSSettlement != nil {
 		done = s.relayInfo.TrackWSSettlement()
 	}
-	gopool.Go(func() {
+	refund := func() bool {
+		ok := true
 		if done != nil {
 			defer done()
 		}
 		// 1) 退还资金来源
 		if err := funding.Refund(); err != nil {
+			ok = false
 			common.SysLog(common.LogText("error refunding billing source: %s", err.Error()))
 		}
 		if extraReserved > 0 && funding.Source() == BillingSourceSubscription && subscriptionId > 0 {
 			if err := model.PostConsumeUserSubscriptionDelta(subscriptionId, -int64(extraReserved)); err != nil {
+				ok = false
 				common.SysLog(common.LogText("error refunding subscription extra reserved quota: %s", err.Error()))
 			}
 		}
 		// 2) 退还令牌额度
 		if tokenConsumed > 0 && !isPlayground {
 			if err := model.IncreaseTokenQuota(tokenId, tokenKey, tokenConsumed); err != nil {
+				ok = false
 				common.SysLog(common.LogText("error refunding token quota: %s", err.Error()))
 			}
 		}
-	})
+		return ok
+	}
+	if s.relayInfo.ResponsesRetryGuard {
+		if !refund() {
+			s.relayInfo.ResponsesRefundFailed = true
+		}
+		return
+	}
+	gopool.Go(func() { refund() })
 }
 
 // NeedsRefund 返回是否存在需要退还的预扣状态。
@@ -472,6 +485,7 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 		// 预扣费失败，回滚令牌额度
 		if s.tokenConsumed > 0 && !s.relayInfo.IsPlayground {
 			if rollbackErr := model.IncreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, s.tokenConsumed); rollbackErr != nil {
+				s.relayInfo.ResponsesRefundFailed = s.relayInfo.ResponsesRetryGuard
 				common.SysLog(common.LogText("error rolling back token quota (userId=%d, tokenId=%d, amount=%d, fundingErr=%s): %s",
 					s.relayInfo.UserId, s.relayInfo.TokenId, s.tokenConsumed, err.Error(), rollbackErr.Error()))
 			}

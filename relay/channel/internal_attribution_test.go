@@ -13,6 +13,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -137,4 +138,23 @@ func TestApplyInternalAttributionHeadersStripsUnlistedOrigin(t *testing.T) {
 		require.Empty(t, req.Header.Get(name))
 	}
 	require.Empty(t, req.Header.Get(kkaiattribution.LegacyTokenNameHeader))
+}
+
+func TestConfirmedWSNotSent(t *testing.T) {
+	const nonce = "0123456789abcdef0123456789abcdef"
+	// Sub2API's v1 close reason for the second create, after a warmup.
+	const proof = "kkai.ws.not-sent.v1:99abed06d8a621d84c5a81940aa3f5c55f4da5cbc7b2d228c1ce00ee730d8586"
+	signer, err := kkaiattribution.NewSigner([]string{"https://gateway.example"}, "0123456789abcdef0123456789abcdef")
+	require.NoError(t, err)
+	previous := internalAttributionSigner
+	t.Cleanup(func() { internalAttributionSigner = previous })
+	internalAttributionSigner = signer
+	closed := &websocket.CloseError{Code: websocket.CloseTryAgainLater, Text: proof}
+	require.True(t, ConfirmedWSNotSent(closed, nonce, 2))
+	require.False(t, ConfirmedWSNotSent(closed, nonce, 1))
+	require.False(t, ConfirmedWSNotSent(closed, "1123456789abcdef0123456789abcdef", 2))
+	require.False(t, ConfirmedWSNotSent(&websocket.CloseError{Code: websocket.CloseInternalServerErr, Text: proof}, nonce, 2))
+	require.False(t, ConfirmedWSNotSent(&websocket.CloseError{Code: websocket.CloseTryAgainLater, Text: "busy"}, nonce, 2))
+	internalAttributionSigner = nil
+	require.False(t, ConfirmedWSNotSent(closed, nonce, 2))
 }

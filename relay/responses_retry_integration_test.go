@@ -13,6 +13,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -123,7 +124,7 @@ func TestResponsesFailedWalletSettlementCannotRestoreSuccess(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, prior)
 	state := &responsesWSCallState{}
-	apiErr := step.resume(prior, retry, state)
+	apiErr := step.resume(t.Context(), prior, retry, state)
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
 	assert.Nil(t, state.terminal)
@@ -153,7 +154,7 @@ func TestResponsesRetryPartialWalletStreamStaysFenced(t *testing.T) {
 	previousResult, err := step.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, previousResult)
-	apiErr = step.resume(previousResult, create, &responsesWSCallState{})
+	apiErr = step.resume(t.Context(), previousResult, create, &responsesWSCallState{})
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
 }
@@ -185,4 +186,65 @@ func TestResponsesRetryCannotChargeRejectionFeeTwice(t *testing.T) {
 	var user model.User
 	require.NoError(t, f.database.First(&user, f.user.Id).Error)
 	assert.EqualValues(t, 500000-25, user.Quota)
+}
+
+func TestResponsesRetryDisconnectedBeforeWrite(t *testing.T) {
+	t.Run("confirmed", func(t *testing.T) { checkDisconnectedRefund(t, false) })
+	if !model.MembershipEnabled() {
+		t.Run("token refund failed", func(t *testing.T) { checkDisconnectedRefund(t, true) })
+	}
+}
+
+func checkDisconnectedRefund(t *testing.T, failRefund bool) {
+	t.Helper()
+	member := model.MembershipEnabled()
+	f := newResponsesWSBillingFixture(t, member, 500000, 200000)
+	req, _, err := normalizeResponsesWSTestMessage([]byte(`{"type":"response.create","model":"ws-wallet-cancel","client_metadata":{"turn_id":"` + common.NewRequestId() + `","session_id":"st","thread_id":"th"},"input":[{"role":"user","content":"test"}]}`))
+	require.NoError(t, err)
+	c := f.context(httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(req.Body)), "disconnected-before-write")
+	defer common.CleanupBodyStorage(c)
+	var gate wsmanager.DrainGate
+	f.session.deployment = gate.Track(f.session.restart)
+	require.True(t, f.session.deployment.Begin())
+	if failRefund {
+		var updates atomic.Int32
+		require.NoError(t, f.database.Callback().Update().Before("gorm:update").Register("fail_token_refund", func(tx *gorm.DB) {
+			if tx.Statement.Table == "tokens" && updates.Add(1) == 2 {
+				tx.AddError(errors.New("injected token refund failure"))
+			}
+		}))
+	}
+	f.session.closeTarget(websocket.CloseNormalClosure, "fixture")
+	apiErr := f.session.runCall(c, f.session.current, req)
+	f.session.deployment.Leave()
+	wait, stop := context.WithTimeout(t.Context(), 4*time.Second)
+	defer stop()
+	require.NoError(t, gate.Shutdown(wait))
+	require.NotNil(t, apiErr)
+	require.Contains(t, apiErr.Error(), "not connected")
+	var u model.User
+	var key model.Token
+	require.NoError(t, f.database.First(&u, f.user.Id).Error)
+	require.NoError(t, f.database.First(&key, f.token.Id).Error)
+	assert.EqualValues(t, 500000, u.Quota)
+	if failRefund {
+		require.Less(t, key.RemainQuota, 500000)
+		finish, dup := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
+		require.Nil(t, finish)
+		require.NotNil(t, dup)
+		assert.Equal(t, http.StatusConflict, dup.StatusCode)
+		assert.Contains(t, dup.Error(), "暂时无法确认")
+		return
+	}
+	assert.EqualValues(t, 500000, key.RemainQuota)
+	if member {
+		var account model.MembershipAccount
+		require.NoError(t, f.database.Where("user_id = ?", u.Id).First(&account).Error)
+		assert.Zero(t, account.AmountReserved)
+		assert.Zero(t, account.AmountUsed)
+	}
+	finish, apiErr := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
+	require.Nil(t, apiErr)
+	require.NotNil(t, finish)
+	finish()
 }

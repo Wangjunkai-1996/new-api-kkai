@@ -30,6 +30,7 @@ import (
 // Optional wire compatibility check. This uses a real local CLI, an empty
 // home and only a loopback provider with synthetic model and tool output.
 func TestCodexResponsesDrainReconnect(t *testing.T) {
+	t.Setenv("KKAI_RESPONSES_REASONING_RECEIPTS", "true")
 	if os.Getenv("KKAI_TEST_CODEX_WS") != "1" {
 		t.Skip("set KKAI_TEST_CODEX_WS=1 to run the local Codex protocol check")
 	}
@@ -39,8 +40,18 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 		{name: "lost-terminal-false", drain: true},
 		{name: "lost-terminal-true", drain: true, drop: true},
 		{name: "lost-terminal-upgrade-426", drain: true, drop: true, forceHTTP: true},
-		{name: "lost-output-and-terminal-409", drain: true, drop: true, hideOutput: true},
+		{name: "http-only-lost-terminal", httpOnly: true, drop: true},
+		{name: "reasoning-before-answer", reasoning: true, drain: true, drop: true, forceHTTP: true},
+		{name: "reasoning-with-status", reasoning: true, reasoningStatus: "completed", drain: true, drop: true, forceHTTP: true},
+		{name: "reasoning-in-progress", reasoning: true, reasoningStatus: "in_progress", drain: true, drop: true, forceHTTP: true},
+		{name: "reasoning-mismatch", reasoning: true, drift: true, drain: true, drop: true, forceHTTP: true},
+		{name: "tools-before-fallback", tools: true, drain: true, drop: true, forceHTTP: true},
+		{name: "lost-output-and-terminal", drain: true, drop: true, hideOutput: true},
+		{name: "lost-all-output", drain: true, drop: true, hideOutput: true},
+		{name: "lost-output-http", drain: true, drop: true, hideOutput: true, forceHTTP: true},
 		{name: "upstream-disconnect-after-send", unknown: true},
+		{name: "disconnect-after-created", unknown: true},
+		{name: "unsigned-1013-after-send", unknown: true, busy: true},
 		{name: "same-turn-repeated-tool-output", tools: true},
 	} {
 		t.Run(scenario.name, scenario.run)
@@ -48,8 +59,16 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 }
 
 type codexScenario struct {
-	name                                               string
+	name, reasoningStatus                              string
 	drain, drop, forceHTTP, hideOutput, unknown, tools bool
+	httpOnly, reasoning, drift, busy                   bool
+}
+
+func (scenario codexScenario) answerIndex() int32 {
+	if scenario.tools {
+		return 3
+	}
+	return 1
 }
 
 type codexTrace struct {
@@ -73,15 +92,37 @@ func (scenario codexScenario) run(t *testing.T) {
 	if model.MembershipEnabled() {
 		activateCodexMembership(t, f.user.Id)
 	}
+	expectConflict := scenario.drift || scenario.reasoningStatus == "in_progress"
 	f.httpUpstream = func(w http.ResponseWriter, r *http.Request) {
 		trace.httpDispatches.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if !assert.NoError(t, err) {
+			return
+		}
+		n := trace.turns.Load() + 1
+		if scenario.unknown {
+			n--
+		}
+		input := string(body)
+		if ((scenario.httpOnly || scenario.unknown) && n == 1 && strings.Contains(input, "synthetic-user-1")) || (n == 2 && strings.Contains(input, "synthetic-user-2")) {
+			if n == 2 {
+				trace.recovered.Store(strings.Count(input, "synthetic-reply-1") == 1 && strings.Contains(input, "synthetic-user-1"))
+			}
+			trace.turns.Add(1)
+			writeCodexHTTPAnswer(t, w, n)
+			return
+		}
 		http.Error(w, "unexpected second dispatch", http.StatusBadGateway)
 	}
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
 		c.Next()
 		if c.Request.Method == http.MethodPost {
-			assert.Equal(t, http.StatusConflict, c.Writer.Status(), "each HTTP fallback must be refused")
+			want := http.StatusOK
+			if expectConflict {
+				want = http.StatusConflict
+			}
+			assert.Equal(t, want, c.Writer.Status())
 			trace.httpAttempts.Add(1)
 		}
 	}, middleware.RequestId(), middleware.BodyStorageCleanup(), middleware.TokenAuth(), middleware.KKAIPolicyKeyCooldown())
@@ -107,16 +148,33 @@ func (scenario codexScenario) run(t *testing.T) {
 		}, time.Second, time.Millisecond)
 	})
 	gateway := srv.URL
+	var proxy *httptest.Server
 	if scenario.drop || scenario.unknown {
-		proxy := scenario.proxy(t, gateway, engine, reopen, &trace)
+		proxy = scenario.proxy(t, gateway, engine, reopen, &trace)
 		defer proxy.Close()
 		gateway = proxy.URL
 	}
-	expectConflict := scenario.forceHTTP || scenario.hideOutput || scenario.unknown
-	exerciseCodexTurns(t, gateway, f.token.Key, scenario.tools, expectConflict, reopen)
+	if scenario.httpOnly || scenario.unknown {
+		reopen = func() {}
+	}
+	scenario.exerciseCodexTurns(t, gateway, f.token.Key, expectConflict, reopen)
+	// SSE flushes the terminal before accounting and middleware return.
+	// Join the HTTP handlers before counting attempts and reading the ledger.
+	if proxy != nil {
+		proxy.Close()
+	}
 	require.Equal(t, scenario.drop, trace.dropped.Load())
-	assert.Zero(t, trace.httpDispatches.Load(), "a fallback must not reach the provider")
-	if scenario.drop && !expectConflict {
+	wantHTTP := 0
+	if scenario.httpOnly || scenario.unknown {
+		wantHTTP = 2
+	} else if scenario.forceHTTP && !expectConflict && !scenario.tools {
+		wantHTTP = 1
+	}
+	assert.EqualValues(t, wantHTTP, trace.httpDispatches.Load(), "no repeated generation on fallback")
+	if !expectConflict && (scenario.forceHTTP || scenario.httpOnly) {
+		assert.EqualValues(t, wantHTTP+1, trace.httpAttempts.Load(), "one recovery without dispatch")
+	}
+	if scenario.drop && !expectConflict && !scenario.forceHTTP && !scenario.httpOnly {
 		assert.EqualValues(t, 1, trace.receipts.Load())
 	} else {
 		assert.Zero(t, trace.receipts.Load())
@@ -131,9 +189,10 @@ func (scenario codexScenario) run(t *testing.T) {
 		}
 		assert.EqualValues(t, 1, trace.turns.Load(), "only the first request may be sent")
 		wantCharges = 1
-		if scenario.unknown {
-			wantCharges = 0
-		}
+	} else if scenario.unknown {
+		assert.Zero(t, trace.wsConflicts.Load())
+		assert.EqualValues(t, 3, trace.turns.Load(), "one lost attempt and two completed turns")
+		require.True(t, trace.recovered.Load())
 	} else if scenario.tools {
 		wantCharges = 3
 		require.EqualValues(t, wantCharges, trace.turns.Load())
@@ -172,7 +231,13 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 				n = trace.turns.Add(1)
 			}
 			if scenario.unknown && !warm {
-				// No acceptance or rejection is known after the write.
+				// The provider may have accepted the write without any output.
+				if scenario.name == "disconnect-after-created" {
+					assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.created","response":{"id":"resp_pending","status":"in_progress","output":[]}}`)))
+				}
+				if scenario.busy {
+					_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "too many concurrent requests, please retry later"), time.Now().Add(time.Second))
+				}
 				return
 			}
 			if scenario.tools && !warm {
@@ -185,7 +250,7 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 					assert.Contains(t, string(req.Input), "synthetic-tool-result")
 				}
 			}
-			if scenario.drain && n == 1 {
+			if scenario.drain && n == scenario.answerIndex() {
 				// Cut over during generation. The gateway must send the
 				// terminal to Codex before closing the old transport.
 				_, err = control.Write([]byte("drain-v1\n"))
@@ -198,7 +263,7 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 				}
 				assert.Equal(t, 1, status["active"])
 			}
-			if scenario.drain && n == 2 {
+			if scenario.drain && !scenario.tools && n == 2 {
 				input := string(req.Input)
 				trace.recovered.Store(conn > 1 && req.Previous == "" &&
 					strings.Contains(input, "synthetic-user-1") &&
@@ -223,19 +288,54 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 			input := 0
 			if !warm {
 				input = 10
+				if scenario.reasoning && n == 1 {
+					reasoning := gin.H{"type": "reasoning", "id": "rs_1", "summary": []any{gin.H{"type": "summary_text", "text": "fixture-only"}}, "encrypted_content": "opaque-fixture"}
+					if scenario.reasoningStatus != "" {
+						reasoning["status"] = scenario.reasoningStatus
+					}
+					write("response.output_item.added", gin.H{"output_index": 0, "item": reasoning})
+					write("response.output_item.done", gin.H{"output_index": 0, "item": reasoning})
+					if scenario.drift {
+						reasoning["encrypted_content"] = "different"
+					}
+					output = append(output, reasoning)
+				}
+				index := len(output)
 				if scenario.tools && n <= 2 {
 					item = map[string]any{"id": "fc_" + id, "type": "function_call", "name": "fixture_lookup", "arguments": "{}", "call_id": fmt.Sprintf("call_%d", n), "status": "completed"}
-					write("response.output_item.added", map[string]any{"output_index": 0, "item": item})
+					write("response.output_item.added", map[string]any{"output_index": index, "item": item})
 				} else {
-					write("response.output_item.added", map[string]any{"output_index": 0, "item": map[string]any{"id": item["id"], "type": "message", "status": "in_progress", "role": "assistant", "content": []any{}}})
-					write("response.output_text.delta", map[string]any{"delta": text, "item_id": item["id"], "output_index": 0, "content_index": 0})
+					write("response.output_item.added", map[string]any{"output_index": index, "item": map[string]any{"id": item["id"], "type": "message", "status": "in_progress", "role": "assistant", "content": []any{}}})
+					write("response.output_text.delta", map[string]any{"delta": text, "item_id": item["id"], "output_index": index, "content_index": 0})
 				}
 				output = append(output, item)
-				write("response.output_item.done", map[string]any{"output_index": 0, "item": item})
+				write("response.output_item.done", map[string]any{"output_index": index, "item": item})
 			}
 			write("response.completed", map[string]any{"response": map[string]any{"id": id, "model": "ws-billing", "status": "completed", "output": output, "usage": map[string]int{"input_tokens": input, "output_tokens": input / 5, "total_tokens": input + input/5}}})
 		}
 	})
+}
+
+func writeCodexHTTPAnswer(t *testing.T, w http.ResponseWriter, n int32) {
+	t.Helper()
+	w.Header().Set("Content-Type", "text/event-stream")
+	id := fmt.Sprintf("resp_%d", n)
+	text := fmt.Sprintf("synthetic-reply-%d", n)
+	item := gin.H{"id": "msg_" + id, "type": "message", "role": "assistant", "status": "completed", "content": []any{gin.H{"type": "output_text", "text": text, "annotations": []string{}}}}
+	for _, event := range []gin.H{
+		{"type": "response.created", "response": gin.H{"id": id, "status": "in_progress"}},
+		{"type": "response.output_item.added", "output_index": 0, "item": gin.H{"id": item["id"], "type": "message", "status": "in_progress", "role": "assistant", "content": []any{}}},
+		{"type": "response.output_text.delta", "delta": text, "item_id": item["id"], "output_index": 0, "content_index": 0},
+		{"type": "response.output_item.done", "output_index": 0, "item": item},
+		{"type": "response.completed", "response": gin.H{"id": id, "model": "ws-billing", "status": "completed", "output": []any{item}, "usage": gin.H{"input_tokens": 10, "output_tokens": 2, "total_tokens": 12}}},
+	} {
+		payload, err := common.Marshal(event)
+		if !assert.NoError(t, err) {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
+	}
+	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
 // The proxy injects faults after billing. All retries still traverse the
@@ -244,6 +344,16 @@ func (scenario codexScenario) proxy(t *testing.T, gateway string, handler http.H
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !websocket.IsWebSocketUpgrade(r) {
+			if scenario.httpOnly && trace.dropped.CompareAndSwap(false, true) {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, r)
+				prefix, _, found := strings.Cut(rec.Body.String(), "event: response.completed")
+				assert.True(t, found)
+				assert.Contains(t, prefix, "response.output_item.done")
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, prefix)
+				return
+			}
 			handler.ServeHTTP(w, r)
 			return
 		}
@@ -297,17 +407,18 @@ func (scenario codexScenario) proxy(t *testing.T, gateway string, handler http.H
 			if event.Type == "error" && event.Status == http.StatusConflict {
 				trace.wsConflicts.Add(1)
 			}
-			if scenario.hideOutput && event.Type == "response.output_item.done" {
+			if scenario.hideOutput && !trace.dropped.Load() && (event.Type == "response.output_item.done" ||
+				(scenario.name == "lost-all-output" && strings.HasPrefix(event.Type, "response.output"))) {
 				continue
 			}
-			if scenario.drop && event.Type == "response.completed" && event.Response.ID == "resp_1" && trace.dropped.CompareAndSwap(false, true) {
+			if scenario.drop && event.Type == "response.completed" && event.Response.ID == fmt.Sprintf("resp_%d", scenario.answerIndex()) && trace.dropped.CompareAndSwap(false, true) {
 				_ = up.SetReadDeadline(time.Now().Add(3 * time.Second))
 				_, _, err = up.ReadMessage()
 				assert.True(t, websocket.IsCloseError(err, 1012), "server must issue ordered close")
 				reopen()
 				return
 			}
-			if trace.dropped.Load() && event.Type == "response.completed" && event.Response.ID == "resp_1" {
+			if trace.dropped.Load() && event.Type == "response.completed" && event.Response.ID == fmt.Sprintf("resp_%d", scenario.answerIndex()) {
 				assert.NotNil(t, event.Response.Output)
 				assert.Empty(t, event.Response.Output, "restoring the terminal must not replay text")
 				trace.receipts.Add(1)
@@ -350,12 +461,12 @@ func assertCodexAccounting(t *testing.T, f *responsesWSBillingTest, count int) {
 	}
 }
 
-func exerciseCodexTurns(t *testing.T, gateway, token string, tools, expectConflict bool, afterFirst func()) {
+func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token string, expectConflict bool, afterFirst func()) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	home := t.TempDir()
-	provider := fmt.Sprintf(`model_providers.fixture={name="fixture",base_url="%s/v1",env_key="FIXTURE_TOKEN",wire_api="responses",supports_websockets=true,stream_max_retries=2}`, gateway)
+	provider := fmt.Sprintf(`model_providers.fixture={name="fixture",base_url="%s/v1",env_key="FIXTURE_TOKEN",wire_api="responses",supports_websockets=%t,stream_max_retries=2}`, gateway, !scenario.httpOnly)
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "-c", provider, "-c", `model_provider="fixture"`, "-c", `model="ws-billing"`, "-c", "analytics.enabled=false", "-c", "check_for_update_on_startup=false")
 	cmd.Dir = home
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + home, "FIXTURE_TOKEN=sk-" + token, "NO_PROXY=127.0.0.1,localhost", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1"}
@@ -370,7 +481,8 @@ func exerciseCodexTurns(t *testing.T, gateway, token string, tools, expectConfli
 	}()
 	reader := bufio.NewReader(out)
 	var thread string
-	calls := 0
+	calls, answers := 0, 0
+	tools := scenario.tools
 	call := func(id int, method string, params map[string]any) {
 		frame, err := common.Marshal(map[string]any{"id": id, "method": method, "params": params})
 		require.NoError(t, err)
@@ -397,6 +509,9 @@ func exerciseCodexTurns(t *testing.T, gateway, token string, tools, expectConfli
 			}
 			require.NoError(t, common.Unmarshal(line, &r))
 			require.True(t, r.Error == nil, "Codex failed %s", method)
+			if r.Method == "item/completed" && strings.Contains(string(line), fmt.Sprintf("synthetic-reply-%d", scenario.answerIndex())) {
+				answers++
+			}
 			if r.Method == "item/tool/call" {
 				require.True(t, tools)
 				require.Equal(t, "fixture_lookup", r.Params.Tool)
@@ -431,6 +546,9 @@ func exerciseCodexTurns(t *testing.T, gateway, token string, tools, expectConfli
 	require.NotEmpty(t, thread)
 	for i := 1; i <= 2; i++ {
 		call(2+i, "turn/start", map[string]any{"threadId": thread, "input": []any{map[string]string{"type": "text", "text": fmt.Sprintf("synthetic-user-%d", i)}}})
+		if !expectConflict {
+			require.Equal(t, 1, answers, "client must see the first answer exactly once")
+		}
 		if tools {
 			require.Equal(t, 2, calls)
 			return
@@ -503,6 +621,12 @@ func TestResponsesSub2FullInputRequiredThenHTTP(t *testing.T) {
 		require.NoError(t, response.Body.Close())
 		require.NoError(t, err)
 		require.Equal(t, status, response.StatusCode, "%s", body)
+		if status == http.StatusConflict {
+			assert.Contains(t, string(body), "原对话")
+			assert.Contains(t, string(body), "手动重试")
+			assert.Contains(t, string(body), "可能产生费用")
+			assert.NotContains(t, string(body), "duplicate response.create")
+		}
 		select {
 		case <-f.httpDone:
 		case <-time.After(3 * time.Second):
@@ -540,7 +664,7 @@ func TestResponsesWebSocketAmbiguousReplay(t *testing.T) {
 	assert.Equal(t, "error", response["type"])
 	assert.Equal(t, float64(http.StatusConflict), response["status"])
 	assert.Equal(t, "repeat", response["event_id"])
-	assert.Contains(t, fmt.Sprint(response["error"]), "duplicate response.create")
+	assert.Contains(t, fmt.Sprint(response["error"]), "手动重试")
 	_ = ws.Close()
 	select {
 	case <-done:

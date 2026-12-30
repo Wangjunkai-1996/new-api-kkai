@@ -220,9 +220,13 @@ type RelayInfo struct {
 	MembershipAssessedQuota    int
 	MembershipChargedQuota     int
 	MembershipBillingRequestID string
-	ResponsesRetryGuard        bool `json:"-"`
-	ResponsesPossiblySent      bool `json:"-"`
-	ResponsesSettled           bool `json:"-"`
+	ResponsesRetryGuard        bool         `json:"-"`
+	ResponsesRestored          bool         `json:"-"`
+	ResponsesCompleted         func([]byte) `json:"-"`
+	ResponsesWSNonce           string       `json:"-"`
+	ResponsesPossiblySent      bool         `json:"-"`
+	ResponsesRefundFailed      bool         `json:"-"`
+	ResponsesSettled           bool         `json:"-"`
 	BillingOutcomeUnknown      bool
 	MembershipHasBillableUsage bool
 	BillingHasReportedUsage    bool
@@ -1612,4 +1616,10 @@ func (info *RelayInfo) RequestBudget() *hosttypes.MembershipPricing {
 		return info.TenantBudget
 	}
 	return info.MembershipPricing
+}
+
+// ResponsesBillingUncertain prevents both a new dispatch and an optimistic
+// completion while a charge or release has not been confirmed.
+func (info *RelayInfo) ResponsesBillingUncertain() bool {
+	return info.BillingOutcomeUnknown || info.MembershipSettlementFailed || info.ResponsesRefundFailed
 }

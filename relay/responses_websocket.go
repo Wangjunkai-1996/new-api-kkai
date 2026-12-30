@@ -126,13 +126,16 @@ type responsesWSSession struct {
 	// These fields belong to the serial request worker and describe the actual
 	// established connection. Per-request token/user data is never stored here.
 	completedResponses map[string]bool
-	lockedModel        string
-	lockedChannelID    int
-	lockedGroup        string
-	lockedKey          string
-	lockedKeyIndex     int
-	lockedContext      map[appconstant.ContextKey]any
-	lockedRoute        dto.AdvancedCustomRoute
+	// Owned by the serial request worker. Count warmups, never controls.
+	upstreamNonce   string
+	upstreamCreates int
+	lockedModel     string
+	lockedChannelID int
+	lockedGroup     string
+	lockedKey       string
+	lockedKeyIndex  int
+	lockedContext   map[appconstant.ContextKey]any
+	lockedRoute     dto.AdvancedCustomRoute
 }
 
 func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner ResponsesWSRequestRunner, sanitize ResponsesWSErrorSanitizer) *types.NewAPIError {
@@ -306,10 +309,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var retryStep *wsRetryStep
 	defer func() {
 		if retryStep != nil {
-			settled := apiErr == nil && info != nil && info.ResponsesSettled && !info.BillingOutcomeUnknown &&
+			settled := apiErr == nil && info != nil && info.ResponsesSettled && !info.ResponsesBillingUncertain() &&
 				state.terminal != nil && info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)
-			chargedRejection := info != nil && info.ResponsesPossiblySent
-			retryStep.finish((dispatched && !rejected) || chargedRejection, settled, state.terminal)
+			retainClaim := info != nil && (info.ResponsesPossiblySent || info.ResponsesBillingUncertain())
+			retryStep.finish((dispatched && !rejected) || retainClaim, settled, state.terminal)
 		}
 	}()
 	var ingressSteps []relaycommon.RequestPluginStep
@@ -338,6 +341,14 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		if info != nil && billingPrepared {
 			if s.deployment != nil {
 				s.deployment.Settling()
+			}
+			if rejected && !info.MembershipPostpaid && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
+				if err := appmodel.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); err != nil {
+					rejected = false
+					info.BillingOutcomeUnknown = true
+					state.closeCode = websocket.CloseInternalServerErr
+					apiErr = types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+				}
 			}
 			if apiErr != nil && info.HasDurableBilling() && dispatched && !rejected {
 				if accumulator != nil && accumulator.HasReportedUsage() {
@@ -392,7 +403,17 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			return retryStoreUnavailable()
 		}
 		if previous != "" {
-			return step.resume(previous, create, state)
+			if apiErr := step.resume(c.Request.Context(), previous, create, state); apiErr != nil {
+				return apiErr
+			}
+			if step.replay != nil {
+				if err := s.writeClient(websocket.TextMessage, step.replay); err != nil {
+					state.terminal = nil
+					return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
+				}
+				step.logRetry("ws", "output_written")
+			}
+			return nil
 		}
 		retryStep = step
 	}
@@ -443,7 +464,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 		dispatched = true
 		if err := s.writeCreate(qualityAttempt, payload); err != nil {
-			info.BillingOutcomeUnknown = info.HasDurableBilling()
+			rejected = errors.Is(err, errResponsesWSNotWritten)
 			state.closeCode = websocket.CloseInternalServerErr
 			return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 		}
@@ -505,6 +526,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				}
 				return apiErr
 			}
+			s.upstreamNonce = info.ResponsesWSNonce
 			if !s.setTarget(target) {
 				return types.NewError(context.Canceled, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
@@ -528,7 +550,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			}
 			dispatched = true
 			if err := s.writeCreate(qualityAttempt, payload); err != nil {
-				info.BillingOutcomeUnknown = info.HasDurableBilling()
+				rejected = errors.Is(err, errResponsesWSNotWritten)
 				state.closeCode = websocket.CloseInternalServerErr
 				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
@@ -620,15 +642,40 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	idle := time.NewTimer(timeout)
 	defer idle.Stop()
 	accepted := false
+	// Metadata can arrive before any usable text or tool event. Preserve
+	// acceptance for billing even if the client needs another transport.
+	hasOutput := false
 	var pendingControl []byte
 	var sentControl []byte
 	// cancelled is set once the response.cancel of a stop went upstream.
 	cancelled := false
+	canResume := func() bool {
+		return !hasOutput && sentControl == nil && pendingControl == nil && stopErr == nil &&
+			!accumulator.HasMeasuredUsage() && !accumulator.HasReportedUsage() && !info.StreamStatus.HasErrors()
+	}
 	for {
 		select {
 		case incoming := <-state.inbox:
 			if incoming.err != nil {
 				finishSocket()
+				if !accepted && sentControl == nil && pendingControl == nil && stopErr == nil &&
+					!accumulator.HasMeasuredUsage() && !accumulator.HasReportedUsage() && !info.StreamStatus.HasErrors() &&
+					relaychannel.ConfirmedWSNotSent(incoming.err, s.upstreamNonce, s.upstreamCreates) {
+					rejected = true
+					state.closeCode, state.closeReason = websocket.CloseTryAgainLater, "please reconnect"
+					info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
+					return types.NewErrorWithStatusCode(errors.New("服务暂时繁忙，本次请求尚未发出，请稍后重试。"), types.ErrorCodeDoRequestFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+				}
+				// A plain disconnect is not proof of rejection. A fresh HTTP
+				// attempt can recover only a turn with no output or tools.
+				if retryStep != nil {
+					retryStep.interrupted = canResume()
+				}
+				// A private refusal that did not verify is an ordinary disconnect.
+				var closeErr *websocket.CloseError
+				if errors.As(incoming.err, &closeErr) && strings.HasPrefix(closeErr.Text, "kkai.ws.") {
+					incoming.err = errors.New("upstream connection closed")
+				}
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, incoming.err)
 				state.closeCode, state.closeReason = websocket.CloseInternalServerErr, "upstream connection closed"
 				if errors.Is(s.ctx.Err(), context.Canceled) && accumulator.HasMeasuredUsage() && (!info.HasDurableBilling() || accumulator.HasReportedUsage()) {
@@ -679,6 +726,14 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 						// Forward the original wire event to the client.
 						event.Type = "response.failed"
 					}
+				}
+				switch event.Type {
+				case "response.created", "response.in_progress", "response.queued":
+					if event.Response == nil || len(event.Response.Output) != 0 {
+						hasOutput = true
+					}
+				default:
+					hasOutput = true
 				}
 				idle.Reset(timeout)
 				info.SetFirstResponseTime()
@@ -731,14 +786,6 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 					rejected = confirmedRejection || (retryStep == nil && !info.HasDurableBilling())
 					if confirmedRejection && info.MembershipBillingRequestID != "" && info.MembershipBillingRequestID == info.RequestId {
-						if !info.MembershipPostpaid {
-							if err := appmodel.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); err != nil {
-								rejected = false
-								info.BillingOutcomeUnknown = true
-								state.closeCode = websocket.CloseInternalServerErr
-								return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
-							}
-						}
 						// A confirmed rejection ends the call before a stream exists.
 						info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 					}
@@ -852,11 +899,17 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				requestDone = nil
 				continue
 			}
+			if retryStep != nil {
+				retryStep.interrupted = canResume()
+			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonTimeout, context.DeadlineExceeded)
 			state.closeCode = websocket.CloseInternalServerErr
 			return types.NewErrorWithStatusCode(context.DeadlineExceeded, types.ErrorCodeBadResponse, http.StatusGatewayTimeout, types.ErrOptionWithSkipRetry())
 		case <-idle.C:
 			finishSocket()
+			if retryStep != nil {
+				retryStep.interrupted = canResume()
+			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonTimeout, context.DeadlineExceeded)
 			state.closeCode, state.closeReason = websocket.CloseInternalServerErr, "upstream response timed out"
 			if !accumulator.HasMeasuredUsage() || (info.HasDurableBilling() && !accumulator.HasReportedUsage()) {
@@ -865,6 +918,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			consume()
 			return nil
 		case <-s.ctx.Done():
+			if retryStep != nil {
+				retryStep.interrupted = canResume()
+			}
 			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, s.ctx.Err())
 			if !accumulator.HasMeasuredUsage() || (info.HasDurableBilling() && !accumulator.HasReportedUsage()) {
 				return types.NewErrorWithStatusCode(s.ctx.Err(), types.ErrorCodeBadResponse, http.StatusRequestTimeout, types.ErrOptionWithSkipRetry())
@@ -1225,6 +1281,7 @@ func (s *responsesWSSession) setTarget(target *websocket.Conn) bool {
 // Only response.create owns the charge. A connection can carry further
 // turns and control frames without another WebSocket handshake.
 func (s *responsesWSSession) writeCreate(attempt *appmodel.QualityCharge, payload []byte) error {
+	s.upstreamCreates++
 	if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 		return err
 	}
@@ -1232,15 +1289,18 @@ func (s *responsesWSSession) writeCreate(attempt *appmodel.QualityCharge, payloa
 	return nil
 }
 
+// Only failures before WriteMessage are known not to have sent a frame.
+var errResponsesWSNotWritten = errors.New("responses websocket message not written")
+
 func (s *responsesWSSession) writeTarget(kind int, message []byte) error {
 	s.targetWriteMu.Lock()
 	defer s.targetWriteMu.Unlock()
 	target := s.getTarget()
 	if target == nil {
-		return errors.New("responses websocket upstream is not connected")
+		return fmt.Errorf("%w: upstream is not connected", errResponsesWSNotWritten)
 	}
 	if err := target.SetWriteDeadline(time.Now().Add(responsesWSWriteTimeout)); err != nil {
-		return err
+		return errors.Join(errResponsesWSNotWritten, err)
 	}
 	return target.WriteMessage(kind, message)
 }

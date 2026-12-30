@@ -182,6 +182,7 @@ func (s *membershipPostpaidSession) Refund(c *gin.Context) {
 	}
 	s.finished = true
 	if err := model.CloseUnbilledMembershipRelay(s.quote); err != nil {
+		s.info.ResponsesRefundFailed = s.info.ResponsesRetryGuard
 		logger.LogError(c, "cannot close unbilled membership receipt: "+err.Error())
 	}
 }

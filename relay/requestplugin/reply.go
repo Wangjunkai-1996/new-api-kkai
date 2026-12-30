@@ -97,6 +97,9 @@ func Reply(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInfo
 	if len(instances) == 0 {
 		return func() {}
 	}
+	// The HTTP stream handler sees the provider event before this writer
+	// can mask or reject it. Never use that unverified text as a receipt.
+	info.ResponsesCompleted = nil
 	parent := c.Request.Context()
 	ctx, cancel := context.WithCancelCause(parent)
 	writer := &replyWriter{

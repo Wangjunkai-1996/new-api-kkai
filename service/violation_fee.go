@@ -129,6 +129,7 @@ func ProtectWalletViolationFee(info *relaycommon.RelayInfo) *types.NewAPIError {
 func ReleaseWalletViolationFee(info *relaycommon.RelayInfo) {
 	if info != nil && info.WalletViolationFeeReceipt != "" {
 		if _, err := model.SetWalletRefundRelayUsage(info.UserId, info.WalletViolationFeeReceipt, 0, "release", false); err != nil {
+			info.ResponsesRefundFailed = info.ResponsesRetryGuard
 			common.SysError("wallet violation fee receipt release failed: " + err.Error())
 		}
 	}

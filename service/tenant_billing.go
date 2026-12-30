@@ -179,11 +179,13 @@ func (s *tenantBillingSession) Refund(c *gin.Context) {
 		return
 	}
 	if err := model.RecordTenantConsumptionResult(model.DB, s.requestID, 0, s.info.ChannelId, true); err != nil {
+		s.info.ResponsesRefundFailed = s.info.ResponsesRetryGuard
 		logger.LogError(c, "tenant refund intent failed: "+err.Error())
 		return
 	}
 	s.finalized = true
 	if err := model.SettleTenantConsumption(context.Background(), model.DB, s.requestID); err != nil {
+		s.info.ResponsesRefundFailed = s.info.ResponsesRetryGuard
 		logger.LogError(c, "tenant refund pending: "+err.Error())
 	}
 }

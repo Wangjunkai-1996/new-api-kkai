@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -54,9 +55,9 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	}
 	require.Empty(t, results[owner])
 	require.NotEmpty(t, results[1-owner])
-	conflict := slots[1-owner].resume(results[1-owner], create, &responsesWSCallState{})
+	conflict := slots[1-owner].resume(t.Context(), results[1-owner], create, &responsesWSCallState{})
 	require.NotNil(t, conflict)
-	assert.Equal(t, http.StatusConflict, conflict.StatusCode)
+	assert.Equal(t, http.StatusServiceUnavailable, conflict.StatusCode)
 	slots[owner].finish(true, true, &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"synthetic answer"}]}]}}`)})
 	retry := create
 	retry.StreamID = "new"
@@ -67,26 +68,26 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, receipt)
 	state := &responsesWSCallState{}
-	require.Nil(t, step.resume(receipt, retry, state))
+	require.Nil(t, step.resume(t.Context(), receipt, retry, state))
 	require.NotNil(t, state.terminal)
 	assert.Contains(t, string(state.terminal.body), `"stream_id":"new"`)
 	assert.Contains(t, string(state.terminal.body), `"id":"resp_1"`)
 	assert.NotContains(t, string(state.terminal.body), "synthetic answer")
 	assert.NotContains(t, server.Dump(), "synthetic")
 	assert.NotContains(t, server.Dump(), "thread-A")
-	for _, extra := range []string{`"status":"in_progress",`, `"phase":"commentary",`} {
+	for _, extra := range []string{`"status":"in_progress",`, `"phase":"commentary",`, `"extra_output":"unverified",`} {
 		partial := retry
 		partial.Request.Input = common.RawMessage(strings.Replace(string(retry.Request.Input), `"role":"assistant"`, extra+`"role":"assistant"`, 1))
 		current := responsesRetryStep(c, partial)
 		require.NotNil(t, current)
-		rejected := current.resume(receipt, partial, &responsesWSCallState{})
+		rejected := current.resume(t.Context(), receipt, partial, &responsesWSCallState{})
 		require.NotNil(t, rejected)
 		assert.Equal(t, http.StatusConflict, rejected.StatusCode)
 	}
-	conflict = slots[owner].resume(receipt, create, &responsesWSCallState{})
+	conflict = slots[owner].resume(t.Context(), receipt, create, &responsesWSCallState{})
 	require.NotNil(t, conflict)
 	assert.Equal(t, http.StatusConflict, conflict.StatusCode)
-	assert.Contains(t, conflict.Error(), "duplicate response.create")
+	assert.Contains(t, conflict.Error(), "手动重试")
 	// A completed tool creates another billable step inside the same turn.
 	follow := create
 	follow.Request.Input = common.RawMessage(`[{"type":"function_call_output","call_id":"call_a","output":"result"}]`)
@@ -115,7 +116,7 @@ func TestResponsesWSRetryAcrossSlots(t *testing.T) {
 	prev, err := step.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, prev, "a late retry must not acquire a second billable request")
-	conflict = step.resume(prev, retry, &responsesWSCallState{})
+	conflict = step.resume(t.Context(), prev, retry, &responsesWSCallState{})
 	require.NotNil(t, conflict)
 	assert.Equal(t, http.StatusConflict, conflict.StatusCode)
 	server.FastForward(28 * time.Minute)
@@ -153,7 +154,7 @@ func TestResponsesWSLocalLateRetry(t *testing.T) {
 		prev, err = retry.claim()
 		require.NoError(t, err)
 		require.NotEmpty(t, prev)
-		apiErr := retry.resume(prev, create, &responsesWSCallState{})
+		apiErr := retry.resume(t.Context(), prev, create, &responsesWSCallState{})
 		require.NotNil(t, apiErr)
 		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
 		time.Sleep(28 * time.Minute)
@@ -190,7 +191,161 @@ func TestResponsesWSRetryEventIdentity(t *testing.T) {
 	prev, err = responsesRetryStep(c, create).claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, prev)
-	errAPI := first.resume(prev, create, &responsesWSCallState{})
+	errAPI := first.resume(t.Context(), prev, create, &responsesWSCallState{})
 	require.NotNil(t, errAPI)
 	assert.Equal(t, http.StatusConflict, errAPI.StatusCode)
+}
+
+func TestResponsesRetryHTTPWaitsForSettlement(t *testing.T) {
+	enabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = enabled })
+	synctest.Test(t, func(t *testing.T) {
+		const start = `{"model":"m","stream":true,"client_metadata":{"session_id":"http","thread_id":"th","turn_id":"settling"},"input":[{"role":"user","content":"fixture"}`
+		const answer = `{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"received"}]}`
+		original := responsesWSCreateRequest{Body: []byte(start + `]}`)}
+		retry := responsesWSCreateRequest{Body: []byte(start + "," + answer + `]}`)}
+		require.NoError(t, common.Unmarshal(original.Body, &original.Request))
+		require.NoError(t, common.Unmarshal(retry.Body, &retry.Request))
+		newRequest := func() (*gin.Context, *httptest.ResponseRecorder) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			c.Set("id", 9)
+			c.Set("token_id", 4)
+			return c, w
+		}
+		c, _ := newRequest()
+		owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
+		finish, apiErr := BeginResponsesHTTP(c, owner, &original.Request, original.Body)
+		require.Nil(t, apiErr)
+		require.NotNil(t, finish)
+		owner.ResponsesPossiblySent = true
+		owner.StreamStatus.MarkCompleted()
+		require.NotNil(t, owner.ResponsesCompleted)
+		owner.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_http","status":"completed","output":[` + answer + `],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`))
+		// A client without a full answer must never take over a pending request.
+		other, _ := newRequest()
+		done, dup := BeginResponsesHTTP(other, &relaycommon.RelayInfo{}, &original.Request, original.Body)
+		require.Nil(t, done)
+		require.NotNil(t, dup)
+		assert.Equal(t, http.StatusServiceUnavailable, dup.StatusCode)
+		assert.Contains(t, dup.Error(), "自动恢复")
+		replay, w := newRequest()
+		info := &relaycommon.RelayInfo{}
+		returned := make(chan bool, 1)
+		go func() {
+			done, dup := BeginResponsesHTTP(replay, info, &retry.Request, retry.Body)
+			returned <- done == nil && dup == nil && info.ResponsesRestored
+		}()
+		synctest.Wait()
+		require.Empty(t, returned)
+		owner.ResponsesSettled = true
+		finish()
+		require.True(t, <-returned)
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assert.Contains(t, w.Body.String(), "event: response.completed")
+		assert.Contains(t, w.Body.String(), `"id":"resp_http"`)
+		assert.Contains(t, w.Body.String(), `"total_tokens":5`)
+		assert.Contains(t, w.Body.String(), `"output":[]`)
+		assert.NotContains(t, w.Body.String(), "received")
+		assert.Contains(t, w.Body.String(), "[DONE]")
+		// A failed receipt write cannot authorize a new generation or consume the receipt.
+		interrupted, empty := newRequest()
+		ctx, cancel := context.WithCancel(interrupted.Request.Context())
+		interrupted.Request = interrupted.Request.WithContext(ctx)
+		cancel()
+		again := &relaycommon.RelayInfo{}
+		done, dup = BeginResponsesHTTP(interrupted, again, &retry.Request, retry.Body)
+		require.Nil(t, done)
+		require.Nil(t, dup)
+		require.True(t, again.ResponsesRestored)
+		assert.Empty(t, empty.Body.String())
+		for _, kind := range []string{"task", "non-stream", "different options", "partial answer", "no answer"} {
+			attempt, _ := newRequest()
+			request := retry.Request
+			req, body := &request, retry.Body
+			switch kind {
+			case "task":
+				req = nil
+			case "non-stream":
+				request.Stream = common.GetPointer(false)
+			case "different options":
+				body = []byte(strings.Replace(string(body), `"model"`, `"temperature":0,"model"`, 1))
+			case "partial answer":
+				request.Input = common.RawMessage(strings.Replace(string(request.Input), "received", "rec", 1))
+			case "no answer":
+				req, body = &original.Request, original.Body
+			}
+			done, dup = BeginResponsesHTTP(attempt, &relaycommon.RelayInfo{}, req, body)
+			require.Nil(t, done, kind)
+			require.NotNil(t, dup, kind)
+			assert.Equal(t, http.StatusConflict, dup.StatusCode)
+			assert.Contains(t, dup.Error(), "已生成")
+			assert.Contains(t, dup.Error(), "手动重试")
+		}
+		reconnected, _ := newRequest()
+		step := responsesRetryStep(reconnected, retry)
+		prev, err := step.claim()
+		require.NoError(t, err)
+		state := &responsesWSCallState{}
+		require.Nil(t, step.resume(t.Context(), prev, retry, state))
+		require.NotNil(t, state.terminal)
+		assert.Contains(t, string(state.terminal.body), "resp_http")
+	})
+}
+
+func TestResponsesRetryInterruptedStreamSingleRecovery(t *testing.T) {
+	server := miniredis.RunT(t)
+	old, enabled := common.RDB, common.RedisEnabled
+	common.RDB, common.RedisEnabled = redis.NewClient(&redis.Options{Addr: server.Addr()}), true
+	t.Cleanup(func() { _ = common.RDB.Close(); common.RDB, common.RedisEnabled = old, enabled })
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("id", 71)
+	c.Set("token_id", 23)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	const meta = `"model":"m","stream":true,"client_metadata":{"turn_id":"t","session_id":"s","thread_id":"th"}`
+	const user = `{"role":"user","content":"recover me"}`
+	first, _, err := normalizeResponsesWSTestMessage([]byte(`{"type":"response.create",` + meta + `,"previous_response_id":"resp_old","input":[` + user + `]}`))
+	require.NoError(t, err)
+	owner := responsesRetryStep(c, first)
+	previous, err := owner.claim()
+	require.NoError(t, err)
+	require.Empty(t, previous)
+	owner.interrupted = true
+	owner.finish(true, false, nil)
+	const full = `{` + meta + `,"input":[{"role":"assistant","content":"previous"},` + user + `]}`
+	for _, body := range []string{
+		`{` + meta + `,"input":[` + user + `]}`,
+		strings.Replace(full, `"model":`, `"temperature":0,"model":`, 1),
+		strings.Replace(full, `]}`, `,{"type":"function_call","call_id":"already-emitted"}]}`, 1),
+	} {
+		var retry responsesWSCreateRequest
+		require.NoError(t, common.UnmarshalJsonStr(body, &retry.Request))
+		done, apiErr := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &retry.Request, []byte(body))
+		require.Nil(t, done)
+		require.NotNil(t, apiErr)
+		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+	}
+	require.NotContains(t, server.Dump(), "recover me")
+	retry := responsesWSCreateRequest{Body: []byte(full)}
+	require.NoError(t, common.Unmarshal(retry.Body, &retry.Request))
+	stale := responsesRetryStep(c, retry)
+	stale.recoveryClaim, err = stale.claim()
+	require.NoError(t, err)
+	require.NotEmpty(t, stale.recoveryClaim)
+	info := &relaycommon.RelayInfo{}
+	done, apiErr := BeginResponsesHTTP(c, info, &retry.Request, retry.Body)
+	require.Nil(t, apiErr)
+	require.NotNil(t, done)
+	current, err := stale.claim()
+	require.NoError(t, err)
+	require.NotEmpty(t, current, "a competing request cannot replace the recovery")
+	info.ResponsesPossiblySent = true
+	done()
+	done, apiErr = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &retry.Request, retry.Body)
+	require.Nil(t, done)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
 }

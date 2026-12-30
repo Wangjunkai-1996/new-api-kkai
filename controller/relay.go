@@ -190,6 +190,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	if relayFormat == types.RelayFormatOpenAIResponses {
 		if req, ok := request.(*kitdto.OpenAIResponsesRequest); ok {
 			finish, guardErr := relay.BeginResponsesHTTP(c, relayInfo, req, nil)
+			if relayInfo.ResponsesRestored {
+				// A receipt is terminal, even if the client disconnected again.
+				return
+			}
 			if guardErr != nil {
 				newAPIError = guardErr
 				return

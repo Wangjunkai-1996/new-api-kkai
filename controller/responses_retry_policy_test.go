@@ -67,5 +67,5 @@ func TestResponsesTaskBridgeCannotResubmitActiveStep(t *testing.T) {
 	}}
 	serveTaskPluginProtocol(retry, pinned, deps)
 	assert.Equal(t, http.StatusConflict, retryWriter.Code, retryWriter.Body.String())
-	assert.Contains(t, retryWriter.Body.String(), "duplicate response.create")
+	assert.Contains(t, retryWriter.Body.String(), "手动重试")
 }

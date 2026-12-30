@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -13,11 +14,13 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
+	"github.com/samber/hot"
 )
 
 // Only the gateway that claimed this step can publish a receipt. No prompt,
@@ -25,9 +28,22 @@ import (
 const wsReceiptTTL = 2 * time.Minute
 const wsClaimTTL = 30 * time.Minute
 const wsRetryBlocked = "blocked"
+const wsRetryPending = "pending:"
+const wsReasoningReceipt = "reasoning-v1:"
+
+const wsInterrupted = "interrupted-v1:"
+
+// Only a completed, client-visible text item is eligible. Keep at most
+// 16 MiB of short-lived items within this process, never in shared storage.
+var recentResponseText = hot.NewHotCache[string, []byte](hot.LRU, 512).
+	WithTTL(wsReceiptTTL).WithJanitor().Build()
 
 type wsRetryStep struct {
+	codex, hasTail, interrupted            bool
+	recoveryClaim                          string
+	finalText, replay                      []byte
 	key, owner, options, delivered, parent string
+	reasoning, httpReceipt                 string
 	input                                  []any
 	redis                                  *redis.Client
 	stopRenewal                            func()
@@ -37,6 +53,7 @@ type wsReceipt struct {
 	ID           string
 	Options      string
 	Output       string
+	Reasoning    string `json:",omitempty"`
 	Parent       string
 	InputHash    string
 	InputCount   int
@@ -45,14 +62,19 @@ type wsReceipt struct {
 	TotalTokens  int
 }
 
+// Closed schema for acknowledging text only. Annotations, additional
+// content and unknown extensions cannot be restored by an empty terminal.
 type wsRetryItem struct {
+	ID      string `json:"id"`
 	Type    string `json:"type"`
 	Role    string `json:"role"`
 	Status  string `json:"status"`
 	Phase   string `json:"phase"`
 	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type        string              `json:"type"`
+		Text        string              `json:"text"`
+		Annotations []common.RawMessage `json:"annotations"`
+		Logprobs    []common.RawMessage `json:"logprobs"`
 	} `json:"content"`
 }
 
@@ -63,7 +85,44 @@ func (item wsRetryItem) textDigest() string {
 	if item.Type != "message" || item.Role != "assistant" || len(item.Content) != 1 || item.Content[0].Type != "output_text" || item.Content[0].Text == "" {
 		return ""
 	}
+	if len(item.Content[0].Annotations) > 0 || len(item.Content[0].Logprobs) > 0 {
+		return ""
+	}
 	return common.GenerateHMAC("ws-output:" + item.Content[0].Text)
+}
+
+// Codex omits the item ID and can insert nulls for these optional fields
+// when rebuilding history. Never discard an opaque value or a tool item.
+func reasoningDigest(item map[string]any) string {
+	if item["type"] != "reasoning" {
+		return ""
+	}
+	normalized := make(map[string]any, len(item))
+	for k, v := range item {
+		switch k {
+		case "id":
+			continue
+		case "content", "encrypted_content":
+			if v == nil {
+				continue
+			}
+		case "status":
+			if v != "completed" {
+				return ""
+			}
+			// Codex drops the completed marker when rebuilding this item.
+			continue
+		case "type", "summary":
+		default:
+			return ""
+		}
+		normalized[k] = v
+	}
+	data, err := common.Marshal(normalized)
+	if err != nil {
+		return ""
+	}
+	return common.GenerateHMAC("responses-reasoning:" + string(data))
 }
 
 // Parallel results can arrive in a different order on HTTP fallback. Only
@@ -118,10 +177,12 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	if common.DecodeJsonNumbers(bytes.NewReader(create.Body), &fields) != nil {
 		return nil
 	}
-	var delivered string
+	var delivered, reasoning string
+	var codex, hasTail bool
 	var items []any
 	var identity []string
 	if common.Unmarshal(req.ClientMetadata, &meta) == nil && meta.Session != "" && meta.Thread != "" && meta.Turn != "" {
+		codex = true
 		var input any
 		if common.DecodeJsonNumbers(bytes.NewReader(req.Input), &input) != nil {
 			return nil
@@ -142,13 +203,26 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 			if end == len(items) {
 				data, _ := common.Marshal(last)
 				var answer wsRetryItem
-				if common.Unmarshal(data, &answer) == nil {
+				if common.UnmarshalStrict(data, &answer) == nil {
 					delivered = answer.textDigest()
 				}
-			} else if kind != "reasoning" {
+			} else if end == len(items)-1 && kind == "reasoning" {
+				reasoning = reasoningDigest(last)
+				if reasoning == "" {
+					delivered = ""
+				}
+			} else {
 				delivered = ""
 			}
 			end--
+		}
+		hasTail = end != len(items)
+		if end == len(items)-1 {
+			// A disconnect can leave just the reasoning item before the answer.
+			last, _ := items[end].(map[string]any)
+			if digest := reasoningDigest(last); digest != "" {
+				reasoning, hasTail = digest, false
+			}
 		}
 		items = items[:end]
 		// Keep every result of a parallel tool batch, including the call IDs.
@@ -197,7 +271,11 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	if err != nil {
 		return nil
 	}
-	step := &wsRetryStep{key: "ws:step:" + common.GenerateHMAC(string(scope)), owner: common.NewRequestId(), options: common.GenerateHMAC(string(options)), delivered: delivered, input: items}
+	step := &wsRetryStep{
+		key: "ws:step:" + common.GenerateHMAC(string(scope)), owner: wsRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
+		codex: codex, hasTail: hasTail, options: common.GenerateHMAC(string(options)),
+		delivered: delivered, reasoning: reasoning, input: items,
+	}
 	if req.PreviousResponseID != "" {
 		step.parent = common.GenerateHMAC("responses-parent:" + req.PreviousResponseID)
 	}
@@ -208,8 +286,10 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 }
 
 // BeginResponsesHTTP guards both the ordinary relay and the Responses task
-// bridge before pre-consumption. An HTTP retry cannot acknowledge a WS stream.
+// bridge before pre-consumption. Only a normal streaming request can
+// acknowledge a completed answer. A task may never consume a text receipt.
 func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.OpenAIResponsesRequest, body []byte) (func(), *types.NewAPIError) {
+	stream := req != nil && c.Request != nil && req.IsStream(c.Request)
 	if req == nil {
 		// Task plugins support provider extensions outside the HTTP DTO.
 		var source struct {
@@ -235,31 +315,109 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 			return nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
 		}
 	}
-	step := responsesRetryStep(c, responsesWSCreateRequest{Request: *req, Body: body})
+	create := responsesWSCreateRequest{Request: *req, Body: body}
+	step := responsesRetryStep(c, create)
 	if step == nil {
 		return nil, nil
 	}
 	previous, err := step.claim()
+	if err == nil && stream && previous != "" && step.codex {
+		previous, err = step.awaitSettlement(c.Request.Context(), previous)
+		if err == nil && step.canRecover(previous) && c.Request.Context().Err() == nil {
+			// Only one full-history HTTP fallback may replace an interrupted
+			// attempt. A second disconnect cannot mint another permission.
+			step.recoveryClaim = previous
+			previous, err = step.claim()
+			if err == nil && previous == "" {
+				step.logRetry("http_stream", "resuming_interrupted")
+			}
+		}
+	}
 	if err != nil {
 		return nil, retryStoreUnavailable()
 	}
 	if previous != "" {
-		return nil, duplicateResponsesRequest()
+		if !stream {
+			apiErr := duplicateResponsesRequest(previous)
+			step.logRetry("http", string(apiErr.GetErrorCode()))
+			return nil, apiErr
+		}
+		terminal, apiErr := step.restore(previous, create)
+		if apiErr != nil {
+			step.logRetry("http_stream", string(apiErr.GetErrorCode()))
+			return nil, apiErr
+		}
+		info.ResponsesRestored = true
+		helper.SetEventStreamHeaders(c)
+		c.Header("Cache-Control", "no-store")
+		if step.replay != nil {
+			if err := helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: "response.output_item.done"}, string(step.replay)); err != nil {
+				step.logRetry("http_stream", "output_write_failed")
+				return nil, nil
+			}
+			step.logRetry("http_stream", "output_written")
+		}
+		if err := helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: "response.completed"}, string(terminal.body)); err == nil {
+			helper.Done(c)
+			step.logRetry("http_stream", "terminal_written")
+		} else {
+			step.logRetry("http_stream", "terminal_write_failed")
+		}
+		return nil, nil
 	}
 	info.ResponsesRetryGuard = true
+	if stream {
+		info.ResponsesCompleted = func(data []byte) {
+			step.httpReceipt = step.completionReceipt(data)
+		}
+	}
 	return func() {
+		info.ResponsesCompleted = nil
 		// A partial wallet debit on disconnect is not a successful terminal.
-		completed := !info.IsStream || (info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted))
-		step.finish(info.ResponsesPossiblySent, info.ResponsesSettled && completed && !info.BillingOutcomeUnknown, nil)
+		completed := info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)
+		if stream && info.StreamStatus != nil && info.StreamStatus.EndedWithoutEvent() && !info.ResponsesSettled {
+			step.interrupted = true
+		}
+		uncertain := info.ResponsesBillingUncertain()
+		step.finish(info.ResponsesPossiblySent || info.ResponsesSettled || uncertain, info.ResponsesSettled && completed && !uncertain, nil)
 	}, nil
+}
+
+// Only log duplicate decisions, never a raw request, token, response ID or
+// Redis key. A server-side write is not proof of delivery to the user.
+func (step *wsRetryStep) logRetry(transport, outcome string) {
+	tag := common.GenerateHMAC("responses-retry-log:" + step.key)[:16]
+	common.SysLog("responses_retry transport=" + transport + " outcome=" + outcome + " step=" + tag)
 }
 
 func retryStoreUnavailable() *types.NewAPIError {
 	return types.NewErrorWithStatusCode(errors.New("cannot verify response retry state"), types.ErrorCodeUpdateDataError, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 }
 
-func duplicateResponsesRequest() *types.NewAPIError {
-	return types.NewErrorWithStatusCode(errors.New("duplicate response.create: the original request is pending or its completion cannot be safely restored. No new generation was started"), types.ErrorCodeInvalidRequest, http.StatusConflict, types.ErrOptionWithSkipRetry())
+// An old owner token, an expired receipt or corrupt data cannot establish
+// that the answer was generated. All of them still prevent a fresh dispatch.
+func decodeWSReceipt(value string) (wsReceipt, bool) {
+	payload, extended := strings.CutPrefix(value, wsReasoningReceipt)
+	var r wsReceipt
+	ok := strings.HasPrefix(payload, "{") && common.UnmarshalJsonStr(payload, &r) == nil &&
+		r.ID != "" && len(r.ID) <= 256 && r.Output != "" && r.InputHash != "" && r.InputCount > 0 && r.Options != "" &&
+		extended == (r.Reasoning != "")
+	return r, ok
+}
+
+func duplicateResponsesRequest(previous string) *types.NewAPIError {
+	code := types.ErrorCode("responses_outcome_unknown")
+	message := "暂时无法确认上一次请求的结果，本次没有重新生成。请稍后查看原对话，若仍没有回复，可手动重试。重新生成可能产生费用。"
+	_, completed := decodeWSReceipt(previous)
+	switch {
+	case strings.HasPrefix(previous, wsRetryPending):
+		code = "responses_in_progress"
+		message = "上一次请求可能还在处理中，请稍等，先别重复发送。稍后请查看原对话，若仍无回复，可手动重试。重新生成可能产生费用。"
+	case completed:
+		code = "responses_not_restored"
+		message = "上一次回复已生成，但暂时无法恢复显示。请先查看原对话，若找不到回复，可手动重试。重新生成可能产生费用。"
+	}
+	return types.NewErrorWithStatusCode(errors.New(message), code, http.StatusConflict, types.ErrOptionWithSkipRetry())
 }
 
 // Standalone installations without Redis coordinate only within this process.
@@ -270,6 +428,12 @@ func (step *wsRetryStep) claim() (string, error) {
 		if common.RedisEnabled {
 			return "", errors.New("retry store unavailable")
 		}
+		if step.recoveryClaim != "" {
+			if localWSSteps.CompareAndSwap(step.key, step.recoveryClaim, step.owner) {
+				return "", nil
+			}
+			return step.previous(context.Background())
+		}
 		if value, hit := localWSSteps.LoadOrStore(step.key, step.owner); hit {
 			return value.(string), nil
 		}
@@ -278,20 +442,21 @@ func (step *wsRetryStep) claim() (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	ok, err := step.redis.SetNX(ctx, step.key, step.owner, wsClaimTTL).Result()
+	var ok bool
+	var err error
+	if step.recoveryClaim == "" {
+		ok, err = step.redis.SetNX(ctx, step.key, step.owner, wsClaimTTL).Result()
+	} else {
+		const take = `if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('PTTL',KEYS[1]) <= tonumber(ARGV[3]) then return 0 end
+redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[4])
+return 1`
+		ok, err = step.redis.Eval(ctx, take, []string{step.key}, step.recoveryClaim, step.owner, (wsClaimTTL - wsReceiptTTL).Milliseconds(), wsClaimTTL.Milliseconds()).Bool()
+	}
 	if err != nil {
 		return "", err
 	}
 	if !ok {
-		// Use Redis's clock across slots. After two minutes the key only
-		// prevents a second dispatch, even with a matching answer.
-		const previous = `if redis.call('PTTL',KEYS[1]) <= tonumber(ARGV[1]) then return ARGV[2] end
- return redis.call('GET',KEYS[1])`
-		value, err := step.redis.Eval(ctx, previous, []string{step.key}, (wsClaimTTL - wsReceiptTTL).Milliseconds(), wsRetryBlocked).Text()
-		if err == nil && value == "" {
-			err = errors.New("invalid retry receipt")
-		}
-		return value, err
+		return step.previous(ctx)
 	}
 	// A long generation can outlive the crash-recovery TTL. Renewal cannot
 	// extend a successor's claim or an already published completion.
@@ -324,6 +489,27 @@ func (step *wsRetryStep) claim() (string, error) {
 		<-done
 	}
 	return "", nil
+}
+
+// A retry waiting for settlement only reads. A missing key must never
+// turn this wait into a new dispatch. Use the Redis clock across slots.
+func (step *wsRetryStep) previous(ctx context.Context) (string, error) {
+	if step.redis == nil {
+		if value, ok := localWSSteps.Load(step.key); ok {
+			return value.(string), nil
+		}
+		return wsRetryBlocked, nil
+	}
+	const read = `local value = redis.call('GET',KEYS[1])
+if not value then return ARGV[2] end
+if string.sub(value,1,string.len(ARGV[3])) == ARGV[3] then return value end
+if redis.call('PTTL',KEYS[1]) <= tonumber(ARGV[1]) then return ARGV[2] end
+return value`
+	value, err := step.redis.Eval(ctx, read, []string{step.key}, (wsClaimTTL - wsReceiptTTL).Milliseconds(), wsRetryBlocked, wsRetryPending).Text()
+	if err == nil && value == "" {
+		return "", errors.New("invalid retry receipt")
+	}
+	return value, err
 }
 
 const renewWSClaim = `if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
@@ -366,17 +552,38 @@ func (step *wsRetryStep) publish(value string) {
 
 func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSMessage) {
 	if !dispatched {
-		step.publish("")
+		step.publish(step.recoveryClaim)
 		return
 	}
-	// Unknown outcomes stay fenced. Only a completed, settled plain text
-	// message can be acknowledged without replaying content or tool calls.
+	value := wsRetryBlocked
+	if success && terminal != nil {
+		value = step.completionReceipt(terminal.body)
+	} else if success && step.httpReceipt != "" {
+		value = step.httpReceipt
+	}
+	if success && step.finalText != nil && value != wsRetryBlocked {
+		recentResponseText.Set(common.GenerateHMAC(step.key+value), step.finalText)
+	}
+	if !success && step.interrupted && step.codex && !step.hasTail && step.recoveryClaim == "" {
+		if proof, ok := step.inputProof(); ok {
+			data, err := common.Marshal(proof)
+			if err == nil {
+				value = wsInterrupted + string(data)
+			}
+		}
+	}
+	step.publish(value)
+}
+
+// The stored receipt describes exactly one final text answer, optionally
+// preceded by one matching reasoning item. It never contains the content.
+func (step *wsRetryStep) completionReceipt(body []byte) string {
 	var event struct {
 		Type     string `json:"type"`
 		Response struct {
-			ID     string        `json:"id"`
-			Status string        `json:"status"`
-			Output []wsRetryItem `json:"output"`
+			ID     string              `json:"id"`
+			Status string              `json:"status"`
+			Output []common.RawMessage `json:"output"`
 			Usage  struct {
 				Input  int `json:"input_tokens"`
 				Output int `json:"output_tokens"`
@@ -384,52 +591,182 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 			} `json:"usage"`
 		} `json:"response"`
 	}
-	var receipt wsReceipt
-	if success && terminal != nil && common.Unmarshal(terminal.body, &event) == nil && event.Type == "response.completed" {
-		r := event.Response
-		if r.ID != "" && len(r.ID) <= 256 && r.Status == "completed" && len(r.Output) == 1 {
-			if input, err := common.Marshal(step.input); err == nil {
-				receipt = wsReceipt{
-					ID: r.ID, Parent: step.parent, Options: step.options, Output: r.Output[0].textDigest(),
-					InputHash: common.GenerateHMAC(string(input)), InputCount: len(step.input),
-					InputTokens: r.Usage.Input, OutputTokens: r.Usage.Output, TotalTokens: r.Usage.Total,
-				}
+	if common.UnmarshalNoCopy(body, &event) != nil || event.Type != "response.completed" {
+		return wsRetryBlocked
+	}
+	r := event.Response
+	if r.ID == "" || len(r.ID) > 256 || r.Status != "completed" || len(r.Output) < 1 || len(r.Output) > 2 || len(step.input) == 0 {
+		return wsRetryBlocked
+	}
+	var answer wsRetryItem
+	if common.UnmarshalStrict(r.Output[len(r.Output)-1], &answer) != nil {
+		return wsRetryBlocked
+	}
+	output := answer.textDigest()
+	if output == "" {
+		return wsRetryBlocked
+	}
+	var reasoning, prefix string
+	if len(r.Output) == 2 {
+		if !common.GetEnvOrDefaultBool("KKAI_RESPONSES_REASONING_RECEIPTS", true) {
+			return wsRetryBlocked
+		}
+		var item map[string]any
+		if common.DecodeJsonNumbers(bytes.NewReader(r.Output[0]), &item) != nil {
+			return wsRetryBlocked
+		}
+		reasoning = reasoningDigest(item)
+		if reasoning == "" {
+			return wsRetryBlocked
+		}
+		// Old slots must not acknowledge a receipt whose extra proof they ignore.
+		prefix = wsReasoningReceipt
+	}
+	proof, ok := step.inputProof()
+	if !ok {
+		return wsRetryBlocked
+	}
+	proof.ID, proof.Output, proof.Reasoning = r.ID, output, reasoning
+	proof.InputTokens, proof.OutputTokens, proof.TotalTokens = r.Usage.Input, r.Usage.Output, r.Usage.Total
+	data, err := common.Marshal(proof)
+	if err != nil {
+		return wsRetryBlocked
+	}
+	item := r.Output[len(r.Output)-1]
+	if step.codex && len(item) <= 32<<10 && answer.ID != "" {
+		// Rebuild only the validated public fields. Do not cache other wire
+		// bytes or allow duplicate JSON fields to change replay semantics.
+		visible := map[string]any{"type": "message", "id": answer.ID, "role": "assistant", "status": "completed",
+			"content": []any{map[string]any{"type": "output_text", "text": answer.Content[0].Text, "annotations": []string{}}}}
+		if answer.Phase != "" {
+			visible["phase"] = answer.Phase
+		}
+		if data, err := common.Marshal(visible); err == nil && len(data) <= 32<<10 {
+			step.finalText = data
+		}
+	}
+	return prefix + string(data)
+}
+
+func (step *wsRetryStep) inputProof() (wsReceipt, bool) {
+	input, err := common.Marshal(step.input)
+	if err != nil || len(step.input) == 0 {
+		return wsReceipt{}, false
+	}
+	return wsReceipt{Parent: step.parent, Options: step.options, InputHash: common.GenerateHMAC(string(input)), InputCount: len(step.input)}, true
+}
+
+func (step *wsRetryStep) matchesInput(r wsReceipt) bool {
+	if r.InputCount <= 0 || len(step.input) < r.InputCount || r.Options != step.options ||
+		(step.parent != "" && step.parent != r.Parent) ||
+		(len(step.input) != r.InputCount && (r.Parent == "" || step.parent != "")) {
+		return false
+	}
+	suffix, err := common.Marshal(step.input[len(step.input)-r.InputCount:])
+	return err == nil && common.GenerateHMAC(string(suffix)) == r.InputHash
+}
+
+func (step *wsRetryStep) canRecover(value string) bool {
+	data, ok := strings.CutPrefix(value, wsInterrupted)
+	var r wsReceipt
+	return ok && step.codex && step.parent == "" && !step.hasTail && step.reasoning == "" &&
+		common.UnmarshalJsonStr(data, &r) == nil && step.matchesInput(r) &&
+		(r.Parent == "" || len(step.input) > r.InputCount)
+}
+
+// A request that raced the last event can join a completed response. Only
+// observe the original owner. Cancellation or a missing key never grants it.
+func (step *wsRetryStep) awaitSettlement(ctx context.Context, value string) (string, error) {
+	if !strings.HasPrefix(value, wsRetryPending) {
+		return value, nil
+	}
+	wait, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	for _, d := range []time.Duration{100, 250, 500, 1000} {
+		timer := time.NewTimer(d * time.Millisecond)
+		select {
+		case <-wait.Done():
+			timer.Stop()
+			return value, nil
+		case <-timer.C:
+		}
+		current, err := step.previous(wait)
+		if err != nil || current != value {
+			return current, err
+		}
+	}
+	return value, nil
+}
+
+func (step *wsRetryStep) restore(value string, create responsesWSCreateRequest) (*responsesWSMessage, *types.NewAPIError) {
+	// Give a stream retrying a live turn a chance to reconnect instead
+	// of making Codex stop on the first conflict. A crashed owner must
+	// not keep a client retrying indefinitely.
+	if stamp, pending := strings.CutPrefix(value, wsRetryPending); pending && step.codex {
+		start, _, _ := strings.Cut(stamp, ":")
+		if sec, err := strconv.ParseInt(start, 10, 64); err == nil {
+			if age := time.Since(time.Unix(sec, 0)); age >= 0 && age < 30*time.Second {
+				return nil, types.NewErrorWithStatusCode(errors.New("上一次回复还在处理中，请稍候。如果对话没有自动恢复，请稍后手动重试。"), types.ErrorCode("responses_in_progress"), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 			}
 		}
 	}
-	if receipt.Output == "" {
-		step.publish(wsRetryBlocked)
-		return
+	receipt, valid := decodeWSReceipt(value)
+	if !valid || !step.matchesInput(receipt) || receipt.Reasoning != step.reasoning ||
+		(receipt.Reasoning != "" && !common.GetEnvOrDefaultBool("KKAI_RESPONSES_REASONING_RECEIPTS", true)) {
+		return nil, duplicateResponsesRequest(value)
 	}
-	data, _ := common.Marshal(receipt)
-	step.publish(string(data))
-}
-
-func (step *wsRetryStep) resume(value string, create responsesWSCreateRequest, state *responsesWSCallState) *types.NewAPIError {
-	var receipt wsReceipt
-	matched := step.delivered != "" && common.UnmarshalJsonStr(value, &receipt) == nil && receipt.ID != "" &&
-		receipt.Options == step.options && receipt.Output == step.delivered &&
-		receipt.InputCount > 0 && len(step.input) >= receipt.InputCount &&
-		(step.parent == "" || step.parent == receipt.Parent) &&
-		(len(step.input) == receipt.InputCount || (receipt.Parent != "" && step.parent == ""))
-	if matched {
-		suffix, err := common.Marshal(step.input[len(step.input)-receipt.InputCount:])
-		matched = err == nil && common.GenerateHMAC(string(suffix)) == receipt.InputHash
+	if step.delivered != receipt.Output {
+		// Never overwrite a partial/different item, replay tool calls, or
+		// disclose cached output to an unverified delta-only request.
+		if !step.codex || step.hasTail || step.parent != "" ||
+			(receipt.Parent != "" && len(step.input) == receipt.InputCount) {
+			return nil, duplicateResponsesRequest(value)
+		}
+		item, found, err := recentResponseText.Get(common.GenerateHMAC(step.key + value))
+		if err != nil || !found {
+			return nil, duplicateResponsesRequest(value)
+		}
+		output := map[string]any{"type": "response.output_item.done", "output_index": 0, "item": common.RawMessage(item)}
+		if create.StreamID != "" {
+			output["stream_id"] = create.StreamID
+		}
+		step.replay, err = common.Marshal(output)
+		if err != nil {
+			return nil, duplicateResponsesRequest(value)
+		}
 	}
-	if !matched {
-		return duplicateResponsesRequest()
-	}
-	// The client already supplied the exact answer. Acknowledge only the
-	// missing terminal. Replaying output items would duplicate the answer.
+	// A delivered item needs only its terminal. Never repeat text deltas.
 	event := map[string]any{"type": "response.completed", "response": map[string]any{"id": receipt.ID, "model": create.Request.Model, "status": "completed", "output": []any{}, "usage": map[string]int{"input_tokens": receipt.InputTokens, "output_tokens": receipt.OutputTokens, "total_tokens": receipt.TotalTokens}}}
 	if create.StreamID != "" {
 		event["stream_id"] = create.StreamID
 	}
 	body, err := common.Marshal(event)
 	if err != nil {
-		return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
+		return nil, types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 	}
-	state.terminal = &responsesWSMessage{kind: websocket.TextMessage, body: body}
+	return &responsesWSMessage{kind: websocket.TextMessage, body: body}, nil
+}
+
+func (step *wsRetryStep) resume(ctx context.Context, value string, create responsesWSCreateRequest, state *responsesWSCallState) *types.NewAPIError {
+	if step.codex {
+		current, readErr := step.awaitSettlement(ctx, value)
+		if readErr != nil {
+			return retryStoreUnavailable()
+		}
+		value = current
+		if step.canRecover(value) {
+			state.closeCode, state.closeReason = websocket.CloseTryAgainLater, "retry with full input"
+			step.logRetry("ws", "awaiting_http_recovery")
+			return types.NewErrorWithStatusCode(errors.New("连接暂时中断，正在尝试恢复，请稍候。"), types.ErrorCodeDoRequestFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+		}
+	}
+	terminal, err := step.restore(value, create)
+	if err != nil {
+		step.logRetry("ws", string(err.GetErrorCode()))
+		return err
+	}
+	step.logRetry("ws", "terminal_ready")
+	state.terminal = terminal
 	// This transport does not own the original upstream response chain.
 	// Force the next turn to send its complete history.
 	state.closeCode, state.closeReason = websocket.CloseServiceRestart, "completion restored"
