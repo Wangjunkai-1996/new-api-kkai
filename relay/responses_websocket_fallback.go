@@ -44,19 +44,35 @@ func fallbackClient(c *gin.Context) string {
 	if c.Request == nil || !responsesFastFallback() {
 		return ""
 	}
-	h := c.Request.Header
-	for _, name := range []string{"User-Agent", "Originator", "X-Client-Request-Id"} {
-		if len(h.Values(name)) != 1 || h.Get(name) == "" {
-			return ""
-		}
-	}
-	product, _, _ := strings.Cut(h.Get("User-Agent"), " ")
-	origin, version, ok := strings.Cut(product, "/")
-	id := h.Get("X-Client-Request-Id")
-	if !ok || origin != h.Get("Originator") || (version != "0.177.3" && version != "0.180.0-alpha.5.1") || len(id) > 256 || strings.TrimSpace(id) != id {
+	client := inspectResponsesClient(c.Request.Header)
+	if !client.allowed {
 		return ""
 	}
-	return common.GenerateHMAC("responses-handshake:" + product + ":" + id)
+	return client.identity
+}
+
+// Keep the live allowlist and the passive handshake checks identical. Only
+// fallbackClient may return an identity to the transport selection path.
+type responsesClientCheck struct {
+	version, identity            string
+	allowed, originOK, requestOK bool
+}
+
+func inspectResponsesClient(h http.Header) responsesClientCheck {
+	var check responsesClientCheck
+	product, _, _ := strings.Cut(h.Get("User-Agent"), " ")
+	origin, version, ok := strings.Cut(product, "/")
+	if ok && len(h.Values("User-Agent")) == 1 {
+		check.version = version
+		check.allowed = version == "0.177.3" || version == "0.180.0-alpha.5.1"
+		check.originOK = origin != "" && len(h.Values("Originator")) == 1 && origin == h.Get("Originator")
+	}
+	id := h.Get("X-Client-Request-Id")
+	check.requestOK = len(h.Values("X-Client-Request-Id")) == 1 && id != "" && len(id) <= 256 && strings.TrimSpace(id) == id
+	if check.originOK && check.requestOK {
+		check.identity = common.GenerateHMAC("responses-handshake:" + product + ":" + id)
+	}
+	return check
 }
 
 func handshakeTurn(c *gin.Context) string {
