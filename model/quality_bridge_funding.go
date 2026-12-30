@@ -76,9 +76,21 @@ func verifyBridgeFunding(tx *gorm.DB, f *QualityAsyncFunding) error {
 	return nil
 }
 
+// Both bridge writers store the exact common.Marshal output of a fixed
+// struct in a text column. Require that representation before advancing
+// the journal, including zero fields. A permissive decode can silently
+// drop contradictory keys, case aliases or unknown evidence.
+func validBridgePayload(raw string, target any) bool {
+	if common.UnmarshalJsonStr(raw, target) != nil {
+		return false
+	}
+	encoded, err := common.Marshal(target)
+	return err == nil && raw == string(encoded)
+}
+
 func decodeBridgeFunding(op QualityOperation) (*QualityAsyncFunding, error) {
 	var f QualityAsyncFunding
-	if err := common.UnmarshalJsonStr(op.Result, &f); err != nil || op.Input != f.BusinessKey || f.BusinessKey == "" || f.Revision <= 0 || f.RecordedAtMS <= 0 ||
+	if !validBridgePayload(op.Result, &f) || op.Input != f.BusinessKey || f.BusinessKey == "" || f.Revision <= 0 || f.RecordedAtMS <= 0 ||
 		op.OperationKey != bridgeReceiptKey(f.TenantID, f.BusinessKey, f.Revision) {
 		return nil, ErrQualityReview
 	}
@@ -175,7 +187,7 @@ func transferBridgeReceipts(ctx context.Context, fence MembershipRecoveryLeaderF
 				}
 			case bridgeDispatchAction:
 				var proof QualityDispatchProof
-				if common.UnmarshalJsonStr(op.Result, &proof) != nil || proof.TenantID != 0 || proof.Origin != "transport" ||
+				if !validBridgePayload(op.Result, &proof) || proof.TenantID != 0 || proof.Origin != "transport" ||
 					proof.ChargeID == "" || proof.ChargeID != op.Input || proof.Attempt <= 0 || proof.StartedAtMS <= 0 ||
 					proof.SentAtMS < proof.StartedAtMS || op.OperationKey != bridgeReceiptKey(0, proof.ChargeID, int64(proof.Attempt)) {
 					return ErrQualityReview
