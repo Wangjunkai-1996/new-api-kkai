@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from scripts.kkai.responses_ws_shadow import summarize
+from scripts.kkai.responses_ws_shadow import first503_check, summarize
 
 
 def attempt(opened, finished, *, step="a"*16, **changes):
@@ -22,6 +22,67 @@ def attempt(opened, finished, *, step="a"*16, **changes):
 
 
 class TestResponsesWSShadow(unittest.TestCase):
+    def test_first503_shadow_requires_same_socket_confirmation(self):
+        first = attempt(100, 200)
+        first[0] += " first503_client=eligible first503_mode=observe ua_class=product_format origin_class=mismatch"
+        tag = " step=" + "a"*16
+        def log(event):
+            return "responses_first503 event=" + event + tag
+        lines = first + [log("tools_offered"), log("tools_would_switch")]
+        self.assertIn("unconfirmed_shadow", summarize(lines)["first503"]["warnings"])
+        other = summarize(lines + [log("different_step")])["first503"]
+        self.assertIn("different_step", other["warnings"])
+        self.assertFalse(other["totals"]["shadow_confirmed"])
+        data = summarize(lines + [log("ws_again")] + [first[1]]*4)
+        result = data["first503"]
+        self.assertEqual("evidence_present", first503_check(result, "observe", "tools"))
+        self.assertEqual("no_affected_steps", first503_check(result, "observe", "signed"))
+        self.assertEqual("no_switch", first503_check(result, "live", "tools"))
+        self.assertEqual({"product_format.mismatch.eligible": 1}, result["recognition"])
+        self.assertEqual({"eligible.turn": 1}, result["upgraded_clients"])
+        self.assertEqual({"observe": 1}, result["upgraded_modes"])
+        mixed = summarize([first[0].replace("mode=observe", "mode=signed+tools")])
+        self.assertEqual({"signed+tools": 1}, mixed["first503"]["upgraded_modes"])
+        self.assertEqual(1, result["totals"]["confirmed_in_3"])
+        self.assertEqual(1, result["by_kind"]["tools"]["consecutive_5"])
+        self.assertFalse(result["totals"]["switch"])
+        self.assertEqual(5, data["recovery"]["finish"]["ws.not_dispatched"])
+
+    def test_first503_requires_linked_settled_post(self):
+        tag = " step=" + "a"*16
+        lines = ["responses_retry transport=ws outcome=awaiting_http_regeneration receipt=blocked" + tag,
+                 "responses_first503 event=regeneration_offered" + tag,
+                 "responses_first503 event=regeneration_switch" + tag]
+        done = "responses_step transport=http_stream outcome=completed settled_completion=true" + tag
+        result = summarize(lines + [done])["first503"]
+        self.assertIn("switch_without_post", result["warnings"])
+        self.assertEqual("switch_without_post", first503_check(result, "live", "regeneration"))
+        self.assertFalse(result["totals"]["one_then_completed"])
+        lines += ["responses_first503 event=post_arrived" + tag]
+        self.assertIn("post_without_completion", summarize(lines)["first503"]["warnings"])
+        self.assertIn("post_without_completion", summarize(lines + [done.replace("true", "false")])["first503"]["warnings"])
+        result = summarize(lines + [done, done])["first503"]
+        self.assertEqual(1, result["by_kind"]["regeneration"]["one_then_completed"])
+        self.assertEqual([], result["warnings"])
+        self.assertEqual("evidence_present", first503_check(result, "live", "regeneration"))
+        repeated = summarize(lines + [lines[0], done])["first503"]
+        self.assertEqual("repeat_or_incomplete", first503_check(repeated, "live", "regeneration"))
+
+    def test_first503_old_window_or_missed_first(self):
+        first = attempt(100, 200, tools="false")
+        self.assertIn("no_v3_evidence", summarize(first)["first503"]["warnings"])
+        first[0] += " first503_mode=observe first503_client=private"
+        self.assertIn("no_affected_steps", summarize(first[:1])["first503"]["warnings"])
+        tag = " step=" + "a"*16
+        offer = "responses_first503 event=signed_offered" + tag
+        missed = first + [first[1], offer, "responses_first503 event=private" + tag]
+        result = summarize(missed)["first503"]
+        self.assertIn("no_first_offer", result["warnings"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("a"*16, json.dumps(result))
+        self.assertIn("no_matching_reconnect", summarize(first + [offer])["first503"]["warnings"])
+        self.assertIn("no_first_offer", summarize(first + [offer, "responses_first503 event=withdrawn" + tag])["first503"]["warnings"])
+
     def test_regeneration_and_exact_record(self):
         step = " step=" + "b"*16
         rec = "a"*16

@@ -140,6 +140,9 @@ func ConsumeResponsesHTTPHint(c *gin.Context) bool {
 	if c.Request.Method != http.MethodGet || !websocket.IsWebSocketUpgrade(c.Request) {
 		return false
 	}
+	if consumeFirst503(c) {
+		return true
+	}
 	client := fallbackClient(c)
 	if client == "" {
 		return false

@@ -101,6 +101,8 @@ type responsesWSCallState struct {
 	controls         chan responsesWSControl
 	stopRequested    atomic.Bool
 	retryImmediately bool
+	first503         *first503Candidate
+	first503Expected string
 	done             chan struct{}
 	terminal         *responsesWSMessage
 	// Guarded by stateMu. Validate the target before occupying the single
@@ -159,6 +161,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 	s := &responsesWSSession{ctx: ctx, cancel: cancel, client: client, runner: runner, sanitize: sanitize,
 		request: c.Request.Clone(ctx), requestID: c.GetString(common.RequestIdKey)}
 	s.shadow = observeResponsesHandshake(c)
+	first503Expected := c.GetString(first503ShadowKey)
 	if s.requestID == "" {
 		s.requestID = common.NewRequestId()
 	}
@@ -240,6 +243,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 			s.sendError(envelope.EventID, streamID, responsesInProgress())
 			continue
 		}
+		state.first503Expected, first503Expected = first503Expected, ""
 		requestID := fmt.Sprintf("%s-ws-%d", s.requestID, s.nextEventIndex)
 		s.nextEventIndex++
 		s.workers.Go(func() { s.runRequest(state, message, envelope, streamID, requestID) })
@@ -288,6 +292,7 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		// before that release, so a concurrent upstream close cannot report it
 		// as a normal closure; shutdown itself takes neither lock.
 		outgoing := state.terminal
+		var withdraw func()
 		if apiErr != nil && outgoing == nil {
 			if body, err := buildResponsesWSErrorPayload(envelope.EventID, streamID, apiErr, upstreamURLs...); err == nil {
 				if state.retryImmediately && apiErr.StatusCode == http.StatusServiceUnavailable && !state.stopRequested.Load() {
@@ -296,6 +301,7 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 					}
 				}
 				outgoing = &responsesWSMessage{kind: websocket.TextMessage, body: s.publicMessage(nil, body)}
+				withdraw = state.first503OnError(s.ctx, apiErr.StatusCode)
 			}
 		}
 		s.clientWriteMu.Lock()
@@ -305,6 +311,8 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 				state.closeCode = websocket.CloseInternalServerErr
 			} else if err := s.client.WriteMessage(outgoing.kind, outgoing.body); err != nil {
 				state.closeCode = websocket.CloseInternalServerErr
+			} else if !state.stopRequested.Load() && s.ctx.Err() == nil {
+				withdraw = nil
 			}
 		}
 		if state.closeCode != 0 {
@@ -317,6 +325,9 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		close(state.done)
 		s.stateMu.Unlock()
 		s.clientWriteMu.Unlock()
+		if withdraw != nil {
+			withdraw()
+		}
 	}()
 	request := s.request.Clone(s.ctx)
 	request.Body = io.NopCloser(bytes.NewReader(message))
@@ -374,6 +385,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				retryStep.observation = s.shadow.observe(c, &create.Request, bound, signedNotSent, s.ctx.Err() != nil)
 			}
 			retryStep.finish(sent, settled, state.terminal)
+			if signedNotSent && !sent && !settled && state.terminal == nil {
+				state.first503 = &first503Candidate{step: retryStep, kind: "signed"}
+			}
 			if settled && retryStep.codex {
 				s.historyParent, s.historyDigest = retryStep.completedHistory(state.terminal.body)
 			}
@@ -465,7 +479,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	if apiErr = checkResponsesWSModelAccess(c, modelName); apiErr != nil {
 		return apiErr
 	}
-	if step := responsesRetryStep(c, create); step != nil {
+	step := responsesRetryStep(c, create)
+	state.checkFirst503Frame(step)
+	if step != nil {
 		step.ws = true
 		if s.lockedChannelID != 0 {
 			step.hintClient = ""

@@ -56,6 +56,8 @@ var recentResponseText = hot.NewHotCache[string, []byte](hot.LRU, 512).
 	WithTTL(wsClaimTTL).WithJanitor().Build()
 
 type wsRetryStep struct {
+	first503                               *first503Attempt
+	namedStream                            bool
 	obs                                    responsesObservation
 	replayBlocked, regenerate              bool
 	tools, stopped, uncertain              bool
@@ -464,6 +466,10 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 	}
 	if common.RedisEnabled {
 		step.redis = common.RDB
+		if codex && len(req.ClientMetadata) <= 8192 {
+			step.first503 = newFirst503Attempt(c, meta, step.owner)
+			step.namedStream = create.StreamID != ""
+		}
 		if codex && responsesFastFallback() {
 			step.turnKey = meta.key(c)
 			if client := fallbackClient(c); client != "" && step.turnKey != "" && handshakeTurn(c) == step.turnKey {
@@ -933,7 +939,9 @@ func (step *wsRetryStep) claim() (string, error) {
 	defer cancel()
 	var ok bool
 	var err error
-	if step.recoveryClaim == "" && step.turnKey != "" {
+	if step.recoveryClaim == "" && step.first503 != nil {
+		ok, err = step.claimWithFirst503(ctx)
+	} else if step.recoveryClaim == "" && step.turnKey != "" {
 		ok, err = step.redis.Eval(ctx, claimResponsesTurn, []string{step.key, step.turnKey}, step.owner, wsClaimTTL.Milliseconds(), wsTakeoverTTL.Milliseconds(), step.ws, step.hintClient).Bool()
 	} else if step.recoveryClaim == "" {
 		ok, err = step.redis.SetNX(ctx, step.key, step.owner, wsClaimTTL).Result()
@@ -1197,7 +1205,13 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 		value = wsRetryStopped
 	} else if value == wsRetryBlocked {
 		// Distinguish successive unsuccessful attempts during compare-and-swap.
-		value += ":" + common.NewRequestId()
+		if !success && step.ws && step.interrupted && step.replayBlocked && step.tailCount == 0 && step.recoveryClaim == "" && step.first503 != nil {
+			// canResume established zero output, not zero execution. Preserve
+			// the block and distinguish it from a completed, unusable receipt.
+			value = wsQuietBlock + common.NewRequestId()
+		} else {
+			value += ":" + common.NewRequestId()
+		}
 	}
 	step.publish(value)
 	step.logFinish(value, success)
@@ -1580,6 +1594,7 @@ func (step *wsRetryStep) resume(ctx context.Context, value string, create respon
 		} else {
 			state.retryImmediately = true
 			step.logRetry("ws", "awaiting_http_regeneration")
+			state.first503 = &first503Candidate{step: step, kind: "regeneration", expected: value}
 		}
 		state.closeCode, state.closeReason = websocket.CloseTryAgainLater, "retry with full input"
 		return types.NewErrorWithStatusCode(errors.New("连接暂时中断，正在尝试恢复，请稍候。"), types.ErrorCodeDoRequestFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
