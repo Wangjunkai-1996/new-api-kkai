@@ -66,6 +66,7 @@ type wsRetryStep struct {
 	observation                            *responsesWSObservation
 	ws                                     bool
 	historyDigest                          string
+	refusalGroups                          [3]string
 	localPublished, recoveryStarted        time.Time
 	httpStream, compactSummary             bool
 	receiptAge, leaseExtension             time.Duration
@@ -449,6 +450,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		key:           "ws:step:" + common.GenerateHMAC(string(scope)), owner: wsRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
 		codex: codex, tools: tools, tailCount: tailCount, options: common.GenerateHMAC(string(options)),
 		delivered: delivered, prefix: prefix, input: items,
+		refusalGroups: [3]string{c.GetString(string(constant.ContextKeyUserGroup)), c.GetString(string(constant.ContextKeyTokenGroup)), c.GetString(string(constant.ContextKeyUsingGroup))},
 	}
 	if step.obs.enabled {
 		step.obs.threadTag = observedResponsesThread(c, meta, time.Now())
@@ -660,6 +662,9 @@ func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, 
 	if value == wsRetryStopped {
 		return nil, stoppedResponsesRequest()
 	}
+	if strings.HasPrefix(value, wsRefusal) {
+		return nil, step.resumeRefusal(value, responsesPending(previous) || followOnly || ctx.Err() != nil)
+	}
 	if strings.HasPrefix(value, wsRetryPending) {
 		return nil, responsesInProgress()
 	}
@@ -685,12 +690,15 @@ func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, 
 	if current != "" {
 		// A concurrent request won. Share the original wait budget and
 		// only restore its result. Never compete for a second generation.
-		if stream != nil && strings.HasPrefix(current, wsRetryPending) {
+		if stream != nil && responsesPending(current) {
 			var apiErr *types.NewAPIError
 			current, _, apiErr = step.waitPendingStream(stream, current, start)
 			if apiErr != nil {
 				return nil, apiErr
 			}
+		}
+		if strings.HasPrefix(current, wsRefusal) {
+			return nil, step.resumeRefusal(current, true)
 		}
 		if step.httpStream {
 			if terminal, apiErr := step.restore(current, create); terminal != nil || apiErr != nil {
@@ -842,6 +850,12 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 			step.interrupted = info.StreamStatus.EndedWithoutEvent() || info.ResponsesEarlyFailure
 		}
 		step.uncertain = info.ResponsesBillingUncertain()
+		if value := step.refusalReceipt(info); value != "" {
+			step.obs.dispatch = "not_sent"
+			step.publish(value)
+			step.logFinish(value, false)
+			return
+		}
 		if info.ResponsesObservedHTTP {
 			step.obs.dispatch = "http_response"
 		}
@@ -916,6 +930,9 @@ func (step *wsRetryStep) claim() (string, error) {
 		owner := localWSRecord{value: step.owner}
 		if step.recoveryClaim != "" {
 			before := localWSRecord{step.recoveryClaim, step.localPublished}
+			if strings.HasPrefix(before.value, wsRefusal) {
+				budget = wsRefusalTTL
+			}
 			if !before.published.IsZero() && time.Since(before.published) < budget && localWSSteps.CompareAndSwap(step.key, before, owner) {
 				return "", nil
 			}
@@ -923,6 +940,12 @@ func (step *wsRetryStep) claim() (string, error) {
 		}
 		if v, hit := localWSSteps.LoadOrStore(step.key, owner); hit {
 			record := v.(localWSRecord)
+			if strings.HasPrefix(record.value, wsRefusal) && time.Since(record.published) >= wsRefusalTTL {
+				if localWSSteps.CompareAndSwap(step.key, record, owner) {
+					return "", nil
+				}
+				return step.previous(context.Background())
+			}
 			step.localPublished = record.published
 			return step.readReceipt(record.value, time.Since(record.published)), nil
 		}
@@ -1015,13 +1038,19 @@ func (step *wsRetryStep) previous(ctx context.Context) (string, error) {
 	if !valid || value == "" {
 		return "", errors.New("invalid retry receipt")
 	}
+	if strings.HasPrefix(value, wsRefusal) {
+		if ttl > wsRefusalTTL.Milliseconds() {
+			return "", errors.New("invalid refusal lifetime")
+		}
+		return step.readReceipt(value, wsRefusalTTL-time.Duration(ttl)*time.Millisecond), nil
+	}
 	return step.readReceipt(value, wsClaimTTL-time.Duration(ttl)*time.Millisecond), nil
 }
 
 func (step *wsRetryStep) readReceipt(value string, age time.Duration) string {
 	step.obs.readTag = step.observeRecord(value)
 	step.receipt = receiptKind(value)
-	if strings.HasPrefix(value, wsRetryPending) {
+	if responsesPending(value) {
 		return value
 	}
 	step.receiptAge = age
@@ -1054,6 +1083,10 @@ func (step *wsRetryStep) publish(value string) {
 		step.obs.published = "lost"
 	}
 	handback := value != "" && value == step.recoveryClaim
+	ttl := wsClaimTTL
+	if strings.HasPrefix(value, wsRefusal) {
+		ttl = wsRefusalTTL
+	}
 	if step.redis == nil {
 		key := step.key
 		owner := localWSRecord{value: step.owner}
@@ -1069,7 +1102,7 @@ func (step *wsRetryStep) publish(value string) {
 		}
 		if localWSSteps.CompareAndSwap(key, owner, record) {
 			step.obs.published = "stored"
-			time.AfterFunc(time.Until(record.published.Add(wsClaimTTL)), func() { localWSSteps.CompareAndDelete(key, record) })
+			time.AfterFunc(time.Until(record.published.Add(ttl)), func() { localWSSteps.CompareAndDelete(key, record) })
 		}
 		return
 	}
@@ -1094,7 +1127,7 @@ func (step *wsRetryStep) publish(value string) {
  end
  redis.call('SET',KEYS[1],ARGV[2],'PX',ttl)
  return release()`
-	if n, err := step.redis.Eval(ctx, finish, step.leaseKeys(), step.owner, value, wsClaimTTL.Milliseconds(), handback, step.leaseExtension.Milliseconds()).Int(); err != nil || n != 1 {
+	if n, err := step.redis.Eval(ctx, finish, step.leaseKeys(), step.owner, value, ttl.Milliseconds(), handback, step.leaseExtension.Milliseconds()).Int(); err != nil || n != 1 {
 		common.SysError("WebSocket retry receipt could not be published" + step.traceFields())
 	} else if value == "" {
 		step.obs.published = "released"
@@ -1412,7 +1445,7 @@ func (step *wsRetryStep) matchRecovery(value string) bool {
 // and flushing run on the handler goroutine, before any upstream or billing
 // work. The deadline covers owner changes as well as a lost claim race.
 func (step *wsRetryStep) waitPendingStream(c *gin.Context, value string, start time.Time) (string, bool, *types.NewAPIError) {
-	if !strings.HasPrefix(value, wsRetryPending) {
+	if !responsesPending(value) {
 		return value, false, nil
 	}
 	const interval = 10 * time.Second
@@ -1451,7 +1484,7 @@ func (step *wsRetryStep) waitPendingStream(c *gin.Context, value string, start t
 			if err != nil {
 				return "", false, retryStoreUnavailable()
 			}
-			if !strings.HasPrefix(current, wsRetryPending) {
+			if !responsesPending(current) {
 				return current, changed, nil
 			}
 			changed = changed || current != value
@@ -1468,7 +1501,7 @@ func (step *wsRetryStep) waitPendingStream(c *gin.Context, value string, start t
 // A request that raced the last event can join a completed response. Only
 // observe the original owner. Cancellation or a missing key never grants it.
 func (step *wsRetryStep) awaitSettlement(ctx context.Context, value string) (string, error) {
-	if !strings.HasPrefix(value, wsRetryPending) {
+	if !responsesPending(value) {
 		return value, nil
 	}
 	timeout := 2500 * time.Millisecond
@@ -1568,11 +1601,15 @@ func (step *wsRetryStep) resume(ctx context.Context, value string, create respon
 		_, err := step.resumeGeneration(ctx, value, create, nil)
 		return err
 	}
+	joined := responsesPending(value)
 	current, readErr := step.awaitSettlement(ctx, value)
 	if readErr != nil {
 		return retryStoreUnavailable()
 	}
 	value = current
+	if strings.HasPrefix(value, wsRefusal) {
+		return step.resumeRefusal(value, joined || state.stopRequested.Load() || ctx.Err() != nil)
+	}
 	terminal, err := step.restore(value, create)
 	if err != nil {
 		step.logRetry("ws", string(err.GetErrorCode()))

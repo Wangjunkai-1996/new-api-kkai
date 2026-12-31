@@ -1,6 +1,9 @@
 package channel
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +13,9 @@ import (
 	commonpkg "github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/kkaiattribution"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -19,6 +24,84 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestResponsesRefusalRequiresSignedPOST(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	const body = kkaiattribution.ResponsesRefusalBody
+	for _, tc := range []struct {
+		name   string
+		status int
+		data   string
+	}{
+		{"valid", 400, body}, {"postpaid", 400, body}, {"tenant", 400, body},
+		{"later", 400, body}, {"uncertain", 400, body}, {"prior_http", 400, body},
+		{"unguarded", 400, body}, {"unsigned", 400, body}, {"wrong_nonce", 400, body},
+		{"duplicate", 400, body}, {"wrong_status", 503, body}, {"conflict", 409, body},
+		{"with_usage", 400, body[:len(body)-1] + `,"usage":{"total_tokens":1}}`},
+		{"truncated", 400, body[:len(body)-1]}, {"untrusted", 400, body},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, info := membershipTransportFixture(t)
+			info.RelayFormat, info.ResponsesRetryGuard, info.OriginModelName = types.RelayFormatOpenAIResponses, tc.name != "unguarded", "test"
+			if tc.name == "later" {
+				info.RetryIndex = 1
+			}
+			info.ResponsesObservedHTTP = tc.name == "prior_http"
+			info.BillingOutcomeUnknown = tc.name == "uncertain"
+			info.MembershipPostpaid = tc.name == "postpaid"
+			if tc.name == "tenant" {
+				prepareTenantTransport(t, ctx, info)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				nonce := r.Header.Get(kkaiattribution.NonceHeader)
+				if tc.name == "wrong_nonce" {
+					nonce = strings.Repeat("a", 32)
+				}
+				mac := hmac.New(sha256.New, []byte(secret))
+				mac.Write([]byte("kkai.responses.refusal.v1\n" + nonce + "\n400\n" + body))
+				proof := hex.EncodeToString(mac.Sum(nil))
+				if tc.name != "unsigned" {
+					w.Header().Set(kkaiattribution.ResponsesRefusalHeader, proof)
+				}
+				if tc.name == "duplicate" {
+					w.Header().Add(kkaiattribution.ResponsesRefusalHeader, proof)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.data)
+			}))
+			t.Cleanup(server.Close)
+			previous := internalAttributionSigner
+			t.Cleanup(func() { internalAttributionSigner = previous })
+			signer, err := kkaiattribution.NewSigner([]string{server.URL}, secret)
+			require.NoError(t, err)
+			internalAttributionSigner = signer
+			request, err := http.NewRequest(http.MethodPost, server.URL+"/v1/responses", strings.NewReader(`{"model":"test"}`))
+			require.NoError(t, err)
+			if tc.name == "untrusted" {
+				request.Header.Set(kkaiattribution.NonceHeader, strings.Repeat("a", 32))
+			} else {
+				require.NoError(t, applyInternalAttributionHeaders(request, ctx, info))
+			}
+			response, err := doRequest(ctx, request, info)
+			require.NoError(t, err)
+			// The new envelope is deliberately outside the generic rejection list.
+			require.False(t, ConfirmedMembershipRejection(response))
+			data, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.NoError(t, response.Body.Close())
+			assert.Empty(t, response.Header.Get(kkaiattribution.ResponsesRefusalHeader))
+			assert.Equal(t, tc.data, string(data))
+			record, err := model.GetMembershipBillingRecord(info.RequestId)
+			require.NoError(t, err)
+			valid := tc.name == "valid" || tc.name == "postpaid" || tc.name == "tenant"
+			assert.Equal(t, valid, info.ResponsesRefused)
+			assert.Equal(t, !valid && info.ResponsesRetryGuard, info.ResponsesPossiblySent)
+			assert.Equal(t, !valid, info.BillingOutcomeUnknown)
+			assert.Equal(t, valid, record.DispatchedAt == 0)
+			assert.EqualValues(t, 80, record.ReservedQuota)
+		})
+	}
+}
 
 func membershipTransportFixture(t *testing.T) (*gin.Context, *relaycommon.RelayInfo) {
 	t.Helper()
@@ -46,6 +129,24 @@ func membershipTransportFixture(t *testing.T) (*gin.Context, *relaycommon.RelayI
 	return ctx, info
 }
 
+func prepareTenantTransport(t *testing.T, ctx *gin.Context, info *relaycommon.RelayInfo) {
+	t.Helper()
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}, &model.TenantConsumption{}))
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", 7).Updates(map[string]any{"tenant_id": 7, "quota": 0, "status": commonpkg.UserStatusEnabled}).Error)
+	token := model.Token{UserId: 7, TenantID: 7, Key: "free-transport", Status: commonpkg.TokenStatusEnabled, ExpiredTime: -1}
+	require.NoError(t, model.DB.Create(&token).Error)
+	info.MembershipBillingRequestID = ""
+	info.TenantID, info.UserId, info.TokenId = 7, 7, token.Id
+	info.OriginModelName = "test"
+	info.ChannelType = constant.ChannelTypeOpenAI
+	info.ApiType, _ = commonpkg.ChannelType2APIType(info.ChannelType)
+	info.TenantBudget = &hosttypes.MembershipPricing{OutputCopies: 1}
+	info.PriceData.FreeModel = true
+	require.Nil(t, service.PreConsumeBilling(ctx, 0, info))
+	assert.Zero(t, info.TenantQuoteID)
+	require.True(t, info.HasDurableBilling())
+}
+
 func TestTenantFreeTransportPreservesUnknownExecutionOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -62,20 +163,7 @@ func TestTenantFreeTransportPreservesUnknownExecutionOutcome(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, info := membershipTransportFixture(t)
-			require.NoError(t, model.DB.AutoMigrate(&model.Token{}, &model.TenantConsumption{}))
-			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", 7).Updates(map[string]any{"tenant_id": 7, "quota": 0, "status": commonpkg.UserStatusEnabled}).Error)
-			token := model.Token{UserId: 7, TenantID: 7, Key: "free-transport", Status: commonpkg.TokenStatusEnabled, ExpiredTime: -1}
-			require.NoError(t, model.DB.Create(&token).Error)
-			info.MembershipBillingRequestID = ""
-			info.TenantID, info.UserId, info.TokenId = 7, 7, token.Id
-			info.OriginModelName = "test"
-			info.ChannelType = constant.ChannelTypeOpenAI
-			info.ApiType, _ = commonpkg.ChannelType2APIType(info.ChannelType)
-			info.TenantBudget = &hosttypes.MembershipPricing{OutputCopies: 1}
-			info.PriceData.FreeModel = true
-			require.Nil(t, service.PreConsumeBilling(ctx, 0, info))
-			assert.Zero(t, info.TenantQuoteID)
-			require.True(t, info.HasDurableBilling())
+			prepareTenantTransport(t, ctx, info)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tc.transportFail {
 					connection, _, err := w.(http.Hijacker).Hijack()

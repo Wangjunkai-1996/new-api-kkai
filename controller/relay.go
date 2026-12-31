@@ -433,6 +433,10 @@ func decideRelayRetry(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types
 		stop.Reason = "request_completed"
 		return stop
 	}
+	if info != nil && info.ResponsesRefused {
+		stop.Reason = "continuation_requires_original_binding"
+		return stop
+	}
 	if info != nil && info.ResponsesRetryGuard && info.ResponsesPossiblySent {
 		stop.Reason = "responses_already_dispatched"
 		return stop

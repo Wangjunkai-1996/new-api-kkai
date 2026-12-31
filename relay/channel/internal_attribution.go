@@ -1,6 +1,9 @@
 package channel
 
 import (
+	"bytes"
+	"context"
+	"io"
 	"net/http"
 	"strings"
 
@@ -16,6 +19,8 @@ import (
 )
 
 var internalAttributionSigner *kkaiattribution.Signer
+
+type signedResponsesPOST struct{}
 
 func InitInternalAttribution() error {
 	signer, err := kkaiattribution.NewSignerFromEnvironment()
@@ -33,12 +38,33 @@ func applyInternalAttributionHeaders(req *http.Request, c *gin.Context, info *re
 	}
 	applied, err := internalAttributionSigner.ApplyRequest(req, internalAttributionClaims(c, info))
 	if applied {
+		if req.Method == http.MethodPost && info != nil && info.ResponsesRetryGuard && info.RelayFormat == types.RelayFormatOpenAIResponses {
+			// Never trust a nonce copied from inbound headers or a channel override.
+			*req = *req.WithContext(context.WithValue(req.Context(), signedResponsesPOST{}, req.Header.Get(kkaiattribution.NonceHeader)))
+		}
 		req.Header.Del("X-Session-Id")
 		if sessionID := service.KKAIPolicyClientSessionID(c); sessionID != "" {
 			req.Header.Set("X-Session-Id", sessionID)
 		}
 	}
 	return err
+}
+
+func confirmedResponsesRefusal(req *http.Request, resp *http.Response) bool {
+	if resp.StatusCode != http.StatusBadRequest || resp.Body == nil || len(resp.Header.Values(kkaiattribution.ResponsesRefusalHeader)) != 1 {
+		return false
+	}
+	nonce, _ := req.Context().Value(signedResponsesPOST{}).(string)
+	if nonce != req.Header.Get(kkaiattribution.NonceHeader) || !internalAttributionSigner.VerifyResponsesRefusal(nonce, resp.Header.Get(kkaiattribution.ResponsesRefusalHeader)) {
+		return false
+	}
+	original := resp.Body
+	data, err := io.ReadAll(io.LimitReader(original, int64(len(kkaiattribution.ResponsesRefusalBody)+1)))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(data), original), original}
+	return err == nil && string(data) == kkaiattribution.ResponsesRefusalBody
 }
 
 func applyInternalAttributionHeadersForURL(

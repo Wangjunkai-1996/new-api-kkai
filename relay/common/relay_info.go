@@ -225,6 +225,8 @@ type RelayInfo struct {
 	ResponsesObserveOutput     bool `json:"-"`
 	ResponsesOutputChanged     bool `json:"-"`
 	ResponsesRetryGuard        bool `json:"-"`
+	// Authenticated refusal for this request, independent of status remapping.
+	ResponsesRefused bool `json:"-"`
 	// Exact size of the SSE comments flushed while joining a pending POST.
 	ResponsesWaitBytes int `json:"-"`
 	// A nil replacement keeps the original outbound bytes.

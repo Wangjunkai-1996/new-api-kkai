@@ -70,6 +70,10 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 		if info.ResponsesRetryGuard {
 			info.ResponsesObservedHTTP = true
 		}
+		if info.ResponsesRefused {
+			_ = httpResp.Body.Close()
+			return responsesContinuationUnavailable()
+		}
 
 		if httpResp.StatusCode != http.StatusOK {
 			newAPIError = service.RelayErrorHandler(c.Request.Context(), httpResp, false)
@@ -114,6 +118,13 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 
 	ConsumeResponsesQuota(c, info, usageDto)
 	return nil
+}
+
+func responsesContinuationUnavailable() *types.NewAPIError {
+	return types.WithOpenAIError(types.OpenAIError{
+		Type: "invalid_request_error", Code: "continuation_requires_original_binding",
+		Message: "原会话暂时无法继续。请保留已有工具结果，稍后在原会话中继续，避免重复执行工具。",
+	}, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 }
 
 // ConsumeResponsesQuota applies the same settlement dispatch to HTTP and

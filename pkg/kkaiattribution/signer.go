@@ -92,3 +92,17 @@ func (s *Signer) VerifyWSNotSent(nonce string, turn int, reason string) bool {
 	want := "kkai.ws.not-sent.v1:" + hex.EncodeToString(mac.Sum(nil))
 	return hmac.Equal([]byte(want), []byte(reason))
 }
+
+// A negative acknowledgement covers one signed POST. Exact bytes deliberately
+// exclude any extensions, including usage, output or a different refusal.
+const ResponsesRefusalHeader = "X-Kkai-Responses-Refusal"
+const ResponsesRefusalBody = `{"error":{"type":"continuation_error","code":"continuation_requires_original_binding","message":"Keep your tool results and resume the original session later. Do not rerun tools."}}`
+
+func (s *Signer) VerifyResponsesRefusal(nonce, proof string) bool {
+	if s == nil || !validNonce(nonce) || len(proof) != sha256.Size*2 {
+		return false
+	}
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte("kkai.responses.refusal.v1\n" + nonce + "\n400\n" + ResponsesRefusalBody))
+	return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(proof))
+}
