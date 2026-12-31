@@ -306,6 +306,13 @@ expect_bad_ffmpeg_source_rejected() {
 
 expect_skydive_inputs() {
   local fixture="${source_fixture}/build/kkai-image/skydive" materials="${test_root}/materials" output
+  : >"${call_log}"
+  if output="$(PATH="${mock_bin}:${PATH}" KKAI_TEST_LOG="${call_log}" TMPDIR="${build_tmp}" \
+      "${BUILD_SCRIPT}" --schema-contract feature --frontend-mode external --require-skydive-media 2>&1)"; then
+    fail 'missing required media inputs silently selected the default image'
+  fi
+  grep -Fq 'requires KKAI_SKYDIVE_BUILD_INPUTS' <<<"${output}" || fail 'wrong missing media input failure'
+  ! grep -q '^docker ' "${call_log}" || fail 'missing required media inputs reached Docker'
   export KKAI_TEST_PYTHON_HASH=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   export KKAI_TEST_PYTHON_OCI="${test_root}/python"
   mkdir -p "${fixture}" "${materials}/skydive" "${materials}/wheels" "${KKAI_TEST_PYTHON_OCI}/blobs/sha256"
@@ -314,7 +321,7 @@ expect_skydive_inputs() {
   printf 'ARG SKYDIVE_PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:%s\n' "${KKAI_TEST_PYTHON_HASH}" >>"${fixture}/../Dockerfile"
   touch "${materials}/skydive/"{session,unlisted}.py "${materials}/wheels/fixture.whl"
   (cd "${materials}" && shasum -a 256 skydive/session.py wheels/fixture.whl) >"${fixture}/SHA256SUMS"
-  KKAI_SKYDIVE_BUILD_INPUTS="${materials}" run_build direct-unix skydive external >/dev/null
+  KKAI_SKYDIVE_BUILD_INPUTS="${materials}" run_build direct-unix skydive external --require-skydive-media >/dev/null
 
   printf 'modified' >"${materials}/wheels/fixture.whl"
   : >"${call_log}"

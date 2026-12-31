@@ -2,6 +2,8 @@
 
 普通构建保持关闭。需要附带媒体进程时，仅为本次受管构建指定
 `KKAI_SKYDIVE_BUILD_INPUTS`，值为仓库外私有目录的绝对路径。
+现役槽已有媒体策略且发布时继承该策略的，给 `build-manual-release.sh` 加上
+`--require-skydive-media`。此时漏传输入目录会在本地构建前失败。该参数不改变线上准入策略。
 实际发布、控制器、数据库和业务启用仍按 [NewAPI 手册入口](../../../AGENTS.md#kkai-manual-production-delivery-mandatory)
 及基础设施手册 39 执行。镜像中只有程序和依赖。费率、测试组、用户 Key、
 内部凭据和恢复开关均不属于构建输入。
