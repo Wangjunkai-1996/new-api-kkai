@@ -3,9 +3,12 @@ package relay
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/gin-gonic/gin"
 )
 
 // Diagnostics never participate in a claim or become part of a stored receipt.
@@ -14,11 +17,26 @@ type responsesObservation struct {
 	enabled                      bool
 	inputBytes                   int
 	published, readTag, inputTag string
+	threadTag                    string
+	providerMetadata             bool
 	outputChanged                bool
 	dispatch, match              string
 	settled                      bool
 	detail, tail                 string
 	items                        int
+}
+
+// Join WS -> HTTP -> next WS only within the same authenticated context
+// and UTC day. This short tag has no role in deduplication or routing.
+func observedResponsesThread(c *gin.Context, meta responsesTurn, now time.Time) string {
+	if len(meta.Session) > 256 || len(meta.Thread) > 256 || meta.Thread == "" || meta.Session == "" {
+		return ""
+	}
+	data, err := common.Marshal([]any{now.UTC().Format("2006-01-02"), c.GetInt64(string(constant.ContextKeyTenantID)), c.GetInt("id"), c.GetInt("token_id"), meta.Session, meta.Thread})
+	if err != nil {
+		return ""
+	}
+	return common.GenerateHMAC("responses-observed-thread:" + string(data))[:16]
 }
 
 func (step *wsRetryStep) observeRecord(value string) string {
@@ -62,6 +80,12 @@ func (step *wsRetryStep) observationFields() string {
 		size = "64k_1m"
 	}
 	fields := fmt.Sprintf(" obs_size=%s obs_input=%s obs_options=%s obs_tail=%t", size, step.observedInput(), common.GenerateHMAC("responses-observed-options:" + step.key + ":" + step.options)[:16], step.tailCount != 0)
+	if step.obs.providerMetadata {
+		fields += " receipt_metadata=validated"
+	}
+	if step.obs.threadTag != "" {
+		fields += " obs_thread=" + step.obs.threadTag
+	}
 	if step.obs.readTag != "" {
 		fields += " obs_read=" + step.obs.readTag
 	}
@@ -261,6 +285,16 @@ func observedExtra(item ojson.Result, allowed ...string) string {
 		}
 		// Group known optional extensions by a fixed category, not by raw key.
 		switch k.Str {
+		case "output_index", "index":
+			reason = "position"
+		case "created_at", "completed_at", "started_at":
+			reason = "timing"
+		case "metadata", "provider_metadata":
+			reason = "metadata"
+		case "obfuscation", "padding":
+			reason = "padding"
+		case "execution", "tool_call_id", "tool_name", "tool_type":
+			reason = "execution"
 		case "end_turn":
 			reason = "turn_marker"
 		case "caller":

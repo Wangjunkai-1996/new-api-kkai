@@ -52,6 +52,7 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 		{name: "commentary-before-final", drain: true, drop: true, forceHTTP: true},
 		{name: "lost-terminal-false", drain: true},
 		{name: "lost-terminal-true", drain: true, drop: true},
+		{name: "lost-terminal-indexed-output", drain: true, drop: true},
 		{name: "lost-terminal-upgrade-426", drain: true, drop: true, forceHTTP: true},
 		{name: "http-only-lost-terminal", httpOnly: true, drop: true},
 		{name: "short-sse-lost-terminal", httpOnly: true, shortRetry: true, drop: true},
@@ -176,6 +177,12 @@ func (scenario codexScenario) run(t *testing.T) {
 				trace.turns.Add(1)
 			}
 			_, _ = fmt.Fprintf(w, `data: {"type":"response.completed","response":{"id":"resp_pending","status":"completed","output":[%s],"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}`+"\n\ndata: [DONE]\n\n", item)
+			return
+		}
+		if scenario.name == "lost-terminal-indexed-output" {
+			// Keep HTTP usable in the regression fixture, but count every
+			// request and dispatch below. A lost terminal needs neither.
+			writeCodexHTTPAnswer(t, w, attempt, false, "response.completed")
 			return
 		}
 		if scenario.lostTool || regenerate {
@@ -370,6 +377,10 @@ func (scenario codexScenario) run(t *testing.T) {
 	} else {
 		assert.Zero(t, trace.receipts.Load())
 	}
+	if scenario.name == "lost-terminal-indexed-output" {
+		assert.Zero(t, trace.waits.Load(), "a settled answer needs no 503 loop")
+		assert.Zero(t, trace.httpAttempts.Load(), "the first WS reconnect should recover the terminal")
+	}
 	if !scenario.unknown {
 		assert.Zero(t, trace.hints.Load())
 	}
@@ -555,6 +566,11 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 				output = append(output, item)
 				write("response.output_item.done", map[string]any{"output_index": index, "item": item})
 			}
+			if scenario.name == "lost-terminal-indexed-output" && n == 1 {
+				item["output_index"] = 0
+				item["created_at"] = int64(1700000000)
+				item["completed_at"] = int64(1700000001)
+			}
 			write("response.completed", map[string]any{"response": map[string]any{"id": id, "model": "ws-billing", "status": "completed", "output": output, "usage": map[string]int{"input_tokens": input, "output_tokens": input / 5, "total_tokens": input + input/5}}})
 			if scenario.cold && n == 2 {
 				_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseServiceRestart, "fixture cold reconnect"), time.Now().Add(time.Second))
@@ -711,7 +727,7 @@ func (scenario codexScenario) proxy(t *testing.T, gateway string, handler http.H
 				return
 			}
 			if event.Type == "error" && event.Status == http.StatusServiceUnavailable {
-				if scenario.created || scenario.lostTool {
+				if scenario.created || scenario.lostTool || scenario.name == "lost-terminal-indexed-output" {
 					assert.Equal(t, "0", event.Headers["retry-after"])
 				} else {
 					assert.NotContains(t, event.Headers, "retry-after")
@@ -801,7 +817,7 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 	retries := 2
 	if scenario.shortRetry {
 		retries = 1
-	} else if scenario.unknown || scenario.lostTool {
+	} else if scenario.unknown || scenario.lostTool || scenario.name == "lost-terminal-indexed-output" {
 		retries = 5
 	}
 	provider := fmt.Sprintf(`model_providers.fixture={name="fixture",base_url="%s/v1",env_key="FIXTURE_TOKEN",wire_api="responses",supports_websockets=%t,stream_max_retries=%d}`, gateway, !scenario.httpOnly, retries)
@@ -897,7 +913,7 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 				if scenario.created && scenario.later != (id == 4) {
 					require.Zero(t, retryNotices, "a healthy turn must not be retried")
 				}
-				if scenario.done || scenario.progress {
+				if scenario.done || scenario.progress || scenario.name == "lost-terminal-indexed-output" {
 					require.LessOrEqual(t, retryNotices, 1)
 					if id > 3 {
 						require.Zero(t, retryNotices)
