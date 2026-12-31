@@ -22,6 +22,52 @@ def attempt(opened, finished, *, step="a"*16, **changes):
 
 
 class TestResponsesWSShadow(unittest.TestCase):
+    def test_late_switch_does_not_pass_first_error_acceptance(self):
+        tag = " step=" + "c"*16
+        refused = "responses_retry transport=ws outcome=awaiting_http_regeneration" + tag
+        event = "responses_first503" + tag + " event="
+        done = "responses_step transport=http_stream outcome=completed settled_completion=true" + tag
+        rows = [refused, event + "regeneration_busy"] * 3 + [refused, event + "regeneration_offered",
+                event + "regeneration_switch", event + "post_arrived", done]
+        first = [line.replace("c"*16, "b"*16) for line in rows[6:]]
+        report = summarize(first + rows)["first503"]
+        self.assertEqual({"1": 1, "4": 1}, report["switched_after"])
+        self.assertEqual(2, report["totals"]["http_completed"])
+        self.assertEqual(1, report["totals"]["one_then_completed"])
+        self.assertEqual(1, report["totals"]["late_switch"])
+        self.assertEqual(3, report["events"]["regeneration_busy"])
+        self.assertEqual("repeat_or_incomplete", first503_check(report, "live", "regeneration"))
+
+    def test_only_bound_retry_time_counts(self):
+        tag = " step=" + "d"*16
+        failure = "responses_retry transport=ws outcome=awaiting_http_regeneration" + tag
+        # An unrelated opening cannot qualify a missing turn or change its timestamp.
+        first = [failure, "responses_first503 event=regeneration_offered at_ms=20000" + tag,
+                 "responses_ws_handshake shadow=v1 upgrade_ms=21000 turn_class=valid turn_ok=true"]
+        for suffix in ("switch", "would_switch"):
+            orphan = first[1].replace("_offered", "_" + suffix)
+            self.assertFalse(summarize([failure, orphan, failure])["first503"]["retry_handshakes"])
+        for at, turn, same, expected in [
+                (22000, "missing", "false", "under15.missing"),
+                (34999, "valid", "true", "under15.valid"),
+                (35000, "valid", "false", "under30.different_or_unverified"),
+                (52000, "valid", "true", "under45.valid"),
+                (19000, "valid", "true", "preexisting.valid")]:
+            retry = f"{failure} upgrade_ms={at} turn_class={turn} frame_ok={same}"
+            report = summarize(first + [retry, retry])["first503"]
+            self.assertEqual({expected: 1}, report["retry_handshakes"])
+            self.assertFalse(report["totals"]["switch"])
+
+    def test_recovery_uses_the_common_transport_report(self):
+        tag = " step=" + "d"*16
+        event = "responses_first503" + tag + " event="
+        rows = ["responses_retry transport=ws outcome=awaiting_http_recovery" + tag,
+                event + "recovery_offered", event + "recovery_switch", event + "post_arrived",
+                "responses_retry transport=http_stream outcome=terminal_written" + tag]
+        report = summarize(rows)["first503"]
+        self.assertEqual("evidence_present", first503_check(report, "live", "recovery"))
+        self.assertEqual("no_affected_steps", first503_check(report, "live", "regeneration"))
+
     def test_first503_shadow_requires_same_socket_confirmation(self):
         first = attempt(100, 200)
         first[0] += " first503_client=eligible first503_mode=observe ua_class=product_format origin_class=mismatch"
@@ -169,6 +215,7 @@ class TestResponsesWSShadow(unittest.TestCase):
 
     def test_clock_ambiguity_and_versions(self):
         unlisted = dict(version="0.199.1", allowed="false")
+        redacted = dict(version="other", turn_class="valid")
         for reason, rest in [
             ("no_full_retry", []),
             ("no_third_refusal", attempt(300, 400)),
@@ -177,6 +224,7 @@ class TestResponsesWSShadow(unittest.TestCase):
             ("ambiguous_handshake", attempt(300, 400) + attempt(410, 430)[:1] + attempt(500, 600)),
             ("ambiguous_handshake", attempt(300, 400) + attempt(350, 375)[:1] + attempt(500, 600)),
             ("ambiguous_handshake", attempt(300, 400) + attempt(500, 600)[1:]),
+            ("candidate", attempt(300, 400, **redacted) + attempt(500, 600, **redacted)),
             ("unlisted_version", attempt(300, 400, **unlisted) + attempt(500, 600, **unlisted)),
             ("candidate", attempt(300, 400) + attempt(15399, 17000)),
         ]:

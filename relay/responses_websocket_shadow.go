@@ -2,7 +2,6 @@ package relay
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -23,8 +22,6 @@ type responsesWSObservation struct {
 	frameOK, bound, signed, disconnected bool
 }
 
-var responsesLogVersion = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(-(alpha|beta|rc)\.[0-9]{1,3}(\.[0-9]{1,3})?)?$`)
-
 // Count successful upgrades once, including connections that never send a
 // create. The handshake precedes per-frame authentication and channel binding.
 func observeResponsesHandshake(c *gin.Context) *responsesWSShadow {
@@ -34,40 +31,11 @@ func observeResponsesHandshake(c *gin.Context) *responsesWSShadow {
 	opened := time.Now().UnixMilli()
 	h := c.Request.Header
 	client := inspectResponsesClient(h)
-	version := client.version
-	if len(version) > 32 || !responsesLogVersion.MatchString(version) {
-		version = "other"
-		if len(h.Values("User-Agent")) == 0 {
-			version = "missing"
-		}
-	}
-	uaClass := "parsed"
-	product, _, _ := strings.Cut(h.Get("User-Agent"), " ")
-	origin, _, hasVersion := strings.Cut(product, "/")
-	switch {
-	case len(h.Values("User-Agent")) == 0:
-		uaClass = "missing"
-	case len(h.Values("User-Agent")) > 1:
-		uaClass = "multiple"
-	case origin == "" || !hasVersion:
-		uaClass = "product_format"
-	case version == "other":
-		uaClass = "version_format"
-	}
-	originClass := "matched"
-	switch {
-	case len(h.Values("Originator")) == 0:
-		originClass = "missing"
-	case len(h.Values("Originator")) > 1:
-		originClass = "multiple"
-	case !client.originOK:
-		originClass = "mismatch"
-	}
-	turn := handshakeTurn(c)
+	turn, turnClass := inspectResponsesTurn(c)
 	fields := fmt.Sprintf(" shadow=v1 opened_ms=%d version=%s allowed=%t origin_ok=%t request_ok=%t turn_ok=%t redis=%t",
-		opened, version, client.allowed, client.originOK, client.requestOK, turn != "", common.RedisEnabled && common.RDB != nil)
-	_, first503Class := first503Client(h)
-	fields += " ua_class=" + uaClass + " origin_class=" + originClass + " first503_client=" + first503Class + " first503_mode=" + first503Mode()
+		opened, client.version, client.identity != "", client.originClass == "matched" || client.originClass == "normalized", client.requestOK, turn != "", common.RedisEnabled && common.RDB != nil)
+	fields += fmt.Sprintf(" upgrade_ms=%d", c.GetInt64("responses_upgrade_ms"))
+	fields += " ua_class=" + client.uaClass + " origin_class=" + client.originClass + " turn_class=" + turnClass + " first503_client=" + client.reason + " first503_mode=" + first503Mode()
 	if turn != "" {
 		fields += " turn_tag=" + common.GenerateHMAC("responses-shadow-turn:" + turn)[:16]
 	}

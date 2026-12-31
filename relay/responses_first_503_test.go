@@ -96,7 +96,7 @@ func TestResponsesFirst503Exclusions(t *testing.T) {
 			case "wrong_gate":
 				t.Setenv("KKAI_RESPONSES_FIRST_503", "regeneration")
 			case "invalid_version":
-				h.Set("User-Agent", "fixture/0.180.0-next")
+				h.Set("User-Agent", "fixture/0.180.0-")
 			case "no_id":
 				h.Del("X-Client-Request-Id")
 			case "origin_mismatch":
@@ -329,4 +329,128 @@ func TestResponsesFirst503GroupRollout(t *testing.T) {
 	signedFirst503(t, c, "preserve")
 	t.Setenv("KKAI_RESPONSES_FIRST_503", "signed+regeneration")
 	assert.True(t, ConsumeResponsesHTTPHint(c))
+}
+
+// The same authenticated handshake must work for each supported failure
+// category without a release-specific allowlist.
+func TestResponsesFirst503Protocol(t *testing.T) {
+	for _, tc := range []struct {
+		product, agent string
+		eligible       bool
+	}{
+		{"Desk App", "Desk App/42.2301.0 (local)", true},
+		{"Desk App", "desk  app/2.14.1-preview.7+build.2 (local)", true},
+		{"Desk App", "different/2.14.1 Desk App/2.14.1", false},
+		{"Desk App", "Desk App/1.0.0-", false},
+		{"Desk App", "Desk App/1.0.0/other", false},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			recoveryRedis(t)
+			t.Setenv("KKAI_RESPONSES_FIRST_503", "all")
+			t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
+			c := recoveryHandshake("new")
+			c.Request.Header.Set("Originator", tc.product)
+			c.Request.Header.Set("User-Agent", tc.agent)
+			signedFirst503(t, c, "new")
+			assert.Equal(t, tc.eligible, ConsumeResponsesHTTPHint(c))
+			c = recoveryHandshake("recover")
+			c.Request.Header.Set("Originator", tc.product)
+			c.Request.Header.Set("User-Agent", tc.agent)
+			req := recoveryRequest(t, "recover", recoveryUser, false)
+			req.Request.Stream = common.GetPointer(true)
+			interruptRecoveryStep(t, "recover", req)
+			waitForHTTPRecovery(t, c, req)
+			assert.Equal(t, tc.eligible, ConsumeResponsesHTTPHint(c))
+		})
+	}
+}
+
+func TestResponsesFirst503ConflictLifetime(t *testing.T) {
+	for _, tc := range []string{"ended", "still_active", "older_active", "old_marker", "stale_owner"} {
+		t.Run(tc, func(t *testing.T) {
+			r := recoveryRedis(t)
+			t.Setenv("KKAI_RESPONSES_FIRST_503", "regeneration")
+			c := recoveryHandshake("now")
+			start := func(label string) *wsRetryStep {
+				q := responsesRetryStep(c, recoveryRequest(t, "now", strings.ReplaceAll(recoveryUser, "same", label), false))
+				q.ws = true
+				prior, err := q.claim()
+				require.NoError(t, err)
+				require.Empty(t, prior)
+				return q
+			}
+			a, b, cold := start("earlier"), start("parallel"), start("latest")
+			cold.finish(false, false, nil)
+			if tc == "stale_owner" {
+				require.NoError(t, r.Set(a.key, wsRetryPending+"other"))
+			}
+			if tc != "older_active" {
+				a.finish(false, false, nil)
+			} else {
+				defer a.finish(false, false, nil)
+			}
+			if tc != "still_active" {
+				b.finish(false, false, nil)
+			} else {
+				defer b.finish(false, false, nil)
+			}
+			if tc == "old_marker" {
+				require.NoError(t, r.Set(a.first503.scope+":busy", "1"))
+				r.SetTTL(a.first503.scope+":busy", wsTakeoverTTL)
+			}
+			req := recoveryRequest(t, "now", `{"type":"function_call_output","call_id":"fixture","output":"ok"}`, false)
+			interruptRecoveryStep(t, "now", req)
+			waitForHTTPRecovery(t, c, req)
+			assert.Equal(t, tc == "ended", ConsumeResponsesHTTPHint(c))
+			assert.False(t, ConsumeResponsesHTTPHint(c))
+		})
+	}
+}
+
+// The original recovery gate remains independently selectable, but must
+// respect the same final-error/withdrawal and cross-request fences.
+func TestResponsesFirst503RecoveryGate(t *testing.T) {
+	for _, tc := range []string{"enabled", "other_status", "withdrawn", "already_posted", "disabled_at_consume", "bound"} {
+		t.Run(tc, func(t *testing.T) {
+			recoveryRedis(t)
+			t.Setenv("KKAI_RESPONSES_FIRST_503", "off")
+			t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
+			c := recoveryHandshake(tc)
+			req := recoveryRequest(t, tc, recoveryUser, false)
+			req.Request.Stream = common.GetPointer(true)
+			if tc == "already_posted" {
+				post, _ := recoveryContext()
+				other := responsesRetryStep(post, recoveryRequest(t, tc, strings.ReplaceAll(recoveryUser, "same", "other"), false))
+				_, err := other.claim()
+				require.NoError(t, err)
+				other.finish(false, false, nil)
+			}
+			interruptRecoveryStep(t, tc, req)
+			q := responsesRetryStep(c, req)
+			q.ws = true
+			if tc == "bound" {
+				q.first503.recovery = false
+			}
+			prior, err := q.claim()
+			require.NoError(t, err)
+			state := &responsesWSCallState{}
+			e := q.resume(t.Context(), prior, req, state)
+			require.NotNil(t, e)
+			require.Equal(t, http.StatusServiceUnavailable, e.StatusCode)
+			require.False(t, ConsumeResponsesHTTPHint(c), "no hint before the final wire error")
+			code := e.StatusCode
+			if tc == "other_status" {
+				code = http.StatusBadGateway
+			}
+			withdraw := state.first503OnError(t.Context(), code)
+			if tc == "withdrawn" {
+				require.NotNil(t, withdraw)
+				withdraw()
+			}
+			if tc == "disabled_at_consume" {
+				t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "false")
+			}
+			assert.Equal(t, tc == "enabled", ConsumeResponsesHTTPHint(c))
+		})
+	}
 }

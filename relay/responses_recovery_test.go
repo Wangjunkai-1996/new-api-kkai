@@ -186,9 +186,11 @@ func waitForHTTPRecovery(t *testing.T, c *gin.Context, req responsesWSCreateRequ
 	prior, err := step.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, prior)
-	e := step.resume(t.Context(), prior, req, &responsesWSCallState{})
+	state := &responsesWSCallState{}
+	e := step.resume(t.Context(), prior, req, state)
 	require.NotNil(t, e)
 	require.Equal(t, http.StatusServiceUnavailable, e.StatusCode)
+	state.first503OnError(t.Context(), e.StatusCode)
 }
 
 func TestResponsesRecoveryHintAfterVerifiedReconnect(t *testing.T) {
@@ -263,7 +265,7 @@ func TestResponsesRecoveryHintAfterVerifiedReconnect(t *testing.T) {
 
 func TestResponsesRecoveryHintVeto(t *testing.T) {
 	t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
-	for _, kind := range []string{"tool", "parallel_before", "parallel_after", "other_model", "other_request", "persistent_hint", "old_client", "hint_expired", "too_late", "slow_post", "handback", "settled", "store_unavailable"} {
+	for _, kind := range []string{"tool", "parallel_before", "parallel_after", "other_model", "other_request", "persistent_hint", "lost_turn_marker", "changed_version", "hint_expired", "too_late", "slow_post", "handback", "settled", "store_unavailable"} {
 		t.Run(kind, func(t *testing.T) {
 			server := recoveryRedis(t)
 			const tool = `{"type":"function_call_output","call_id":"fixture_call","output":"ok"}`
@@ -291,7 +293,10 @@ func TestResponsesRecoveryHintVeto(t *testing.T) {
 			switch kind {
 			case "parallel_before":
 				parallel()
-			case "old_client":
+			case "lost_turn_marker":
+				turn, _ := inspectResponsesTurn(c)
+				require.True(t, server.Del(turn))
+			case "changed_version":
 				c.Request.Header.Set("User-Agent", "fixture/0.150.0")
 			case "too_late":
 				server.FastForward(106 * time.Second)
@@ -306,7 +311,8 @@ func TestResponsesRecoveryHintVeto(t *testing.T) {
 				waitForHTTPRecovery(t, other, req)
 				assert.False(t, ConsumeResponsesHTTPHint(other))
 			case "persistent_hint":
-				server.SetTTL(handshakeTurn(c), 0)
+				turn, _ := inspectResponsesTurn(c)
+				server.SetTTL(turn, 0)
 			case "hint_expired":
 				server.FastForward(15 * time.Second)
 			case "slow_post":

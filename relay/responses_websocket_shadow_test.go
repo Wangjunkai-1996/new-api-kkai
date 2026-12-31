@@ -20,7 +20,7 @@ func TestResponsesWSShadowHandshake(t *testing.T) {
 	}{
 		{"stable", "version=0.177.3 allowed=true origin_ok=true request_ok=true turn_ok=true redis=true", nil},
 		{"prerelease", "version=0.180.0-alpha.5.1 allowed=true", func(h http.Header) { h.Set("User-Agent", "fixture/0.180.0-alpha.5.1 private-host") }},
-		{"unlisted", "version=0.199.1 allowed=false", func(h http.Header) { h.Set("User-Agent", "fixture/0.199.1") }},
+		{"future", "version=0.199.1 allowed=true", func(h http.Header) { h.Set("User-Agent", "fixture/0.199.1") }},
 		{"private text", "version=other allowed=false", func(h http.Header) { h.Set("User-Agent", "fixture/private-host") }},
 		{"missing", "version=missing allowed=false", func(h http.Header) { h.Del("User-Agent") }},
 		{"ambiguous product", "version=other allowed=false", func(h http.Header) { h.Add("User-Agent", "other/0.177.3") }},
@@ -40,7 +40,6 @@ func TestResponsesWSShadowHandshake(t *testing.T) {
 			for _, secret := range []string{"fixture", "private-host", "private-turn", "test-thread", "test-session", "ws:turn:"} {
 				assert.NotContains(t, shadow.fields, secret)
 			}
-			assert.Empty(t, fallbackClient(c))
 			assert.False(t, ConsumeResponsesHTTPHint(c))
 		})
 	}
@@ -66,8 +65,6 @@ func TestResponsesWSShadowToolResults(t *testing.T) {
 	require.NotNil(t, step)
 	require.True(t, step.tools)
 	require.True(t, step.replayBlocked)
-	require.Empty(t, step.turnKey)
-	require.Empty(t, step.hintClient)
 	fields := shadow.observe(c, &full.Request, false, true, false).stepFields(step)
 	for _, want := range []string{"frame_ok=true", "bound=false", "signed=true", "shape=batch", "client_tag=", "input_tag="} {
 		assert.Contains(t, fields, want)
