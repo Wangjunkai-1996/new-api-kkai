@@ -90,6 +90,7 @@ class TestResponsesWSShadow(unittest.TestCase):
             ("handshake", {"request_ok": "false"}), ("bound", {"bound": "true"}),
             ("unsafe", {"stopped": "true"}), ("unsafe", {"disconnected": "true"}),
             ("unsafe", {"billing_uncertain": "true"}), ("incomplete_batch", {"shape": "incomplete_batch"}),
+            ("tool_followup", {"shape": "tool_followup"}),
             ("no_shared_store", {"redis": "false"}), ("unobserved", {"shadow": "absent"}),
         ]
         for reason, change in cases:

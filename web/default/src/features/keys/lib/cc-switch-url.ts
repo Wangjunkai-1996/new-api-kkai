@@ -108,14 +108,15 @@ export function buildCCSwitchURL(
   params.set('endpoint', endpoint)
   params.set('apiKey', apiKey)
   if (app === 'codex' && supportsCodexWebSockets(platformGroup, models.model)) {
-    // Inline config replaces CC Switch's template. Keep its reasoning default.
+    // Keep one reconnect for both native WS and the client's SSE fallback.
     params.set('configFormat', 'toml')
     params.set(
       'config',
       btoa(`model_reasoning_effort = "high"
 
 [model_providers.custom]
-supports_websockets = true`)
+supports_websockets = true
+stream_max_retries = 1`)
     )
   }
   for (const [key, value] of Object.entries(models)) {

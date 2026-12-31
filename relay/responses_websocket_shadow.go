@@ -107,6 +107,13 @@ func (s *responsesWSObservation) stepFields(step *wsRetryStep) string {
 		fields += " shape=delta"
 	case step.tools:
 		if !completeShadowToolBatch(step.input) {
+			// A user question immediately after a complete local batch
+			// still lacks server-side delivery proof. Never grant a hint.
+			last, _ := step.input[len(step.input)-1].(map[string]any)
+			if last["role"] == "user" && (last["type"] == nil || last["type"] == "message") && last["call_id"] == nil &&
+				completeShadowToolBatch(step.input[:len(step.input)-1]) {
+				return fields + " shape=tool_followup"
+			}
 			return fields + " shape=incomplete_batch"
 		}
 		fields += " shape=batch"

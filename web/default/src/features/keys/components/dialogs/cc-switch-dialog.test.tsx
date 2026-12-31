@@ -129,7 +129,7 @@ describe('CC Switch dialog', () => {
     if (entry.app === 'Codex') {
       expect(url.searchParams.get('configFormat')).toBe('toml')
       expect(atob(url.searchParams.get('config') ?? '')).toContain(
-        '[model_providers.custom]\nsupports_websockets = true'
+        '[model_providers.custom]\nsupports_websockets = true\nstream_max_retries = 1'
       )
     } else {
       expect(url.searchParams.has('config')).toBe(false)
