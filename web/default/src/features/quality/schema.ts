@@ -37,8 +37,21 @@ export function isCovered(quality?: GroupQuality) {
   )
 }
 
-const receiptId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
+const decimal = z
+  .string()
+  .regex(/^(0|[1-9][0-9]{0,18})$/)
+  .refine(
+    (value) =>
+      value.length < 19 ||
+      (value.length === 19 && value <= '9223372036854775807')
+  )
+const positive = decimal.refine((value) => value !== '0')
+const notificationId = z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/)
+export const receiptId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
 export const qualitySearch = z.object({
+  quality_notification_id: notificationId.optional().catch(undefined),
+  quality_delivery_day: z.iso.date().optional().catch(undefined),
+  quality_revision: positive.optional().catch(undefined),
   statement_id: receiptId.optional().catch(undefined),
   charge_id: receiptId.optional().catch(undefined),
   quality: z
@@ -153,4 +166,132 @@ export type Page<T> = {
   page: number
   page_size: number
   unread_count?: number
+}
+
+const destination = z.enum(['wallet', 'membership', 'subscription'])
+export type Destination = z.infer<typeof destination>
+const count = z.number().int().nonnegative()
+const timestamp = z.number().int().positive().max(8640000000000000)
+const receipt = z.object({
+  id: notificationId,
+  delivery_day: z.iso.date(),
+  revision: positive,
+  read_revision: decimal,
+  credited_quota: positive,
+  credited_count: count.positive(),
+  destinations: z.object({
+    wallet: decimal,
+    membership: decimal,
+    subscription: decimal,
+  }),
+  last_credited_at_ms: timestamp,
+  day: z.iso.date().nullable(),
+  statement_id: receiptId.nullable(),
+  full_refund: z.boolean(),
+})
+const pending = z.object({
+  day: z.iso.date(),
+  statement_id: receiptId,
+  due_at_ms: timestamp,
+  pending_quota: positive,
+  pending_count: count.positive(),
+})
+export const overviewSchema = z
+  .object({
+    as_of_ms: timestamp,
+    coverage_active: z.boolean(),
+    settlement_paused: z.boolean(),
+    settlement_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    unread_count: count,
+    review_count: count,
+    lifetime: z.object({ credited_quota: decimal, credited_count: count }),
+    receipt: receipt.nullable(),
+    pending: pending.nullable(),
+  })
+  .refine(({ receipt: r, unread_count, lifetime }) => {
+    // Zod can still run refinements after a nested string failed validation.
+    if (
+      r &&
+      ![
+        lifetime.credited_quota,
+        r.read_revision,
+        r.revision,
+        r.credited_quota,
+        ...Object.values(r.destinations),
+      ].every((n) => /^\d{1,19}$/.test(n))
+    ) {
+      return false
+    }
+    if ((lifetime.credited_count === 0) !== (lifetime.credited_quota === '0')) {
+      return false
+    }
+    if (!r) return unread_count === 0
+    return (
+      unread_count > 0 &&
+      BigInt(r.read_revision) < BigInt(r.revision) &&
+      Boolean(r.day) === Boolean(r.statement_id) &&
+      lifetime.credited_count >= r.credited_count &&
+      BigInt(lifetime.credited_quota) >= BigInt(r.credited_quota) &&
+      Object.values(r.destinations).reduce((sum, x) => sum + BigInt(x), 0n) ===
+        BigInt(r.credited_quota)
+    )
+  })
+export type Overview = z.infer<typeof overviewSchema>
+export type OverviewReceipt = z.infer<typeof receipt>
+export type OverviewPending = z.infer<typeof pending>
+
+const creditItem = z.object({
+  charge_id: receiptId,
+  statement_id: receiptId,
+  day: z.iso.date(),
+  delivery_day: z.iso.date(),
+  source: destination,
+  model: z.string(),
+  request_id: z.string(),
+  sent_at_ms: timestamp,
+  charged_quota: positive,
+  other_refunded_quota: decimal,
+  refunded_quota: positive,
+  net_quota: decimal,
+  credits: z
+    .array(
+      z.object({
+        credit_id: receiptId,
+        destination,
+        quota: positive,
+        credited_at_ms: timestamp,
+      })
+    )
+    .min(1),
+})
+export type CreditItem = z.infer<typeof creditItem>
+export type CreditPage = Page<CreditItem> & { items: CreditItem[] }
+export const creditPageSchema = z.object({
+  page: count.positive().max(1000000),
+  page_size: count.positive().max(100),
+  total: count,
+  items: z.array(creditItem).max(100),
+})
+
+export type ReceiptNotice = Pick<Notice, 'id' | 'delivery_day' | 'revision'>
+export function noticeSearch(n: ReceiptNotice): ReceiptSearch {
+  return {
+    quality: 'notifications',
+    quality_delivery_day: n.delivery_day,
+    quality_revision: n.revision,
+    quality_notification_id: n.id,
+  }
+}
+export function selectedNotice(
+  search: ReceiptSearch
+): ReceiptNotice | undefined {
+  const {
+    quality,
+    quality_delivery_day: delivery_day,
+    quality_notification_id: id,
+    quality_revision: revision,
+  } = search
+  return quality === 'notifications' && id && delivery_day && revision
+    ? { id, delivery_day, revision }
+    : undefined
 }

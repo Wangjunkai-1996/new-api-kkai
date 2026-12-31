@@ -16,9 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { toIntlLocale } from '@/i18n/languages'
 import { getCurrencyDisplay } from '@/lib/currency'
 
 import type { Amount } from './schema'
+
+export function receiptDate(day: string, language?: string) {
+  return new Intl.DateTimeFormat(toIntlLocale(language), {
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Asia/Shanghai',
+  }).format(new Date(day))
+}
 
 const formatter = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',

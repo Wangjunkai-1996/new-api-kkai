@@ -22,6 +22,14 @@ import {
   QueryClientProvider,
 } from '@tanstack/react-query'
 import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  createMemoryHistory,
+  redirect,
+  RouterProvider,
+} from '@tanstack/react-router'
+import {
   act,
   cleanup,
   fireEvent,
@@ -33,6 +41,12 @@ import { AxiosError } from 'axios'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import * as qualityHooks from '@/features/quality/hooks'
+import { api } from '@/lib/api'
+import { getWalletReturnRedirect } from '@/lib/wallet-return'
+import { Route as WalletRoute } from '@/routes/_authenticated/wallet/index'
+
+import { cases } from '../../../../../docs/kkai/gpt-quality-guarantee/development/fixtures/receipt-journey.json'
 import { getTopupInfo, getWalletBalance } from './api'
 import { Wallet } from './index'
 import type { TopupInfo, UserWalletData, WalletPageProps } from './types'
@@ -157,6 +171,102 @@ afterEach(() => {
   clients.splice(0).forEach((client) => client.clear())
   vi.useRealTimers()
 })
+it.each([true, false])(
+  'keeps the active payment view while toggling refund credits (lifecycle=%s)',
+  async (lifecycle) => {
+    vi.mocked(getTopupInfo).mockResolvedValue({
+      success: true,
+      data: info(lifecycle),
+    })
+    vi.spyOn(qualityHooks, 'useMainAccount').mockReturnValue(true)
+    const get = vi
+      .spyOn(api, 'get')
+      .mockResolvedValue({ data: cases.paid.by_destination.wallet })
+    const root = createRootRoute({
+      beforeLoad: ({ location }) => {
+        const destination = getWalletReturnRedirect(
+          location.pathname,
+          location.searchStr
+        )
+        if (destination) throw redirect(destination)
+      },
+    })
+    const wallet = createRoute({
+      getParentRoute: () => root,
+      path: '/wallet',
+      component: WalletRoute.options.component,
+      validateSearch: WalletRoute.options.validateSearch,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([wallet]),
+      history: createMemoryHistory({ initialEntries: ['/wallet'] }),
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    clients.push(client)
+    await router.load()
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const original = await screen.findByTestId(
+      lifecycle ? 'lifecycle-wallet' : 'legacy-wallet'
+    )
+    if (lifecycle) {
+      fireEvent.change(screen.getByLabelText('Payment input'), {
+        target: { value: '120' },
+      })
+    }
+    const trigger = screen.getByRole('button', { name: 'GPT refund details' })
+    fireEvent.click(trigger)
+    expect(await screen.findByText('+$0.40')).toBeVisible()
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(router.state.location.search).toMatchObject({
+      history_scope: 'self',
+      quality: 'credits',
+    })
+    expect(get).toHaveBeenCalledWith(
+      '/api/quality/self/credits',
+      expect.objectContaining({
+        params: expect.objectContaining({ destination: 'wallet' }),
+      })
+    )
+    const length = router.history.length
+    fireEvent.click(trigger)
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    )
+    expect(router.history.length).toBe(length)
+    expect(screen.queryByText('+$0.40')).not.toBeInTheDocument()
+    expect(original).toBeVisible()
+    expect(
+      screen.queryByText(/^(Legacy|Lifecycle) history$/)
+    ).not.toBeInTheDocument()
+    if (lifecycle) {
+      expect(screen.getByLabelText('Payment input')).toHaveValue('120')
+    }
+    await act(async () => {
+      await router.navigate({
+        to: '/wallet',
+        search: {
+          history_scope: 'self',
+          quality: 'credits',
+          quality_delivery_day: '2026-12-31',
+        },
+        state: { qualityCreditId: 'RFD-1230-B0A56' },
+      })
+    })
+    const match = await screen.findByText('+$0.40')
+    expect(match.closest('button')).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByText('+$0.36').closest('button')).not.toHaveAttribute(
+      'aria-current'
+    )
+    expect(router.state.location.href).not.toContain('RFD-')
+  }
+)
+
 it('renders the wallet shell and balance while configuration is still pending', async () => {
   const pending = deferred<Awaited<ReturnType<typeof getTopupInfo>>>()
   vi.mocked(getTopupInfo).mockReturnValue(pending.promise)

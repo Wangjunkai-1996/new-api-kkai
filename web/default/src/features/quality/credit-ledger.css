@@ -1,0 +1,169 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+.quality-ledger {
+  --credit-green: #067659;
+  --credit-accent: #0673c7;
+  --credit-soft: #e9f4ff;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.dark .quality-ledger {
+  --credit-green: #5be6bd;
+  --credit-accent: #7ac4ff;
+  --credit-soft: #173756;
+}
+.quality-ledger :is(.ledger-top, .ledger-filters, .ledger-pagination) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 22px;
+  gap: 8px;
+  font-size: 13px;
+}
+.quality-ledger .ledger-top {
+  min-height: 60px;
+}
+.quality-ledger h2 {
+  font-size: 16px;
+  font-weight: 650;
+  scroll-margin-block: 64px;
+}
+.quality-ledger .ledger-filters {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  justify-content: flex-start;
+  font-size: 12px;
+}
+.quality-ledger
+  :is(.ledger-note, .ledger-direction, .ledger-date, .ledger-switch) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.quality-ledger .ledger-note {
+  margin-inline-end: auto;
+}
+.quality-ledger .ledger-switch {
+  background: var(--card);
+  color: var(--foreground);
+  padding: 2px;
+  border-radius: 9px;
+}
+.quality-ledger .ledger-date input {
+  width: auto;
+  color: var(--foreground);
+  background: var(--card);
+}
+.quality-ledger .ledger-status {
+  color: var(--muted-foreground);
+  padding: 24px;
+  text-align: center;
+}
+.quality-ledger .ledger-entry {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 34px minmax(0, 1.3fr) minmax(0, 2fr) minmax(
+      0,
+      1fr
+    ) 16px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  min-height: 64px;
+  padding: 12px 22px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.quality-ledger :is(.ledger-entry, .ledger-pagination) {
+  border-top: 1px solid var(--border);
+}
+.quality-ledger .ledger-entry:last-child {
+  border-end-start-radius: 15px;
+  border-end-end-radius: 15px;
+}
+.quality-ledger .ledger-entry:hover {
+  background: var(--muted);
+}
+.quality-ledger .ledger-entry[aria-current] {
+  background: var(--credit-soft);
+}
+.quality-ledger .ledger-entry:focus-visible {
+  outline: 2px solid var(--credit-accent);
+  outline-offset: -3px;
+}
+.quality-ledger .ledger-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--credit-green);
+  background: color-mix(in srgb, var(--credit-green) 10%, var(--card));
+  border-radius: 11px;
+}
+.quality-ledger .ledger-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.quality-ledger .ledger-info small,
+.quality-ledger .ledger-arrow {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.quality-ledger .ledger-amount {
+  text-align: end;
+  font-size: 16px;
+  color: var(--credit-green);
+  font-family: var(--font-public-sans), sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:680px) {
+  .quality-ledger
+    :is(.ledger-top, .ledger-filters, .ledger-pagination, .ledger-entry) {
+    padding: 12px 14px;
+  }
+  .quality-ledger .ledger-entry {
+    grid-template-columns: 30px minmax(0, 1.8fr) minmax(0, 1fr) 14px;
+    gap: 4px 8px;
+    font-size: 13px;
+  }
+  .quality-ledger .ledger-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .quality-ledger .ledger-origin {
+    grid-row: 2;
+    grid-column: 2/-1;
+    font-size: 12px;
+  }
+  .quality-ledger .ledger-amount {
+    font-size: 14px;
+  }
+  .quality-ledger .ledger-note {
+    width: 100%;
+  }
+}

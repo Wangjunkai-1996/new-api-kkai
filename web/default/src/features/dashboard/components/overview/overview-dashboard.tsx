@@ -50,8 +50,14 @@ import { Button } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
 import type { ApiKey } from '@/features/keys/types'
+import { useQualityIdentity } from '@/features/quality/api'
+import { useMainAccount } from '@/features/quality/hooks'
+import { OverviewActions } from '@/features/quality/overview-actions'
+import { OverviewPanel } from '@/features/quality/overview-panel'
+import { RecentStatements } from '@/features/quality/overview-summary'
 import { useSiteConfig } from '@/features/site-config'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { getUserModels } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getCurrentHost, publicApiAddress } from '@/lib/host-scope'
@@ -470,6 +476,12 @@ export function OverviewDashboard() {
   const { data: site } = useSiteConfig()
   const isTenant = (site?.tenant_id ?? 0) > 0
   const host = getCurrentHost()
+  const quality = useMainAccount()
+  const identity = useQualityIdentity()
+  const logsVisible = useIsSidebarModuleVisible('/usage-logs/common')
+  const [rulesOwner, setRulesOwner] = useState<string>()
+  const setRulesOpen = (open: boolean) =>
+    setRulesOwner(open ? identity : undefined)
   const setupGuideId = useId()
   const setupGuideToggleRef = useRef<HTMLButtonElement>(null)
   const user = useAuthStore((state) => state.auth.user)
@@ -664,6 +676,7 @@ export function OverviewDashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Overview')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
+        {quality && <OverviewActions onRules={() => setRulesOpen(true)} />}
         {setupStatusReady && setupComplete && (
           <Button
             ref={setupGuideToggleRef}
@@ -680,6 +693,14 @@ export function OverviewDashboard() {
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-4'>
+          {quality && (
+            <OverviewPanel
+              key={identity}
+              logsVisible={logsVisible}
+              rulesOpen={rulesOwner === identity}
+              onRulesChange={setRulesOpen}
+            />
+          )}
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
               <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
@@ -821,6 +842,9 @@ export function OverviewDashboard() {
           )}
 
           <SummaryCards />
+          {quality && logsVisible && (
+            <RecentStatements key={`recent/${identity}`} />
+          )}
           {authReady && user && (!isAdmin || site) && (
             <UsageTrendPanel
               key={`${host}:${user.id}:${user.role}:${isAdmin}`}

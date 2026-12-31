@@ -23,7 +23,10 @@ import { useStatus } from '@/hooks/use-status'
 import { useAuthStore } from '@/stores/auth-store'
 
 export function useMainAccount() {
-  const user = useAuthStore((s) => s.auth.user?.id)
+  const user = useAuthStore(
+    ({ auth }) =>
+      auth.bootstrapState === 'complete' && auth.session?.sid && auth.user?.id
+  )
   const site = useSiteConfig()
   const { status, isPlaceholderData, error } = useStatus()
   return (

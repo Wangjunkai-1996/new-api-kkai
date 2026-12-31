@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
+import { useMainAccount } from '@/features/quality/hooks'
 
 import type { UserProfile } from '../types'
 import { NotificationTab } from './tabs/notification-tab'
@@ -46,6 +47,7 @@ export function ProfileSettingsCard({
   quotaRemindThreshold,
 }: ProfileSettingsCardProps) {
   const { t } = useTranslation()
+  const protection = useMainAccount()
 
   if (loading) {
     return (
@@ -72,6 +74,7 @@ export function ProfileSettingsCard({
       disableHoverEffect
     >
       <NotificationTab
+        protection={protection}
         profile={profile}
         onUpdate={onProfileUpdate}
         quotaRemindEnabled={quotaRemindEnabled}

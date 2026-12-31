@@ -32,6 +32,60 @@ import { createAppQueryClient } from './query-client'
 import { getWalletReturnRedirect, walletSearchSchema } from './wallet-return'
 
 describe('wallet payment return normalization', () => {
+  test('keeps only self credit filters and canonicalizes once', () => {
+    const normalized = getWalletReturnRedirect(
+      '/wallet',
+      '?quality=credits&history_scope=self&quality_delivery_day=2026-12-31&quality_page=2&quality_destination=membership'
+    )
+    expect(normalized?.search).toEqual({
+      history_scope: 'self',
+      quality: 'credits',
+      quality_delivery_day: '2026-12-31',
+      quality_page: 2,
+    })
+    expect(
+      getWalletReturnRedirect(
+        '/wallet',
+        defaultStringifySearch(normalized?.search ?? {})
+      )
+    ).toBeNull()
+    expect(walletSearchSchema.parse(normalized?.search)).toEqual(
+      normalized?.search
+    )
+    expect(
+      getWalletReturnRedirect(
+        '/wallet',
+        '?history_scope=self&quality=credits&quality_delivery_day=2026-02-29&quality_page=1000001'
+      )?.search
+    ).toEqual({ history_scope: 'self', quality: 'credits' })
+  })
+
+  test.each([
+    ['history_scope=admin', { history_scope: 'admin' }],
+    [
+      'history_scope=self&show_history=true',
+      { history_scope: 'self', show_history: true },
+    ],
+    [
+      'history_scope=self&trade_no=WT-1',
+      { history_scope: 'self', trade_no: 'WT-1' },
+    ],
+    [
+      'history_scope=self&out_trade_no=WT-2&pid=1',
+      { history_scope: 'self', trade_no: 'WT-2' },
+    ],
+    [
+      'history_scope=self&invalid_payment_return=true',
+      { history_scope: 'self', invalid_payment_return: true },
+    ],
+    ['history_scope=self&quality=credits', { history_scope: 'self' }],
+    ['history_scope=admin&history_scope=self', {}],
+  ])('does not open a ledger over %s', (params, expected) => {
+    expect(
+      getWalletReturnRedirect('/wallet', `?quality=credits&${params}`)?.search
+    ).toEqual(expected)
+  })
+
   test('uses the exact merchant order from a gateway return, never its payment ID', () => {
     const gatewayTradeNo = '9'.repeat(180)
     const redirect = getWalletReturnRedirect(

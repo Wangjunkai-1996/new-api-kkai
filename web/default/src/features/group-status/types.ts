@@ -79,6 +79,7 @@ export type GroupStatusEntry = {
     unavailable?: boolean
     recent_events: {
       probe_id?: string
+      checked_at_ms?: number
       ts: number
       status: 'passed' | 'wrong' | 'suspected' | 'degraded' | 'failed'
       answer?: string

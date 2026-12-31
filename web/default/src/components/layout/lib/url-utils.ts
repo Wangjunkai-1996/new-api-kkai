@@ -61,6 +61,23 @@ export function checkIsActive(
 ): boolean {
   const hrefWithoutQuery = href.split('?')[0]
 
+  if (
+    hrefWithoutQuery === '/usage-logs/common' &&
+    (item.url === '/usage-logs/common' ||
+      item.url === '/usage-logs?quality=statements')
+  ) {
+    const search = new URLSearchParams(href.split('?')[1]?.split('#')[0])
+    const inReceipts =
+      ['charges', 'statements', 'notifications'].includes(
+        search.get('quality') ?? ''
+      ) ||
+      search.has('statement_id') ||
+      search.has('charge_id')
+    return inReceipts
+      ? item.url === '/usage-logs?quality=statements'
+      : item.url === '/usage-logs/common'
+  }
+
   if (item.activeUrls?.some((url) => urlToString(url) === hrefWithoutQuery)) {
     return true
   }
@@ -87,8 +104,9 @@ export function checkIsActive(
         }
         return false
       })
-    )
+    ) {
       return true
+    }
   }
 
   // For regular link items, check the item's URL

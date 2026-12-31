@@ -20,6 +20,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
@@ -36,13 +37,18 @@ import i18next from 'i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
+import * as qualityHooks from '@/features/quality/hooks'
+import { getSiteConfigQueryKey } from '@/features/site-config/api'
 import { getWalletBalance, getWalletUsageOverview } from '@/features/wallet/api'
 import { submitPaymentForm } from '@/features/wallet/lib/payment'
 import type { UserWalletData } from '@/features/wallet/types'
+import { api } from '@/lib/api'
 import { formatQuota } from '@/lib/format'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
+import { Route as MembershipRoute } from '@/routes/_authenticated/membership/index'
 
 import { MembershipCenter } from '.'
+import { cases } from '../../../../../docs/kkai/gpt-quality-guarantee/development/fixtures/receipt-journey.json'
 import {
   confirmMembershipBankTransfer,
   getMembershipBankOptions,
@@ -207,6 +213,88 @@ beforeEach(() => {
 })
 
 describe('membership purchase and benefits', () => {
+  it('keeps credits available after expiry and gives the payment return priority over a credit link', async () => {
+    vi.mocked(getMembershipCatalog).mockResolvedValue(catalog)
+    vi.mocked(getMembershipSelf).mockResolvedValue({
+      ...membership,
+      account: null,
+      tier: null,
+      discounts: [],
+    })
+    vi.mocked(getMembershipOrder).mockRejectedValue(
+      new Error('Order unavailable')
+    )
+    vi.spyOn(qualityHooks, 'useMainAccount').mockReturnValue(true)
+    const credits = vi
+      .spyOn(api, 'get')
+      .mockResolvedValueOnce({ data: cases.paid.by_destination.membership })
+      .mockResolvedValueOnce({ data: cases.split.by_destination.subscription })
+      .mockResolvedValueOnce({ data: cases.paid.by_destination.membership })
+      .mockRejectedValue(new Error('Unexpected request'))
+    const root = createRootRoute()
+    const route = createRoute({
+      getParentRoute: () => root,
+      path: '/membership',
+      component: MembershipRoute.options.component,
+      validateSearch: MembershipRoute.options.validateSearch,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([route]),
+      history: createMemoryHistory({
+        initialEntries: [
+          '/membership?quality=credits&quality_delivery_day=2026-12-31',
+        ],
+      }),
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(STATUS_QUERY_KEY, { quality_available: true })
+    client.setQueryData(getSiteConfigQueryKey(), {
+      tenant_id: 0,
+      hostname: 'test.example',
+      status: 'active',
+      site_name: 'Example',
+    })
+    await router.load()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    try {
+      expect(await screen.findByText('+$0.48')).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Subscription' }))
+      expect(await screen.findByText('+$0.18')).toBeVisible()
+      expect(router.state.location.search).toMatchObject({
+        quality_destination: 'subscription',
+        quality_delivery_day: '2026-12-31',
+      })
+      await act(async () => router.history.back())
+      expect(await screen.findByText('+$0.48')).toBeVisible()
+      await act(async () => {
+        await router.navigate({
+          to: '/membership',
+          search: { order: 'ORDER-1', quality: 'credits' },
+        })
+      })
+      await waitFor(() =>
+        expect(getMembershipOrder).toHaveBeenCalledWith('ORDER-1')
+      )
+      expect(screen.queryByText('+$0.48')).not.toBeInTheDocument()
+      expect(
+        credits.mock.calls.map(([, options]) => options?.params)
+      ).toMatchObject([
+        { destination: 'membership' },
+        { destination: 'subscription' },
+        { destination: 'membership' },
+      ])
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
   it('refreshes the displayed wallet balance with membership information', async () => {
     vi.mocked(getMembershipCatalog).mockResolvedValue(catalog)
     vi.mocked(getMembershipSelf).mockResolvedValue(membership)

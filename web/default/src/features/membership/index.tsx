@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Info, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout/components/section-page-layout'
@@ -47,6 +47,8 @@ import '@/styles/membership-page.css'
 
 export function MembershipCenter(props: {
   initialTradeNo?: string
+  creditLedger?: ReactNode
+  onToggleCredits?: () => void
   onPaymentReturnHandled?: () => void
 }) {
   const { t } = useTranslation()
@@ -60,7 +62,14 @@ export function MembershipCenter(props: {
   )
   const [returnRefreshFailed, setReturnRefreshFailed] = useState(false)
   const [returnRefreshing, setReturnRefreshing] = useState(false)
-  const [view, setView] = useState<'overview' | 'orders'>('overview')
+  const [activeView, setActiveView] = useState<'overview' | 'orders'>(
+    'overview'
+  )
+  const view = props.creditLedger ? 'credits' : activeView
+  function setView(next: 'overview' | 'orders') {
+    if (view === 'credits') props.onToggleCredits?.()
+    setActiveView(next)
+  }
   const wallet = useWalletBalance()
   const handledReturn = useRef(false)
   const returnedOrder = useQuery({
@@ -158,24 +167,26 @@ export function MembershipCenter(props: {
             {t('How membership billing works')}
           </a>
         )}
-        <Button
-          variant='ghost'
-          size='icon'
-          aria-label={t('Refresh')}
-          title={t('Refresh')}
-          onClick={() => {
-            void membership.refresh()
-            void wallet.refetch()
-            walletUsage.refresh()
-          }}
-          disabled={
-            membership.self.isFetching ||
-            membership.catalog.isFetching ||
-            walletUsage.refreshing
-          }
-        >
-          <RefreshCw aria-hidden='true' />
-        </Button>
+        {view !== 'credits' && (
+          <Button
+            variant='ghost'
+            size='icon'
+            aria-label={t('Refresh')}
+            title={t('Refresh')}
+            onClick={() => {
+              void membership.refresh()
+              void wallet.refetch()
+              walletUsage.refresh()
+            }}
+            disabled={
+              membership.self.isFetching ||
+              membership.catalog.isFetching ||
+              walletUsage.refreshing
+            }
+          >
+            <RefreshCw aria-hidden='true' />
+          </Button>
+        )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='membership-page-enter flex w-full flex-col gap-6 pb-8'>
@@ -186,7 +197,7 @@ export function MembershipCenter(props: {
               )}
             </p>
             <nav
-              className='mt-5 flex gap-6 border-b text-sm'
+              className='mt-5 flex flex-wrap gap-x-4 gap-y-3 border-b text-sm sm:gap-x-6'
               aria-label={t('Membership center')}
             >
               <button
@@ -212,9 +223,22 @@ export function MembershipCenter(props: {
               >
                 {t('Membership orders')}
               </button>
+              {props.onToggleCredits && (
+                <button
+                  type='button'
+                  className={`-mb-px border-b-2 pb-3 ${view === 'credits' ? 'border-foreground font-medium' : 'text-muted-foreground hover:text-foreground border-transparent'}`}
+                  aria-current={view === 'credits' ? 'page' : undefined}
+                  onClick={() => {
+                    if (view !== 'credits') props.onToggleCredits?.()
+                  }}
+                >
+                  {t('GPT refund details')}
+                </button>
+              )}
             </nav>
           </header>
-          {loading && (
+          {props.creditLedger}
+          {view !== 'credits' && loading && (
             <>
               <Skeleton className='h-44 w-full rounded-2xl' />
               <div className='grid gap-5 md:grid-cols-3'>
@@ -224,7 +248,7 @@ export function MembershipCenter(props: {
               </div>
             </>
           )}
-          {error && (
+          {view !== 'credits' && error && (
             <Alert variant='destructive'>
               <AlertDescription>
                 {t(
@@ -256,7 +280,7 @@ export function MembershipCenter(props: {
               </AlertDescription>
             </Alert>
           )}
-          {!loading && !error && !runtimeEnabled && (
+          {view !== 'credits' && !loading && !error && !runtimeEnabled && (
             <Alert>
               <AlertDescription>
                 {t('Memberships are not available yet.')}

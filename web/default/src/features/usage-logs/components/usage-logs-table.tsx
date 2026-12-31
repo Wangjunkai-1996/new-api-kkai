@@ -332,6 +332,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
         )}
         mobile={
           <UsageLogsMobileList
+            personal={viewAccess === 'self'}
             table={table}
             isLoading={isLoadingData}
             logCategory={logCategory}

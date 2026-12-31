@@ -61,6 +61,7 @@ type LogField = {
 
 /** Mobile summaries use tappable fields; desktop tooltip cells cannot reveal full text on touch. */
 export function CommonLogMobileCard<TData>(props: {
+  personal?: boolean
   log: UsageLog
   cells: Map<string, Cell<TData, unknown>>
 }) {
@@ -332,9 +333,11 @@ export function CommonLogMobileCard<TData>(props: {
           )}
         </div>
       )}
-      {log.quality_ref && (!fields.cost.visible || !costCell) && (
-        <ChargeReference receipt={log.quality_ref} />
-      )}
+      {props.personal &&
+        log.quality_ref &&
+        (!fields.cost.visible || !costCell) && (
+          <ChargeReference receipt={log.quality_ref} />
+        )}
       {contentCell && (
         <div className='relative min-w-0 border-t pt-2 [&_button]:min-h-8 [&_button]:w-full [&_button]:max-w-full [&_button]:pr-5 [&_button]:text-sm [&_button>span]:line-clamp-2 [&_button>span]:[overflow-wrap:anywhere] [&_button>span]:whitespace-normal'>
           {flexRender(

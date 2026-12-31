@@ -29,6 +29,7 @@ import {
 import { useRequestAvailability } from '@/features/requests/use-request-availability'
 import { useSiteConfig } from '@/features/site-config'
 import { useAnnouncementFeed } from '@/hooks/use-announcement-feed'
+import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { announcementKey } from '@/lib/announcements'
 import { getNotice } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -48,7 +49,8 @@ export function useNotifications() {
   const userId = useAuthStore((state) => state.auth.user?.id)
   const { data: site } = useSiteConfig()
   const isTenant = (site?.tenant_id ?? 0) > 0
-  const showRefunds = useMainAccount()
+  const logsVisible = useIsSidebarModuleVisible('/usage-logs/common')
+  const showRefunds = useMainAccount() && logsVisible
   const refunds = useRefundNotifications(showRefunds)
   const unreadRefunds =
     showRefunds && !refunds.isError ? (refunds.data?.unread_count ?? 0) : 0
@@ -159,7 +161,12 @@ export function useNotifications() {
       feed.record([item], { read: true }),
     loading,
 
-    refundUpdates: showRefunds && !refunds.isError ? unreadRefunds : undefined,
+    refundUpdates: showRefunds
+      ? {
+          unread: unreadRefunds,
+          latest: refunds.isSuccess ? refunds.data.items?.[0] : undefined,
+        }
+      : undefined,
     // Unread counts
     unreadCount:
       Number(noticeUnread) +
