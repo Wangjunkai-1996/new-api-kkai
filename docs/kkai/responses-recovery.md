@@ -32,6 +32,32 @@ NewAPI 的环境变量 `KKAI_RESPONSES_FAST_FALLBACK` 默认关闭。设为 `tru
 
 两个验证版本收到 426 后，同一线程后续请求可能持续走 HTTP，主动停止时旧上游可能继续收尾。关闭开关可阻止新的提示，无法把已经降级的线程强制切回 WS。正常续调、主动打断、工具次数或账务出现退化时应停用加速并按步骤复核。
 
+## 首次 WS 503 后切换到 HTTP
+
+这条路径和 `KKAI_RESPONSES_FAST_FALLBACK` 独立。首次符合条件的 WS 错误仍为 503。通过认证的下一次 WS 升级匹配时，网关最多返回一次 HTTP 426 和 `Cache-Control: no-store`。由兼容的 Codex 客户端重建上下文，重新发起流式 POST。网关不代发，不改变执行权和停止检查。已经转到 HTTP 的线程可能继续使用 HTTP。
+
+### 配置与兼容性
+
+- 默认 `observe`。仅在共享 Redis 写入匿名候选和验证结果，不因新策略发出 426。Root 可通过现有 `PUT /api/option/` 更新 `ResponsesFirst503Mode`。非空的 `KKAI_RESPONSES_FIRST_503` 环境变量优先。核对每个实例实际输出的 `first503_mode`，避免环境变量覆盖或同步延迟。无效值写入时拒绝，读取到无效配置时关闭。
+- `signed` 仅启用 Sub2API 已签名确认本次未发送且已释放执行权的普通步骤，`tools` 仅启用这种未派发的工具结果。`regeneration` 仅在无法安全重复、前次中断未交付实质输出、当前回执仍匹配且在接管期内时启用。该路径仍保留执行限制。其余分支继续观察。两组合并可用 `signed+tools`、`signed+regeneration` 或 `tools+regeneration`，发出和消费提示时均须允许对应分支。`all` 启用这三组，`off` 停止新策略。既有的快速恢复开关单独管理。
+- 客户端需提供唯一的 Originator、User-Agent 和 X-Client-Request-Id。完整匹配 Originator 加斜线，兼容名称含空格的宿主。当前仅验证了 0.177.3、0.180.0、0.180.0-alpha.5.1 三版 app-server。不能从旧日志的 `product_format` 推断实际版本。
+- 用失败 create 帧的会话、线程和轮次核验再次握手。初次握手可缺当前轮次。禁止跨认证租户、用户、令牌、会话、线程、客户端或轮次。状态改变、并发占用、停止、部分输出、通用阻断回执、身份不明等情形不加速。候选最多保留 15 秒，按步骤 120 秒内最多登记一次。提示读取或比对失败时继续使用原有恢复逻辑。
+- 关闭新策略无法撤回已发送的 426。出现错配、停止后再执行、重复工具调用或恢复率恶化时关闭新提示，保留已有执行和在途 POST。HTTP 供给不足仍可能导致失败。
+
+### 核对真实流量
+
+保持 `KKAI_RESPONSES_WS_SHADOW` 打开，按时间汇总所有实例的 `responses_ws_handshake`、`responses_first503`、`responses_step`、`responses_retry`，去重并保留故障前后足够的观察时间。仅在受控环境使用脱敏应用日志。以工具结果为例，分别对仅观察和真实启用的时间窗运行下列命令。
+
+```sh
+python3 -B scripts/kkai/responses_ws_shadow.py --require-first503 observe --kind tools < observe.log
+python3 -B scripts/kkai/responses_ws_shadow.py --require-first503 live --kind tools < live.log
+```
+
+1. `first503.upgraded_clients` 按识别结果和握手轮次有效性计数。只包含成功升级，已返回 426 的 GET 不在其中。`recognition` 将同一次握手的旧解析结果与新判断交叉计数，含空格宿主可查 `product_format.mismatch.eligible`，原版本未列入的可查 `parsed.matched.unlisted.eligible`。旧字段 `allowed` 和 `not_dispatched.*.candidates` 只适用于原策略。
+2. `first503.by_kind` 按步骤首次进入的分支去重。`affected` 包括签名未派发和等待 HTTP 重新生成的步骤。`consecutive_3`、`consecutive_5` 是这些分支的网关重试指标，不能当作客户端界面次数。`confirmed_in_3 / consecutive_3` 说明连续至少三次的步骤中，有多少在第二次拒绝前会匹配且该连接的首个实际 create 验证为同一步。`different_step` 需要排查串轮、预热和并行连接。
+3. 按 `signed`、`tools`、`regeneration` 分开检查。观察时核实 `first_offered → would_switch → shadow_confirmed`。启用后核实 `switch → post_arrived → one_then_completed`。后者要求只有一次拒绝、同一步进入流式 POST 防重检查且服务端完成或写出已保存的终帧。POST 到达防重检查前就被拦截，需要另查入口日志。不要把无关的自然 HTTP 恢复算作命中。
+4. 指定 `--require-first503` 和 `--kind` 时，缺少本分支有效样本、观察缺少连续失败的同连接验证、切换后未看到同一步 POST 或完成等情况返回非零。`evidence_present` 只确认出现有效样本。另按可比窗口复核覆盖率、首错率、两分钟恢复率、HTTP 容量、后续轮历史和真实客户端重连情况。未覆盖或存在错配时不扩大启用范围。
+
 ## 观察方式
 
 - `responses_step` 记录原步骤或接管方的收尾，`responses_retry` 记录重试判定。按 `step` 对同一观察窗口的逻辑步骤去重。准备或消费提示、写出终帧都不能作为用户收到答案的证明。关注后续同一步的 `resuming_interrupted` 和 `completed`，另用客户端的回答次数、下一轮历史与账务核对。
@@ -42,7 +68,7 @@ NewAPI 的环境变量 `KKAI_RESPONSES_FAST_FALLBACK` 默认关闭。设为 `tru
 
 ### WS 未派发影子观测
 
-NewAPI 的 `KKAI_RESPONSES_WS_SHADOW` 默认开启，设为 `false` 可关闭新连接的观测。它独立于默认关闭的 `KKAI_RESPONSES_FAST_FALLBACK`。观测只补日志，不读写 Redis、不申请或消费提示、不改变重试响应、计费或派发。即使观测命中，现有快速降级仍排除工具结果。
+NewAPI 的 `KKAI_RESPONSES_WS_SHADOW` 默认开启，设为 `false` 可关闭新连接的观测。它独立于默认关闭的 `KKAI_RESPONSES_FAST_FALLBACK`。观测只补日志，不读写 Redis、不申请或消费提示、不改变重试响应、计费或派发。这组旧观测统计的快速降级仍排除工具结果。首次 503 回退另看 `first503`。
 
 将同一时间窗内各实例的原始应用日志按时间合并、去重，保留 `responses_ws_handshake` 和全部传输的 `responses_step`、`responses_retry`。在仓库根目录运行以下离线统计。脚本只读标准输入，输出聚合 JSON。
 

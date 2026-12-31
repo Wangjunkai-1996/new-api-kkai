@@ -216,6 +216,7 @@ func InitOptionMap() error {
 	common.OptionMap["AutomaticDisableKeywords"] = operation_setting.AutomaticDisableKeywordsToString()
 	common.OptionMap["AutomaticDisableStatusCodes"] = operation_setting.AutomaticDisableStatusCodesToString()
 	common.OptionMap["AutomaticRetryStatusCodes"] = operation_setting.AutomaticRetryStatusCodesToString()
+	common.OptionMap[common.ResponsesFirst503Option] = "observe"
 	common.OptionMap["ExposeRatioEnabled"] = strconv.FormatBool(ratio_setting.IsExposeRatioEnabled())
 
 	// 自动添加所有注册的模型配置
@@ -337,7 +338,7 @@ func UpdateOption(key string, value string) error {
 	if key == "GroupRatio" || key == operation_setting.EpaySignTypeOptionKey || QualityReady() && qualityOptionChange(map[string]string{key: value}) {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
-	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey {
+	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey || key == common.ResponsesFirst503Option {
 		// Publish the option value in one statement. Refund admission also
 		// locks its option row to serialize confirmation with an initial pause.
 		option := Option{Key: key, Value: value}
@@ -836,6 +837,10 @@ func updateOptionMap(key string, value string) (err error) {
 
 func validateOptionValue(key, value string) error {
 	switch key {
+	case common.ResponsesFirst503Option:
+		if !common.ValidResponsesFirst503Mode(value) {
+			return common.NewMessage("Invalid Responses first 503 fallback mode")
+		}
 	case request_plugin_setting.InstancesOption:
 		return common.NewMessage("Request plugin instances cannot be changed through the general settings API")
 	case operation_setting.SystemTaskRetentionDaysOptionKey:

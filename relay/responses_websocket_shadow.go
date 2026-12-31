@@ -66,7 +66,8 @@ func observeResponsesHandshake(c *gin.Context) *responsesWSShadow {
 	turn := handshakeTurn(c)
 	fields := fmt.Sprintf(" shadow=v1 opened_ms=%d version=%s allowed=%t origin_ok=%t request_ok=%t turn_ok=%t redis=%t",
 		opened, version, client.allowed, client.originOK, client.requestOK, turn != "", common.RedisEnabled && common.RDB != nil)
-	fields += " ua_class=" + uaClass + " origin_class=" + originClass
+	_, first503Class := first503Client(h)
+	fields += " ua_class=" + uaClass + " origin_class=" + originClass + " first503_client=" + first503Class + " first503_mode=" + first503Mode()
 	if turn != "" {
 		fields += " turn_tag=" + common.GenerateHMAC("responses-shadow-turn:" + turn)[:16]
 	}

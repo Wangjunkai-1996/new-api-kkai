@@ -36,6 +36,7 @@ import (
 func TestCodexResponsesDrainReconnect(t *testing.T) {
 	t.Setenv("KKAI_RESPONSES_REASONING_RECEIPTS", "true")
 	t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
+	t.Setenv("KKAI_RESPONSES_FIRST_503", "observe")
 	if os.Getenv("KKAI_TEST_CODEX_WS") != "1" {
 		t.Skip("set KKAI_TEST_CODEX_WS=1 to run the local Codex protocol check")
 	}
@@ -84,6 +85,14 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 		{name: "slow-post-after-1013", unknown: true, busy: true, disableHint: true, late: true},
 		{name: "slow-post-after-426", unknown: true, busy: true, late: true},
 		{name: "disconnect-during-continuation", unknown: true, later: true},
+		{name: "first503-later", later: true, signed: true, first503: "signed"},
+		{name: "first503-tool-unknown", tools: true, lostTool: true, first503: "regeneration"},
+		{name: "first503-tool-warm", tools: true, lostTool: true, signed: true, first503: "tools"},
+		{name: "first503-tool-cold", tools: true, lostTool: true, signed: true, cold: true, first503: "tools"},
+		{name: "first503-http-busy", later: true, signed: true, first503: "signed", firstPostUnavailable: true},
+		{name: "first503-observe-later", later: true, signed: true, first503: "observe"},
+		{name: "first503-observe-unknown", tools: true, lostTool: true, first503: "observe"},
+		{name: "first503-observe", tools: true, lostTool: true, signed: true, first503: "observe"},
 		{name: "tool-result-unknown", tools: true, lostTool: true},
 		{name: "tool-result-cold-rejection", tools: true, lostTool: true, cold: true, signed: true},
 		{name: "tool-result-warm-rejection", tools: true, lostTool: true, signed: true},
@@ -97,6 +106,8 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 }
 
 type codexScenario struct {
+	first503                                           string
+	firstPostUnavailable                               bool
 	lostTool, cold, signed, shortRetry                 bool
 	later, disableHint, late                           bool
 	done, progress, created                            bool
@@ -115,14 +126,18 @@ func (scenario codexScenario) answerIndex() int32 {
 type codexTrace struct {
 	turns, sockets, httpDispatches, httpAttempts  atomic.Int32
 	wsConflicts, waits, hints, upgrades, receipts atomic.Int32
-	dropped, recovered                            atomic.Bool
+	dropped, recovered, busyPost                  atomic.Bool
 	allowCompletion                               chan struct{}
 	pendingPing, sawDisconnect                    atomic.Bool
 }
 
 func (scenario codexScenario) run(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if scenario.disableHint || scenario.httpOnly {
+	if scenario.first503 != "" {
+		t.Setenv("KKAI_RESPONSES_FIRST_503", scenario.first503)
+	}
+	// Exercise both fallback mechanisms together, and the cold case with v3 alone.
+	if scenario.disableHint || scenario.httpOnly || scenario.name == "first503-tool-cold" {
 		t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "false")
 	}
 	l, err := wsmanager.Deployment.ServeDrain("drain.sock")
@@ -137,6 +152,9 @@ func (scenario codexScenario) run(t *testing.T) {
 		trace.allowCompletion = make(chan struct{})
 	}
 	f := scenario.provider(t, control, &trace)
+	if scenario.name == "first503-later" {
+		setFirst503RuntimeOption(t, scenario.first503)
+	}
 	require.NoError(t, model.DB.Model(f.token).Update("remain_quota", 100000).Error)
 	if model.MembershipEnabled() {
 		activateCodexMembership(t, f.user.Id)
@@ -183,6 +201,18 @@ func (scenario codexScenario) run(t *testing.T) {
 			// Keep HTTP usable in the regression fixture, but count every
 			// request and dispatch below. A lost terminal needs neither.
 			writeCodexHTTPAnswer(t, w, attempt, false, "response.completed")
+			return
+		}
+		if scenario.signed && scenario.later {
+			input := string(body)
+			for j := int32(1); j <= attempt+1; j++ {
+				assert.Equal(t, 1, strings.Count(input, fmt.Sprintf("synthetic-user-%d", j)))
+				if j <= attempt {
+					assert.Equal(t, 1, strings.Count(input, fmt.Sprintf("synthetic-reply-%d", j)))
+				}
+			}
+			assert.LessOrEqual(t, attempt, int32(2))
+			writeCodexHTTPAnswer(t, w, attempt+1, false, "response.completed")
 			return
 		}
 		if scenario.lostTool || regenerate {
@@ -261,6 +291,9 @@ func (scenario codexScenario) run(t *testing.T) {
 	engine.Use(func(c *gin.Context) {
 		c.Next()
 		if c.Request.Method == http.MethodPost {
+			if scenario.firstPostUnavailable && c.Writer.Status() == http.StatusServiceUnavailable {
+				return
+			}
 			assert.Equal(t, http.StatusOK, c.Writer.Status())
 			if scenario.pending != "" {
 				timing := common.ResponsesTimingFor(c)
@@ -291,6 +324,13 @@ func (scenario codexScenario) run(t *testing.T) {
 	}
 	engine.Use(middleware.BodyStorageCleanup(), middleware.TokenAuth(), middleware.KKAIPolicyKeyCooldown())
 	engine.GET("/v1/responses", ResponsesWebSocket)
+	if scenario.firstPostUnavailable {
+		engine.Use(func(c *gin.Context) {
+			if c.Request.Method == http.MethodPost && trace.busyPost.CompareAndSwap(false, true) {
+				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "server_error", "message": "temporary capacity"}})
+			}
+		})
+	}
 	engine.POST("/v1/responses", middleware.ModelRequestRateLimit(), middleware.PinTaskPluginEndpoint(), middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(), func(c *gin.Context) {
 		RelayTaskPluginEndpoint(c, func(c *gin.Context) { Relay(c, types.RelayFormatOpenAIResponses) })
 	})
@@ -313,12 +353,12 @@ func (scenario codexScenario) run(t *testing.T) {
 	})
 	gateway := srv.URL
 	var proxy *httptest.Server
-	if scenario.drop || scenario.unknown || scenario.lostTool {
+	if scenario.drop || scenario.unknown || scenario.lostTool || scenario.first503 != "" {
 		proxy = scenario.proxy(t, gateway, engine, reopen, &trace)
 		defer proxy.Close()
 		gateway = proxy.URL
 	}
-	if scenario.httpOnly || scenario.unknown || scenario.lostTool || regenerate {
+	if scenario.httpOnly || scenario.unknown || scenario.lostTool || regenerate || scenario.first503 != "" {
 		reopen = func() {}
 	}
 	scenario.exerciseCodexTurns(t, gateway, f.token.Key, reopen)
@@ -332,6 +372,29 @@ func (scenario codexScenario) run(t *testing.T) {
 	srv.Close()
 	require.Equal(t, scenario.drop, trace.dropped.Load())
 	require.Zero(t, trace.wsConflicts.Load(), "a retry must never surface a 409")
+	if scenario.first503 != "" {
+		assert.EqualValues(t, 2, trace.httpAttempts.Load())
+		assert.EqualValues(t, 2, trace.httpDispatches.Load())
+		assert.Equal(t, scenario.firstPostUnavailable, trace.busyPost.Load())
+		if scenario.first503 == "observe" {
+			if scenario.signed {
+				assert.EqualValues(t, 6, trace.waits.Load())
+			} else {
+				assert.EqualValues(t, 5, trace.waits.Load())
+			}
+			assert.Zero(t, trace.hints.Load())
+		} else {
+			assert.EqualValues(t, 1, trace.waits.Load())
+			assert.EqualValues(t, 1, trace.hints.Load())
+		}
+		assert.Zero(t, trace.upgrades.Load(), "only the gateway may issue the 426")
+		if scenario.later {
+			assertCodexAccounting(t, f, 3)
+		} else {
+			assertCodexAccounting(t, f, 4)
+		}
+		return
+	}
 	if scenario.lostTool || regenerate {
 		assert.EqualValues(t, 2, trace.httpAttempts.Load())
 		assert.EqualValues(t, 2, trace.httpDispatches.Load())
@@ -445,8 +508,12 @@ func (scenario codexScenario) provider(t *testing.T, control net.Conn, trace *co
 			if !warm {
 				n = trace.turns.Add(1)
 			}
-			if scenario.lostTool && n >= 3 {
-				assert.Contains(t, string(req.Input), "call_2")
+			if (scenario.lostTool && n >= 3) || (scenario.signed && scenario.later && n >= 2) {
+				if scenario.later {
+					assert.Contains(t, string(req.Input), "synthetic-user-2")
+				} else {
+					assert.Contains(t, string(req.Input), "call_2")
+				}
 				if scenario.cold {
 					assert.Empty(t, req.Previous)
 					assert.Equal(t, 1, ordinal)
@@ -821,6 +888,10 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 		retries = 5
 	}
 	provider := fmt.Sprintf(`model_providers.fixture={name="fixture",base_url="%s/v1",env_key="FIXTURE_TOKEN",wire_api="responses",supports_websockets=%t,stream_max_retries=%d}`, gateway, !scenario.httpOnly, retries)
+	if scenario.first503 != "" {
+		// Keep the client's own retry budget. Only the gateway changes transport.
+		provider = fmt.Sprintf(`model_providers.fixture={name="fixture",base_url="%s/v1",env_key="FIXTURE_TOKEN",wire_api="responses",supports_websockets=true}`, gateway)
+	}
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "-c", provider, "-c", `model_provider="fixture"`, "-c", `model="ws-billing"`, "-c", "analytics.enabled=false", "-c", "check_for_update_on_startup=false")
 	cmd.Dir = home
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + home, "FIXTURE_TOKEN=sk-" + token, "NO_PROXY=127.0.0.1,localhost", "HTTPS_PROXY=http://127.0.0.1:1", "HTTP_PROXY=http://127.0.0.1:1"}
@@ -910,6 +981,13 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 				require.Equal(t, thread, r.Params.ThreadID)
 				require.Equal(t, turn, r.Params.Turn.ID)
 				require.Equal(t, "completed", r.Params.Turn.Status)
+				if scenario.first503 != "" && scenario.first503 != "observe" {
+					assert.LessOrEqual(t, retryNotices, 1)
+					allowOne := !scenario.signed && id == 3 || scenario.firstPostUnavailable && id == 4
+					if !allowOne {
+						assert.Zero(t, retryNotices)
+					}
+				}
 				if scenario.created && scenario.later != (id == 4) {
 					require.Zero(t, retryNotices, "a healthy turn must not be retried")
 				}
@@ -927,7 +1005,11 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 			}
 		}
 	}
-	call(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "fixture", "version": "1.0"}, "capabilities": map[string]bool{"experimentalApi": true}})
+	host := "fixture"
+	if scenario.first503 != "" && !scenario.cold {
+		host = "Codex Desktop"
+	}
+	call(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": host, "version": "1.0"}, "capabilities": map[string]bool{"experimentalApi": true}})
 	_, err = fmt.Fprintln(in, `{"method":"initialized"}`)
 	require.NoError(t, err)
 	start := map[string]any{"cwd": home, "modelProvider": "fixture", "model": "ws-billing", "ephemeral": true, "approvalPolicy": "never", "sandbox": "read-only"}
@@ -936,7 +1018,11 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 	}
 	call(2, "thread/start", start)
 	require.NotEmpty(t, thread)
-	for i := 1; i <= 2; i++ {
+	turns := 2
+	if scenario.signed && scenario.later {
+		turns = 3
+	}
+	for i := 1; i <= turns; i++ {
 		call(2+i, "turn/start", map[string]any{"threadId": thread, "input": []any{map[string]string{"type": "text", "text": fmt.Sprintf("synthetic-user-%d", i)}}})
 		if scenario.drift || scenario.reasoningStatus == "in_progress" {
 			require.Equal(t, i+1, answers, "Codex received the original item and a regenerated answer")
