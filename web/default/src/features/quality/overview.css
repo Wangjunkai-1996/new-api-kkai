@@ -645,13 +645,18 @@ For commercial licensing, please contact support@quantumnous.com
   --qo-accent: var(--qo-green);
 }
 .qo-hero:is([data-shield='watch'], [data-shield='pending']) {
-  --qo-start: color-mix(in srgb, var(--card) 80%, #bbd8fb);
-  --qo-end: color-mix(in srgb, var(--card) 72%, #acd6ff);
-  --qo-line: color-mix(in srgb, var(--card) 60%, #8abbee);
   --qo-accent: var(--qo-blue);
 }
-.qo-hero[data-shield='pending'] {
-  --qo-end: color-mix(in srgb, var(--card) 80%, #a9b1fd);
+/* Unsupported functions in custom properties invalidate the entire gradient. */
+@supports (color: color-mix(in srgb, black, white)) {
+  .qo-hero:is([data-shield='watch'], [data-shield='pending']) {
+    --qo-start: color-mix(in srgb, var(--card) 80%, #bbd8fb);
+    --qo-end: color-mix(in srgb, var(--card) 72%, #acd6ff);
+    --qo-line: color-mix(in srgb, var(--card) 60%, #8abbee);
+  }
+  .qo-hero[data-shield='pending'] {
+    --qo-end: color-mix(in srgb, var(--card) 80%, #a9b1fd);
+  }
 }
 .qo-threads {
   position: absolute;
@@ -878,11 +883,15 @@ For commercial licensing, please contact support@quantumnous.com
 }
 .qo-trace > span {
   flex: 1;
-  background: color-mix(in srgb, var(--muted-foreground) 34%, var(--card));
   border-radius: 2px;
 }
+.qo-trace [data-status='unknown'] {
+  background: var(--muted-foreground);
+  opacity: 0.34;
+}
 .qo-trace [data-status='passed'] {
-  background: color-mix(in srgb, var(--qo-aqua) 73%, var(--card));
+  background: var(--qo-aqua);
+  opacity: 0.73;
 }
 .qo-trace [data-status='degraded'] {
   background: #e8a94e;

@@ -27,6 +27,7 @@ const threads = Array.from(
 export function GuardianShield() {
   const [failed, setFailed] = useState(false)
   if (failed) return null
+  const prefix = (import.meta.env.ASSET_PREFIX || '/').replace(/\/$/, '')
   return (
     <>
       <svg
@@ -43,7 +44,7 @@ export function GuardianShield() {
       <div className='qo-art' aria-hidden='true'>
         <div className='qo-guard' aria-hidden='true'>
           <img
-            src='/assets/kikai-guardian-v3.png'
+            src={`${prefix}/assets/kikai-guardian-v3.png`}
             width={432}
             height={432}
             alt=''
