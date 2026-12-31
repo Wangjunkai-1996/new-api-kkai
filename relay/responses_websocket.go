@@ -483,14 +483,17 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	state.checkFirst503Frame(step)
 	if step != nil {
 		step.ws = true
-		if s.lockedChannelID != 0 {
-			step.hintClient = ""
+		if s.lockedChannelID != 0 && step.first503 != nil {
+			step.first503.recovery = false
 		}
 		previous, err := step.claim()
 		if err != nil {
 			return retryStoreUnavailable()
 		}
 		if previous != "" {
+			if s.shadow != nil && step.codex {
+				step.observation = s.shadow.observe(c, &create.Request, s.lockedChannelID != 0, false, s.ctx.Err() != nil)
+			}
 			if apiErr := step.resume(c.Request.Context(), previous, create, state); apiErr != nil {
 				return apiErr
 			}

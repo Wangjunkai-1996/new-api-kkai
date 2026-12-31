@@ -89,6 +89,10 @@ def classify(rows, openings):
         end = bisect_right(times, opened)
         if end - start != i or times[end - 1] != opened:
             return "ambiguous_handshake"
+    # New logs bind the full release in client_tag. Redacting a release for
+    # reporting must not change eligibility. Retain older log semantics.
+    if all("turn_class" in r for r in rows[1:3]):
+        return "candidate" if all(r.get("allowed") == "true" for r in rows[1:3]) else "client_ineligible"
     if version(rows[1]) in ("other", "missing"):
         return "unknown_version"
     if any(r.get("allowed") != "true" for r in rows[1:3]):
@@ -197,8 +201,8 @@ def summarize_recovery(records, routes):
     return dict(counts, waits=waits)
 
 
-FIRST_KINDS = {"signed", "tools", "regeneration"}
-FIRST_CLIENTS = {"eligible", "product", "origin", "version", "request_id"}
+FIRST_KINDS = {"signed", "tools", "regeneration", "recovery"}
+FIRST_CLIENTS = {"eligible", "product", "origin", "version", "request_id", "ua_missing", "ua_multiple", "product_format"}
 FIRST_EVENTS = {
     "post_arrived", "ws_again", "ws_after_switch", "other_post", "different_step",
     "different_after_switch", "stale", "other_turn", "other_client", "skip_untracked",
@@ -206,7 +210,7 @@ FIRST_EVENTS = {
     "withdrawn", "withdraw_error", "guard_unavailable", "consume_error", "lookup_error",
 } | {prefix + reason for prefix in ("skip_", "retry_") for reason in FIRST_CLIENTS - {"eligible"}} | {
     kind + "_" + action for kind in FIRST_KINDS
-    for action in ("offered", "already_offered", "overtaken", "changed", "store_error", "would_switch", "switch")
+    for action in ("offered", "already_offered", "overtaken", "busy", "untracked_busy", "ineligible", "too_late", "changed", "store_error", "would_switch", "switch")
 }
 
 
@@ -214,8 +218,11 @@ def summarize_first503(traces, clients, modes, events, recognition):
     """Count distinct affected steps. A subsequent HTTP completion alone never proves a switch."""
     groups = defaultdict(Counter)
     totals = Counter()
+    switched_after, retry_handshakes = Counter(), Counter()
     for rows in traces.values():
         kind = None
+        first_signal_ms = 0
+        offered_at = 0
         failures = streak = longest = 0
         evidence = set()
         for event, row in rows:
@@ -224,15 +231,29 @@ def summarize_first503(traces, clients, modes, events, recognition):
                 action = row.get("event")
                 if not kind:
                     continue
-                if action == kind + "_offered" and failures == 1:
-                    evidence.add("first_offered")
+                if failures == 1 and not first_signal_ms and action in FIRST_EVENTS and (
+                        action.startswith("skip_") or action.startswith(kind + "_") and not action.endswith("_switch")):
+                    first_signal_ms = timestamp(row, "at_ms")
+                if action == kind + "_offered":
+                    offered_at = failures
+                    if failures == 1:
+                        evidence.add("first_offered")
                 elif action == "withdrawn":
+                    offered_at = first_signal_ms = 0
                     evidence.discard("first_offered")
+                elif action == kind + "_switch" and "switch" not in evidence:
+                    # Count late switches, but never use them to prove first-error success.
+                    evidence.add("switch")
+                    if not offered_at or offered_at != failures:
+                        evidence.add("unlinked_switch")
+                    elif failures == 1:
+                        evidence.add("first_switch")
+                    else:
+                        evidence.add("late_switch")
+                    switched_after[str(failures) if failures <= 5 else "6+"] += 1
                 elif "first_offered" in evidence and failures == 1:
                     if action == kind + "_would_switch":
                         evidence.add("would_switch")
-                    elif action == kind + "_switch":
-                        evidence.add("switch")
                     elif action == "ws_again" and "would_switch" in evidence:
                         evidence.add("shadow_confirmed")
                 if action == "post_arrived" and "switch" in evidence:
@@ -242,11 +263,22 @@ def summarize_first503(traces, clients, modes, events, recognition):
             if transport == "ws":
                 if event == "responses_step" and outcome == "not_dispatched" and row.get("signed") == "true":
                     failure = "tools" if row.get("tools") == "true" else "signed"
-                elif event == "responses_retry" and outcome == "awaiting_http_regeneration":
-                    failure = "regeneration"
+                elif event == "responses_retry" and outcome in WAITS:
+                    failure = "recovery" if outcome == "awaiting_http_recovery" else "regeneration"
             if failure:
                 kind = kind or failure
                 failures += 1
+                if failures == 2 and first_signal_ms:
+                    # Only the actual second refusal on this step. A nearby
+                    # unrelated upgrade is never evidence of a retry.
+                    delta = timestamp(row, "upgrade_ms") - first_signal_ms
+                    window = ("unknown" if not timestamp(row, "upgrade_ms") else
+                              "preexisting" if delta <= 0 else "under15" if delta < HINT_MS else
+                              "under30" if delta < 30000 else "under45" if delta < 45000 else "later")
+                    turn = label(row, "turn_class", {"valid", "missing", "multiple", "scope", "invalid"})
+                    if turn == "valid" and row.get("frame_ok") != "true":
+                        turn = "different_or_unverified"
+                    retry_handshakes[window + "." + turn] += 1
                 streak += 1
                 longest = max(streak, longest)
             elif event == "responses_step":
@@ -261,7 +293,7 @@ def summarize_first503(traces, clients, modes, events, recognition):
         counts.update(evidence)
         if longest >= 3 and "shadow_confirmed" in evidence:
             counts["confirmed_in_3"] += 1
-        if "http_completed" in evidence and failures == 1:
+        if {"http_completed", "first_switch"} <= evidence and failures == 1:
             counts["one_then_completed"] += 1
         groups[kind].update(counts)
         totals.update(counts)
@@ -276,6 +308,10 @@ def summarize_first503(traces, clients, modes, events, recognition):
         warnings.append("no_matching_reconnect")
     if totals["would_switch"] > totals["shadow_confirmed"]:
         warnings.append("unconfirmed_shadow")
+    if totals["late_switch"]:
+        warnings.append("late_switch")
+    if totals["unlinked_switch"]:
+        warnings.append("unlinked_switch")
     if totals["switch"] > totals["post_arrived"]:
         warnings.append("switch_without_post")
     if totals["post_arrived"] > totals["http_completed"]:
@@ -283,7 +319,7 @@ def summarize_first503(traces, clients, modes, events, recognition):
     if events["different_step"] or events["different_after_switch"]:
         warnings.append("different_step")
     return dict(upgraded_clients=clients, upgraded_modes=modes, recognition=recognition, events=events, by_kind=groups,
-                totals=totals, warnings=warnings)
+                totals=totals, warnings=warnings, switched_after=switched_after, retry_handshakes=retry_handshakes)
 
 
 def summarize(lines):
@@ -332,14 +368,13 @@ def summarize(lines):
                 modes[label(row, "first503_mode", FIRST_KINDS | {"all", "observe", "off",
                                                              "signed+tools", "signed+regeneration", "tools+regeneration"})] += 1
             ua = label(row, "ua_class", {"missing", "parsed", "multiple", "product_format", "version_format"})
-            origin = label(row, "origin_class", {"missing", "multiple", "matched", "mismatch"})
+            origin = label(row, "origin_class", {"missing", "multiple", "matched", "mismatch", "normalized", "invalid"})
             clients[ua + "." + origin] += 1
             if "first503_client" in row:
-                # Compare the old parser and the new one on the same GET.
-                old = ua + "." + origin
-                if ua == "parsed" and origin == "matched":
-                    old += ".listed" if row.get("allowed") == "true" else ".unlisted"
-                recognition[old + "." + client] += 1
+                shape = ua + "." + origin
+                if "turn_class" not in row and ua == "parsed" and origin == "matched":
+                    shape += ".listed" if row.get("allowed") == "true" else ".unlisted"
+                recognition[shape + "." + client] += 1
             for key in ("origin_ok", "request_ok", "turn_ok", "allowed", "redis"):
                 if row.get(key) != "true":
                     gaps[key] += 1

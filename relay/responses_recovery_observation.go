@@ -52,6 +52,9 @@ func receiptKind(value string) string {
 
 func (step *wsRetryStep) logRetry(transport, outcome string) {
 	fields := step.traceFields() + step.observationFields()
+	if step.observation != nil && (outcome == "awaiting_http_regeneration" || outcome == "awaiting_http_recovery") {
+		fields += step.observation.stepFields(step)
+	}
 	if step.obs.match != "" {
 		fields += " receipt_match=" + step.obs.match
 	}

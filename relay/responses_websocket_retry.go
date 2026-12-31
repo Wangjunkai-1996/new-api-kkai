@@ -63,7 +63,6 @@ type wsRetryStep struct {
 	tools, stopped, uncertain              bool
 	attempt, receipt, reason               string
 	timing                                 *common.ResponsesTiming
-	turnKey, hintClient                    string
 	observation                            *responsesWSObservation
 	ws                                     bool
 	historyDigest                          string
@@ -469,12 +468,6 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		if codex && len(req.ClientMetadata) <= 8192 {
 			step.first503 = newFirst503Attempt(c, meta, step.owner)
 			step.namedStream = create.StreamID != ""
-		}
-		if codex && responsesFastFallback() {
-			step.turnKey = meta.key(c)
-			if client := fallbackClient(c); client != "" && step.turnKey != "" && handshakeTurn(c) == step.turnKey {
-				step.hintClient = client
-			}
 		}
 	}
 	return step
@@ -941,8 +934,6 @@ func (step *wsRetryStep) claim() (string, error) {
 	var err error
 	if step.recoveryClaim == "" && step.first503 != nil {
 		ok, err = step.claimWithFirst503(ctx)
-	} else if step.recoveryClaim == "" && step.turnKey != "" {
-		ok, err = step.redis.Eval(ctx, claimResponsesTurn, []string{step.key, step.turnKey}, step.owner, wsClaimTTL.Milliseconds(), wsTakeoverTTL.Milliseconds(), step.ws, step.hintClient).Bool()
 	} else if step.recoveryClaim == "" {
 		ok, err = step.redis.SetNX(ctx, step.key, step.owner, wsClaimTTL).Result()
 	} else {
@@ -950,18 +941,11 @@ func (step *wsRetryStep) claim() (string, error) {
 		const take = `local ttl=redis.call('PTTL',KEYS[1])
 if redis.call('GET',KEYS[1]) ~= ARGV[1] or ttl <= tonumber(ARGV[3]) then return 0 end
 redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[4])
-if KEYS[2] then
- redis.call('DEL',KEYS[2])
-end
 return ttl`
-		keys := []string{step.key}
-		if step.turnKey != "" {
-			keys = append(keys, step.turnKey)
-		}
 		// A new generation may take longer than the old receipt has left.
 		// Renew atomically and undo the extension if nothing is sent.
 		var ttl int64
-		ttl, err = step.redis.Eval(ctx, take, keys, step.recoveryClaim, step.owner, (wsClaimTTL - budget).Milliseconds(), wsClaimTTL.Milliseconds()).Int64()
+		ttl, err = step.redis.Eval(ctx, take, []string{step.key}, step.recoveryClaim, step.owner, (wsClaimTTL - budget).Milliseconds(), wsClaimTTL.Milliseconds()).Int64()
 		ok = ttl > 0
 		step.leaseExtension = wsClaimTTL - time.Duration(ttl)*time.Millisecond
 	}
@@ -979,7 +963,7 @@ return ttl`
 		defer close(done)
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			n, err := step.redis.Eval(ctx, renewWSClaim, []string{step.key}, step.owner, wsClaimTTL.Milliseconds()).Int()
+			n, err := step.redis.Eval(ctx, renewWSClaim, step.leaseKeys(), step.owner, wsClaimTTL.Milliseconds()).Int()
 			cancel()
 			if err != nil {
 				common.SysError("WebSocket retry lease renewal failed")
@@ -1049,7 +1033,16 @@ func (step *wsRetryStep) readReceipt(value string, age time.Duration) string {
 	return value
 }
 
+// Renew and settle the overlap marker only for the exact execution owner.
+func (step *wsRetryStep) leaseKeys() []string {
+	if step.first503 != nil {
+		return []string{step.key, step.first503.scope + ":busy"}
+	}
+	return []string{step.key}
+}
+
 const renewWSClaim = `if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+if KEYS[2] and redis.pcall('SISMEMBER',KEYS[2],ARGV[1])==1 then redis.call('PEXPIRE',KEYS[2],ARGV[2]) end
 return redis.call('PEXPIRE',KEYS[1],ARGV[2])`
 
 func (step *wsRetryStep) publish(value string) {
@@ -1089,15 +1082,19 @@ func (step *wsRetryStep) publish(value string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	const finish = `if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
- if ARGV[2] == '' then return redis.call('DEL',KEYS[1]) end
+ local function release()
+   if KEYS[2] then redis.pcall('SREM',KEYS[2],ARGV[1]) end
+   return 1
+ end
+ if ARGV[2] == '' then redis.call('DEL',KEYS[1]); return release() end
  local ttl=ARGV[3]
  if ARGV[4]=='1' then
    ttl=redis.call('PTTL',KEYS[1])-tonumber(ARGV[5])
-   if ttl<=0 then return redis.call('DEL',KEYS[1]) end
+   if ttl<=0 then redis.call('DEL',KEYS[1]); return release() end
  end
  redis.call('SET',KEYS[1],ARGV[2],'PX',ttl)
- return 1`
-	if n, err := step.redis.Eval(ctx, finish, []string{step.key}, step.owner, value, wsClaimTTL.Milliseconds(), handback, step.leaseExtension.Milliseconds()).Int(); err != nil || n != 1 {
+ return release()`
+	if n, err := step.redis.Eval(ctx, finish, step.leaseKeys(), step.owner, value, wsClaimTTL.Milliseconds(), handback, step.leaseExtension.Milliseconds()).Int(); err != nil || n != 1 {
 		common.SysError("WebSocket retry receipt could not be published" + step.traceFields())
 	} else if value == "" {
 		step.obs.published = "released"
@@ -1205,7 +1202,7 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 		value = wsRetryStopped
 	} else if value == wsRetryBlocked {
 		// Distinguish successive unsuccessful attempts during compare-and-swap.
-		if !success && step.ws && step.interrupted && step.replayBlocked && step.tailCount == 0 && step.recoveryClaim == "" && step.first503 != nil {
+		if !success && step.ws && step.interrupted && step.replayBlocked && step.tailCount == 0 && step.recoveryClaim == "" && step.first503 != nil && first503Mode() != "off" {
 			// canResume established zero output, not zero execution. Preserve
 			// the block and distinguish it from a completed, unusable receipt.
 			value = wsQuietBlock + common.NewRequestId()
@@ -1589,7 +1586,7 @@ func (step *wsRetryStep) resume(ctx context.Context, value string, create respon
 		// history on HTTP instead of sending that delta on a fresh socket.
 		if step.matchRecovery(value) {
 			state.retryImmediately = step.createdOnly
-			step.offerHTTP(ctx, value)
+			state.first503 = &first503Candidate{step: step, kind: "recovery", expected: value}
 			step.logRetry("ws", "awaiting_http_recovery")
 		} else {
 			state.retryImmediately = true
