@@ -52,6 +52,7 @@ afterEach(() => {
   cleanup()
   client?.clear()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 async function mount(start: keyof typeof cases, statementState = 'credited') {
@@ -130,6 +131,16 @@ async function mount(start: keyof typeof cases, statementState = 'credited') {
 }
 
 describe('overview interactions', () => {
+  test('loads the guardian from the active frontend release on a credited receipt', async () => {
+    vi.stubEnv('ASSET_PREFIX', '/frontend-releases/test/default/')
+    const { container } = await mount('paid')
+    await screen.findByText('GPT refund credited')
+    expect(container.querySelector('.qo-art img')).toHaveAttribute(
+      'src',
+      '/frontend-releases/test/default/assets/kikai-guardian-v3.png'
+    )
+  })
+
   test('loads only the selected version on demand, hides amounts, and acknowledges only on explicit confirmation', async () => {
     const { container, get, put } = await mount('paid')
     const expand = await screen.findByRole('button', {
