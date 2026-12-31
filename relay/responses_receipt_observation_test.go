@@ -3,6 +3,7 @@ package relay
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
@@ -69,4 +70,28 @@ func TestReceiptObservationCorrelation(t *testing.T) {
 	different.obs.inputTag = ""
 	different.obs.inputBytes = 2 << 20
 	assert.Equal(t, "oversize", different.observedInput())
+}
+
+func TestResponsesThreadObservationScope(t *testing.T) {
+	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+	c, _ := recoveryContext()
+	a := responsesRetryStep(c, recoveryRequest(t, "first", recoveryUser, false))
+	b := responsesRetryStep(c, recoveryRequest(t, "next", recoveryUser, false))
+	require.NotEqual(t, a.key, b.key)
+	require.Len(t, a.obs.threadTag, 16)
+	assert.Equal(t, a.obs.threadTag, b.obs.threadTag)
+	assert.NotContains(t, a.observationFields(), "test-session")
+	assert.NotContains(t, a.observationFields(), "test-thread")
+	meta := responsesTurn{Thread: "th", Session: "s", Turn: "one"}
+	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	tag := observedResponsesThread(c, meta, now)
+	assert.NotEqual(t, tag, observedResponsesThread(c, meta, now.Add(time.Second)))
+	c.Set("token_id", 321)
+	assert.NotEqual(t, tag, observedResponsesThread(c, meta, now))
+	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "false")
+	c, _ = recoveryContext()
+	off := responsesRetryStep(c, recoveryRequest(t, "first", recoveryUser, false))
+	assert.Empty(t, off.obs.threadTag)
+	assert.Equal(t, a.key, off.key)
+	assert.Equal(t, a.options, off.options)
 }

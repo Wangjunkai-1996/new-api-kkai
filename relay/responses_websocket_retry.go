@@ -449,6 +449,9 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		codex: codex, tools: tools, tailCount: tailCount, options: common.GenerateHMAC(string(options)),
 		delivered: delivered, prefix: prefix, input: items,
 	}
+	if step.obs.enabled {
+		step.obs.threadTag = observedResponsesThread(c, meta, time.Now())
+	}
 	if req.PreviousResponseID != "" {
 		step.parent = common.GenerateHMAC("responses-parent:" + req.PreviousResponseID)
 	}
@@ -1249,6 +1252,14 @@ func (step *wsRetryStep) completionReceipt(body []byte) string {
 	}
 	if step.obs.enabled {
 		defer step.observeCompletion(body, r.Output, "")
+	}
+	if step.codex && !step.compactSummary {
+		for i, raw := range r.Output {
+			if normalized, ok := receiptOutputItem(raw, i); ok {
+				r.Output[i] = normalized
+				step.obs.providerMetadata = true
+			}
+		}
 	}
 	step.reason = ""
 	step.finalText = nil

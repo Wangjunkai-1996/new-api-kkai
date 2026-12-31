@@ -29,6 +29,8 @@ func (step *wsRetryStep) traceFields() string {
 func receiptKind(value string) string {
 	payload := strings.TrimPrefix(value, wsDeltaProof)
 	switch {
+	case payload == wsRetryBlocked || strings.HasPrefix(payload, wsRetryBlocked+":"):
+		return "blocked"
 	case payload == wsRetryStopped:
 		return "stopped"
 	case strings.HasPrefix(payload, wsRetryPending):
