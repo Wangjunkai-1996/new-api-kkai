@@ -27,6 +27,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ReceiptSettings } from '@/features/quality/receipt-settings'
 import {
   SettingsControlChildren,
   SettingsControlGroup,
@@ -58,6 +59,7 @@ const NOTIFICATION_ICONS: Record<NotifyType, typeof Mail> = {
 // ============================================================================
 
 interface NotificationTabProps {
+  protection?: boolean
   profile: UserProfile | null
   onUpdate: () => void
   /** Whether the site sends low balance reminders at all */
@@ -69,6 +71,7 @@ interface NotificationTabProps {
 export function NotificationTab({
   profile,
   onUpdate,
+  protection = false,
   quotaRemindEnabled,
   quotaRemindThreshold,
 }: NotificationTabProps) {
@@ -137,7 +140,8 @@ export function NotificationTab({
 
   return (
     <div className='space-y-4 sm:space-y-6'>
-      {!quotaRemindEnabled && !isAdmin && (
+      {protection && <ReceiptSettings />}
+      {!protection && !quotaRemindEnabled && !isAdmin && (
         <p className='text-muted-foreground text-sm'>
           {t('No notifications are available to you right now')}
         </p>

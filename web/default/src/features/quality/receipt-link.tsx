@@ -20,14 +20,18 @@ import { Link } from '@tanstack/react-router'
 import { ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
+
 import { amount } from './format'
 import { useLabels, useMainAccount } from './hooks'
+import { useAmountsHidden } from './receipt-preferences'
 import type { QualityReference } from './schema'
 
 export function ReceiptLink() {
   const { t } = useTranslation()
   const platform = useMainAccount()
-  if (!platform) return null
+  const visible = useIsSidebarModuleVisible('/usage-logs/common')
+  if (!platform || !visible) return null
   return (
     <Link
       className='text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline'
@@ -49,6 +53,9 @@ export function ChargeReference({
 }) {
   const { t } = useTranslation()
   const label = useLabels()
+  const hidden = useAmountsHidden()
+  const platform = useMainAccount()
+  if (!platform) return null
   if (!receipt.charge_id) {
     return (
       <span className='block text-xs'>
@@ -70,7 +77,9 @@ export function ChargeReference({
     >
       {t('GPT protection')} · {label(receipt.state)}
       {receipt.state === 'credited' &&
-        ` ${amount(receipt.refunded_quota, t('Under review'))}`}
+        (hidden
+          ? ' ••••'
+          : ` ${amount(receipt.refunded_quota, t('Under review'))}`)}
     </Link>
   )
 }

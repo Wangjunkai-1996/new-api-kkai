@@ -22,6 +22,7 @@ import { useEffect, useRef } from 'react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { parseReceiptResponse, receiptRetryAt } from './receipt-response'
 import type { Notice, Page } from './schema'
 
 export function useQualityIdentity() {
@@ -56,11 +57,18 @@ export function useReceipt<T>(
       if (!data.success || data.data == null) {
         throw new Error(data.message || 'Unavailable')
       }
-      return data.data
+      return parseReceiptResponse(path, data.data, params) as T
     },
     retry: false,
     gcTime: 0,
-    refetchInterval: 60_000,
+    staleTime: path === 'overview' || path === 'notifications' ? 15000 : 0,
+    refetchInterval: ({ state }) =>
+      Math.max(
+        60000,
+        receiptRetryAt(state.error, state.errorUpdatedAt) - Date.now()
+      ),
+    refetchOnMount: ({ state }) =>
+      receiptRetryAt(state.error, state.errorUpdatedAt) <= Date.now(),
     refetchIntervalInBackground: false,
   })
 }
@@ -69,17 +77,28 @@ export function useReadNotice() {
   const client = useQueryClient()
   const identity = useQualityIdentity()
   return useMutation({
-    mutationFn: async (notice: Notice) => {
+    retry: false,
+    meta: { errorToast: false },
+    mutationKey: ['kkai', 'quality', identity, 'read'],
+    mutationFn: async (notice: Pick<Notice, 'id' | 'revision'>) => {
       const { data } = await api.put(
         `${prefix}notifications/${encodeURIComponent(notice.id)}/read`,
-        { expected_revision: notice.revision }
+        { expected_revision: notice.revision },
+        { skipErrorHandler: true, skipBusinessError: true }
       )
-      if (!data.success) throw new Error(data.message || 'Unavailable')
+      if (!data.success || data.data !== true) {
+        throw new Error(data.message || 'Unavailable')
+      }
     },
-    onSettled: () =>
-      client.invalidateQueries({
-        queryKey: ['kkai', 'quality', identity, 'notifications'],
-      }),
+    onSettled: async () => {
+      await Promise.all(
+        ['notifications', 'overview'].map((path) =>
+          client.invalidateQueries({
+            queryKey: ['kkai', 'quality', identity, path],
+          })
+        )
+      )
+    },
   })
 }
 
@@ -88,6 +107,15 @@ export function useReadNotice() {
 export function useRefundNotifications(enabled: boolean) {
   const client = useQueryClient()
   const identity = useQualityIdentity()
+  const mountedIdentity = useRef(identity)
+  useEffect(() => {
+    const old = mountedIdentity.current
+    if (old === identity) return
+    mountedIdentity.current = identity
+    for (const scope of ['quality', 'quality-animation']) {
+      client.removeQueries({ queryKey: ['kkai', scope, old] })
+    }
+  }, [client, identity])
   const result = useReceipt<Page<Notice>>(
     'notifications',
     { p: 1, page_size: 10 },
@@ -104,16 +132,52 @@ export function useRefundNotifications(enabled: boolean) {
     if (!last || last.identity !== identity || last.revisions === revisions) {
       return
     }
-    void client.invalidateQueries({
-      predicate: ({ queryKey: key }) =>
-        (key[0] === 'kkai' &&
-          key[1] === 'quality' &&
-          key[2] === identity &&
-          key[3] !== 'notifications') ||
-        (key[0] === 'logs' && key[2] === 'self') ||
-        key[0] === 'wallet-payment' ||
-        key[0] === 'membership',
-    })
+    const { user, session } = useAuthStore.getState().auth
+    if (
+      !user ||
+      !session ||
+      [location.host, user.id, user.role, session.sid].join('/') !== identity
+    ) {
+      return
+    }
+    void client
+      .invalidateQueries({
+        predicate: ({ queryKey: key }) =>
+          (key[0] === 'kkai' &&
+            key[1] === 'quality' &&
+            key[2] === identity &&
+            key[3] !== 'notifications') ||
+          (key[0] === 'logs' && key[2] === 'self' && key[8] === identity) ||
+          (key[0] === 'wallet-payment' &&
+            key[1] === location.host &&
+            key[2] === 0 &&
+            key[3] === user.id &&
+            key[4] === session.sid &&
+            (key[5] === 'balance' || key[5] === 'usage-overview')) ||
+          (key[0] === 'membership' && key[1] === user.id && key[2] === 'self'),
+      })
+      .then(() => {
+        const balance = client.getQueryState<{ quota: number }>([
+          'wallet-payment',
+          location.host,
+          0,
+          user.id,
+          session.sid,
+          'balance',
+        ])
+        const auth = useAuthStore.getState().auth
+        if (
+          auth.session?.sid === session.sid &&
+          auth.user?.id === user.id &&
+          auth.user.role === user.role &&
+          balance?.status === 'success' &&
+          !balance.isInvalidated &&
+          balance.data &&
+          Number.isSafeInteger(balance.data.quota)
+        ) {
+          auth.setUser({ ...auth.user, quota: balance.data.quota })
+        }
+      })
   }, [client, identity, revisions, enabled, result.isError])
   return result
 }

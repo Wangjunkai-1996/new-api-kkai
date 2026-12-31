@@ -1,0 +1,2984 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "timezone": "Asia/Shanghai",
+  "quota_per_unit": 500000,
+  "currency": "USD",
+  "api_prefix": "/api/quality/self/",
+  "sample_event": {
+    "group_key": "GPT 优选",
+    "event_id": "EV-1230",
+    "start_at_ms": 1798625726000,
+    "end_at_ms": 1798626021000
+  },
+  "cases": {
+    "watch": {
+      "qa": "F01",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798615800000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "5810000",
+            "credited_count": 23
+          },
+          "unread_count": 0,
+          "review_count": 0,
+          "receipt": null,
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 4,
+          "items": [
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 0
+        }
+      },
+      "expected": {
+        "primary": "watch",
+        "delivery_quota": "0",
+        "delivery_unique_charges": 0,
+        "posted_day_quota": "0",
+        "pending_quota": "0"
+      }
+    },
+    "pending": {
+      "qa": "F02",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798626360000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "5810000",
+            "credited_count": 23
+          },
+          "unread_count": 0,
+          "review_count": 0,
+          "receipt": null,
+          "pending": {
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "due_at_ms": 1798650000000,
+            "pending_quota": "620000",
+            "pending_count": 3
+          }
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 4,
+          "items": [
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 0
+        }
+      },
+      "charges_query": {
+        "statement_id": "ST-20261230",
+        "state": "pending",
+        "p": 1,
+        "page_size": 20
+      },
+      "charges": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 3,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "source": "membership",
+              "day": "2026-12-30",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "item_id": "IT-1230-B0A57",
+              "event_id": "EV-1230",
+              "policy_version": "1",
+              "group_key": "GPT 优选",
+              "group_uid": "G-DEMO",
+              "state": "pending",
+              "charged_quota": 240000,
+              "pending_quota": 240000,
+              "refunded_quota": 0,
+              "other_refunded_quota": 0,
+              "key_restored_quota": 0,
+              "net_quota": 240000,
+              "credits": []
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "source": "wallet",
+              "day": "2026-12-30",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "item_id": "IT-1230-B0A56",
+              "event_id": "EV-1230",
+              "policy_version": "1",
+              "group_key": "GPT 优选",
+              "group_uid": "G-DEMO",
+              "state": "pending",
+              "charged_quota": 200000,
+              "pending_quota": 200000,
+              "refunded_quota": 0,
+              "other_refunded_quota": 0,
+              "key_restored_quota": 0,
+              "net_quota": 200000,
+              "credits": []
+            },
+            {
+              "charge_id": "CHG-1230-B0A55",
+              "statement_id": "ST-20261230",
+              "source": "wallet",
+              "day": "2026-12-30",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A55",
+              "sent_at_ms": 1798625828000,
+              "item_id": "IT-1230-B0A55",
+              "event_id": "EV-1230",
+              "policy_version": "1",
+              "group_key": "GPT 优选",
+              "group_uid": "G-DEMO",
+              "state": "pending",
+              "charged_quota": 180000,
+              "pending_quota": 180000,
+              "refunded_quota": 0,
+              "other_refunded_quota": 0,
+              "key_restored_quota": 0,
+              "net_quota": 180000,
+              "credits": []
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "pending",
+        "delivery_quota": "0",
+        "delivery_unique_charges": 0,
+        "posted_day_quota": "0",
+        "pending_quota": "620000"
+      }
+    },
+    "paused": {
+      "qa": "F02",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798650300000,
+          "coverage_active": true,
+          "settlement_paused": true,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "5810000",
+            "credited_count": 23
+          },
+          "unread_count": 0,
+          "review_count": 0,
+          "receipt": null,
+          "pending": {
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "due_at_ms": 1798650000000,
+            "pending_quota": "620000",
+            "pending_count": 3
+          }
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 4,
+          "items": [
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 0
+        }
+      },
+      "charges_query": {
+        "statement_id": "ST-20261230",
+        "state": "pending",
+        "p": 1,
+        "page_size": 20
+      },
+      "charges": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 3,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "source": "membership",
+              "day": "2026-12-30",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "item_id": "IT-1230-B0A57",
+              "event_id": "EV-1230",
+              "policy_version": "1",
+              "group_key": "GPT 优选",
+              "group_uid": "G-DEMO",
+              "state": "pending",
+              "charged_quota": 240000,
+              "pending_quota": 240000,
+              "refunded_quota": 0,
+              "other_refunded_quota": 0,
+              "key_restored_quota": 0,
+              "net_quota": 240000,
+              "credits": []
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "source": "wallet",
+              "day": "2026-12-30",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "item_id": "IT-1230-B0A56",
+              "event_id": "EV-1230",
+              "policy_version": "1",
+              "group_key": "GPT 优选",
+              "group_uid": "G-DEMO",
+              "state": "pending",
+              "charged_quota": 200000,
+              "pending_quota": 200000,
+              "refunded_quota": 0,
+              "other_refunded_quota": 0,
+              "key_restored_quota": 0,
+              "net_quota": 200000,
+              "credits": []
+            },
+            {
+              "charge_id": "CHG-1230-B0A55",
+              "statement_id": "ST-20261230",
+              "source": "wallet",
+              "day": "2026-12-30",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A55",
+              "sent_at_ms": 1798625828000,
+              "item_id": "IT-1230-B0A55",
+              "event_id": "EV-1230",
+              "policy_version": "1",
+              "group_key": "GPT 优选",
+              "group_uid": "G-DEMO",
+              "state": "pending",
+              "charged_quota": 180000,
+              "pending_quota": 180000,
+              "refunded_quota": 0,
+              "other_refunded_quota": 0,
+              "key_restored_quota": 0,
+              "net_quota": 180000,
+              "credits": []
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "pending_paused",
+        "delivery_quota": "0",
+        "delivery_unique_charges": 0,
+        "posted_day_quota": "0",
+        "pending_quota": "620000"
+      }
+    },
+    "paid": {
+      "qa": "F03",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798684440000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "6430000",
+            "credited_count": 26
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20261231",
+            "delivery_day": "2026-12-31",
+            "revision": "3",
+            "read_revision": "0",
+            "credited_quota": "620000",
+            "credited_count": 3,
+            "destinations": {
+              "wallet": "380000",
+              "membership": "240000",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798650201000,
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 5,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "3",
+              "read_revision": "0",
+              "credited_quota": "620000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "3",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 3,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "membership",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "charged_quota": "240000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "240000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A57",
+                  "destination": "membership",
+                  "quota": "240000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "charged_quota": "200000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "200000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A56",
+                  "destination": "wallet",
+                  "quota": "200000",
+                  "credited_at_ms": 1798650200000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A55",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A55",
+              "sent_at_ms": 1798625828000,
+              "charged_quota": "180000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "180000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A55",
+                  "destination": "wallet",
+                  "quota": "180000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 2,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A55",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A55",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "180000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "180000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A55",
+                    "destination": "wallet",
+                    "quota": "180000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A56",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4-mini",
+                "request_id": "REQ-1230-B0A56",
+                "sent_at_ms": 1798625888000,
+                "charged_quota": "200000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "200000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A56",
+                    "destination": "wallet",
+                    "quota": "200000",
+                    "credited_at_ms": 1798650200000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A57",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "membership",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A57",
+                "sent_at_ms": 1798625948000,
+                "charged_quota": "240000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "240000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A57",
+                    "destination": "membership",
+                    "quota": "240000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "620000",
+        "delivery_unique_charges": 3,
+        "posted_day_quota": "620000",
+        "pending_quota": "0"
+      }
+    },
+    "transfer": {
+      "qa": "F04",
+      "prior_lifetime": {
+        "credited_count": 21,
+        "credited_quota": "5730000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798156800000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "5810000",
+            "credited_count": 23
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20261225",
+            "delivery_day": "2026-12-25",
+            "revision": "2",
+            "read_revision": "0",
+            "credited_quota": "80000",
+            "credited_count": 2,
+            "destinations": {
+              "wallet": "80000",
+              "membership": "0",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798131726000,
+            "day": "2026-12-24",
+            "statement_id": "ST-20261224",
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 4,
+          "items": [
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "0",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-25",
+        "notification_id": "NT-20261225",
+        "expected_revision": "2",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 2,
+          "items": [
+            {
+              "charge_id": "CHG-1224-B0A57",
+              "statement_id": "ST-20261224",
+              "day": "2026-12-24",
+              "delivery_day": "2026-12-25",
+              "source": "membership",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1224-B0A57",
+              "sent_at_ms": 1798092144000,
+              "charged_quota": "40000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "40000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1224-B0A57",
+                  "destination": "wallet",
+                  "quota": "40000",
+                  "credited_at_ms": 1798131726000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1224-B0A56",
+              "statement_id": "ST-20261224",
+              "day": "2026-12-24",
+              "delivery_day": "2026-12-25",
+              "source": "membership",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1224-B0A56",
+              "sent_at_ms": 1798092084000,
+              "charged_quota": "40000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "40000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1224-B0A56",
+                  "destination": "wallet",
+                  "quota": "40000",
+                  "credited_at_ms": 1798131726000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-25",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 2,
+            "items": [
+              {
+                "charge_id": "CHG-1224-B0A57",
+                "statement_id": "ST-20261224",
+                "day": "2026-12-24",
+                "delivery_day": "2026-12-25",
+                "source": "membership",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1224-B0A57",
+                "sent_at_ms": 1798092144000,
+                "charged_quota": "40000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "40000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1224-B0A57",
+                    "destination": "wallet",
+                    "quota": "40000",
+                    "credited_at_ms": 1798131726000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1224-B0A56",
+                "statement_id": "ST-20261224",
+                "day": "2026-12-24",
+                "delivery_day": "2026-12-25",
+                "source": "membership",
+                "model": "gpt-5.4-mini",
+                "request_id": "REQ-1224-B0A56",
+                "sent_at_ms": 1798092084000,
+                "charged_quota": "40000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "40000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1224-B0A56",
+                    "destination": "wallet",
+                    "quota": "40000",
+                    "credited_at_ms": 1798131726000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "80000",
+        "delivery_unique_charges": 2,
+        "posted_day_quota": "80000",
+        "pending_quota": "0"
+      }
+    },
+    "split": {
+      "qa": "F05",
+      "prior_lifetime": {
+        "credited_count": 0,
+        "credited_quota": "0"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798684440000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "120000",
+            "credited_count": 1
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20261231",
+            "delivery_day": "2026-12-31",
+            "revision": "1",
+            "read_revision": "0",
+            "credited_quota": "120000",
+            "credited_count": 1,
+            "destinations": {
+              "wallet": "30000",
+              "membership": "0",
+              "subscription": "90000"
+            },
+            "last_credited_at_ms": 1798650150000,
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 1,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "1",
+              "read_revision": "0",
+              "credited_quota": "120000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "1",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 1,
+          "items": [
+            {
+              "charge_id": "CHG-1230-S01",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "subscription",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-S01",
+              "sent_at_ms": 1798625828000,
+              "charged_quota": "120000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "120000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-S01-1",
+                  "destination": "wallet",
+                  "quota": "30000",
+                  "credited_at_ms": 1798650150000
+                },
+                {
+                  "credit_id": "RFD-1230-S01-2",
+                  "destination": "subscription",
+                  "quota": "90000",
+                  "credited_at_ms": 1798650150000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-S01",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "subscription",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-S01",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "120000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "120000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-S01-1",
+                    "destination": "wallet",
+                    "quota": "30000",
+                    "credited_at_ms": 1798650150000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-S01",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "subscription",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-S01",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "120000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "120000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-S01-2",
+                    "destination": "subscription",
+                    "quota": "90000",
+                    "credited_at_ms": 1798650150000
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "120000",
+        "delivery_unique_charges": 1,
+        "posted_day_quota": "120000",
+        "pending_quota": "0"
+      }
+    },
+    "acknowledged": {
+      "qa": "F09",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798684500000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "6430000",
+            "credited_count": 26
+          },
+          "unread_count": 0,
+          "review_count": 0,
+          "receipt": null,
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 5,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "3",
+              "read_revision": "3",
+              "credited_quota": "620000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 0
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "3",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 3,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "membership",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "charged_quota": "240000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "240000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A57",
+                  "destination": "membership",
+                  "quota": "240000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "charged_quota": "200000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "200000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A56",
+                  "destination": "wallet",
+                  "quota": "200000",
+                  "credited_at_ms": 1798650200000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A55",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A55",
+              "sent_at_ms": 1798625828000,
+              "charged_quota": "180000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "180000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A55",
+                  "destination": "wallet",
+                  "quota": "180000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 2,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A55",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A55",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "180000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "180000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A55",
+                    "destination": "wallet",
+                    "quota": "180000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A56",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4-mini",
+                "request_id": "REQ-1230-B0A56",
+                "sent_at_ms": 1798625888000,
+                "charged_quota": "200000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "200000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A56",
+                    "destination": "wallet",
+                    "quota": "200000",
+                    "credited_at_ms": 1798650200000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A57",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "membership",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A57",
+                "sent_at_ms": 1798625948000,
+                "charged_quota": "240000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "240000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A57",
+                    "destination": "membership",
+                    "quota": "240000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "compact",
+        "delivery_quota": "620000",
+        "delivery_unique_charges": 3,
+        "posted_day_quota": "620000",
+        "pending_quota": "0"
+      }
+    },
+    "supplement": {
+      "qa": "F06",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798686180000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "6480000",
+            "credited_count": 27
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20261231",
+            "delivery_day": "2026-12-31",
+            "revision": "4",
+            "read_revision": "3",
+            "credited_quota": "670000",
+            "credited_count": 4,
+            "destinations": {
+              "wallet": "430000",
+              "membership": "240000",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798686126000,
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 5,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "4",
+              "read_revision": "3",
+              "credited_quota": "670000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "4",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 4,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "membership",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "charged_quota": "240000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "240000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A57",
+                  "destination": "membership",
+                  "quota": "240000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "charged_quota": "200000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "200000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A56",
+                  "destination": "wallet",
+                  "quota": "200000",
+                  "credited_at_ms": 1798650200000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A55",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A55",
+              "sent_at_ms": 1798625828000,
+              "charged_quota": "180000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "180000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A55",
+                  "destination": "wallet",
+                  "quota": "180000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A54",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A54",
+              "sent_at_ms": 1798625768000,
+              "charged_quota": "50000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "50000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A54",
+                  "destination": "wallet",
+                  "quota": "50000",
+                  "credited_at_ms": 1798686126000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 3,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A54",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A54",
+                "sent_at_ms": 1798625768000,
+                "charged_quota": "50000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "50000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A54",
+                    "destination": "wallet",
+                    "quota": "50000",
+                    "credited_at_ms": 1798686126000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A55",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A55",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "180000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "180000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A55",
+                    "destination": "wallet",
+                    "quota": "180000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A56",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4-mini",
+                "request_id": "REQ-1230-B0A56",
+                "sent_at_ms": 1798625888000,
+                "charged_quota": "200000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "200000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A56",
+                    "destination": "wallet",
+                    "quota": "200000",
+                    "credited_at_ms": 1798650200000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A57",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "membership",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A57",
+                "sent_at_ms": 1798625948000,
+                "charged_quota": "240000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "240000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A57",
+                    "destination": "membership",
+                    "quota": "240000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "670000",
+        "delivery_unique_charges": 4,
+        "posted_day_quota": "670000",
+        "pending_quota": "0"
+      }
+    },
+    "multi_day": {
+      "qa": "F07",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798686180000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "6480000",
+            "credited_count": 27
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20261231",
+            "delivery_day": "2026-12-31",
+            "revision": "4",
+            "read_revision": "3",
+            "credited_quota": "670000",
+            "credited_count": 4,
+            "destinations": {
+              "wallet": "430000",
+              "membership": "240000",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798686126000,
+            "day": null,
+            "statement_id": null,
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 5,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "4",
+              "read_revision": "3",
+              "credited_quota": "670000",
+              "statement_ids": [
+                "ST-20261229",
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "4",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 4,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "membership",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "charged_quota": "240000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "240000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A57",
+                  "destination": "membership",
+                  "quota": "240000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "charged_quota": "200000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "200000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A56",
+                  "destination": "wallet",
+                  "quota": "200000",
+                  "credited_at_ms": 1798650200000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A55",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A55",
+              "sent_at_ms": 1798625828000,
+              "charged_quota": "180000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "180000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A55",
+                  "destination": "wallet",
+                  "quota": "180000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1229-B0A54",
+              "statement_id": "ST-20261229",
+              "day": "2026-12-29",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1229-B0A54",
+              "sent_at_ms": 1798539368000,
+              "charged_quota": "50000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "50000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1229-B0A54",
+                  "destination": "wallet",
+                  "quota": "50000",
+                  "credited_at_ms": 1798686126000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 3,
+            "items": [
+              {
+                "charge_id": "CHG-1229-B0A54",
+                "statement_id": "ST-20261229",
+                "day": "2026-12-29",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1229-B0A54",
+                "sent_at_ms": 1798539368000,
+                "charged_quota": "50000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "50000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1229-B0A54",
+                    "destination": "wallet",
+                    "quota": "50000",
+                    "credited_at_ms": 1798686126000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A55",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A55",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "180000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "180000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A55",
+                    "destination": "wallet",
+                    "quota": "180000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A56",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4-mini",
+                "request_id": "REQ-1230-B0A56",
+                "sent_at_ms": 1798625888000,
+                "charged_quota": "200000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "200000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A56",
+                    "destination": "wallet",
+                    "quota": "200000",
+                    "credited_at_ms": 1798650200000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A57",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "membership",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A57",
+                "sent_at_ms": 1798625948000,
+                "charged_quota": "240000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "240000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A57",
+                    "destination": "membership",
+                    "quota": "240000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "670000",
+        "delivery_unique_charges": 4,
+        "posted_day_quota": "670000",
+        "pending_quota": "0"
+      }
+    },
+    "next_delivery": {
+      "qa": "F07",
+      "prior_lifetime": {
+        "credited_count": 26,
+        "credited_quota": "6430000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798772580000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "6480000",
+            "credited_count": 27
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20270101",
+            "delivery_day": "2027-01-01",
+            "revision": "1",
+            "read_revision": "0",
+            "credited_quota": "50000",
+            "credited_count": 1,
+            "destinations": {
+              "wallet": "50000",
+              "membership": "0",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798772526000,
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 6,
+          "items": [
+            {
+              "id": "NT-20270101",
+              "delivery_day": "2027-01-01",
+              "revision": "1",
+              "read_revision": "0",
+              "credited_quota": "50000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "3",
+              "read_revision": "3",
+              "credited_quota": "620000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2027-01-01",
+        "notification_id": "NT-20270101",
+        "expected_revision": "1",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 1,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A54",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2027-01-01",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A54",
+              "sent_at_ms": 1798625768000,
+              "charged_quota": "50000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "50000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A54",
+                  "destination": "wallet",
+                  "quota": "50000",
+                  "credited_at_ms": 1798772526000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2027-01-01",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A54",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2027-01-01",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A54",
+                "sent_at_ms": 1798625768000,
+                "charged_quota": "50000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "50000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A54",
+                    "destination": "wallet",
+                    "quota": "50000",
+                    "credited_at_ms": 1798772526000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "50000",
+        "delivery_unique_charges": 1,
+        "posted_day_quota": "50000",
+        "pending_quota": "0"
+      }
+    },
+    "review": {
+      "qa": "F08",
+      "prior_lifetime": {
+        "credited_count": 0,
+        "credited_quota": "0"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798684440000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "70000",
+            "credited_count": 1
+          },
+          "unread_count": 1,
+          "review_count": 1,
+          "receipt": {
+            "id": "NT-20261231",
+            "delivery_day": "2026-12-31",
+            "revision": "1",
+            "read_revision": "0",
+            "credited_quota": "70000",
+            "credited_count": 1,
+            "destinations": {
+              "wallet": "70000",
+              "membership": "0",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798650201000,
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "full_refund": false
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 1,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "1",
+              "read_revision": "0",
+              "credited_quota": "70000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 1
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "1",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 1,
+          "items": [
+            {
+              "charge_id": "CHG-1230-R01",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-R01",
+              "sent_at_ms": 1798625948000,
+              "charged_quota": "100000",
+              "other_refunded_quota": "30000",
+              "refunded_quota": "70000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-R01",
+                  "destination": "wallet",
+                  "quota": "70000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-R01",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-R01",
+                "sent_at_ms": 1798625948000,
+                "charged_quota": "100000",
+                "other_refunded_quota": "30000",
+                "refunded_quota": "70000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-R01",
+                    "destination": "wallet",
+                    "quota": "70000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "70000",
+        "delivery_unique_charges": 1,
+        "posted_day_quota": "70000",
+        "pending_quota": "0",
+        "separate_review_charge_id": "CHG-1230-R02",
+        "key_restored_quota_excluded": "70000"
+      }
+    },
+    "delivery_lag": {
+      "qa": "F10",
+      "prior_lifetime": {
+        "credited_count": 23,
+        "credited_quota": "5810000"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798650205000,
+          "coverage_active": true,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "6430000",
+            "credited_count": 26
+          },
+          "unread_count": 1,
+          "review_count": 0,
+          "receipt": {
+            "id": "NT-20261231",
+            "delivery_day": "2026-12-31",
+            "revision": "2",
+            "read_revision": "0",
+            "credited_quota": "440000",
+            "credited_count": 2,
+            "destinations": {
+              "wallet": "200000",
+              "membership": "240000",
+              "subscription": "0"
+            },
+            "last_credited_at_ms": 1798650201000,
+            "day": "2026-12-30",
+            "statement_id": "ST-20261230",
+            "full_refund": true
+          },
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 5,
+          "items": [
+            {
+              "id": "NT-20261231",
+              "delivery_day": "2026-12-31",
+              "revision": "2",
+              "read_revision": "0",
+              "credited_quota": "440000",
+              "statement_ids": [
+                "ST-20261230"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261225",
+              "delivery_day": "2026-12-25",
+              "revision": "2",
+              "read_revision": "2",
+              "credited_quota": "80000",
+              "statement_ids": [
+                "ST-20261224"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261217",
+              "delivery_day": "2026-12-17",
+              "revision": "6",
+              "read_revision": "6",
+              "credited_quota": "1740000",
+              "statement_ids": [
+                "ST-20261216"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261212",
+              "delivery_day": "2026-12-12",
+              "revision": "8",
+              "read_revision": "8",
+              "credited_quota": "2325000",
+              "statement_ids": [
+                "ST-20261211"
+              ],
+              "review_count": 0
+            },
+            {
+              "id": "NT-20261129",
+              "delivery_day": "2026-11-29",
+              "revision": "7",
+              "read_revision": "7",
+              "credited_quota": "1665000",
+              "statement_ids": [
+                "ST-20261128"
+              ],
+              "review_count": 0
+            }
+          ],
+          "unread_count": 1
+        }
+      },
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "2",
+        "p": 1,
+        "page_size": 20
+      },
+      "credits": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 20,
+          "total": 2,
+          "items": [
+            {
+              "charge_id": "CHG-1230-B0A57",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "membership",
+              "model": "gpt-5.4",
+              "request_id": "REQ-1230-B0A57",
+              "sent_at_ms": 1798625948000,
+              "charged_quota": "240000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "240000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A57",
+                  "destination": "membership",
+                  "quota": "240000",
+                  "credited_at_ms": 1798650201000
+                }
+              ]
+            },
+            {
+              "charge_id": "CHG-1230-B0A56",
+              "statement_id": "ST-20261230",
+              "day": "2026-12-30",
+              "delivery_day": "2026-12-31",
+              "source": "wallet",
+              "model": "gpt-5.4-mini",
+              "request_id": "REQ-1230-B0A56",
+              "sent_at_ms": 1798625888000,
+              "charged_quota": "200000",
+              "other_refunded_quota": "0",
+              "refunded_quota": "200000",
+              "net_quota": "0",
+              "credits": [
+                {
+                  "credit_id": "RFD-1230-B0A56",
+                  "destination": "wallet",
+                  "quota": "200000",
+                  "credited_at_ms": 1798650200000
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "ledger_day": "2026-12-31",
+      "by_destination": {
+        "wallet": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 2,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A55",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A55",
+                "sent_at_ms": 1798625828000,
+                "charged_quota": "180000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "180000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A55",
+                    "destination": "wallet",
+                    "quota": "180000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              },
+              {
+                "charge_id": "CHG-1230-B0A56",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "wallet",
+                "model": "gpt-5.4-mini",
+                "request_id": "REQ-1230-B0A56",
+                "sent_at_ms": 1798625888000,
+                "charged_quota": "200000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "200000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A56",
+                    "destination": "wallet",
+                    "quota": "200000",
+                    "credited_at_ms": 1798650200000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "membership": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 1,
+            "items": [
+              {
+                "charge_id": "CHG-1230-B0A57",
+                "statement_id": "ST-20261230",
+                "day": "2026-12-30",
+                "delivery_day": "2026-12-31",
+                "source": "membership",
+                "model": "gpt-5.4",
+                "request_id": "REQ-1230-B0A57",
+                "sent_at_ms": 1798625948000,
+                "charged_quota": "240000",
+                "other_refunded_quota": "0",
+                "refunded_quota": "240000",
+                "net_quota": "0",
+                "credits": [
+                  {
+                    "credit_id": "RFD-1230-B0A57",
+                    "destination": "membership",
+                    "quota": "240000",
+                    "credited_at_ms": 1798650201000
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "subscription": {
+          "success": true,
+          "message": "",
+          "data": {
+            "page": 1,
+            "page_size": 20,
+            "total": 0,
+            "items": []
+          }
+        }
+      },
+      "expected": {
+        "primary": "paid",
+        "delivery_quota": "440000",
+        "delivery_unique_charges": 2,
+        "posted_day_quota": "620000",
+        "pending_quota": "0"
+      }
+    },
+    "empty": {
+      "qa": "A03",
+      "prior_lifetime": {
+        "credited_count": 0,
+        "credited_quota": "0"
+      },
+      "overview": {
+        "success": true,
+        "message": "",
+        "data": {
+          "as_of_ms": 1798615800000,
+          "coverage_active": false,
+          "settlement_paused": false,
+          "settlement_time": "01:00",
+          "lifetime": {
+            "credited_quota": "0",
+            "credited_count": 0
+          },
+          "unread_count": 0,
+          "review_count": 0,
+          "receipt": null,
+          "pending": null
+        }
+      },
+      "notifications": {
+        "success": true,
+        "message": "",
+        "data": {
+          "page": 1,
+          "page_size": 10,
+          "total": 0,
+          "items": [],
+          "unread_count": 0
+        }
+      },
+      "expected": {
+        "primary": "hidden",
+        "delivery_quota": "0",
+        "delivery_unique_charges": 0,
+        "posted_day_quota": "0",
+        "pending_quota": "0"
+      }
+    }
+  },
+  "actions": {
+    "confirm_paid": {
+      "method": "PUT",
+      "path": "notifications/NT-20261231/read",
+      "body": {
+        "expected_revision": "3"
+      },
+      "http": 200,
+      "response": {
+        "success": true,
+        "message": "",
+        "data": true
+      },
+      "next_case": "acknowledged"
+    },
+    "outdated_after_supplement": {
+      "case": "supplement",
+      "credits_query": {
+        "delivery_day": "2026-12-31",
+        "notification_id": "NT-20261231",
+        "expected_revision": "3",
+        "p": 1,
+        "page_size": 20
+      },
+      "read_body": {
+        "expected_revision": "3"
+      },
+      "http": 409,
+      "response": {
+        "success": false,
+        "code": "VERSION_CONFLICT",
+        "message": "VERSION_CONFLICT"
+      }
+    }
+  }
+}

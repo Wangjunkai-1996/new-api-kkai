@@ -37,6 +37,7 @@ import {
   Receipt,
   ServerCog,
   Settings,
+  ShieldCheck,
   Ticket,
   User,
   Users,
@@ -48,6 +49,7 @@ import { useTranslation } from 'react-i18next'
 import type { SidebarBadges, SidebarData } from '@/components/layout/types'
 import { useImageStudioAccess } from '@/features/image-studio/hooks/use-image-studio-access'
 import { useInvitationFeatureStatus } from '@/features/invitations/hooks/use-invitation-feature-status'
+import { useMainAccount } from '@/features/quality/hooks'
 import { useRequestAvailability } from '@/features/requests/use-request-availability'
 import { useSiteConfig } from '@/features/site-config'
 import { useVideoStudioAccess } from '@/features/video-studio/hooks/use-video-studio-access'
@@ -74,6 +76,7 @@ const TENANT_CONSOLE_ROUTES = new Set([
  */
 export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t } = useTranslation()
+  const protection = useMainAccount()
   const { contract } = useConsoleContract()
   const { data: site } = useSiteConfig()
   const user = useAuthStore((state) => state.auth.user)
@@ -204,6 +207,16 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             url: '/wallet',
             icon: Wallet,
           },
+          ...(protection
+            ? [
+                {
+                  title: t('GPT protection'),
+                  url: '/usage-logs?quality=statements',
+                  configUrls: ['/usage-logs/common'],
+                  icon: ShieldCheck,
+                },
+              ]
+            : []),
           ...(invitationFeature.userNavigationVisible
             ? [
                 {

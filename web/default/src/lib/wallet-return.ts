@@ -21,9 +21,22 @@ import { z } from 'zod'
 
 const tradeNumberPattern = /^[A-Za-z0-9_-]{1,128}$/
 
+export const creditLedgerSearch = {
+  quality: z.literal('credits').optional().catch(undefined),
+  quality_delivery_day: z.iso.date().optional().catch(undefined),
+  quality_page: z
+    .number()
+    .int()
+    .positive()
+    .max(1000000)
+    .optional()
+    .catch(undefined),
+}
+
 // Raw gateway parameters are normalized by the root before authentication.
 // Validation must not turn malformed return links into a route error first.
 export const walletSearchSchema = z.object({
+  ...creditLedgerSearch,
   show_history: z.boolean().optional().catch(undefined),
   trade_no: z.string().regex(tradeNumberPattern).optional().catch(undefined),
   history_scope: z.enum(['self', 'admin']).optional().catch(undefined),
@@ -78,6 +91,28 @@ export function getWalletReturnRedirect(pathname: string, searchStr: string) {
     (historyScope === 'self' || historyScope === 'admin')
   ) {
     search.history_scope = historyScope
+  }
+  // Payment returns and order history always take precedence over a ledger link.
+  if (
+    !gatewayReturn &&
+    !params.has('trade_no') &&
+    !invalidReturn &&
+    !search.show_history &&
+    search.history_scope === 'self' &&
+    params.getAll('quality').length === 1 &&
+    params.get('quality') === 'credits'
+  ) {
+    search.quality = 'credits'
+    const days = params.getAll('quality_delivery_day')
+    if (days.length === 1) {
+      const day = creditLedgerSearch.quality_delivery_day.parse(days[0])
+      if (day) search.quality_delivery_day = day
+    }
+    const pages = params.getAll('quality_page')
+    if (pages.length === 1 && /^[1-9]\d{0,6}$/.test(pages[0])) {
+      const page = creditLedgerSearch.quality_page.parse(Number(pages[0]))
+      if (page) search.quality_page = page
+    }
   }
   if (pathname === '/wallet' && searchStr === defaultStringifySearch(search)) {
     return null

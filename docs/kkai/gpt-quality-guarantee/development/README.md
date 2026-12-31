@@ -8,6 +8,10 @@
 
 退款修复、v2 扩展、历史账单排查和 PostgreSQL 回归见 [11 退款复核与验收](11-refund-reconciliation.md)。分阶段切换和限量发放约束见 [12 在线升级与限量恢复](12-online-upgrade.md)。
 
+## 个人回执与蓝盾动效
+
+本轮个人回执为开发前规格。先读 [13 范围与分工](13-receipt-plan.md)，再按角色进入 [14 本人接口与账务核对](14-receipt-api.md)、[15 前端接入与动效](15-receipt-ui.md)、[16 验收与回归](16-receipt-qa.md)。使用[蓝盾交互稿](design/receipt/index.html)和[联调样例](fixtures/receipt-journey.json)对照。原有日结、核账和历史验收记录保留。
+
 ## 各角色从哪里开始
 
 | 开发负责人 | 主文档 | 交付给下一环节 |

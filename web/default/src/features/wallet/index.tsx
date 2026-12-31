@@ -16,8 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { History } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { History, ShieldCheck } from 'lucide-react'
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Main } from '@/components/layout'
@@ -58,7 +65,10 @@ type WalletProps = Pick<
   | 'initialTradeNo'
   | 'invalidPaymentReturn'
   | 'historyScope'
->
+> & {
+  creditLedger?: ReactNode
+  onToggleCredits?: () => void
+}
 type WalletMode = 'legacy' | 'lifecycle'
 
 export function Wallet(props: WalletProps) {
@@ -125,7 +135,10 @@ function WalletPage(props: WalletProps) {
     (mode === 'lifecycle' && topup.capability !== 'lifecycle') ||
     (mode === 'legacy' && topup.capability === 'lifecycle')
   const pageProps: WalletPageProps = {
-    ...props,
+    initialShowHistory: props.initialShowHistory,
+    initialTradeNo: props.initialTradeNo,
+    invalidPaymentReturn: props.invalidPaymentReturn,
+    historyScope: props.historyScope,
     topupInfo: topup.topupInfo,
     presetAmounts: topup.presetAmounts,
     topupLoading: topup.loading,
@@ -151,14 +164,31 @@ function WalletPage(props: WalletProps) {
             <div className='min-w-40 flex-1'>
               <h1 className='wallet-title'>{t('Wallet')}</h1>
             </div>
-            <Button
-              variant='outline'
-              className='ms-auto h-10 shrink-0 gap-2 rounded-[9px] px-3'
-              onClick={() => openHistory(true)}
-            >
-              <History aria-hidden='true' />
-              {t('Order History')}
-            </Button>
+            <div className='ms-auto flex flex-wrap items-center justify-end gap-2'>
+              {props.onToggleCredits && (
+                <Button
+                  type='button'
+                  variant='outline'
+                  className='h-10 gap-2 rounded-[9px] px-3'
+                  aria-expanded={Boolean(props.creditLedger)}
+                  aria-controls={
+                    props.creditLedger ? 'quality-credit-ledger' : undefined
+                  }
+                  onClick={props.onToggleCredits}
+                >
+                  <ShieldCheck aria-hidden='true' />
+                  {t('GPT refund details')}
+                </Button>
+              )}
+              <Button
+                variant='outline'
+                className='h-10 shrink-0 gap-2 rounded-[9px] px-3'
+                onClick={() => openHistory(true)}
+              >
+                <History aria-hidden='true' />
+                {t('Order History')}
+              </Button>
+            </div>
           </header>
           <WalletStatsCard
             user={balance.data ?? null}
@@ -171,6 +201,7 @@ function WalletPage(props: WalletProps) {
             fundingSummaryEnabled={mode === 'lifecycle'}
             usage={usageOverview}
           />
+          {props.creditLedger}
           {capabilityMismatch && (
             <WalletRequestError
               error={undefined}

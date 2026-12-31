@@ -42,6 +42,8 @@ func accessTokenScopeRule(scope string) accessTokenRouteRule {
 // DeclareAccessTokenPermissionRoute when they are registered.
 var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// Personal receipts and financial controls require an interactive session.
+	"GET /api/quality/self/overview":                 accessTokenSessionRule,
+	"GET /api/quality/self/credits":                  accessTokenSessionRule,
 	"GET /api/quality/self/probes/:id":               accessTokenSessionRule,
 	"GET /api/quality/self/charges":                  accessTokenSessionRule,
 	"GET /api/quality/self/charges/:id":              accessTokenSessionRule,

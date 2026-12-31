@@ -621,3 +621,34 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Dock the default launcher clear of right-aligned refund amounts.
+   A user's explicit drag position still takes precedence. */
+body:has(.qo-overview, .quality-ledger)
+  .network-diagnostic__launcher:not([style]) {
+  right: 0;
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 16px));
+  width: 26px;
+  min-height: 48px;
+  padding: 0;
+  background: var(--nd-surface);
+  border: 1px solid var(--nd-line);
+  border-right: 0;
+  border-radius: 18px 0 0 18px;
+  box-shadow: 0 2px 12px rgb(24 70 94 / 10%);
+}
+body:has(.qo-overview, .quality-ledger)
+  .network-diagnostic__launcher:not([style])
+  .network-diagnostic__launcher-mascot {
+  width: 26px;
+  height: 26px;
+}
+body:has(.qo-overview, .quality-ledger)
+  .network-diagnostic__launcher:not([style])
+  :is(
+    .network-diagnostic__launcher-grip,
+    .network-diagnostic__launcher-label,
+    .network-diagnostic__launcher-dot
+  ) {
+  display: none;
+}

@@ -17,8 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi } from '@tanstack/react-router'
-import { ChevronLeft, ShieldCheck } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { ChevronLeft, ChevronDown, ShieldCheck } from 'lucide-react'
+import { type ReactNode, useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
@@ -26,16 +26,22 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 
-import { useReadNotice, useReceipt } from './api'
+import { useQualityIdentity, useReadNotice, useReceipt } from './api'
 import { beijing } from './format'
 import { useLabels, useMainAccount } from './hooks'
+import { ChargeDetail, StatementSummary, ReceiptState } from './receipt-detail'
+import { ReceiptQueryError } from './receipt-query-state'
+import { Quota } from './receipt-quota'
+import { ReceiptRows } from './receipt-rows'
 import {
-  ChargeDetail,
-  Quota,
-  StatementSummary,
-  ReceiptState,
-} from './receipt-detail'
-import type { Charge, Notice, Page, ReceiptSearch, Statement } from './schema'
+  noticeSearch,
+  selectedNotice,
+  type Charge,
+  type Notice,
+  type Page,
+  type ReceiptSearch,
+  type Statement,
+} from './schema'
 
 const route = getRouteApi('/_authenticated/usage-logs/$section')
 const limit = 10
@@ -47,6 +53,9 @@ const cleared: ReceiptSearch = {
   charge_id: undefined,
   statement_id: undefined,
   quality: undefined,
+  quality_delivery_day: undefined,
+  quality_notification_id: undefined,
+  quality_revision: undefined,
   quality_page: undefined,
   quality_item_page: undefined,
   quality_state: undefined,
@@ -63,12 +72,10 @@ function QueryResult<T>({
   const { t } = useTranslation()
   if (query.isError || query.isPaused) {
     return (
-      <div role='alert'>
-        {t('This record is unavailable.')}{' '}
-        <Button variant='outline' onClick={() => void query.refetch()}>
-          {t('Retry')}
-        </Button>
-      </div>
+      <ReceiptQueryError
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
     )
   }
   if (!query.data) return <p role='status'>{t('Loading…')}</p>
@@ -117,7 +124,7 @@ function Results<T>({
           <Button
             size='sm'
             variant='outline'
-            disabled={page * page_size >= total}
+            disabled={page * page_size >= total || page >= 1000000}
             onClick={() => onPage(page + 1)}
           >
             {t('Next')}
@@ -140,37 +147,69 @@ function StatementList({ search, update }: PanelProps) {
   return (
     <QueryResult query={query}>
       {(result) => (
-        <Results
-          result={result}
-          onPage={(page) => update({ quality_page: page })}
-        >
-          {result.items?.map((item) => (
-            <button
-              type='button'
-              className='hover:bg-muted/50 flex w-full flex-wrap items-center justify-between gap-2 py-3 text-start'
-              key={item.statement_id}
-              onClick={() =>
+        <>
+          {search.statement_id &&
+            !result.items?.some(
+              (item) => item.statement_id === search.statement_id
+            ) && <StatementPanel search={search} update={update} />}
+          {(!search.statement_id || !!result.items?.length) && (
+            <Results
+              result={result}
+              onPage={(page) =>
                 update({
-                  statement_id: item.statement_id,
+                  quality_page: page,
+                  statement_id: undefined,
                   quality_item_page: undefined,
                 })
               }
             >
-              <span>
-                {item.day} <ReceiptState state={item.state} />
-              </span>
-              <span className='text-muted-foreground grid text-end text-xs'>
-                <span>
-                  {t('Credited')} · <Quota value={item.refunded_quota} />
-                </span>
-                <span>
-                  {t('Pending daily settlement')} ·{' '}
-                  <Quota value={item.pending_quota} />
-                </span>
-              </span>
-            </button>
-          ))}
-        </Results>
+              {result.items?.map((item) => (
+                <div key={item.statement_id}>
+                  <button
+                    aria-expanded={item.statement_id === search.statement_id}
+                    type='button'
+                    className='hover:bg-muted/50 flex w-full flex-wrap items-center justify-between gap-2 py-3 text-start'
+                    onClick={() =>
+                      update({
+                        statement_id:
+                          item.statement_id === search.statement_id
+                            ? undefined
+                            : item.statement_id,
+                        quality_item_page: undefined,
+                      })
+                    }
+                  >
+                    <span>
+                      <ChevronDown
+                        aria-hidden
+                        className={
+                          item.statement_id === search.statement_id
+                            ? 'mr-2 inline size-4 rotate-180'
+                            : 'mr-2 inline size-4'
+                        }
+                      />
+                      {item.day} <ReceiptState state={item.state} />
+                    </span>
+                    <span className='text-muted-foreground grid text-end text-xs'>
+                      <span>
+                        {t('Credited')} · <Quota value={item.refunded_quota} />
+                      </span>
+                      <span>
+                        {t('Pending daily settlement')} ·{' '}
+                        <Quota value={item.pending_quota} />
+                      </span>
+                    </span>
+                  </button>
+                  {item.statement_id === search.statement_id && (
+                    <div className='space-y-3 pb-4'>
+                      <StatementPanel search={search} update={update} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </Results>
+          )}
+        </>
       )}
     </QueryResult>
   )
@@ -265,9 +304,13 @@ function Notices({ search, update }: PanelProps) {
             {t('Unread')} · {result.unread_count ?? 0}
           </p>
           {read.isError && (
-            <p role='alert'>
-              {t('Failed to mark as read. Check for updates and retry.')}
-            </p>
+            <ReceiptQueryError
+              error={read.error}
+              retry={() => {
+                read.reset()
+                void query.refetch()
+              }}
+            />
           )}
           <Results
             result={result}
@@ -283,6 +326,18 @@ function Notices({ search, update }: PanelProps) {
                   {t('Under review')} × {item.review_count}
                 </p>
                 <div className='flex flex-wrap gap-2'>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() =>
+                      update({
+                        ...noticeSearch(item),
+                        quality_item_page: undefined,
+                      })
+                    }
+                  >
+                    {t('View receipt')}
+                  </Button>
                   {item.statement_ids?.map((id) => (
                     <Button
                       size='sm'
@@ -297,8 +352,10 @@ function Notices({ search, update }: PanelProps) {
                     <Button
                       size='sm'
                       variant='secondary'
-                      onClick={() => read.mutate(item)}
-                      disabled={read.isPending}
+                      onClick={() =>
+                        read.mutate({ id: item.id, revision: item.revision })
+                      }
+                      disabled={read.isPending || read.isError}
                     >
                       {t('Mark as read')}
                     </Button>
@@ -337,6 +394,7 @@ function ChargePanel({ search, update }: PanelProps) {
     <QueryResult query={query}>
       {(item) => (
         <ChargeDetail
+          key={item.charge_id}
           item={item}
           onStatement={(id) =>
             update({ charge_id: undefined, statement_id: id })
@@ -352,7 +410,10 @@ function ReceiptPanel(props: PanelProps) {
   const label = useLabels()
   const [today] = useState(() => beijing(Date.now()).slice(0, 10))
   const { search, update } = props
-  if (search.charge_id || search.statement_id) {
+  if (
+    search.charge_id ||
+    (search.statement_id && search.quality !== 'statements')
+  ) {
     return (
       <>
         <Button
@@ -378,6 +439,31 @@ function ReceiptPanel(props: PanelProps) {
         ) : (
           <StatementPanel {...props} />
         )}
+      </>
+    )
+  }
+  const notice = selectedNotice(search)
+  if (notice) {
+    const back = () =>
+      update({
+        ...cleared,
+        quality: 'notifications',
+        quality_page: search.quality_page,
+      })
+    return (
+      <>
+        <Button variant='ghost' size='sm' onClick={back}>
+          <ChevronLeft aria-hidden />
+          {t('Notifications')}
+        </Button>
+        <ReceiptRows
+          mode='notification'
+          notice={notice}
+          page={search.quality_item_page}
+          onPage={(quality_item_page) => update({ quality_item_page })}
+          onCharge={(charge_id) => update({ charge_id })}
+          onConflict={back}
+        />
       </>
     )
   }
@@ -413,6 +499,8 @@ function ReceiptPanel(props: PanelProps) {
                 update({
                   quality_page: undefined,
                   quality_day: e.target.value || undefined,
+                  statement_id: undefined,
+                  quality_item_page: undefined,
                 })
               }
             />
@@ -450,7 +538,12 @@ function ReceiptPanel(props: PanelProps) {
               variant='ghost'
               size='sm'
               onClick={() =>
-                update({ quality_day: undefined, quality_page: undefined })
+                update({
+                  quality_day: undefined,
+                  quality_page: undefined,
+                  statement_id: undefined,
+                  quality_item_page: undefined,
+                })
               }
             >
               {t('Last 30 days')}
@@ -467,13 +560,35 @@ function ReceiptPanel(props: PanelProps) {
 
 export function ReceiptCenter({ showTrigger }: { showTrigger: boolean }) {
   const { t } = useTranslation()
+  const identity = useQualityIdentity()
   const platform = useMainAccount()
   const search = route.useSearch()
   const navigate = route.useNavigate()
+  const partial =
+    !!(
+      search.quality_delivery_day ||
+      search.quality_notification_id ||
+      search.quality_revision
+    ) && !selectedNotice(search)
+  useEffect(() => {
+    if (!platform || !partial) return
+    void navigate({
+      replace: true,
+      resetScroll: false,
+      search: (prev) => ({
+        ...prev,
+        quality_delivery_day: undefined,
+        quality_notification_id: undefined,
+        quality_revision: undefined,
+        quality_item_page: undefined,
+      }),
+    })
+  }, [navigate, partial, platform])
   if (!platform) return null
   function update(patch: ReceiptSearch) {
     void navigate({
       search: (previous) => ({ ...previous, ...patch }),
+      replace: patch === cleared,
       resetScroll: false,
     })
   }
@@ -499,10 +614,12 @@ export function ReceiptCenter({ showTrigger }: { showTrigger: boolean }) {
         }}
         title={t('My GPT refunds')}
         description={t('Beijing time')}
-        contentClassName='max-h-[92dvh] max-sm:w-[96vw]'
-        bodyClassName='space-y-4 text-sm wrap-anywhere'
+        contentClassName='max-h-[92dvh] max-sm:w-[96vw] sm:max-w-3xl'
+        bodyClassName='qr-center space-y-4 text-sm wrap-anywhere'
       >
-        {open && <ReceiptPanel search={search} update={update} />}
+        {open && (
+          <ReceiptPanel key={identity} search={search} update={update} />
+        )}
       </Dialog>
     </>
   )

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { User, Wallet, LogOut, Settings } from 'lucide-react'
+import { User, Wallet, LogOut, Settings, ShieldCheck } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -32,6 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useMainAccount } from '@/features/quality/hooks'
 import { getResellerMe, resellerQueryKey } from '@/features/reseller/api'
 import { useSiteConfig } from '@/features/site-config'
 import useDialogState from '@/hooks/use-dialog'
@@ -59,6 +60,8 @@ export function ProfileDropdown() {
   })
   const { displayName, roleLabel } = useUserDisplay(user)
   const isSuperAdmin = user?.role === ROLE.SUPER_ADMIN
+  const protection = useMainAccount()
+  const logsVisible = useIsSidebarModuleVisible('/usage-logs/common')
   const isWalletVisible = useIsSidebarModuleVisible('/wallet')
   const avatarName = user?.username || displayName
   const avatarFallback = getUserAvatarFallback(avatarName)
@@ -119,6 +122,19 @@ export function ProfileDropdown() {
             {t('Profile')}
           </DropdownMenuItem>
 
+          {protection && logsVisible && (
+            <DropdownMenuItem
+              onClick={() =>
+                navigate({
+                  to: '/usage-logs',
+                  search: { quality: 'statements' },
+                })
+              }
+            >
+              <ShieldCheck className='size-4' />
+              {t('My GPT protection')}
+            </DropdownMenuItem>
+          )}
           {isWalletVisible && (
             <DropdownMenuItem onClick={() => navigate({ to: '/wallet' })}>
               <Wallet className='size-4' />

@@ -11,6 +11,8 @@ func registerQualityRoutes(r *gin.RouterGroup) {
 	r.POST("/quality/unsubscribe", middleware.DisableCache(), middleware.CriticalRateLimit(), controller.QualityUnsubscribe)
 	r.GET("/quality/public", middleware.DisableCache(), controller.QualityPublic)
 	self := r.Group("/quality/self", middleware.DisableCache(), middleware.UserAuth(), controller.QualitySessionRequired)
+	self.GET("/overview", controller.QualityOverview)
+	self.GET("/credits", controller.QualityCredits)
 	self.GET("/probes/:id", controller.QualitySelf("probes"))
 	self.GET("/charges", controller.QualitySelf("charges"))
 	self.GET("/charges/:id", controller.QualitySelf("charges"))

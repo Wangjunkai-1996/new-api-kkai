@@ -18,6 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute } from '@tanstack/react-router'
 
+import {
+  CreditLedger,
+  type LedgerFilter,
+} from '@/features/quality/credit-ledger'
+import { useMainAccount } from '@/features/quality/hooks'
 import { Wallet } from '@/features/wallet'
 import { walletSearchSchema } from '@/lib/wallet-return'
 
@@ -27,8 +32,30 @@ export const Route = createFileRoute('/_authenticated/wallet/')({
 })
 
 function RouteComponent() {
+  const search = Route.useSearch()
   const { show_history, trade_no, history_scope, invalid_payment_return } =
-    Route.useSearch()
+    search
+  const navigate = Route.useNavigate()
+  const mainAccount = useMainAccount()
+  const allowCredits =
+    mainAccount &&
+    !show_history &&
+    !trade_no &&
+    !invalid_payment_return &&
+    history_scope !== 'admin'
+  const open =
+    allowCredits && search.quality === 'credits' && history_scope === 'self'
+  function showLedger(filter?: LedgerFilter) {
+    void navigate({
+      search: {
+        history_scope: 'self',
+        quality: 'credits',
+        quality_delivery_day: filter?.day,
+        quality_page: filter?.page,
+      },
+      resetScroll: false,
+    })
+  }
   return (
     <Wallet
       key={`${trade_no ?? ''}:${history_scope ?? 'self'}:${show_history === true}`}
@@ -36,6 +63,27 @@ function RouteComponent() {
       initialTradeNo={trade_no}
       invalidPaymentReturn={invalid_payment_return}
       historyScope={history_scope}
+      onToggleCredits={
+        allowCredits
+          ? () => {
+              if (open) {
+                void navigate({ search: {}, resetScroll: false, replace: true })
+              } else {
+                showLedger()
+              }
+            }
+          : undefined
+      }
+      creditLedger={
+        open ? (
+          <CreditLedger
+            destination='wallet'
+            day={search.quality_delivery_day}
+            page={search.quality_page}
+            onChange={showLedger}
+          />
+        ) : null
+      }
     />
   )
 }
