@@ -33,6 +33,8 @@ func receiptKind(value string) string {
 		return "blocked"
 	case payload == wsRetryStopped:
 		return "stopped"
+	case strings.HasPrefix(payload, wsRefusal):
+		return "refused"
 	case strings.HasPrefix(payload, wsRetryPending):
 		return "pending"
 	case strings.HasPrefix(payload, wsInterrupted):
@@ -91,6 +93,8 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 	switch {
 	case value == "":
 		outcome = "not_dispatched"
+	case strings.HasPrefix(value, wsRefusal):
+		outcome = "continuation_refused"
 	case value == step.recoveryClaim:
 		outcome = "returned_undispatched"
 	case success && strings.HasPrefix(value, wsRetryBlocked+":"):

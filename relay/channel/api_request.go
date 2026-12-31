@@ -850,6 +850,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		WroteRequest: func(httptrace.WroteRequestInfo) { possiblySent.Store(true) },
 	})
 	req = req.WithContext(dispatchCtx)
+	req.Header.Del(kkaiattribution.ResponsesRefusalHeader)
 	imageGateway := isImageRelay(info) && service.IsImageOutcomeGatewayRequest(req)
 	if replayBody := req.GetBody; (imageGateway || info.ResponsesRetryGuard) && replayBody != nil {
 		// A forwarded idempotency header can make net/http replay a POST on
@@ -869,12 +870,19 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		info.ResponsesPossiblySent = true
 	}
 	resp, err := relayClient.Do(req)
+	refused := false
+	if resp != nil {
+		refused = err == nil && info.ResponsesRetryGuard && info.RetryIndex == 0 &&
+			!info.ResponsesBillingUncertain() && !info.ResponsesObservedHTTP && confirmedResponsesRefusal(req, resp)
+		resp.Header.Del(kkaiattribution.ResponsesRefusalHeader)
+	}
 	if info.ResponsesRetryGuard {
+		info.ResponsesRefused = info.ResponsesRefused || refused
 		// Never infer rejection from a later attempt or mapped HTTP status.
 		// A 2xx with an unreadable / incomplete body may already be billable.
 		if err != nil && resp == nil && dialing.Load() && !connected.Load() && !possiblySent.Load() {
 			info.ResponsesPossiblySent = false
-		} else if err == nil && resp != nil && resp.StatusCode >= 400 && ConfirmedMembershipRejection(resp) {
+		} else if refused || (err == nil && resp != nil && resp.StatusCode >= 400 && ConfirmedMembershipRejection(resp)) {
 			info.ResponsesPossiblySent = false
 		}
 	}
@@ -914,7 +922,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, errors.New("resp is nil")
 	}
 	if info.MembershipBillingRequestID == info.RequestId && info.MembershipBillingRequestID != "" && resp.StatusCode >= 300 {
-		if !ConfirmedMembershipRejection(resp) {
+		if !refused && !ConfirmedMembershipRejection(resp) {
 			info.BillingOutcomeUnknown = true
 		} else if !info.MembershipPostpaid {
 			if clearErr := model.ClearMembershipBillingRejectedAttempt(info.MembershipBillingRequestID, info.ChannelId); clearErr != nil {
@@ -925,7 +933,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			}
 		}
 	}
-	if info.TenantID > 0 && info.HasDurableBilling() && resp.StatusCode >= 300 && !ConfirmedMembershipRejection(resp) {
+	if info.TenantID > 0 && info.HasDurableBilling() && resp.StatusCode >= 300 && !refused && !ConfirmedMembershipRejection(resp) {
 		info.BillingOutcomeUnknown = true
 	}
 	info.SetUpstreamHeaderTime()

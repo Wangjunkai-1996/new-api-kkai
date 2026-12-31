@@ -99,7 +99,8 @@ local function begin()
  -- Retain the exact owners we displaced. Only their own successful
  -- settlement can remove them. Old boolean keys stay vetoes until expiry.
  if prev and string.match(prev,'^ws:step:%x+$') then
-   if redis.call('GETRANGE',prev,0,#ARGV[7]-1)==ARGV[7] then
+   local prefix=redis.call('GETRANGE',prev,0,#ARGV[8]-1)
+   if string.sub(prefix,1,#ARGV[7])==ARGV[7] and prefix~=ARGV[8] then
      local added=redis.pcall('SADD',KEYS[5],redis.call('GET',prev))
      if type(added)=='number' then redis.call('PEXPIRE',KEYS[5],ARGV[2]) end
    end
@@ -130,7 +131,7 @@ func (step *wsRetryStep) claimWithFirst503(ctx context.Context) (bool, error) {
 	a := step.first503
 	keys := []string{step.key, a.turn, a.scope, a.scope + ":offer", a.scope + ":busy"}
 	result, err := step.redis.Eval(ctx, first503Guard, keys, step.owner, wsClaimTTL.Milliseconds(),
-		wsTakeoverTTL.Milliseconds(), step.ws, responsesFastFallback(), a.generation, wsRetryPending).Int64Slice()
+		wsTakeoverTTL.Milliseconds(), step.ws, responsesFastFallback(), a.generation, wsRetryPending, wsRefusal).Int64Slice()
 	if err != nil {
 		return false, err
 	}
@@ -179,7 +180,14 @@ const first503Offer = `
 if redis.call('HGET',KEYS[2],'generation')~=ARGV[1] then return 'overtaken' end
 if redis.call('EXISTS',KEYS[5])==1 then
  local owners=redis.pcall('SCARD',KEYS[5])
- return type(owners)=='number' and 'busy' or 'untracked_busy'
+ if type(owners)~='number' then return 'untracked_busy' end
+ -- A legacy reader can retain a short refusal as a 30-minute owner.
+ -- Repair only small sets and never remove an execution lease.
+ if owners>32 then return 'busy' end
+ for _,v in ipairs(redis.call('SMEMBERS',KEYS[5])) do
+   if string.sub(v,1,#ARGV[8])==ARGV[8] then redis.call('SREM',KEYS[5],v) end
+ end
+ if redis.call('EXISTS',KEYS[5])==1 then return 'busy' end
 end
 if ARGV[6]=='1' then
  if redis.call('GET',KEYS[6])~=KEYS[1] or redis.call('PTTL',KEYS[6])<=0 then return 'ineligible' end
@@ -266,7 +274,7 @@ func (step *wsRetryStep) offerFirst503(ctx context.Context, kind, expected strin
 	keys := []string{step.key, a.scope, a.scope + ":offer", "ws:first503:once:" + step.key, a.scope + ":busy", a.turn}
 	outcome, err := step.redis.Eval(ctx, first503Offer, keys, a.generation, expected, record,
 		responsesHintTTL.Milliseconds(), wsTakeoverTTL.Milliseconds(), kind == "recovery",
-		(wsClaimTTL - wsTakeoverTTL + responsesHintTTL).Milliseconds()).Text()
+		(wsClaimTTL - wsTakeoverTTL + responsesHintTTL).Milliseconds(), wsRefusal).Text()
 	if err != nil {
 		outcome = "store_error"
 	}
