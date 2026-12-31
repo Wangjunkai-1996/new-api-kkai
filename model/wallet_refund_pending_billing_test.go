@@ -3,6 +3,7 @@ package model
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -70,4 +71,71 @@ func TestWalletRefundInvoiceIncludesPendingClaimsAndExternalRefunds(t *testing.T
 	amounts, err := WalletRefundInvoiceAmounts(db, []int{42}, true)
 	require.NoError(t, err)
 	assert.Equal(t, WalletRefundInvoiceAmount{Minor: 9, Pending: true}, amounts[42])
+}
+
+func TestWalletRefundRequiresMatchingReviewedTaskLedger(t *testing.T) {
+	t.Run("release", func(t *testing.T) {
+		checkReviewedTaskWalletRefund(t, "release", 0, "released", TaskBillingStateRefunded)
+	})
+	t.Run("settle", func(t *testing.T) {
+		checkReviewedTaskWalletRefund(t, "settle", 35, "settled", TaskBillingStateCompleted)
+	})
+}
+
+func checkReviewedTaskWalletRefund(t *testing.T, action string, charge int64, ledgerState, billingState string) {
+	t.Helper()
+	task, _, req := membershipTaskFixture(t, 120, 100)
+	require.NoError(t, DB.AutoMigrate(&Option{}, &KKAIImageGeneration{}, &Midjourney{}, &KKAIInternalBalanceAdjustment{}))
+	require.NoError(t, DB.AutoMigrate(WalletRefundSchemaModels()...))
+	require.NoError(t, InstallWalletRefundTrigger(DB))
+	require.NoError(t, DB.Create(&WalletRefundFundingAccount{UserID: task.UserId, Ready: true}).Error)
+	require.NoError(t, DB.Create(&WalletRefundFundingLot{UserID: task.UserId, SourceKind: "gift", SourceKey: "local", TotalQuota: 500, AvailableQuota: 500}).Error)
+	t.Setenv("WALLET_REFUND_TRACKING_ENABLED", "true")
+	require.True(t, WalletRefundTrackingEnabled())
+	require.NoError(t, DB.Model(task).Update("action", constant.TaskActionImageToVideo).Error)
+	ctx := t.Context()
+	hold, err := ReserveTaskBilling(ctx, task.ID, req)
+	require.NoError(t, err)
+	require.Equal(t, MembershipWalletSource, hold.Membership.Source)
+	_, won, err := ClaimTaskSubmission(ctx, task.ID, nil)
+	require.NoError(t, err)
+	require.True(t, won)
+	estimate := 100
+	_, won, err = MarkTaskSubmissionAmbiguous(ctx, task.ID, TaskSubmissionAmbiguity{Reason: "unconfirmed", TargetQuota: &estimate})
+	require.NoError(t, err)
+	require.True(t, won)
+	before, err := WalletRefundFundingQuoteTx(DB, task.UserId, true)
+	require.NoError(t, err)
+	assert.Contains(t, before.Blockers, "BILLING_IN_FLIGHT")
+	r, err := ResolveMembershipBillingReview(MembershipBillingResolutionInput{
+		RequestID: hold.Membership.RequestID, ActorID: 1, OperationID: "local-" + action,
+		Action: action, ActualQuota: charge, Reason: "local simulated review",
+	})
+	require.NoError(t, err)
+	require.Equal(t, ledgerState, r.State)
+	var u User
+	require.NoError(t, DB.First(&u, task.UserId).Error)
+	require.EqualValues(t, 500-charge, u.Quota)
+	var usage WalletRefundUsage
+	require.NoError(t, DB.Where("user_id = ?", task.UserId).First(&usage).Error)
+	require.Equal(t, action, usage.State)
+	require.Equal(t, charge, usage.FinalQuota)
+	var stored Task
+	require.NoError(t, DB.First(&stored, task.ID).Error)
+	require.EqualValues(t, TaskStatusUnknown, stored.Status)
+	require.Equal(t, billingState, stored.PrivateData.BillingState)
+	require.Nil(t, stored.PrivateData.TargetQuota)
+	q, err := WalletRefundFundingQuoteTx(DB, task.UserId, true)
+	require.NoError(t, err)
+	assert.NotContains(t, q.Blockers, "BILLING_IN_FLIGHT")
+	// A mismatched amount or missing audit must not exempt an unknown task.
+	require.NoError(t, DB.Model(task).Update("quota", charge+1).Error)
+	q, err = WalletRefundFundingQuoteTx(DB, task.UserId, true)
+	require.NoError(t, err)
+	assert.Contains(t, q.Blockers, "BILLING_IN_FLIGHT")
+	require.NoError(t, DB.Model(task).Update("quota", charge).Error)
+	require.NoError(t, DB.Model(r).Update("review_resolution", "").Error)
+	q, err = WalletRefundFundingQuoteTx(DB, task.UserId, true)
+	require.NoError(t, err)
+	assert.Contains(t, q.Blockers, "BILLING_IN_FLIGHT")
 }

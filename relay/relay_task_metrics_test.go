@@ -121,7 +121,19 @@ func TestSubmitPreparedTaskRecordsImmediateTerminalMetricsOnce(t *testing.T) {
 				require.NoError(t, db.First(&recovered, result.Task.ID).Error)
 				assert.Equal(t, tc.status, recovered.Status)
 				assert.Equal(t, signals, perfmetrics.QueryKKAIGroupRecentSignals([]string{info.UsingGroup}, 60).Events, "recovering the receipt must not count the result twice")
-				require.ErrorContains(t, (service.TaskBillingRecoveryHandler{}).Handle(context.Background(), recoveryEvent), "conflicts with current task state")
+				// The same receipt is a safe replay. A different upstream
+				// task cannot replace the original result after settlement.
+				require.NoError(t, (service.TaskBillingRecoveryHandler{}).Handle(t.Context(), recoveryEvent))
+				receipt.Acceptance.UpstreamTaskID = "different-upstream-task"
+				conflict, err := common.Marshal(receipt)
+				require.NoError(t, err)
+				recoveryEvent.Payload = string(conflict)
+				require.ErrorContains(t, (service.TaskBillingRecoveryHandler{}).Handle(t.Context(), recoveryEvent), "conflicts with current task state")
+				var afterReplay model.Task
+				require.NoError(t, db.First(&afterReplay, recovered.ID).Error)
+				assert.Equal(t, recovered.PrivateData.UpstreamTaskID, afterReplay.PrivateData.UpstreamTaskID)
+				assert.Equal(t, recovered.PrivateData.BillingRevision, afterReplay.PrivateData.BillingRevision)
+				assert.Equal(t, recovered.Quota, afterReplay.Quota)
 				assert.Equal(t, signals, perfmetrics.QueryKKAIGroupRecentSignals([]string{info.UsingGroup}, 60).Events, "redelivering a completed receipt must not add another sample")
 			}
 

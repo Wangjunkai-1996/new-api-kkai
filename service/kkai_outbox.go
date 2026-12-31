@@ -374,10 +374,16 @@ func (p *KKAIOutboxProcessor) markDeferred(ctx context.Context, event model.KKAI
 	if !availableAt.After(now) {
 		availableAt = now.Add(p.baseRetry)
 	}
+	var schedule any = availableAt.Unix()
+	if event.Topic == KKAIOutboxTopicTaskAccounting || event.Topic == KKAIOutboxTopicTaskBillingRecovery {
+		// A review may have closed after the handler read the task. Release
+		// our claim, but preserve any newer scheduling decision.
+		schedule = gorm.Expr("CASE WHEN available_at = ? THEN ? ELSE available_at END", event.AvailableAt, availableAt.Unix())
+	}
 	update := p.db.WithContext(ctx).Model(&model.KKAIOutboxEvent{}).
 		Where("id = ? AND status = ? AND locked_by = ?", event.ID, model.KKAIOutboxStatusPending, event.LockedBy).
 		Updates(map[string]any{
-			"available_at": availableAt.Unix(),
+			"available_at": schedule,
 			"locked_at":    0,
 			"locked_by":    "",
 			"last_error":   kkaiOutboxFailureAudit(event, deferred),

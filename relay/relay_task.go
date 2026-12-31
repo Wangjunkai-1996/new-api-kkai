@@ -604,6 +604,9 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		return result, taskSubmissionUnknownError(task.TaskID)
 	}
 	resp, err := adaptor.DoRequest(c, info, requestBody)
+	// Inline-only routes (including image generation) do not use the
+	// asynchronous video compensation policy, even for a shared action name.
+	noAcceptance := !jsplugin.DiscardsImmediateResult(c) && !c.Writer.Written()
 	if err != nil {
 		var requestErr *channel.TaskRequestError
 		if errors.As(err, &requestErr) && !requestErr.SubmissionPossible() {
@@ -616,23 +619,28 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		}
 		result.Outcome = TaskSubmitUnknown
 		task.PrivateData.TargetQuota = quotaPointer(result.Quota)
-		return result, markTaskSubmissionUnknown(task, err)
+		return result, markTaskSubmissionAmbiguous(task, err, resp == nil && noAcceptance)
 	}
 	if resp == nil {
 		result.Outcome = TaskSubmitUnknown
 		task.PrivateData.TargetQuota = quotaPointer(result.Quota)
-		return result, markTaskSubmissionUnknown(task, errors.New("upstream response is nil"))
+		return result, markTaskSubmissionAmbiguous(task, errors.New("upstream response is nil"), noAcceptance)
 	}
 	if resp.Body == nil {
 		resp.Body = http.NoBody
 	}
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	// A parser may fail before it extracts a receipt. Keep unparsed bodies,
+	// async acknowledgements and relayed streams for reconciliation.
+	noAcceptance = noAcceptance && mediaType != "text/event-stream" &&
+		resp.Header.Get("Location") == "" && resp.Header.Get("Operation-Location") == ""
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		defer resp.Body.Close()
 		responseBody, readErr := io.ReadAll(resp.Body)
 		if readErr != nil {
 			responseBody = []byte(readErr.Error())
 		}
-		taskErr := rejectTaskHTTPResponse(task, result, resp.StatusCode, responseBody)
+		taskErr := rejectTaskHTTPResponse(task, result, resp.StatusCode, responseBody, noAcceptance && readErr == nil && len(responseBody) == 0)
 		pinned, _ := common.GetContextKeyType[jsplugin.PinnedRoute](c, jsplugin.ContextKeyPinnedRoute)
 		if pinned.Route.Type == jsplugin.RouteTypeSubmit && pinned.Route.UpstreamError == jsplugin.RouteUpstreamErrorStructured {
 			projection := &http.Response{StatusCode: resp.StatusCode, Header: resp.Header}
@@ -646,14 +654,14 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		return result, taskErr
 	}
 
-	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if mediaType != "text/event-stream" {
 		responseBody, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		noAcceptance = noAcceptance && resp.StatusCode == http.StatusOK && len(responseBody) == 0
 		if readErr != nil {
 			result.Outcome = TaskSubmitUnknown
 			task.PrivateData.TargetQuota = quotaPointer(result.Quota)
-			return result, markTaskSubmissionUnknown(task, fmt.Errorf("read successful upstream response: %w", readErr))
+			return result, markTaskSubmissionAmbiguous(task, fmt.Errorf("read successful upstream response: %w", readErr), noAcceptance)
 		}
 		resp.Body = io.NopCloser(bytes.NewReader(responseBody))
 		if taskSubmissionBalanceRejected(responseBody) {
@@ -664,22 +672,26 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 		if policyErr := embeddedTaskPolicyError(resp.StatusCode, responseBody); policyErr != nil {
 			return result, rejectParsedTaskError(task, result, policyErr)
 		}
-
 	}
 
 	response, responseErr := adaptor.ParseResponse(c, resp, info)
+	// A partial parse or relayed stream can already contain a delivered
+	// result. Leave it for review even if no usable upstream ID survived.
+	noAcceptance = noAcceptance && !c.Writer.Written() &&
+		(response == nil || (response.UpstreamTaskID == "" && response.Immediate == nil &&
+			len(response.TaskData) == 0 && len(response.PluginState) == 0 && response.ClientResponse == nil && len(response.Body) == 0))
 	if responseErr != nil {
 		if responseErr.NoRetry || strings.HasPrefix(responseErr.Code, "plugin_submit_response_") {
 			result.Outcome = TaskSubmitUnknown
 			task.PrivateData.TargetQuota = quotaPointer(result.Quota)
-			return result, markTaskSubmissionUnknown(task, responseErr.Error)
+			return result, markTaskSubmissionAmbiguous(task, responseErr.Error, noAcceptance)
 		}
 		return result, rejectParsedTaskError(task, result, responseErr)
 	}
 	if response == nil || response.UpstreamTaskID == "" {
 		result.Outcome = TaskSubmitUnknown
 		task.PrivateData.TargetQuota = quotaPointer(result.Quota)
-		return result, markTaskSubmissionUnknown(task, errors.New("upstream task id is empty"))
+		return result, markTaskSubmissionAmbiguous(task, errors.New("upstream task id is empty"), noAcceptance)
 	}
 
 	finalQuota := info.PriceData.Quota
@@ -811,6 +823,7 @@ func submitPreparedTask(c *gin.Context, info *relaycommon.RelayInfo, adaptor cha
 				common.SysError(fmt.Sprintf("accepted task %s lost both task persistence and recovery receipt; manual reconciliation required for upstream task %s", task.TaskID, acceptance.UpstreamTaskID))
 			}
 			task.PrivateData.TargetQuota = quotaPointer(finalQuota)
+			// We saw acceptance even if both persistence paths failed.
 			return result, markTaskSubmissionUnknown(task, err)
 		}
 		accepted = true
@@ -980,15 +993,21 @@ func persistProvisionalTask(c *gin.Context, task *model.Task) error {
 }
 
 func markTaskSubmissionUnknown(task *model.Task, cause error) *dto.TaskError {
+	// Unknown alone does not authorize an automatic release.
+	return markTaskSubmissionAmbiguous(task, cause, false)
+}
+
+func markTaskSubmissionAmbiguous(task *model.Task, cause error, stoppedWithoutAcceptance bool) *dto.TaskError {
 	if cause == nil {
 		cause = errors.New("task submission outcome is unknown")
 	}
 	common.SysError(fmt.Sprintf("task %s submission outcome unknown: %v", task.TaskID, cause))
 	markedTask, marked, err := model.MarkTaskSubmissionAmbiguous(context.Background(), task.ID, model.TaskSubmissionAmbiguity{
-		Reason:           "task submission outcome is unknown",
-		TargetQuota:      task.PrivateData.TargetQuota,
-		ChannelID:        task.ChannelId,
-		CredentialDigest: task.PrivateData.CredentialDigest,
+		StoppedWithoutAcceptance: stoppedWithoutAcceptance,
+		Reason:                   "task submission outcome is unknown",
+		TargetQuota:              task.PrivateData.TargetQuota,
+		ChannelID:                task.ChannelId,
+		CredentialDigest:         task.PrivateData.CredentialDigest,
 	})
 	if markedTask != nil {
 		*task = *markedTask

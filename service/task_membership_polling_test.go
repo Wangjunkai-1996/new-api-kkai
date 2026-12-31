@@ -351,6 +351,7 @@ func TestMembershipTaskRecoveryDefersUnknownUntilManualReleaseWithoutConsumption
 	err = accounting.Handle(ctx, accountingEvent)
 	require.ErrorAs(t, err, &deferred)
 	assert.ErrorIs(t, err, model.ErrTaskAccountingNotReady)
+	assert.True(t, deferred.availableAt.After(time.Now().Add(25*time.Minute)), "manual review must not poll for accounting every five seconds")
 	used, requests := getUserUsageAccounting(t, task.UserId)
 	assert.Zero(t, used)
 	assert.Zero(t, requests)
@@ -379,4 +380,103 @@ func TestMembershipTaskRecoveryDefersUnknownUntilManualReleaseWithoutConsumption
 	assert.Zero(t, account.AmountReserved)
 	assert.Zero(t, account.AmountUsed)
 	assert.EqualValues(t, 10000, getUserQuota(t, task.UserId))
+}
+
+func TestMembershipVideoRecoveryRechecksStoredReceiptAndControl(t *testing.T) {
+	for _, lateReceipt := range []bool{false, true} {
+		name := "compensate"
+		if lateReceipt {
+			name = "stored acceptance wins"
+		}
+		t.Run(name, func(t *testing.T) {
+			task, initial, account, token := membershipPollingTaskFixture(t, false, "")
+			setupMembershipRecoveryControlTest(t)
+			require.NoError(t, model.DB.AutoMigrate(&model.KKAIVideoTaskAsset{}))
+			ctx := t.Context()
+			task.Action = constant.TaskActionTextToVideo
+			task.PrivateData.RecoveryAt = time.Now().Add(-time.Minute).Unix()
+			require.NoError(t, model.DB.Save(task).Error)
+			require.NoError(t, EnqueueTaskBillingRecovery(ctx, model.DB, task))
+			quote := int(initial.ReservedQuota) + 7
+			task, marked, err := model.MarkTaskSubmissionAmbiguous(ctx, task.ID, model.TaskSubmissionAmbiguity{TargetQuota: &quote, StoppedWithoutAcceptance: true})
+			require.NoError(t, err)
+			require.True(t, marked)
+			handler := TaskBillingRecoveryHandler{workerID: "recovery-worker"}
+			var event model.KKAIOutboxEvent
+			require.NoError(t, model.DB.Where("event_key = ?", model.TaskBillingRecoveryEventKey(task.ID)).First(&event).Error)
+			var deferred deferredKKAIOutboxError
+			require.ErrorAs(t, handler.Handle(ctx, event), &deferred)
+			assert.WithinDuration(t, time.Unix(task.FinishTime, 0).Add(2*time.Hour), deferred.availableAt, time.Second)
+			old := time.Now().Add(-3 * time.Hour).Unix()
+			task.FinishTime, task.CreatedAt, task.SubmitTime = old, old, old
+			require.NoError(t, model.DB.Save(task).Error)
+			require.NoError(t, model.DB.Model(initial).Updates(map[string]any{"created_at": old, "review_started_at": old}).Error)
+			for _, mode := range []string{"paused", "observe", "off", "apply"} {
+				require.NoError(t, model.DB.Model(&model.Option{}).Where(map[string]any{"key": model.MembershipBillingRecoveryControlOption}).Update("value", mode+":aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").Error)
+				if mode != "apply" {
+					require.ErrorIs(t, handler.Handle(ctx, event), model.ErrMembershipRecoveryControl)
+				}
+			}
+			require.ErrorIs(t, (TaskBillingRecoveryHandler{workerID: "old-writer"}).Handle(ctx, event), model.ErrMembershipRecoveryFenceLost)
+			expected := int64(0)
+			if lateReceipt {
+				require.NoError(t, StoreTaskBillingRecoveryAcceptanceReceipt(ctx, task.ID, TaskBillingRecoveryAcceptanceReceipt{
+					UpstreamTaskID: "delayed-receipt", ChannelID: task.ChannelId, Status: model.TaskStatusSuccess, TargetQuota: 20,
+				}))
+				require.ErrorIs(t, handler.Handle(ctx, event), model.ErrTaskAccountingNotReady, "old event cannot refund a persisted receipt")
+				require.NoError(t, model.DB.First(&event, event.ID).Error)
+				expected = 20
+			}
+			require.NoError(t, handler.Handle(ctx, event))
+			require.NoError(t, handler.Handle(ctx, event))
+			record, err := model.GetMembershipBillingRecord(initial.RequestID)
+			require.NoError(t, err)
+			if lateReceipt {
+				assert.Equal(t, "settled", record.State)
+			} else {
+				assert.Equal(t, "released", record.State)
+			}
+			require.NoError(t, model.DB.First(&account, account.ID).Error)
+			assert.Zero(t, account.AmountReserved)
+			assert.Equal(t, expected, account.AmountUsed)
+			assert.EqualValues(t, 1000-expected, getTokenRemainQuota(t, token.Id))
+			assert.EqualValues(t, 10000, getUserQuota(t, task.UserId))
+		})
+	}
+}
+
+// Resolve between the handler's read and the processor's deferred write.
+// Both workers must observe the financial close on their next run.
+func TestMembershipReviewWakeSurvivesOutboxDeferral(t *testing.T) {
+	task, initial, _, _ := membershipPollingTaskFixture(t, false, "")
+	ctx := t.Context()
+	task.PrivateData.RecoveryAt = time.Now().Add(-1 * time.Minute).Unix()
+	require.NoError(t, EnqueueTaskBillingRecovery(ctx, model.DB, task))
+	_, ok, err := model.MarkTaskSubmissionAmbiguous(ctx, task.ID, model.TaskSubmissionAmbiguity{Reason: "unknown"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	p := NewKKAIOutboxProcessor(model.DB, "test-worker")
+	require.NoError(t, p.Register(KKAIOutboxTopicTaskAccounting, TaskAccountingHandler{}.Handle))
+	require.NoError(t, p.Register(KKAIOutboxTopicTaskBillingRecovery, TaskBillingRecoveryHandler{}.Handle))
+	claimed, err := p.claim(ctx, 2, time.Now(), p.registeredTopics())
+	require.NoError(t, err)
+	require.Len(t, claimed, 2)
+	wait := make([]deferredKKAIOutboxError, len(claimed))
+	for i, event := range claimed {
+		err := p.handlers[event.Topic](ctx, event)
+		require.ErrorAs(t, err, &wait[i])
+		require.True(t, wait[i].availableAt.After(time.Now().Add(25*time.Minute)))
+	}
+	_, err = model.ResolveMembershipBillingReview(model.MembershipBillingResolutionInput{
+		RequestID: initial.RequestID, ActorID: 1, OperationID: "review-racing-with-retry", Action: "release", Reason: "no provider charge",
+	})
+	require.NoError(t, err)
+	for i, event := range claimed {
+		require.NoError(t, p.markDeferred(ctx, event, wait[i], time.Now()))
+	}
+	result, err := p.ProcessBatch(ctx, 2)
+	require.NoError(t, err)
+	assert.Equal(t, 2, result.Delivered)
+	assert.Zero(t, result.Retried)
+	assert.Zero(t, countLogs(t))
 }

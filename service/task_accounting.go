@@ -32,6 +32,10 @@ func (TaskAccountingHandler) Handle(ctx context.Context, event model.KKAIOutboxE
 
 	mutation, err := model.RecordTaskAccountingStatistics(ctx, payload.TaskID)
 	if errors.Is(err, model.ErrTaskAccountingNotReady) {
+		if mutation != nil && mutation.Task != nil && mutation.Task.Status == model.TaskStatusUnknown &&
+			mutation.Task.PrivateData.MembershipBillingRequestID != "" {
+			return DeferKKAIOutboxUntil(time.Now().Add(taskReviewPollInterval), err)
+		}
 		return DeferKKAIOutboxUntil(time.Now().Add(taskAccountingRetryInterval), err)
 	}
 	if err != nil {

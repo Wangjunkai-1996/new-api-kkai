@@ -85,10 +85,13 @@ type TaskSubmissionAcceptance struct {
 }
 
 type TaskSubmissionAmbiguity struct {
-	Reason           string
-	TargetQuota      *int
-	ChannelID        int
-	CredentialDigest string
+	// Only the submitting transport can attest that it stopped without
+	// observing acceptance. A recovery timer cannot establish this.
+	StoppedWithoutAcceptance bool
+	Reason                   string
+	TargetQuota              *int
+	ChannelID                int
+	CredentialDigest         string
 }
 
 type TaskBillingMutation struct {
@@ -347,7 +350,11 @@ func MarkTaskSubmissionAmbiguous(ctx context.Context, taskID int64, ambiguity Ta
 		if err := tx.Save(task).Error; err != nil {
 			return err
 		}
-		if err := markTaskMembershipBillingUncertainTx(tx, task, "task_submission_outcome_unknown"); err != nil {
+		reason := "task_submission_outcome_unknown"
+		if ambiguity.StoppedWithoutAcceptance && task.isVideoSubmission() {
+			reason = videoSubmissionUnconfirmed
+		}
+		if err := markTaskMembershipBillingUncertainTx(tx, task, reason); err != nil {
 			return err
 		}
 		if err := enqueueTaskAccounting(tx, task); err != nil {
@@ -766,17 +773,20 @@ func refundTaskBillingTx(tx *gorm.DB, task *Task, reason string) error {
 	})
 }
 
+func (task *Task) isVideoSubmission() bool {
+	// Studio creates this marker even when the plugin leaves Action blank.
+	return task.PrivateData.StudioSpecificationVersion > 0 || slices.Contains(constant.VideoTaskActions(), task.Action)
+}
+
 // HasUnconfirmedVideoWalletBilling also recognizes reservations closed by the
 // old recovery worker without either a settlement or a refund.
 func (task *Task) HasUnconfirmedVideoWalletBilling() bool {
 	pd := &task.PrivateData
-	// Studio creates this marker for video tasks even when the plugin leaves Action blank.
-	isVideo := pd.StudioSpecificationVersion > 0 || slices.Contains(constant.VideoTaskActions(), task.Action)
 	return task.Status == TaskStatusUnknown && task.Quota > 0 &&
 		(pd.BillingState == TaskBillingStateAmbiguous || pd.BillingState == TaskBillingStateCompleted) &&
 		pd.BillingSource == TaskBillingSourceWallet && pd.MembershipBillingRequestID == "" &&
 		pd.RecoveryAt > 0 && pd.TargetQuota == nil && pd.UpstreamTaskID == "" && pd.ResultURL == "" &&
-		pd.ArchiveSource == "" && isVideo
+		pd.ArchiveSource == "" && task.isVideoSubmission()
 }
 
 func TaskBillingRecoveryEventKey(taskID int64) string {

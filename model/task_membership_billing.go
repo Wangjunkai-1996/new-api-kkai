@@ -85,6 +85,9 @@ func resolveTaskMembershipBillingReviewTx(tx *gorm.DB, task *Task, record *Membe
 	if err := persistTaskBillingMutation(tx, task); err != nil {
 		return nil, err
 	}
+	if err := wakeTaskReviewEventsTx(tx, task); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -214,6 +217,9 @@ func settleTaskMembershipTx(tx *gorm.DB, task *Task, assessed int, audit TaskBil
 		return err
 	}
 	mutation.Membership, mutation.Applied, mutation.CurrentQuota = record, record.Applied, task.Quota
+	if record.ReviewStartedAt > 0 {
+		return wakeTaskReviewEventsTx(tx, task)
+	}
 	return nil
 }
 
@@ -232,5 +238,8 @@ func releaseTaskMembershipTx(tx *gorm.DB, task *Task, mutation *TaskBillingMutat
 		return err
 	}
 	mutation.Membership, mutation.Applied, mutation.CurrentQuota = record, record.Applied, 0
+	if record.ReviewStartedAt > 0 {
+		return wakeTaskReviewEventsTx(tx, task)
+	}
 	return nil
 }

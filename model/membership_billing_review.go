@@ -173,17 +173,42 @@ func ListMembershipBillingReviews(resolved bool, limit int) ([]MembershipBilling
 	}
 	records := []MembershipBillingRecord{}
 	now := common.GetTimestamp()
-	query := DB.Where("billing_scope IN ?", []string{MembershipBillingScopeRelay, MembershipBillingScopeMidjourney, MembershipBillingScopeTask})
-	if resolved {
-		query = query.Where("review_started_at > 0 AND state <> ?", "reserved")
-	} else {
-		query = query.Where("state = ? AND (review_started_at > 0 OR (billing_scope <> ? AND ((dispatched_at = 0 AND created_at <= ?) OR (dispatched_at > 0 AND review_after > 0 AND review_after <= ?))))", "reserved", MembershipBillingScopeTask, now-membershipUndispatchedReviewDelay, now)
-	}
+	query := membershipBillingReviews(DB, resolved, now)
 	err := query.Order("review_started_at asc").Limit(limit).Find(&records).Error
 	for i := range records {
 		records[i].prepareMembershipReview(now)
 	}
 	return records, err
+}
+
+func membershipBillingReviews(db *gorm.DB, resolved bool, now int64) *gorm.DB {
+	query := db.Model(&MembershipBillingRecord{}).Where("billing_scope IN ?", []string{MembershipBillingScopeRelay, MembershipBillingScopeMidjourney, MembershipBillingScopeTask})
+	if resolved {
+		return query.Where("review_started_at > 0 AND state <> ?", "reserved")
+	}
+	return query.Where("state = ? AND (review_started_at > 0 OR (billing_scope <> ? AND ((dispatched_at = 0 AND created_at <= ?) OR (dispatched_at > 0 AND review_after > 0 AND review_after <= ?))))", "reserved", MembershipBillingScopeTask, now-membershipUndispatchedReviewDelay, now)
+}
+
+type MembershipReviewBacklog struct {
+	Scope             string `gorm:"column:billing_scope" json:"billing_scope"`
+	Source            string `json:"source"`
+	Count             int64  `json:"count"`
+	ReservedQuota     int64  `json:"reserved_quota"`
+	OldestHoldSeconds int64  `json:"oldest_hold_seconds"`
+}
+
+// MembershipBillingReviewBacklog uses the admin queue's exact eligibility
+// without the page limit. Do not mix wallet and membership quota.
+func MembershipBillingReviewBacklog(ctx context.Context) ([]MembershipReviewBacklog, error) {
+	if err := CheckMembershipSchema(); err != nil {
+		return nil, err
+	}
+	now := common.GetTimestamp()
+	rows := []MembershipReviewBacklog{}
+	err := membershipBillingReviews(DB.WithContext(ctx), false, now).
+		Select("billing_scope, source, COUNT(*) AS count, SUM(reserved_quota) AS reserved_quota, ? - MIN(created_at) AS oldest_hold_seconds", now).
+		Group("billing_scope, source").Order("billing_scope, source").Scan(&rows).Error
+	return rows, err
 }
 
 func GetMembershipBillingReview(requestID string) (*MembershipBillingRecord, error) {
@@ -303,18 +328,22 @@ func resolveMembershipBillingReview(input MembershipBillingResolutionInput, syst
 		if err != nil {
 			return err
 		}
-		audit := membershipBillingResolution{OperationID: input.OperationID, ActorID: input.ActorID, Action: input.Action, ActualQuota: input.ActualQuota, Reason: input.Reason, At: common.GetTimestamp()}
-		encoded, err := common.Marshal(audit)
-		if err != nil {
-			return err
-		}
-		result.ReviewResolution, result.ReviewResolvedAt = string(encoded), audit.At
-		result.ReviewReason, result.ReviewStartedAt = record.ReviewReason, record.ReviewStartedAt
-		return tx.Model(result).Updates(map[string]any{"review_reason": result.ReviewReason, "review_started_at": result.ReviewStartedAt, "review_resolution": result.ReviewResolution, "review_resolved_at": result.ReviewResolvedAt}).Error
+		return saveMembershipReviewResolutionTx(tx, &record, result, input)
 	})
 	if err != nil {
 		return nil, err
 	}
 	MembershipBillingAfterCommit(result)
 	return result, nil
+}
+
+func saveMembershipReviewResolutionTx(tx *gorm.DB, record, result *MembershipBillingRecord, input MembershipBillingResolutionInput) error {
+	audit := membershipBillingResolution{OperationID: input.OperationID, ActorID: input.ActorID, Action: input.Action, ActualQuota: input.ActualQuota, Reason: input.Reason, At: common.GetTimestamp()}
+	encoded, err := common.Marshal(audit)
+	if err != nil {
+		return err
+	}
+	result.ReviewResolution, result.ReviewResolvedAt = string(encoded), audit.At
+	result.ReviewReason, result.ReviewStartedAt = record.ReviewReason, record.ReviewStartedAt
+	return tx.Model(result).Updates(map[string]any{"review_reason": result.ReviewReason, "review_started_at": result.ReviewStartedAt, "review_resolution": result.ReviewResolution, "review_resolved_at": result.ReviewResolvedAt}).Error
 }

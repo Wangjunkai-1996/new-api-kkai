@@ -25,6 +25,7 @@ func TestMembershipAdminOrderRoutesRequireRootSession(t *testing.T) {
 	order := model.MembershipOrder{UserID: 201, TradeNo: "membership-access", Status: model.MembershipOrderException, Terms: "{}", PaidAt: 1}
 	require.NoError(t, model.DB.Create(&order).Error)
 
+	require.NoError(t, model.DB.Create(&model.MembershipBillingRecord{RequestID: "private-task", Scope: model.MembershipBillingScopeTask, UserID: 201, Source: model.MembershipSource, State: "reserved", ReservedQuota: 42, ReviewStartedAt: 1, CreatedAt: 1}).Error)
 	for _, actor := range []struct {
 		name     string
 		id, role int
@@ -39,6 +40,7 @@ func TestMembershipAdminOrderRoutesRequireRootSession(t *testing.T) {
 			session, err := service.CreateLoginSession(user.Id, "test", "127.0.0.1", "membership-access")
 			require.NoError(t, err)
 			for _, route := range []struct{ method, path, body string }{
+				{http.MethodGet, "/api/membership/admin/billing-review-backlog", ""},
 				{http.MethodGet, "/api/membership/admin/orders?status=paid_exception", ""},
 				{http.MethodGet, "/api/membership/admin/users/0/bank-transfer", ""},
 				{http.MethodPost, "/api/membership/admin/users/201/bank-transfer", "{"},
@@ -52,6 +54,10 @@ func TestMembershipAdminOrderRoutesRequireRootSession(t *testing.T) {
 				if actor.role == common.RoleRootUser && strings.HasSuffix(route.path, "/bank-transfer") {
 					require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 					assert.Contains(t, w.Body.String(), "membership_invalid_request")
+				} else if actor.role == common.RoleRootUser && strings.HasSuffix(route.path, "/billing-review-backlog") {
+					require.Equal(t, http.StatusOK, w.Code)
+					assert.Contains(t, w.Body.String(), `"reserved_quota":42`)
+					assert.NotContains(t, w.Body.String(), "private-task")
 				} else if actor.role == common.RoleRootUser {
 					require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 					assert.Contains(t, w.Body.String(), order.TradeNo)

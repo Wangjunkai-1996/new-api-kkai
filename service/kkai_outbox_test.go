@@ -77,6 +77,38 @@ func TestKKAIOutboxProcessorDeliversClaimedEvent(t *testing.T) {
 	require.Empty(t, event.LockedBy)
 }
 
+func TestTaskOutboxDeferralPreservesConcurrentWake(t *testing.T) {
+	// Use the package fixture so this also exercises PostgreSQL's CASE
+	// parameter typing and the real claim query when a test DSN is set.
+	truncate(t)
+	ctx := t.Context()
+	now := time.Now().Truncate(time.Second)
+	p := NewKKAIOutboxProcessor(model.DB, "worker")
+	topics := []string{KKAIOutboxTopicTaskAccounting, KKAIOutboxTopicTaskBillingRecovery}
+	for _, topic := range topics {
+		seedOutboxEvent(t, model.DB, topic, now.Unix())
+	}
+	claimed, err := p.claim(ctx, 2, now, topics)
+	require.NoError(t, err)
+	require.Len(t, claimed, 2)
+	later := now.Add(taskReviewPollInterval)
+	for _, event := range claimed {
+		want := later.Unix()
+		if event.Topic == KKAIOutboxTopicTaskBillingRecovery {
+			want = now.Unix() - 1
+			// A second writer must not mutate the handler's claim snapshot.
+			require.NoError(t, model.DB.Model(&model.KKAIOutboxEvent{}).Where("id = ?", event.ID).Update("available_at", want).Error)
+		}
+		require.NoError(t, p.markDeferred(ctx, event, deferredKKAIOutboxError{availableAt: later}, now))
+		var saved model.KKAIOutboxEvent
+		require.NoError(t, model.DB.First(&saved, event.ID).Error)
+		require.Equal(t, want, saved.AvailableAt)
+		require.Empty(t, saved.LockedBy)
+		require.Zero(t, saved.LockedAt)
+		require.Zero(t, saved.Attempts)
+	}
+}
+
 func TestKKAIOutboxProcessorRetriesThenMarksDead(t *testing.T) {
 	db := newOutboxTestDB(t)
 	now := time.Unix(1_720_000_000, 0)

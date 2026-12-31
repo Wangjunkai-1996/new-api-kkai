@@ -13,16 +13,27 @@ import (
 func walletRefundBillingInFlightTx(tx *gorm.DB, userID int) (bool, error) {
 	field := "json_extract(private_data, '$.%s')"
 	mjKey := "('mj:' || CAST(midjourneys.id AS TEXT))"
+	taskKey := "('task:' || tasks.task_id)"
 	switch tx.Dialector.Name() {
 	case "postgres":
 		field = "(private_data::json ->> '%s')"
 	case "mysql":
 		field = "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(private_data, '$.%s')), 'null')"
 		mjKey = "CONCAT('mj:', midjourneys.id)"
+		taskKey = "CONCAT('task:', tasks.task_id)"
 	}
 	source := fmt.Sprintf(field, "billing_source")
 	state := fmt.Sprintf(field, "billing_state")
 	target := fmt.Sprintf(field, "billing_target_quota")
+	memberRequest := fmt.Sprintf(field, "membership_billing_request_id")
+	// A financial review cannot invent a provider result. Exempt UNKNOWN
+	// only when the original wallet ledger proves the same final decision.
+	// In particular, legacy completed tasks with a live hold still block.
+	closedTask := tx.Model(&MembershipBillingRecord{}).Select("1").
+		Where("user_id = tasks.user_id AND request_id = "+taskKey+" AND request_id = "+memberRequest).
+		Where("billing_scope = ? AND source = ? AND charged_quota = tasks.quota", MembershipBillingScopeTask, MembershipWalletSource).
+		Where("review_started_at > 0 AND review_resolved_at > 0 AND review_resolution <> '' AND settled_at > 0").
+		Where("(state = 'released' AND "+state+" = ?) OR (state = 'settled' AND "+state+" = ?)", TaskBillingStateRefunded, TaskBillingStateCompleted)
 	membership := tx.Model(&MembershipBillingRecord{}).Select("1").
 		Where("request_id = "+mjKey+" AND user_id = midjourneys.user_id AND billing_scope = ?", MembershipBillingScopeMidjourney)
 	usage := tx.Model(&WalletRefundUsage{}).Where("state = ? OR unfunded_quota > 0", "reserved")
@@ -52,7 +63,8 @@ func walletRefundBillingInFlightTx(tx *gorm.DB, userID int) (bool, error) {
 		tx.Model(&Task{}).Where("tenant_id = 0 AND COALESCE("+source+", '') NOT IN ?", []string{TaskBillingSourceSubscription, MembershipSource}).
 			Where("COALESCE(status, '') NOT IN ? OR "+state+" IN ? OR "+target+" IS NOT NULL",
 				[]TaskStatus{TaskStatusSuccess, TaskStatusFailure},
-				[]string{TaskBillingStatePending, TaskBillingStateReserved, TaskBillingStateDispatching, TaskBillingStateAccepted, TaskBillingStateAmbiguous}),
+				[]string{TaskBillingStatePending, TaskBillingStateReserved, TaskBillingStateDispatching, TaskBillingStateAccepted, TaskBillingStateAmbiguous}).
+			Where("NOT (COALESCE(status, '') = ? AND COALESCE("+source+", '') = ? AND "+target+" IS NULL AND EXISTS (?))", TaskStatusUnknown, MembershipWalletSource, closedTask),
 		tx.Model(&Midjourney{}).Where("quota > 0 AND COALESCE(progress, '') <> ? AND NOT EXISTS (?)", "100%", membership),
 	} {
 		var found int

@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	KKAIOutboxTopicTaskBillingRecovery = "task.billing.recover.v1"
+	KKAIOutboxTopicTaskBillingRecovery = model.KKAIOutboxTopicTaskBillingRecovery
 	TaskBillingRecoveryDelay           = 10 * time.Minute
 	taskBillingRecoveryPollInterval    = 5 * time.Minute
+	taskReviewPollInterval             = 30 * time.Minute
 )
 
 type TaskBillingRecoveryPayload struct {
@@ -44,7 +45,7 @@ type TaskBillingRecoveryAcceptanceReceipt struct {
 	CredentialDigest string                       `json:"credential_digest,omitempty"`
 }
 
-type TaskBillingRecoveryHandler struct{}
+type TaskBillingRecoveryHandler struct{ workerID string }
 
 func EnqueueTaskBillingRecovery(ctx context.Context, tx *gorm.DB, task *model.Task) error {
 	if tx == nil || task == nil || task.ID <= 0 {
@@ -144,7 +145,7 @@ func StoreTaskBillingRecoveryAcceptanceReceipt(ctx context.Context, taskID int64
 	})
 }
 
-func (TaskBillingRecoveryHandler) Handle(ctx context.Context, event model.KKAIOutboxEvent) error {
+func (h TaskBillingRecoveryHandler) Handle(ctx context.Context, event model.KKAIOutboxEvent) error {
 	payload := TaskBillingRecoveryPayload{}
 	if err := common.UnmarshalJsonStr(event.Payload, &payload); err != nil {
 		return PermanentKKAIOutboxError(fmt.Errorf("invalid task billing recovery payload: %w", err))
@@ -196,6 +197,22 @@ func (TaskBillingRecoveryHandler) Handle(ctx context.Context, event model.KKAIOu
 		return completeTaskBillingRecovery(ctx, task.ID)
 	}
 
+	// TargetQuota may be the submission quote. Replaying it against an
+	// unknown member task just persists the same quote again.
+	if task.PrivateData.MembershipBillingRequestID != "" &&
+		(task.PrivateData.BillingState == model.TaskBillingStateAccepted || task.PrivateData.BillingState == model.TaskBillingStateAmbiguous) {
+		switch task.Status {
+		case model.TaskStatusFailure:
+			return refundDurableTaskQuota(ctx, &task, task.FailReason)
+		case model.TaskStatusUnknown:
+			return h.reviewUnknownMembershipTask(ctx, &task)
+		case model.TaskStatusSuccess:
+			// Continue with the frozen terminal charge.
+		default:
+			return DeferKKAIOutboxUntil(time.Now().Add(taskBillingRecoveryPollInterval), model.ErrTaskAccountingNotReady)
+		}
+	}
+
 	if task.PrivateData.TargetQuota != nil &&
 		(task.PrivateData.BillingState == model.TaskBillingStateAccepted || task.PrivateData.BillingState == model.TaskBillingStateAmbiguous) &&
 		task.Status != model.TaskStatusFailure {
@@ -244,6 +261,41 @@ func (TaskBillingRecoveryHandler) Handle(ctx context.Context, event model.KKAIOu
 		return failUnsubmittedTask(ctx, &task, "task billing was refunded before submission completed")
 	default:
 		return PermanentKKAIOutboxError(fmt.Errorf("unknown task billing state %q", task.PrivateData.BillingState))
+	}
+}
+
+func (h TaskBillingRecoveryHandler) reviewUnknownMembershipTask(ctx context.Context, task *model.Task) error {
+	now := time.Now()
+	due, candidate := task.VideoCompensationDueAt()
+	if !candidate || !model.MembershipEnabled() {
+		return DeferKKAIOutboxUntil(now.Add(taskReviewPollInterval), model.ErrTaskAccountingNotReady)
+	}
+	if now.Before(due) {
+		return DeferKKAIOutboxUntil(due, model.ErrTaskAccountingNotReady)
+	}
+	control, err := refreshMembershipRecoveryControl(ctx)
+	if err != nil {
+		return err
+	}
+	if control.Mode != "apply" {
+		return DeferKKAIOutboxUntil(now.Add(taskBillingRecoveryPollInterval), model.ErrMembershipRecoveryControl)
+	}
+	round, finish, err := beginMembershipRecoveryRound(ctx, control)
+	if err != nil {
+		return DeferKKAIOutboxUntil(now.Add(taskBillingRecoveryPollInterval), err)
+	}
+	defer finish()
+	round, err = guardMembershipRecoveryWriter(round, h.workerID, control)
+	if err == nil {
+		err = model.CompensateUnconfirmedMembershipVideo(round, task.ID)
+	}
+	switch {
+	case errors.Is(err, model.ErrTaskAccountingNotReady):
+		return DeferKKAIOutboxUntil(now.Add(taskReviewPollInterval), err)
+	case errors.Is(err, model.ErrMembershipRecoveryControl), errors.Is(err, model.ErrMembershipRecoveryFenceLost), errors.Is(err, context.Canceled):
+		return DeferKKAIOutboxUntil(now.Add(taskBillingRecoveryPollInterval), err)
+	default:
+		return err
 	}
 }
 

@@ -18,6 +18,12 @@ import (
 func setupMembershipRecoveryWorkerTest(t *testing.T) model.User {
 	t.Helper()
 	_, user := setupMembershipServiceTest(t)
+	setupMembershipRecoveryControlTest(t)
+	return user
+}
+
+func setupMembershipRecoveryControlTest(t *testing.T) {
+	t.Helper()
 	require.NoError(t, model.DB.AutoMigrate(&model.MembershipBillingRecovery{}, &model.MembershipBillingScanProgress{}, &model.KKAIJobLease{}, &model.Log{}, &model.Option{}))
 	require.NoError(t, model.DB.Create(&model.Option{Key: model.MembershipBillingRecoveryControlOption, Value: "off:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}).Error)
 	initializeMembershipRecoveryControl("recovery-worker", "paused")
@@ -37,7 +43,6 @@ func setupMembershipRecoveryWorkerTest(t *testing.T) model.User {
 		membershipBillingRecoverySchema.Unlock()
 		model.RegisterMembershipBillingRecoverySchemaChecker(CheckMembershipBillingRecoveryRuntimeSchema)
 	})
-	return user
 }
 
 func reserveMembershipRecoveryWorkerTest(t *testing.T, user model.User, id string, old, ready bool) *model.MembershipBillingRecord {

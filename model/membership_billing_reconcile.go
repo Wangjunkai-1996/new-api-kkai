@@ -22,7 +22,6 @@ func ReconcileDueMembershipRelayBilling(ctx context.Context, limit int) (int, er
 		limit = 50
 	}
 	now := time.Now().Unix()
-	cutoff := now - membershipRelayCompensationDelay
 	resolved := 0
 	scanned := 0
 	var failures []error
@@ -30,9 +29,7 @@ func ReconcileDueMembershipRelayBilling(ctx context.Context, limit int) (int, er
 	var lastID string
 	for resolved < limit && scanned < 500 {
 		var candidates []MembershipBillingRecord
-		query := DB.WithContext(ctx).Model(&MembershipBillingRecord{}).
-			Where("state = ? AND billing_scope = ? AND created_at <= ?", "reserved", MembershipBillingScopeRelay, cutoff).
-			Where("review_started_at > 0 OR dispatched_at = 0 OR (review_after > 0 AND review_after <= ?)", now).
+		query := overdueRelayReservations(DB.WithContext(ctx), now).
 			Where("created_at > ? OR (created_at = ? AND request_id > ?)", lastCreated, lastCreated, lastID).
 			Order("created_at, request_id").Limit(min(100, 500-scanned))
 		if err := query.Find(&candidates).Error; err != nil {

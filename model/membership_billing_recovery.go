@@ -343,17 +343,12 @@ func completeMembershipRelayRecovery(ctx context.Context, requestID string, comp
 			return err
 		}
 		now := common.GetTimestamp()
-		audit := membershipBillingResolution{OperationID: "membership-recovery-" + reason, ActorID: 0, Action: action, ActualQuota: actual, Reason: reason, At: now}
-		encoded, err := common.Marshal(audit)
-		if err != nil {
-			return err
+		input := MembershipBillingResolutionInput{OperationID: "membership-recovery-" + reason, Action: action, ActualQuota: actual, Reason: reason}
+		if record.ReviewStartedAt == 0 {
+			record.ReviewStartedAt = now
 		}
-		result.ReviewStartedAt = record.ReviewStartedAt
-		if result.ReviewStartedAt == 0 {
-			result.ReviewStartedAt = now
-		}
-		result.ReviewReason, result.ReviewResolution, result.ReviewResolvedAt = reason, string(encoded), now
-		if err := tx.Model(result).Updates(map[string]any{"review_started_at": result.ReviewStartedAt, "review_reason": reason, "review_resolution": string(encoded), "review_resolved_at": now}).Error; err != nil {
+		record.ReviewReason = reason
+		if err := saveMembershipReviewResolutionTx(tx, record, result, input); err != nil {
 			return err
 		}
 		recovery.State, recovery.NextAttemptAt = MembershipRecoveryCachePending, now

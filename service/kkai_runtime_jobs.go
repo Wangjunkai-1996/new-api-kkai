@@ -57,7 +57,7 @@ func RegisterKKAIRuntimeBackgroundJobs(registry *BackgroundJobRegistry, workerID
 		taskBillingCacheReconcile:  TaskBillingCacheReconcileHandler{}.Handle,
 		imageBillingCacheReconcile: ImageBillingCacheReconcileHandler{}.Handle,
 		imageAccounting:            ImageGenerationAccountingHandler{}.Handle,
-		taskBillingRecovery:        TaskBillingRecoveryHandler{}.Handle,
+		taskBillingRecovery:        TaskBillingRecoveryHandler{workerID: workerID}.Handle,
 		taskAccounting:             TaskAccountingHandler{}.Handle,
 		riskActionCommitted:        riskOutboxHandler.Handle,
 		topUpCompleted:             topUpCompleted,

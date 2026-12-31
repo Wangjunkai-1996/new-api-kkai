@@ -23,6 +23,15 @@ func AdminListMembershipBillingReviews(c *gin.Context) {
 	common.ApiSuccess(c, records)
 }
 
+func AdminMembershipBillingReviewBacklog(c *gin.Context) {
+	rows, err := model.MembershipBillingReviewBacklog(c.Request.Context())
+	if err != nil {
+		membershipAPIError(c, err)
+		return
+	}
+	common.ApiSuccess(c, rows)
+}
+
 func AdminGetMembershipBillingReview(c *gin.Context) {
 	record, err := model.GetMembershipBillingReview(c.Param("request_id"))
 	if err != nil {

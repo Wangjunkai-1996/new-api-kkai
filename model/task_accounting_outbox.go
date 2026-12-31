@@ -16,6 +16,21 @@ type TaskAccountingPayload struct {
 	TaskID int64 `json:"task_id"`
 }
 
+func taskAccountingEventKey(taskID int64) string {
+	return "task-accounting:" + strconv.FormatInt(taskID, 10)
+}
+
+// Wake the original pending events without changing their claim. An active
+// handler may have read the old task. Change its schedule even if claimed
+// in this same second so its stale deferral cannot overwrite the wake-up.
+func wakeTaskReviewEventsTx(tx *gorm.DB, task *Task) error {
+	now := time.Now().Unix()
+	keys := []string{TaskBillingRecoveryEventKey(task.ID), taskAccountingEventKey(task.ID)}
+	return tx.Model(&KKAIOutboxEvent{}).
+		Where("event_key IN ? AND aggregate_id = ? AND status = ? AND (available_at > ? OR locked_at > 0)", keys, task.TaskID, KKAIOutboxStatusPending, now).
+		Update("available_at", gorm.Expr("CASE WHEN available_at = ? THEN available_at - 1 ELSE ? END", now, now)).Error
+}
+
 func enqueueTaskAccounting(tx *gorm.DB, task *Task) error {
 	if tx == nil || task == nil || task.ID <= 0 {
 		return ErrTaskBillingInvalidRequest
@@ -26,7 +41,7 @@ func enqueueTaskAccounting(tx *gorm.DB, task *Task) error {
 	}
 	now := time.Now().Unix()
 	event := KKAIOutboxEvent{
-		EventKey:    "task-accounting:" + strconv.FormatInt(task.ID, 10),
+		EventKey:    taskAccountingEventKey(task.ID),
 		Topic:       KKAIOutboxTopicTaskAccounting,
 		AggregateID: task.TaskID,
 		Payload:     string(payload),

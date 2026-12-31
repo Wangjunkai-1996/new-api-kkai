@@ -144,6 +144,26 @@ type membershipBillingRecoveryCounts struct {
 	quota     int64
 }
 
+func guardMembershipRecoveryWriter(ctx context.Context, workerID string, control model.MembershipRecoveryControl) (context.Context, error) {
+	lease, err := NewKKAILeaderLeaseStore(model.DB, "newapi-background-writer").Current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if lease.Holder != workerID || lease.Fence <= 0 {
+		return nil, model.ErrMembershipRecoveryFenceLost
+	}
+	fence := model.MembershipRecoveryLeaderFence{Name: lease.LeaseName, Holder: lease.Holder, Fence: lease.Fence}
+	return model.WithMembershipRecoveryGuard(ctx, func(tx *gorm.DB) error {
+		if MembershipBillingRecoveryMode() == "paused" {
+			return context.Canceled
+		}
+		if err := model.RequireMembershipRecoveryControlTx(tx, control); err != nil {
+			return err
+		}
+		return model.RequireMembershipRecoveryLeaderTx(tx, fence)
+	}), nil
+}
+
 func (w *relayPrepayments) closePrepayments(parent context.Context, overdue bool) error {
 	control, err := refreshMembershipRecoveryControl(parent)
 	if err != nil {
@@ -173,23 +193,10 @@ func (w *relayPrepayments) closePrepayments(parent context.Context, overdue bool
 		_, err = model.ReconcileDueMembershipRelayBilling(ctx, 50)
 		return err
 	}
-	lease, err := NewKKAILeaderLeaseStore(model.DB, "newapi-background-writer").Current(ctx)
+	ctx, err = guardMembershipRecoveryWriter(ctx, w.workerID, control)
 	if err != nil {
 		return err
 	}
-	if lease.Holder != w.workerID || lease.Fence <= 0 {
-		return model.ErrMembershipRecoveryFenceLost
-	}
-	fence := model.MembershipRecoveryLeaderFence{Name: lease.LeaseName, Holder: lease.Holder, Fence: lease.Fence}
-	ctx = model.WithMembershipRecoveryGuard(ctx, func(tx *gorm.DB) error {
-		if MembershipBillingRecoveryMode() == "paused" {
-			return context.Canceled
-		}
-		if err := model.RequireMembershipRecoveryControlTx(tx, control); err != nil {
-			return err
-		}
-		return model.RequireMembershipRecoveryLeaderTx(tx, fence)
-	})
 	counts := membershipBillingRecoveryCounts{}
 	var failures []error
 	defer func() {

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -186,4 +187,28 @@ func TestMembershipTaskUsageLimitsValidateCumulativeFacts(t *testing.T) {
 		catalog.ModelLimits["task-model"].TaskUsageLimits["duration_seconds"] = invalid
 		assert.ErrorIs(t, ValidateMembershipCatalog(catalog), ErrMembershipInvalidInput)
 	}
+}
+
+func TestMembershipBillingReviewBacklogCountsOnlyPendingReviews(t *testing.T) {
+	setupMembershipTest(t)
+	now := common.GetTimestamp()
+	var rows []MembershipBillingRecord
+	for i := range 103 {
+		rows = append(rows, MembershipBillingRecord{RequestID: fmt.Sprintf("task:%d", i), State: "reserved", Source: MembershipSource, Scope: MembershipBillingScopeTask, CreatedAt: now - 7200, ReviewStartedAt: now - 300, ReservedQuota: 9})
+	}
+	rows = append(rows,
+		MembershipBillingRecord{RequestID: "task:running", Scope: MembershipBillingScopeTask, Source: MembershipSource, State: "reserved", CreatedAt: now - 86400, ReservedQuota: 500},
+		MembershipBillingRecord{RequestID: "task:done", Scope: MembershipBillingScopeTask, Source: MembershipSource, State: "released", ReviewStartedAt: now - 60, ReservedQuota: 100},
+		MembershipBillingRecord{RequestID: "image:1", Scope: MembershipBillingScopeImage, State: "reserved", ReviewStartedAt: now - 50},
+		MembershipBillingRecord{RequestID: "mj:1", Scope: MembershipBillingScopeMidjourney, Source: MembershipWalletSource, State: "reserved", DispatchedAt: now - 7500, ReviewAfter: now - 90, CreatedAt: now - 8000, ReservedQuota: 75})
+	require.NoError(t, DB.Create(&rows).Error)
+	backlog, err := MembershipBillingReviewBacklog(t.Context())
+	require.NoError(t, err)
+	require.Len(t, backlog, 2)
+	assert.Equal(t, MembershipBillingScopeMidjourney, backlog[0].Scope)
+	assert.Equal(t, MembershipWalletSource, backlog[0].Source)
+	assert.EqualValues(t, 75, backlog[0].ReservedQuota)
+	assert.EqualValues(t, 103, backlog[1].Count)
+	assert.EqualValues(t, 927, backlog[1].ReservedQuota)
+	assert.GreaterOrEqual(t, backlog[1].OldestHoldSeconds, int64(7200))
 }

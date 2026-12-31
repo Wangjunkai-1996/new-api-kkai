@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -1069,4 +1070,65 @@ func newTaskReliabilityContext(t *testing.T) (*httptest.ResponseRecorder, *gin.C
 		},
 	}
 	return recorder, ctx, info
+}
+
+func TestMemberVideoAmbiguityRequiresStoppedSubmissionWithoutDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		status      int
+		body        string
+		contentType string
+		image       bool
+		reply       *channel.TaskSubmitResponse
+		eligible    bool
+	}{
+		{name: "transport stopped", eligible: true},
+		{name: "image protocol with shared action", image: true},
+		{name: "empty response", status: http.StatusOK, eligible: true},
+		{name: "unparsed receipt", status: http.StatusOK, body: `{"task_id":"already-accepted"}`},
+		{name: "accepted without id", status: http.StatusAccepted},
+		{name: "empty gateway timeout", status: http.StatusGatewayTimeout, eligible: true},
+		{name: "gateway error with receipt", status: http.StatusBadGateway, body: `{"data":{"id":"seen"}}`},
+		{name: "partial delivery", status: http.StatusOK, reply: &channel.TaskSubmitResponse{Immediate: &relaycommon.TaskInfo{Status: model.TaskStatusSuccess}}},
+		{name: "unconfirmed stream", status: http.StatusOK, contentType: "text/event-stream"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupTaskReliabilityDB(t)
+			require.NoError(t, db.AutoMigrate(&model.MembershipBillingRecord{}, &model.User{}, &model.MembershipUserState{}))
+			_, ctx, info := newTaskReliabilityContext(t)
+			if tc.image {
+				ctx.Set(jsplugin.ContextKeyPinnedEndpoint, jsplugin.PinnedEndpoint{Protocol: jsplugin.ProtocolOpenAIImage})
+			}
+			require.NoError(t, db.Create(&model.User{Id: info.UserId, Username: "member-video"}).Error)
+			// Reuse a pre-funded task so submission exercises the real claim
+			// and review transitions without touching a payment provider.
+			task := buildProvisionalTask(ctx, "reliability", info, nil)
+			task.PrivateData.MembershipBillingRequestID = "task:" + task.TaskID
+			task.PrivateData.BillingSource = model.MembershipSource
+			task.Quota = 50
+			require.NoError(t, db.Create(task).Error)
+			hold := model.MembershipBillingRecord{RequestID: task.PrivateData.MembershipBillingRequestID, Scope: model.MembershipBillingScopeTask, UserID: task.UserId, Source: model.MembershipSource, ReservedQuota: 50, State: "reserved"}
+			require.NoError(t, db.Create(&hold).Error)
+			adaptor := &reliabilityTaskAdaptor{
+				doRequest: func(*gin.Context, *relaycommon.RelayInfo, io.Reader) (*http.Response, error) {
+					if tc.status == 0 {
+						return nil, channel.NewTaskRequestError(errors.New("connection reset"), true)
+					}
+					return &http.Response{StatusCode: tc.status, Header: http.Header{"Content-Type": {tc.contentType}}, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+				},
+				doResponse: func(*gin.Context, *http.Response, *relaycommon.RelayInfo) (*channel.TaskSubmitResponse, *dto.TaskError) {
+					return tc.reply, nil
+				},
+			}
+			result, taskErr := submitPreparedTask(ctx, info, adaptor, "reliability", task)
+			require.NotNil(t, taskErr)
+			require.False(t, result.CanRetry())
+			require.False(t, result.CanRefund())
+			r, err := model.GetMembershipBillingRecord(hold.RequestID)
+			require.NoError(t, err)
+			require.Equal(t, "reserved", r.State)
+			assert.Positive(t, r.ReviewStartedAt)
+			assert.Equal(t, tc.eligible, r.ReviewReason == "video_submission_stopped_without_acceptance")
+		})
+	}
 }

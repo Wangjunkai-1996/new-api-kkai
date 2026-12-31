@@ -68,7 +68,7 @@ func embeddedTaskPolicyError(statusCode int, responseBody []byte) *dto.TaskError
 	return taskErr
 }
 
-func rejectTaskHTTPResponse(task *model.Task, result *TaskSubmitResult, statusCode int, responseBody []byte) *dto.TaskError {
+func rejectTaskHTTPResponse(task *model.Task, result *TaskSubmitResult, statusCode int, responseBody []byte, noAcceptance bool) *dto.TaskError {
 	upstreamErr := service.TaskErrorWrapperUpstream(
 		fmt.Errorf("%s", string(responseBody)),
 		"fail_to_fetch_task",
@@ -93,7 +93,7 @@ func rejectTaskHTTPResponse(task *model.Task, result *TaskSubmitResult, statusCo
 	if taskHTTPStatusIsAmbiguous(statusCode) {
 		result.Outcome = TaskSubmitUnknown
 		task.PrivateData.TargetQuota = quotaPointer(result.Quota)
-		unknownErr := markTaskSubmissionUnknown(task, fmt.Errorf("upstream returned ambiguous status %d: %s", statusCode, responseBody))
+		unknownErr := markTaskSubmissionAmbiguous(task, fmt.Errorf("upstream returned ambiguous status %d: %s", statusCode, responseBody), noAcceptance)
 		if policyDetected {
 			return upstreamErr
 		}

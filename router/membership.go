@@ -23,6 +23,7 @@ func registerMembershipRoutes(api *gin.RouterGroup, bodyLimit gin.HandlerFunc) {
 	admin.PUT("/config", middleware.CriticalRateLimit(), controller.AdminPublishMembershipConfig)
 	admin.POST("/publish", middleware.CriticalRateLimit(), controller.AdminPublishMembershipConfig)
 	admin.GET("/billing-reviews", controller.AdminListMembershipBillingReviews)
+	admin.GET("/billing-review-backlog", controller.AdminMembershipBillingReviewBacklog)
 	admin.GET("/billing-reviews/:request_id", controller.AdminGetMembershipBillingReview)
 	admin.POST("/billing-reviews/:request_id/resolve", middleware.CriticalRateLimit(), controller.AdminResolveMembershipBillingReview)
 	admin.GET("/orders", controller.AdminGetMembershipOrders)
