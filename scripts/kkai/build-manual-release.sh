@@ -114,6 +114,12 @@ resolve_builder_endpoint_host() {
 
 while (( $# > 0 )); do
   case "$1" in
+    --require-skydive-media)
+      [[ -n "${KKAI_SKYDIVE_BUILD_INPUTS:-}" ]] ||
+        die "inherited Skydive policy requires KKAI_SKYDIVE_BUILD_INPUTS"
+      shift
+      continue
+      ;;
     --prepare-maintenance)
       prepare_maintenance=true
       shift
