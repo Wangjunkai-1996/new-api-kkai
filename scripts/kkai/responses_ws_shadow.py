@@ -10,7 +10,7 @@ import sys
 VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(-(alpha|beta|rc)\.[0-9]{1,3}(\.[0-9]{1,3})?)?")
 TAG = re.compile(r"[0-9a-f]{16}")
 EVENT = re.compile(r"(?:^|\| )(responses_ws_handshake|responses_step|responses_retry) (.+)")
-SHAPES = {"user", "batch", "delta", "oversize", "unknown_parent", "incomplete_batch", "other", "tail"}
+SHAPES = {"user", "batch", "delta", "oversize", "unknown_parent", "incomplete_batch", "tool_followup", "other", "tail"}
 # Mirror responsesHintTTL and wsTakeoverTTL for shadow=v1.
 HINT_MS, TAKEOVER_MS = 15_000, 120_000
 

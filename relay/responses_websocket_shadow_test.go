@@ -77,6 +77,18 @@ func TestResponsesWSShadowToolResults(t *testing.T) {
 	}
 	_, tag, ok := strings.Cut(fields, " input_tag=")
 	require.True(t, ok)
+	for _, tc := range []struct{ results, want string }{
+		{batch, "shape=tool_followup"},
+		{output, "shape=incomplete_batch"},
+	} {
+		follow := recoveryRequest(t, "test-turn", prefix+","+tc.results+`,{"role":"user","content":"continue"}`, false)
+		next := responsesRetryStep(c, follow)
+		require.True(t, next.replayBlocked)
+		details := shadow.observe(c, &follow.Request, false, true, false).stepFields(next)
+		assert.Contains(t, details, tc.want)
+		assert.NotContains(t, details, "continue")
+		assert.NotContains(t, details, "input_tag=")
+	}
 	delta := recoveryRequest(t, "test-turn", batch, true)
 	first := responsesRetryStep(c, delta)
 	require.Equal(t, step.key, first.key)

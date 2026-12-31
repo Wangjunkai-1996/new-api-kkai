@@ -54,6 +54,8 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 		{name: "lost-terminal-true", drain: true, drop: true},
 		{name: "lost-terminal-upgrade-426", drain: true, drop: true, forceHTTP: true},
 		{name: "http-only-lost-terminal", httpOnly: true, drop: true},
+		{name: "short-sse-lost-terminal", httpOnly: true, shortRetry: true, drop: true},
+		{name: "short-sse-failed-after-created", httpOnly: true, shortRetry: true, earlyFailure: "response.failed"},
 		{name: "http-pending-text", httpOnly: true, drop: true, pending: "text"},
 		{name: "http-pending-unsupported-tools", httpOnly: true, drop: true, pending: "tools"},
 		{name: "http-only-late-terminal", httpOnly: true, drop: true, late: true},
@@ -84,6 +86,8 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 		{name: "tool-result-unknown", tools: true, lostTool: true},
 		{name: "tool-result-cold-rejection", tools: true, lostTool: true, cold: true, signed: true},
 		{name: "tool-result-warm-rejection", tools: true, lostTool: true, signed: true},
+		{name: "tool-result-short-retry", tools: true, lostTool: true, signed: true, shortRetry: true},
+		{name: "tool-result-short-unknown", tools: true, lostTool: true, shortRetry: true},
 		{name: "tools-after-fallback", unknown: true, tools: true},
 		{name: "same-turn-repeated-tool-output", tools: true},
 	} {
@@ -92,7 +96,7 @@ func TestCodexResponsesDrainReconnect(t *testing.T) {
 }
 
 type codexScenario struct {
-	lostTool, cold, signed                             bool
+	lostTool, cold, signed, shortRetry                 bool
 	later, disableHint, late                           bool
 	done, progress, created                            bool
 	name, reasoningStatus, earlyFailure, pending       string
@@ -325,6 +329,19 @@ func (scenario codexScenario) run(t *testing.T) {
 		assert.EqualValues(t, 2, trace.httpAttempts.Load())
 		assert.EqualValues(t, 2, trace.httpDispatches.Load())
 		if scenario.lostTool {
+			if scenario.shortRetry {
+				// Signed requests see the initial refusal and one retry.
+				// An ambiguous close only produces a wait on the reconnect.
+				want := 1
+				if scenario.signed {
+					want++
+				}
+				assert.EqualValues(t, want, trace.waits.Load())
+				assert.Zero(t, trace.hints.Load())
+			} else if scenario.signed && !scenario.cold {
+				assert.EqualValues(t, 6, trace.waits.Load(), "baseline with five stream retries")
+				assert.Zero(t, trace.hints.Load())
+			}
 			assertCodexAccounting(t, f, 4)
 		} else {
 			assertCodexAccounting(t, f, 3)
@@ -782,7 +799,9 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 	defer cancel()
 	home := t.TempDir()
 	retries := 2
-	if scenario.unknown || scenario.lostTool {
+	if scenario.shortRetry {
+		retries = 1
+	} else if scenario.unknown || scenario.lostTool {
 		retries = 5
 	}
 	provider := fmt.Sprintf(`model_providers.fixture={name="fixture",base_url="%s/v1",env_key="FIXTURE_TOKEN",wire_api="responses",supports_websockets=%t,stream_max_retries=%d}`, gateway, !scenario.httpOnly, retries)

@@ -171,7 +171,7 @@ describe('QuickSetupDialog', () => {
     const params = new URL(String(open.mock.calls[0][0])).searchParams
     expect(params.get('configFormat')).toBe('toml')
     expect(atob(params.get('config') ?? '')).toContain(
-      '[model_providers.custom]\nsupports_websockets = true'
+      '[model_providers.custom]\nsupports_websockets = true\nstream_max_retries = 1'
     )
   })
 
