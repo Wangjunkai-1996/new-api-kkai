@@ -29,12 +29,14 @@ func (step *wsRetryStep) traceFields() string {
 func receiptKind(value string) string {
 	payload := strings.TrimPrefix(value, wsDeltaProof)
 	switch {
-	case payload == wsRetryBlocked || strings.HasPrefix(payload, wsRetryBlocked+":"):
+	case payload == wsRetryBlocked || strings.HasPrefix(payload, wsRetryBlocked+":") || strings.HasPrefix(payload, wsFresh):
 		return "blocked"
 	case payload == wsRetryStopped:
 		return "stopped"
 	case strings.HasPrefix(payload, wsRefusal):
 		return "refused"
+	case strings.HasPrefix(payload, wsPartial):
+		return "partial"
 	case strings.HasPrefix(payload, wsRetryPending):
 		return "pending"
 	case strings.HasPrefix(payload, wsInterrupted):
@@ -97,7 +99,7 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 		outcome = "continuation_refused"
 	case value == step.recoveryClaim:
 		outcome = "returned_undispatched"
-	case success && strings.HasPrefix(value, wsRetryBlocked+":"):
+	case success && strings.HasPrefix(value, wsFresh):
 		outcome = "completed_unsupported"
 	case success:
 		outcome = "completed"

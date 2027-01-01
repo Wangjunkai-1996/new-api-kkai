@@ -99,10 +99,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	var relayInfo *relaycommon.RelayInfo
 	var ingressRecord []relaycommon.RequestPluginRecord
+	var result relay.ResponsesResult
 	// Registered first so that it runs last: the request plugins' report
 	// hooks receive the request once the client has the whole response and
 	// the request has settled.
 	defer func() {
+		if relayFormat == types.RelayFormatOpenAIResponses {
+			result.FinishHTTP(c, relayInfo, newAPIError)
+		}
 		requestplugin.Report(c, relayFormat, relayInfo, ingressRecord, newAPIError)
 	}()
 
@@ -284,6 +288,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			newAPIError = relayHandler(c, relayInfo)
 		}
 		finishReply()
+		if relayFormat == types.RelayFormatOpenAIResponses {
+			result.Dispatch(c, relayInfo, newAPIError)
+		}
 
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)

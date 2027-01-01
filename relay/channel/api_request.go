@@ -938,6 +938,10 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	info.SetUpstreamHeaderTime()
 
+	if info.RelayFormat == types.RelayFormatOpenAIResponses {
+		info.ResponsesLink = common.ResponsesLink(resp.Header.Get("X-Client-Request-ID"))
+		info.ResponsesHTTPStatus = resp.StatusCode
+	}
 	upID := resp.Header.Get(common2.RequestIdKey)
 	if upID == "" {
 		upID = resp.Header.Get("X-Client-Request-ID")

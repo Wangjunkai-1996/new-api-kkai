@@ -188,7 +188,21 @@ func TestResponsesRefusalDoesNotEraseEvidence(t *testing.T) {
 		assert.False(t, strings.HasPrefix(stored, wsRefusal))
 		r.Del(key)
 	}
-	const old = "blocked:prior-generation"
+	// A legacy block is already a veto. A refused request cannot erase
+	// it, nor can it replace a writer-approved generation it did claim.
+	const legacy = "blocked:prior-generation"
+	require.NoError(t, r.Set(key, legacy))
+	r.SetTTL(key, 5*time.Minute)
+	done, denied := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &q.Request, q.Body)
+	require.Nil(t, done)
+	require.NotNil(t, denied)
+	assert.Equal(t, http.StatusBadRequest, denied.StatusCode)
+	original, err := r.Get(key)
+	require.NoError(t, err)
+	assert.Equal(t, legacy, original)
+	assert.LessOrEqual(t, r.TTL(key), 5*time.Minute)
+
+	const old = wsFresh + "prior-generation"
 	require.NoError(t, r.Set(key, old))
 	r.SetTTL(key, 5*time.Minute)
 	info := &relaycommon.RelayInfo{ResponsesRefused: true, ResponsesObservedHTTP: true}

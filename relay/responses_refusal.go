@@ -72,7 +72,7 @@ func (step *wsRetryStep) resumeRefusal(value string, followOnly bool) *types.New
 	}
 	// A step key alone can represent a cold tool delta. A replacement
 	// needs its own complete history, even when previous_response_id is absent.
-	if followOnly || !hasRefusalUserTurn(step.input) || (step.tools && !completeShadowToolBatch(step.input)) {
+	if followOnly || !hasRefusalUserTurn(step.input) || (step.tools && completeToolBatchStart(step.input) < 0) {
 		return responsesInProgress()
 	}
 	// A changed full input must still acquire the exact step it observed.

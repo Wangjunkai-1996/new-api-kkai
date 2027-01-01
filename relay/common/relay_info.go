@@ -221,10 +221,14 @@ type RelayInfo struct {
 	MembershipAssessedQuota    int
 	MembershipChargedQuota     int
 	MembershipBillingRequestID string
-	ResponsesObservedHTTP      bool `json:"-"`
-	ResponsesObserveOutput     bool `json:"-"`
-	ResponsesOutputChanged     bool `json:"-"`
-	ResponsesRetryGuard        bool `json:"-"`
+	ResponsesObservedHTTP      bool              `json:"-"`
+	ResponsesObserveOutput     bool              `json:"-"`
+	ResponsesOutputChanged     bool              `json:"-"`
+	ResponsesBoundary          ResponsesBoundary `json:"-"`
+	ResponsesLink              string            `json:"-"`
+	ResponsesWrite             string            `json:"-"`
+	ResponsesHTTPStatus        int               `json:"-"`
+	ResponsesRetryGuard        bool              `json:"-"`
 	// Authenticated refusal for this request, independent of status remapping.
 	ResponsesRefused bool `json:"-"`
 	// Exact size of the SSE comments flushed while joining a pending POST.
@@ -1609,6 +1613,7 @@ func (info *RelayInfo) ResetAttemptTiming() {
 	if info == nil {
 		return
 	}
+	info.ResponsesLink, info.ResponsesWrite, info.ResponsesHTTPStatus = "", "", 0
 	info.UpstreamHeaderTime = time.Time{}
 	info.WSFirstOutputMs = nil
 	info.FirstResponseTime = info.StartTime.Add(-time.Second)

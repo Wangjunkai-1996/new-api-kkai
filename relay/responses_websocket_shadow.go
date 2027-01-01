@@ -75,12 +75,12 @@ func (s *responsesWSObservation) stepFields(step *wsRetryStep) string {
 	case step.parent != "":
 		fields += " shape=delta"
 	case step.tools:
-		if !completeShadowToolBatch(step.input) {
+		if completeToolBatchStart(step.input) < 0 {
 			// A user question immediately after a complete local batch
 			// still lacks server-side delivery proof. Never grant a hint.
 			last, _ := step.input[len(step.input)-1].(map[string]any)
 			if last["role"] == "user" && (last["type"] == nil || last["type"] == "message") && last["call_id"] == nil &&
-				completeShadowToolBatch(step.input[:len(step.input)-1]) {
+				completeToolBatchStart(step.input[:len(step.input)-1]) >= 0 {
 				return fields + " shape=tool_followup"
 			}
 			return fields + " shape=incomplete_batch"
@@ -102,7 +102,7 @@ func (s *responsesWSObservation) stepFields(step *wsRetryStep) string {
 
 // Count only a contiguous, complete set of local results. Reconstructed
 // history must show the matching calls, including every parallel sibling.
-func completeShadowToolBatch(input []any) bool {
+func completeToolBatchStart(input []any) int {
 	end := len(input)
 	for end > 0 {
 		item, _ := input[end-1].(map[string]any)
@@ -121,34 +121,37 @@ func completeShadowToolBatch(input []any) bool {
 		id, _ := item["call_id"].(string)
 		if id == "" || results[id] != "" || len(results) >= wsMaxReceiptItems ||
 			(item["status"] != nil && item["status"] != "completed") {
-			return false
+			return -1
 		}
 		switch item["output"].(type) {
 		case string, []any:
 		default:
-			return false
+			return -1
 		}
 		results[id] = strings.TrimSuffix(kind, "_output")
 		end--
 	}
 	if len(results) == 0 || end < len(results) {
-		return false
+		return -1
 	}
 	start := end - len(results)
 	for _, raw := range input[start:end] {
 		call, _ := raw.(map[string]any)
 		id, _ := call["call_id"].(string)
 		if results[id] == "" || results[id] != call["type"] {
-			return false
+			return -1
 		}
 	}
 	if start > 0 {
 		prev, _ := input[start-1].(map[string]any)
 		kind, _ := prev["type"].(string)
 		if strings.HasSuffix(kind, "_call") {
-			return false
+			return -1
 		}
 	}
 	digest, _ := deliveredToolBatch(input[start:end])
-	return digest != ""
+	if digest == "" {
+		return -1
+	}
+	return start
 }
