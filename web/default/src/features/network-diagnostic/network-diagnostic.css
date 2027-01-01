@@ -622,9 +622,9 @@
   }
 }
 
-/* Dock the default launcher clear of right-aligned refund amounts.
+/* Dock the default launcher clear of right-aligned payment and refund amounts.
    A user's explicit drag position still takes precedence. */
-body:has(.qo-overview, .quality-ledger)
+body:has(.qo-overview, .quality-ledger, .wallet-campaign)
   .network-diagnostic__launcher:not([style]) {
   right: 0;
   bottom: max(28px, calc(env(safe-area-inset-bottom) + 16px));
@@ -637,13 +637,13 @@ body:has(.qo-overview, .quality-ledger)
   border-radius: 18px 0 0 18px;
   box-shadow: 0 2px 12px rgb(24 70 94 / 10%);
 }
-body:has(.qo-overview, .quality-ledger)
+body:has(.qo-overview, .quality-ledger, .wallet-campaign)
   .network-diagnostic__launcher:not([style])
   .network-diagnostic__launcher-mascot {
   width: 26px;
   height: 26px;
 }
-body:has(.qo-overview, .quality-ledger)
+body:has(.qo-overview, .quality-ledger, .wallet-campaign)
   .network-diagnostic__launcher:not([style])
   :is(
     .network-diagnostic__launcher-grip,

@@ -59,6 +59,7 @@ import { CreemProductsSection } from './creem-products-section'
 import { PaymentAmounts } from './payment-amounts'
 
 interface RechargeFormCardProps {
+  campaignCheckout?: ReactNode
   quote?: PaymentQuote
   bonusAnimation?: { played: boolean }
   membership?: ReactNode
@@ -387,6 +388,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
         </span>
       </div>
 
+      {props.campaignCheckout}
       {hasConfigurableTopup && (
         <div className='wallet-checkout'>
           <div className='wallet-amounts'>
@@ -690,7 +692,7 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
         </div>
       )}
 
-      {!hasConfigurableTopup && !hasCreem && (
+      {!props.campaignCheckout && !hasConfigurableTopup && !hasCreem && (
         <Alert>
           <AlertDescription>
             {t('No payment methods available. Please contact administrator.')}

@@ -88,6 +88,7 @@ vi.mock('./lifecycle-wallet-page', () => ({
           value={amount}
           onChange={(event) => setAmount(event.target.value)}
         />
+        {props.topupInfo?.topup_campaign?.status}
         {props.historyOpen && <p>Lifecycle history</p>}
       </div>
     )
@@ -482,6 +483,56 @@ it('does not start private config or balance reads before tenant identity is kno
   renderWallet()
   expect(getTopupInfo).not.toHaveBeenCalled()
   expect(getWalletBalance).not.toHaveBeenCalled()
+})
+it('discovers a newly scheduled campaign on the open main wallet without resetting the amount', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const daily = {
+    ...info(true),
+    pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+  }
+  vi.mocked(getTopupInfo)
+    .mockResolvedValueOnce({ success: true, data: daily })
+    .mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...daily,
+        topup_campaign: {
+          status: 'scheduled',
+          server_time: 100,
+          starts_at: 105,
+        },
+      },
+    })
+    .mockResolvedValue({ success: true, data: daily })
+  renderWallet()
+  const input = await screen.findByLabelText('Payment input')
+  fireEvent.change(input, { target: { value: '125' } })
+  await act(async () => vi.advanceTimersByTimeAsync(30_000))
+  await waitFor(() =>
+    expect(screen.getByTestId('lifecycle-wallet')).toHaveTextContent(
+      'scheduled'
+    )
+  )
+  expect(input).toHaveValue('125')
+  await act(async () => vi.advanceTimersByTimeAsync(5000))
+  await waitFor(() =>
+    expect(screen.getByTestId('lifecycle-wallet')).not.toHaveTextContent(
+      'scheduled'
+    )
+  )
+  expect(getTopupInfo).toHaveBeenCalledTimes(3)
+})
+it('does not poll a tenant wallet for main-site campaigns', async () => {
+  identity.tenant = 4
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  vi.mocked(getTopupInfo).mockResolvedValue({
+    success: true,
+    data: { ...info(true), pay_methods: [{ name: 'Alipay', type: 'alipay' }] },
+  })
+  renderWallet()
+  await screen.findByTestId('lifecycle-wallet')
+  await act(async () => vi.advanceTimersByTimeAsync(60_000))
+  expect(getTopupInfo).toHaveBeenCalledTimes(1)
 })
 it('periodically checks legacy capability and stops after lifecycle activation', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })

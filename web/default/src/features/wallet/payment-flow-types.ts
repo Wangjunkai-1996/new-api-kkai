@@ -48,6 +48,14 @@ interface CreditDisplay {
   unit: string
 }
 export interface PaymentPricing {
+  campaign?: {
+    version: string
+    name: string
+    rate_bps: number
+    regular_minor: string
+    saved_minor: string
+    ends_at: number
+  }
   expected_payment: MoneyDTO | null
   pricing_mode: 'fixed' | 'channel_adjusted' | 'unknown'
   payable_payment: MoneyDTO | null
@@ -125,6 +133,8 @@ export interface WalletState {
   server_time: number
 }
 export interface PaymentQuoteRequest {
+  paid_minor?: string
+  campaign_version?: string
   payment_provider: string
   payment_method: string
   amount?: string

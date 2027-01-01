@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -32,6 +33,48 @@ func setupWalletPaymentDB(t *testing.T) *gorm.DB {
 func walletTestOrder(trade string) *TopUp {
 	return &TopUp{TradeNo: trade, PaidMinor: 100, Currency: "CNY", CurrencyExponent: 2, CreditedQuota: 500, CreditDisplayAmount: "1", CreditDisplayUnit: "USD", PricingMode: "fixed", PaymentProvider: PaymentProviderEpay, PaymentMethod: "alipay", ProviderAccountRef: "merchant-one", ProviderEnvironment: "test", CheckoutPayload: "private-encrypted-provider-snapshot"}
 }
+func TestWalletCampaignAdmissionRechecksTimeAndVersionAndKeepsReplays(t *testing.T) {
+	db := setupWalletPaymentDB(t)
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	scope := WalletTopUpScope{UserID: 41}
+	now := common.GetTimestamp()
+	cfg, err := operation_setting.ParseTopUpCampaign(operation_setting.DefaultTopUpCampaign)
+	require.NoError(t, err)
+	cfg.Enabled = true
+	cfg.StartsAt, cfg.EndsAt = now-60, now+600
+	raw, err := common.Marshal(cfg)
+	require.NoError(t, err)
+	option := Option{Key: operation_setting.TopUpCampaignOptionKey, Value: string(raw)}
+	require.NoError(t, db.Create(&option).Error)
+	order := walletTestOrder("waiting-quote")
+	create := func(expiry int64, version string) (*TopUp, bool, error) {
+		saved, _, replay, err := CreateQuotedWalletTopUp(scope, strings.Repeat("a", 64), strings.Repeat("b", 64), 0, order, expiry, version)
+		return saved, replay, err
+	}
+	for _, tc := range []struct {
+		expiry        int64
+		version, want string
+	}{
+		{now - 1, cfg.Version(), "QUOTE_EXPIRED"},
+		{now + 120, "", "QUOTE_STALE"},
+		{now + 120, "old-version", "QUOTE_STALE"},
+	} {
+		_, _, err := create(tc.expiry, tc.version)
+		require.EqualError(t, err, tc.want)
+	}
+	saved, replay, err := create(now+120, cfg.Version())
+	require.NoError(t, err)
+	require.NotNil(t, saved)
+	assert.False(t, replay)
+	option.Value = operation_setting.DefaultTopUpCampaign
+	require.NoError(t, db.Save(&option).Error)
+	previous, replay, err := create(now-1, cfg.Version())
+	require.NoError(t, err)
+	require.NotNil(t, previous)
+	assert.True(t, replay)
+	assert.Equal(t, saved.Id, previous.Id)
+}
+
 func TestWalletFlowRetainsResultAndOriginalIdempotentOrder(t *testing.T) {
 	db := setupWalletPaymentDB(t)
 	scope := WalletTopUpScope{UserID: 41}

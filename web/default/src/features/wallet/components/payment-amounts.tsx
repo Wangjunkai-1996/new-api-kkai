@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
 
+import { formatYuan } from '../lib/campaign'
 import { formatPaymentMoney } from '../lib/payment-flow'
 import type {
   MoneyDTO,
@@ -66,12 +67,16 @@ export function PaymentAmounts(props: {
   const pricing = props.pricing
   const payable = pricing.payable_payment
   const promotion = pricing.promotion
-  const order = promotion && 'display_status' in pricing ? pricing : undefined
+  const order =
+    (promotion || pricing.campaign) && 'display_status' in pricing
+      ? pricing
+      : undefined
   const receipt = order?.received_payment
   const displayedPayment = receipt ?? payable ?? pricing.expected_payment
-  const discount = promotion
-    ? null
-    : getDiscountBreakdown(displayedPayment, props.discountRate)
+  const discount =
+    promotion || pricing.campaign
+      ? null
+      : getDiscountBreakdown(displayedPayment, props.discountRate)
   let paymentLabel = t('Order amount')
   if (receipt) {
     paymentLabel = t('Payment received')
@@ -193,6 +198,22 @@ export function PaymentAmounts(props: {
             : t('Not available')}
         </span>
       </div>
+      {pricing.campaign && (
+        <div className='flex flex-wrap justify-between gap-2 text-sm'>
+          <span>
+            {pricing.campaign.name === '元旦充值特惠'
+              ? t('New Year offer')
+              : pricing.campaign.name}{' '}
+            ·{' '}
+            {t('{{rate}}% of regular price', {
+              rate: pricing.campaign.rate_bps / 100,
+            })}
+          </span>
+          <strong>
+            {t('You save')} {formatYuan(pricing.campaign.saved_minor)}
+          </strong>
+        </div>
+      )}
       {bonusRow}
     </div>
   )

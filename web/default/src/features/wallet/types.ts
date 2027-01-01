@@ -120,6 +120,7 @@ export interface WaffoPayMethod {
  * Topup configuration information
  */
 export interface TopupInfo {
+  topup_campaign?: import('./lib/campaign').CampaignInfo
   /** Canonical wallet lifecycle schema is available; omitted by old backends. */
   wallet_lifecycle_ready?: boolean
   /** Whether online topup is enabled */

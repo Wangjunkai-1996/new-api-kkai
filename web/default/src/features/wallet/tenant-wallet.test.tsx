@@ -36,6 +36,7 @@ import { LifecycleWalletPage } from './lifecycle-wallet-page'
 import { quoteWalletPayment, WalletPaymentError } from './payment-flow-api'
 import {
   alipayBonusPricing,
+  campaignQuote,
   paymentOrder,
   paymentQuote,
   paymentWallet,
@@ -183,6 +184,105 @@ vi.mock('./hooks', () => ({
   }),
 }))
 
+it('reviews exact campaign credits and returns to whole-credit pricing on pause', async () => {
+  topup.realCard = true
+  site.tenant_id = 0
+  flow.wallet = paymentWallet()
+  flow.create.mockReset()
+  const signed = campaignQuote()
+  const quote = vi
+    .mocked(quoteWalletPayment)
+    .mockReset()
+    .mockImplementation(async (request) =>
+      request.paid_minor ? signed : paymentQuote(alipayBonusPricing())
+    )
+  const info: TopupInfo = {
+    enable_online_topup: true,
+    enable_stripe_topup: false,
+    pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+    min_topup: 10,
+    stripe_min_topup: 1,
+    amount_options: [100],
+    discount: { 100: 0.98 },
+    topup_campaign: {
+      status: 'active',
+      name: 'New Year',
+      version: 'v1',
+      methods: ['alipay'],
+      rate_bps: 8500,
+      min_minor: 100,
+      max_minor: 99999999,
+      regular_unit: '1',
+      unit_price: '0.85',
+      starts_at: 1_789_999_999,
+      ends_at: 1_790_001_000,
+      server_time: signed.server_time,
+      presets: [
+        { paid_minor: 100, credit: { amount: '1.17647', unit: 'USD' } },
+      ],
+    },
+  }
+  const client = new QueryClient()
+  const wallet = (data: TopupInfo) => (
+    <QueryClientProvider client={client}>
+      <Wallet
+        topupInfo={data}
+        presetAmounts={[{ value: 100 }]}
+        topupLoading={false}
+      />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(wallet(info))
+  const summary = await screen.findByRole('complementary', {
+    name: 'Payment details',
+  })
+  const button = within(summary).getByRole('button')
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(quote).toHaveBeenCalledExactlyOnceWith(
+    {
+      payment_provider: 'epay',
+      payment_method: 'alipay',
+      paid_minor: '100',
+      campaign_version: 'v1',
+    },
+    expect.any(AbortSignal)
+  )
+  fireEvent.click(button)
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('1.17647 USD')).toBeVisible()
+  expect(flow.create).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: /Pay / }))
+  expect(flow.create).toHaveBeenCalledExactlyOnceWith(signed)
+  const input = screen.getByRole('textbox', { name: 'Custom payment in CNY' })
+  for (const value of ['0.99', '1.234', '1000000.01']) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: '00000001.99' } })
+  await waitFor(() =>
+    expect(quote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ paid_minor: '199' }),
+      expect.any(AbortSignal)
+    )
+  )
+  rerender(
+    wallet({
+      ...info,
+      topup_campaign: undefined,
+      alipay_topup_bonus: { status: 'active', tiers_bps: { '100': 200 } },
+    })
+  )
+  expect(await screen.findByText('102 USD')).toBeVisible()
+  expect(quote).toHaveBeenLastCalledWith(
+    {
+      payment_provider: 'epay',
+      payment_method: 'alipay',
+      amount: '100',
+      promotion_capability: 1,
+    },
+    expect.any(AbortSignal)
+  )
+})
 it('uses the signed Alipay quote for the selected tier and the same custom amount', async () => {
   topup.realCard = true
   site.tenant_id = 0

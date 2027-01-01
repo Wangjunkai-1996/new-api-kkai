@@ -100,6 +100,32 @@ export function paymentQuote(
   }
 }
 
+export function campaignQuote() {
+  const cash = { amount_minor: '100', currency: 'CNY', exponent: 2 }
+  return paymentQuote({
+    expected_payment: cash,
+    payable_payment: cash,
+    credit_display: { amount: '1.17647', unit: 'USD' },
+    credited_quota: '588235',
+    expires_at: 1_790_000_300,
+    campaign: {
+      version: 'v1',
+      name: 'New Year',
+      rate_bps: 8500,
+      regular_minor: '118',
+      saved_minor: '18',
+      ends_at: 1_790_001_000,
+    },
+    refund_terms: {
+      version: 'wallet-refund-v2',
+      currency: 'CNY',
+      currency_exponent: 2,
+      price_numerator: '1',
+      price_denominator: '5000',
+      fee_rate_bps: 300,
+    },
+  })
+}
 export function alipayBonusPricing() {
   const amount = { amount_minor: '10000', currency: 'CNY', exponent: 2 }
   return {

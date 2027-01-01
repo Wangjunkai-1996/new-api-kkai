@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -148,12 +149,19 @@ func GetTopUpInfo(c *gin.Context) {
 			}
 		}
 		data["pay_methods"] = methods
-	} else if lifecycleReady && isEpayTopUpEnabled() && operation_setting.ContainsPayMethod("alipay") {
-		bonus, err := readAlipayTopUpBonus(c.Request.Context())
-		if err != nil {
-			data["alipay_topup_bonus"] = gin.H{"status": "unavailable"}
-		} else if bonus.Enabled {
-			data["alipay_topup_bonus"] = gin.H{"status": "active", "tiers_bps": bonus.TiersBPS, "tier_selection": walletTierSelectionThreshold}
+	} else if lifecycleReady && isEpayTopUpEnabled() {
+		campaign := walletCampaignInfo(c)
+		if campaign != nil {
+			data["topup_campaign"] = campaign
+		}
+		methods, _ := campaign["methods"].([]string)
+		if operation_setting.ContainsPayMethod("alipay") && !slices.Contains(methods, "alipay") {
+			bonus, err := readAlipayTopUpBonus(c.Request.Context())
+			if err != nil {
+				data["alipay_topup_bonus"] = gin.H{"status": "unavailable"}
+			} else if bonus.Enabled {
+				data["alipay_topup_bonus"] = gin.H{"status": "active", "tiers_bps": bonus.TiersBPS, "tier_selection": walletTierSelectionThreshold}
+			}
 		}
 	}
 	common.ApiSuccess(c, data)

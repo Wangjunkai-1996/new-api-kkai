@@ -10,6 +10,14 @@ type WalletCreditDisplay struct {
 	Amount string `json:"amount"`
 	Unit   string `json:"unit"`
 }
+type WalletCampaignTerms struct {
+	Version      string `json:"version"`
+	Name         string `json:"name"`
+	RateBPS      int64  `json:"rate_bps"`
+	RegularMinor string `json:"regular_minor"`
+	SavedMinor   string `json:"saved_minor"`
+	EndsAt       int64  `json:"ends_at"`
+}
 type WalletTopUpPromotion struct {
 	Mode               string              `json:"mode"`
 	BonusBPS           int                 `json:"bonus_bps"`
@@ -47,6 +55,7 @@ type WalletLegacyDisplay struct {
 	Money  *string `json:"money"`
 }
 type WalletOrder struct {
+	Campaign          *WalletCampaignTerms  `json:"campaign,omitempty"`
 	TradeNo           string                `json:"trade_no"`
 	Version           string                `json:"version"`
 	DisplayStatus     string                `json:"display_status"`
@@ -97,6 +106,8 @@ type WalletCheckout struct {
 	Fields map[string]string `json:"fields,omitempty"`
 }
 type WalletQuoteRequest struct {
+	PaidMinor          string `json:"paid_minor,omitempty"`
+	CampaignVersion    string `json:"campaign_version,omitempty"`
 	PaymentProvider    string `json:"payment_provider"`
 	PaymentMethod      string `json:"payment_method"`
 	Amount             string `json:"amount,omitempty"`
@@ -116,6 +127,7 @@ type WalletRefundTerms struct {
 	CurrencyExponent int    `json:"currency_exponent"`
 }
 type WalletQuote struct {
+	Campaign          *WalletCampaignTerms  `json:"campaign,omitempty"`
 	RefundTerms       *WalletRefundTerms    `json:"refund_terms,omitempty"`
 	QuoteToken        string                `json:"quote_token"`
 	ExpiresAt         int64                 `json:"expires_at"`

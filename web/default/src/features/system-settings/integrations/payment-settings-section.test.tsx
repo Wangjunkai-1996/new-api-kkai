@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ComponentProps } from 'react'
 import { toast } from 'sonner'
@@ -30,6 +30,7 @@ import { SettingsPageProvider } from '../components/settings-page-context'
 import type { SystemOptionsResponse } from '../types'
 import { ALIPAY_TOPUP_BONUS_OPTION } from './alipay-bonus-config'
 import { PaymentSettingsSection } from './payment-settings-section'
+import { TopupCampaignEditor } from './topup-campaign-editor'
 
 vi.mock('@/features/membership/api', () => ({
   getMembershipAdminConfig: async () => ({}),
@@ -156,6 +157,99 @@ const importDiscountsButton = () =>
 
 afterEach(() => vi.restoreAllMocks())
 
+it('follows the server clock across both campaign boundaries and removes the expired pause action', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const options = {
+      ...optionResponse(undefined),
+      topup_campaign_server_time: 1798732790,
+    }
+    const client = new QueryClient()
+    client.setQueryData(['system-options'], options)
+    const raw = JSON.stringify({
+      enabled: true,
+      name: 'New Year',
+      starts_at: 1798732800,
+      ends_at: 1798992000,
+      rate_bps: 8500,
+      min_minor: 100,
+      presets: [100, 8500],
+      methods: ['alipay'],
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <TopupCampaignEditor options={options} raw={raw} canEdit />
+      </QueryClientProvider>
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Not Started')
+    await act(async () => vi.advanceTimersByTimeAsync(10_000))
+    expect(screen.getByRole('status')).toHaveTextContent('Ongoing')
+    expect(screen.getByRole('button', { name: 'Pause campaign' })).toBeEnabled()
+    await act(async () => vi.advanceTimersByTimeAsync(259_200_000))
+    expect(screen.getByRole('status')).toHaveTextContent('Ended')
+    expect(
+      screen.queryByRole('button', { name: 'Pause campaign' })
+    ).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+it('previews group credits and saves only the campaign with Beijing dates and CNY fen', async () => {
+  const config = {
+    enabled: false,
+    name: 'New Year',
+    starts_at: 1798732800,
+    ends_at: 1798992000,
+    rate_bps: 8500,
+    min_minor: 100,
+    presets: [100, 8500, 10000],
+    methods: ['alipay'],
+  }
+  const key = 'payment_setting.topup_campaign'
+  const response = optionResponse(undefined)
+  response.topup_campaign_supported = true
+  response.data.push(
+    { key, value: JSON.stringify(config) },
+    { key: 'PayMethods', value: '[{"name":"Alipay","type":"alipay"}]' }
+  )
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        default: [100, 8500, 10000].map((paid_minor, i) => ({
+          paid_minor,
+          credit: {
+            amount: ['1.17647', '100', '117.647058'][i],
+            unit: 'USD',
+          },
+        })),
+      },
+    },
+  })
+  const { user, put } = renderSettings(response)
+  await enterEpay(user)
+  const heading = await screen.findByRole('heading', {
+    name: 'Limited-time top-up',
+  })
+  const section = heading.closest('section')
+  if (!section) throw new Error('Missing campaign settings')
+  await user.click(within(section).getByRole('button', { name: 'Edit' }))
+  const editor = within(await screen.findByRole('dialog'))
+  expect(editor.getByLabelText('Start Time')).toHaveValue('2027-01-01T00:00')
+  await user.click(editor.getByLabelText('Enable campaign'))
+  expect(await editor.findByText('1.17647 USD')).toBeVisible()
+  expect(post).toHaveBeenCalledWith(
+    '/api/option/topup_campaign/preview',
+    { rate_bps: 8500, amounts: config.presets },
+    expect.anything()
+  )
+  await user.click(editor.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+  const payload = put.mock.calls[0][1] as { key: string; value: string }
+  expect(payload.key).toBe(key)
+  expect(JSON.parse(payload.value)).toEqual({ ...config, enabled: true })
+})
 describe('Alipay top-up bonus settings', () => {
   it('imports all saved discount tiers as an editable draft without enabling the bonus', async () => {
     const response = optionResponse('{"enabled":false,"tiers_bps":{}}')

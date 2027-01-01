@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   alipayBonusPricing,
+  campaignQuote,
   paymentOrder,
   paymentWallet,
 } from '../payment-flow-fixtures'
@@ -117,6 +118,26 @@ describe('current top-up result and payment facts', () => {
     expect(screen.getByText('CNY 2.50')).toBeVisible()
   })
 
+  it('shows the stored cash, exact credit and campaign savings even after daily prices change', () => {
+    const price = campaignQuote()
+    render(
+      <PaymentAmounts
+        pricing={paymentOrder({
+          ...price,
+          display_status: 'success',
+          received_payment: price.expected_payment,
+        })}
+        discountRate={0.8}
+      />
+    )
+    expect(screen.getByText('Payment received')).toBeVisible()
+    expect(screen.getByText('CNY 1.00')).toBeVisible()
+    expect(screen.getByText('1.17647 USD')).toBeVisible()
+    expect(screen.getByText(/New Year/)).toBeVisible()
+    expect(screen.getByText(/¥0.18/)).toBeVisible()
+    expect(screen.queryByText('Original Price')).not.toBeInTheDocument()
+    expect(screen.queryByText('Bonus credits included')).not.toBeInTheDocument()
+  })
   it('keeps verified cash and credited bonus status independent', () => {
     const price = alipayBonusPricing()
     const { rerender } = render(
