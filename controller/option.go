@@ -87,7 +87,7 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" || k == operation_setting.AlipayTopUpBonusOptionKey {
+		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" || k == operation_setting.AlipayTopUpBonusOptionKey || k == operation_setting.TopUpCampaignOptionKey {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -138,6 +138,11 @@ func GetOptions(c *gin.Context) {
 		"success":                      true,
 		"message":                      "",
 		"alipay_topup_bonus_supported": true,
+	}
+	if campaignOption, err := model.ReadTopUpCampaignOption(c.Request.Context()); err == nil {
+		options = append(options, &campaignOption)
+		result["topup_campaign_supported"] = true
+		result["topup_campaign_server_time"] = common.GetTimestamp()
 	}
 	if bonusOption, err := model.ReadAlipayTopUpBonusOption(c.Request.Context()); err == nil {
 		options = append(options, &bonusOption)

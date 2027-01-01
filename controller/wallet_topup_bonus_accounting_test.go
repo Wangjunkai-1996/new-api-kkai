@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"gorm.io/gorm"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +23,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
+func setupWalletPromotionAccounting(t *testing.T) (*gorm.DB, model.User, model.Option) {
+	t.Helper()
 	db := walletCallbackDB(t)
 	enableWalletLegacyPayments(t)
 	t.Setenv("WALLET_PAYMENT_SECRET", strings.Repeat("e", 32))
@@ -55,6 +58,11 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	user := model.User{Id: 7, Username: "bonus-accounting", AffCode: "bonus-accounting", Group: "default", Role: common.RoleCommonUser}
 	require.NoError(t, db.Create(&user).Error)
 
+	return db, user, bonusOption
+}
+
+func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
+	db, user, bonusOption := setupWalletPromotionAccounting(t)
 	quoteResponse := invokeWalletCompatibility(t, QuoteWalletTopUp, `{"payment_provider":"epay","payment_method":"alipay","amount":"900","promotion_capability":1,"tier_selection":"threshold"}`)
 	require.Equal(t, http.StatusOK, quoteResponse.Code, quoteResponse.Body.String())
 	var quote struct {
@@ -112,10 +120,66 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	assert.Equal(t, &quote.Data.CreditDisplay, replayResult.Data.Order.CreditDisplay)
 	assert.Equal(t, quote.Data.Promotion, replayResult.Data.Order.Promotion)
 
+	checkWalletPromotionSettlement(t, db, user, order, gateway, cash, 486_000_000, 10_000_000, "88000", "2640", "85360")
+}
+
+func TestWalletCampaignAccounting(t *testing.T) {
+	db, user, _ := setupWalletPromotionAccounting(t)
+	cfg := saveWalletCampaign(t, db)
+	q := requireAlipayBonusQuote(t, alipayBonusRequest(t, 7, 0, "", http.MethodPost, campaignRequest(t, cfg, "8500", "alipay"), QuoteWalletTopUp))
+	require.NotNil(t, q.Campaign)
+	body, err := common.Marshal(gin.H{"quote_token": q.QuoteToken, "expected_flow_revision": "0"})
+	require.NoError(t, err)
+	create := func() *httptest.ResponseRecorder {
+		return alipayBonusRequest(t, 7, 0, "campaign-accounting-order", http.MethodPost, string(body), CreateWalletTopUpOrder)
+	}
+	created := create()
+	require.Equal(t, 201, created.Code, created.Body.String())
+	var order model.TopUp
+	require.NoError(t, db.Where("user_id = ?", user.Id).Take(&order).Error)
+	var gateway service.WalletGatewaySnapshot
+	require.NoError(t, service.OpenWalletPayment(order.CheckoutPayload, service.WalletPaymentScope(&order), &gateway))
+	require.NotNil(t, gateway.Checkout)
+	assert.Equal(t, "85.00", gateway.Checkout.Fields["money"])
+	require.NoError(t, db.Save(&model.Option{Key: operation_setting.TopUpCampaignOptionKey, Value: operation_setting.DefaultTopUpCampaign}).Error)
+	replay := create()
+	require.Equal(t, 200, replay.Code, replay.Body.String())
+	assert.Contains(t, replay.Body.String(), q.Campaign.Version)
+	assert.Equal(t, q.Campaign, WalletTopUpOrderDTO(&order, false).Campaign)
+	checkWalletPromotionSettlement(t, db, user, order, gateway, dto.WalletMoney{AmountMinor: "8500", Currency: "CNY", Exponent: 2}, 50_000_000, 10_000_000, "6500", "195", "6305")
+}
+
+func TestWalletCampaignFractionalSettlement(t *testing.T) {
+	db, user, _ := setupWalletPromotionAccounting(t)
+	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"default":1,"vip":1.5}`))
+	require.NoError(t, db.Model(&user).Update("group", "vip").Error)
+	cfg := saveWalletCampaign(t, db)
+	quote := requireAlipayBonusQuote(t, alipayBonusRequest(t, 7, 0, "", http.MethodPost, campaignRequest(t, cfg, "100", "alipay"), QuoteWalletTopUp))
+	require.Equal(t, "0.784312", quote.CreditDisplay.Amount)
+	payload, err := common.Marshal(gin.H{"quote_token": quote.QuoteToken, "expected_flow_revision": "0"})
+	require.NoError(t, err)
+	reply := alipayBonusRequest(t, 7, 0, "campaign-sub-unit-order", http.MethodPost, string(payload), CreateWalletTopUpOrder)
+	require.Equal(t, 201, reply.Code, reply.Body.String())
+	var order model.TopUp
+	require.NoError(t, db.Where("user_id = ?", user.Id).Take(&order).Error)
+	assert.Zero(t, order.Amount)
+	assert.Equal(t, &quote.CreditDisplay, WalletTopUpOrderDTO(&order, false).CreditDisplay)
+	var gateway service.WalletGatewaySnapshot
+	require.NoError(t, service.OpenWalletPayment(order.CheckoutPayload, service.WalletPaymentScope(&order), &gateway))
+	require.NotNil(t, gateway.Checkout)
+	assert.Equal(t, "1.00", gateway.Checkout.Fields["money"])
+	checkWalletPromotionSettlement(t, db, user, order, gateway, dto.WalletMoney{AmountMinor: "100", Currency: "CNY", Exponent: 2}, 392156, 100000, "70", "2", "68")
+}
+
+func checkWalletPromotionSettlement(t *testing.T, db *gorm.DB, user model.User, order model.TopUp, gateway service.WalletGatewaySnapshot, cash dto.WalletMoney, quota, consumed int64, gross, fee, refundAmount string) {
+	t.Helper()
+	minor, err := strconv.ParseInt(cash.AmountMinor, 10, 64)
+	require.NoError(t, err)
+	payment := gateway.Checkout.Fields["money"]
 	const providerTrade = "alipay-bonus-payment"
 	form := url.Values{}
 	for key, value := range epay.GenerateParams(map[string]string{
-		"pid": gateway.MerchantID, "type": "alipay", "money": "900.00", "name": "Wallet recharge",
+		"pid": gateway.MerchantID, "type": "alipay", "money": payment, "name": "Wallet recharge",
 		"out_trade_no": order.TradeNo, "trade_no": providerTrade, "trade_status": epay.StatusTradeSuccess,
 	}, gateway.APIKey) {
 		form.Set(key, value)
@@ -141,7 +205,7 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 		assert.Equal(t, order.TradeNo, request.URL.Query().Get("out_trade_no"))
 		body, err := common.Marshal(map[string]any{
 			"code": 1, "status": 1, "pid": gateway.MerchantID, "out_trade_no": order.TradeNo,
-			"trade_no": providerTrade, "money": "900.00", "currency": "CNY",
+			"trade_no": providerTrade, "money": payment, "currency": "CNY",
 			"endtime": time.Unix(order.CreateTime, 0).In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02 15:04:05"),
 		})
 		require.NoError(t, err)
@@ -155,20 +219,20 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "credited", status)
 	require.NoError(t, db.First(&user, user.Id).Error)
-	assert.EqualValues(t, 486_000_000, user.Quota)
+	assert.EqualValues(t, quota, user.Quota)
 	var receipts []model.WalletPaymentReceipt
 	require.NoError(t, db.Where("top_up_id = ?", order.Id).Find(&receipts).Error)
 	require.Len(t, receipts, 1)
 	assert.Equal(t, receipt.ID, receipts[0].ID)
 	assert.Equal(t, "credited", receipts[0].ProcessingStatus)
-	assert.EqualValues(t, 90000, receipts[0].AmountMinor)
+	assert.EqualValues(t, minor, receipts[0].AmountMinor)
 
 	var invoices []model.InvoicePaymentReceipt
 	require.NoError(t, db.Where("top_up_id = ?", order.Id).Find(&invoices).Error)
 	require.Len(t, invoices, 1)
 	assert.Equal(t, "verified", invoices[0].Status)
 	assert.Equal(t, "CNY", invoices[0].Currency)
-	assert.EqualValues(t, 90000, invoices[0].AmountMinor)
+	assert.EqualValues(t, minor, invoices[0].AmountMinor)
 	invoiceService := service.InvoiceService{DB: db}
 	invoiceQuote, err := invoiceService.Quote(t.Context(), service.InvoiceScope{UserID: user.Id}, service.InvoiceQuoteInput{
 		Items: []service.InvoiceOrderRef{{SourceType: "topup", OrderID: order.TradeNo}},
@@ -189,7 +253,7 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	var rebate model.TopUpCompletedEvent
 	require.NoError(t, common.UnmarshalJsonStr(events[0].Payload, &rebate))
 	assert.EqualValues(t, order.Id, rebate.SourceOrderID)
-	assert.EqualValues(t, 486_000_000, rebate.CreditedQuota)
+	assert.EqualValues(t, quota, rebate.CreditedQuota)
 
 	refundInvitations := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input service.WalletRefundInvitationRequest
@@ -211,7 +275,7 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	t.Setenv("WALLET_REFUND_INVITATIONS_SECRET_FILE", "")
 	t.Setenv("WALLET_REFUND_INVITATIONS_SECRET", strings.Repeat("i", 32))
 	for _, decision := range []string{"reserve", "settle"} {
-		applied, usageErr := model.SetWalletRefundUsage(user.Id, "bonus-wallet-refund-usage", 10_000_000, decision)
+		applied, usageErr := model.SetWalletRefundUsage(user.Id, "bonus-wallet-refund-usage", consumed, decision)
 		require.NoError(t, usageErr)
 		require.True(t, applied)
 	}
@@ -221,12 +285,12 @@ func TestWalletTopUpBonusAlipayAccounting(t *testing.T) {
 	require.Len(t, refund.Items, 1)
 	item := refund.Items[0]
 	assert.Equal(t, order.Id, item.TopUpID)
-	assert.EqualValues(t, 476_000_000, refund.ClearQuota)
-	assert.EqualValues(t, 10_000_000, item.ConsumedQuota)
+	assert.EqualValues(t, quota-consumed, refund.ClearQuota)
+	assert.EqualValues(t, consumed, item.ConsumedQuota)
 	require.NotNil(t, item.GrossRefund)
 	require.NotNil(t, item.Fee)
 	require.NotNil(t, item.Refund)
-	assert.Equal(t, "88000", item.GrossRefund.AmountMinor)
-	assert.Equal(t, "2640", item.Fee.AmountMinor)
-	assert.Equal(t, "85360", item.Refund.AmountMinor)
+	assert.Equal(t, gross, item.GrossRefund.AmountMinor)
+	assert.Equal(t, fee, item.Fee.AmountMinor)
+	assert.Equal(t, refundAmount, item.Refund.AmountMinor)
 }

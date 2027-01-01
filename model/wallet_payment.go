@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -326,6 +327,12 @@ func RestoreWalletTopUp(scope WalletTopUpScope, trade string) (*WalletTopUpState
 	return state, err
 }
 func CreateWalletTopUp(scope WalletTopUpScope, keyHash, requestHash string, expectedRev int64, order *TopUp) (*TopUp, *WalletTopUpFlow, bool, error) {
+	return CreateQuotedWalletTopUp(scope, keyHash, requestHash, expectedRev, order, 0, "")
+}
+
+// CreateQuotedWalletTopUp rechecks the window after acquiring the flow lock.
+// Existing requests replay their saved terms even after a pause or a deadline.
+func CreateQuotedWalletTopUp(scope WalletTopUpScope, keyHash, requestHash string, expectedRev int64, order *TopUp, expiresAt int64, campaignVersion string) (*TopUp, *WalletTopUpFlow, bool, error) {
 	if err := validateWalletScope(scope); err != nil {
 		return nil, nil, false, err
 	}
@@ -386,6 +393,23 @@ func CreateWalletTopUp(scope WalletTopUpScope, keyHash, requestHash string, expe
 		}
 		if scope.TenantID > 0 && (order.PaymentProvider != PaymentProviderEpay || order.Currency != ResellerCurrencyCNY) {
 			return ErrResellerFinanceInvalidInput
+		}
+		if expiresAt > 0 && scope.TenantID == 0 && order.PaymentProvider == PaymentProviderEpay {
+			option, err := readWalletOption(lockForShare(tx), operation_setting.TopUpCampaignOptionKey, operation_setting.DefaultTopUpCampaign)
+			if err != nil {
+				return err
+			}
+			cfg, err := operation_setting.ParseTopUpCampaign(option.Value)
+			if err != nil {
+				return err
+			}
+			now := time.Now().Unix()
+			if expiresAt <= now {
+				return errors.New("QUOTE_EXPIRED")
+			}
+			if cfg.Active(order.PaymentMethod, now) != (campaignVersion != "") || (campaignVersion != "" && cfg.Version() != campaignVersion) {
+				return errors.New("QUOTE_STALE")
+			}
 		}
 		clone := *order
 		clone.Id = 0

@@ -25,6 +25,7 @@ import { MembershipWalletSummary } from '@/features/membership/components/wallet
 import { useSiteConfig } from '@/features/site-config'
 import { useDebounce } from '@/hooks/use-debounce'
 
+import { CampaignCheckout } from './components/campaign-checkout'
 import {
   CurrentTopupOrder,
   PaymentOrderDetails,
@@ -81,10 +82,32 @@ export function LifecycleWalletPage(props: WalletPageProps) {
   const { data: site } = useSiteConfig()
   const identity = useWalletPaymentIdentity()
   const flow = useWalletPaymentFlow(props.initialTradeNo, props.writesEnabled)
-  const topupInfo = props.topupInfo
   const presetAmounts = props.presetAmounts
   const topupLoading = props.topupLoading
   const isTenant = (site?.tenant_id ?? 0) > 0
+  const offer = isTenant ? undefined : props.topupInfo?.topup_campaign
+  const campaign = offer?.status === 'active' ? offer : undefined
+  const campaignMethods =
+    props.topupInfo?.pay_methods.filter((m) =>
+      campaign?.methods.includes(m.type)
+    ) ?? []
+  // Keep cash and whole-credit input state separate through every config switch.
+  const topupInfo = useMemo(() => {
+    const info = props.topupInfo
+    if (!info || !offer || offer.status === 'scheduled') return info
+    const pay_methods = info.pay_methods.filter((method) => {
+      if (['stripe', 'waffo', 'waffo_pancake'].includes(method.type)) {
+        return true
+      }
+      return offer.methods && !offer.methods.includes(method.type)
+    })
+    const enable_online_topup =
+      info.enable_online_topup &&
+      pay_methods.some(
+        (m) => !['stripe', 'waffo', 'waffo_pancake'].includes(m.type)
+      )
+    return { ...info, pay_methods, enable_online_topup }
+  }, [props.topupInfo, offer])
   const alipayBonus = isTenant ? undefined : topupInfo?.alipay_topup_bonus
   const paymentStatus = flow.wallet?.flow.order?.display_status
   const returnStatus = flow.returnedOrder?.display_status
@@ -320,13 +343,15 @@ export function LifecycleWalletPage(props: WalletPageProps) {
       flow.operationError.code === 'QUOTE_EXPIRED')
       ? flow.operationError
       : undefined
-  const upgradeRequired =
-    selectedAlipay &&
-    [flow.operationError, quoteError].some(
-      (error) =>
-        error instanceof WalletPaymentError &&
-        error.code === 'CLIENT_UPGRADE_REQUIRED'
-    )
+  const channelChanged = [flow.operationError, quoteError].some(
+    (error) =>
+      error instanceof WalletPaymentError &&
+      error.code === 'CLIENT_UPGRADE_REQUIRED'
+  )
+  const upgradeRequired = selectedAlipay && channelChanged
+  useEffect(() => {
+    if (channelChanged) void refreshTopupInfo?.()
+  }, [channelChanged, refreshTopupInfo])
   const alipayQuoteUnavailable =
     selectedAlipay &&
     quoteError instanceof WalletPaymentError &&
@@ -369,6 +394,9 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     if (rejectedQuote && refreshedRejection.current !== rejectedQuote) {
       refreshedRejection.current = rejectedQuote
       setQuoteChanged(true)
+      void client.invalidateQueries({
+        queryKey: ['wallet-payment', ...identity, 'campaign-quote'],
+      })
       void refreshTerms()
     }
   }, [
@@ -383,6 +411,8 @@ export function LifecycleWalletPage(props: WalletPageProps) {
     quote.data,
     quote.isFetching,
     rejectedQuote,
+    client,
+    identity,
     refreshTerms,
   ])
   useEffect(() => {
@@ -513,7 +543,8 @@ export function LifecycleWalletPage(props: WalletPageProps) {
             />
             {flow.returnedOrder.display_status === 'success' && (
               <p>
-                {flow.returnedOrder.promotion &&
+                {(flow.returnedOrder.promotion ||
+                  flow.returnedOrder.campaign) &&
                 !flow.returnedOrder.received_payment
                   ? t('Credits added')
                   : t('Payment received and credits added to your wallet.')}
@@ -670,6 +701,31 @@ export function LifecycleWalletPage(props: WalletPageProps) {
               </p>
             )}
             <RechargeFormCard
+              campaignCheckout={
+                offer &&
+                offer.status !== 'scheduled' &&
+                (campaign &&
+                campaignMethods.length > 0 &&
+                props.topupInfo?.enable_online_topup ? (
+                  <CampaignCheckout
+                    key={campaign.version}
+                    campaign={campaign}
+                    methods={campaignMethods}
+                    disabled={!canBuy || flow.busy}
+                    historyOpen={props.historyOpen}
+                    onPay={flow.create}
+                    refresh={refreshTopupInfo}
+                  />
+                ) : (
+                  <WalletRequestError
+                    error={null}
+                    message={t(
+                      'We could not obtain a valid payment quote. Please try again.'
+                    )}
+                    onRetry={() => void refreshTopupInfo?.()}
+                  />
+                ))
+              }
               topupInfo={topupInfo}
               presetAmounts={presetAmounts}
               selectedPreset={selectedPreset}

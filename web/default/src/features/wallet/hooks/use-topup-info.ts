@@ -27,6 +27,7 @@ import {
   mergePresetAmounts,
   getMinTopupAmount,
 } from '../lib'
+import { campaignInfo } from '../lib/campaign'
 import { WalletPaymentError, walletRequestRetryAt } from '../payment-flow-api'
 import type {
   TopupInfo,
@@ -225,8 +226,13 @@ export function useTopupInfo() {
       if (ready === undefined || ready === false) capability = 'legacy'
       if (ready === true) capability = 'lifecycle'
       const bonus = alipayBonus.safeParse(response.data.alipay_topup_bonus)
+      const campaign = campaignInfo.safeParse(response.data.topup_campaign)
       const topupInfo: TopupInfo = {
         ...response.data,
+        topup_campaign:
+          ready === true && response.data.topup_campaign !== undefined
+            ? (campaign.data ?? { status: 'unavailable' })
+            : undefined,
         wallet_lifecycle_ready: typeof ready === 'boolean' ? ready : undefined,
         pay_methods: parsePaymentMethods(
           response.data.pay_methods,
@@ -266,10 +272,28 @@ export function useTopupInfo() {
     networkMode: 'always',
     retry: false,
     meta: { errorToast: false },
-    refetchInterval: (state) =>
-      state.state.data?.capability === 'lifecycle' || state.state.error
-        ? false
-        : 30_000,
+    refetchInterval: (state) => {
+      if (state.state.error) return false
+      const data = state.state.data
+      if (data?.capability !== 'lifecycle') return 30_000
+      const campaign = data.topupInfo.topup_campaign
+      if (!campaign) {
+        // A campaign can be enabled while an ordinary checkout is open.
+        const info = data.topupInfo
+        return identity[1] === 0 &&
+          info.enable_online_topup &&
+          info.pay_methods.length > 0
+          ? 30_000
+          : false
+      }
+      if (campaign.status === 'unavailable') return 30_000
+      const boundary =
+        campaign.status === 'scheduled' ? campaign.starts_at : campaign.ends_at
+      const remaining =
+        (boundary - campaign.server_time) * 1000 -
+        (Date.now() - state.state.dataUpdatedAt)
+      return Math.max(1000, Math.min(30_000, remaining))
+    },
     refetchIntervalInBackground: false,
   })
 

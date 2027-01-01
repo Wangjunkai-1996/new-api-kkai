@@ -26,6 +26,8 @@ import { PAYMENT_BLOCK_LABELS, PAYMENT_STATUS_LABELS } from './lib/payment-flow'
 const sources = [
   'src/features/wallet/components/header-wallet.tsx',
   'src/features/wallet/index.tsx',
+  'src/features/wallet/components/campaign-art.tsx',
+  'src/features/wallet/components/campaign-checkout.tsx',
   'src/features/wallet/legacy-wallet-page.tsx',
   'src/features/wallet/lifecycle-wallet-page.tsx',
   'src/features/wallet/components/dialogs/legacy-billing-history-dialog.tsx',
@@ -35,6 +37,7 @@ const sources = [
   'src/features/wallet/components/wallet-credit-summary.tsx',
   'src/features/wallet/components/payment-evidence.tsx',
   'src/features/wallet/components/dialogs/billing-history-dialog.tsx',
+  'src/features/system-settings/integrations/topup-campaign-editor.tsx',
   'src/features/system-info/components/wallet-topup-reconcile-run.tsx',
 ]
 const keys = new Set<string>([

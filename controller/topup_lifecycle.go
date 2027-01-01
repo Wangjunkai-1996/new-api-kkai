@@ -30,6 +30,7 @@ import (
 )
 
 type walletQuoteClaims struct {
+	Campaign      *dto.WalletCampaignTerms  `json:"campaign,omitempty"`
 	RefundTerms   *dto.WalletRefundTerms    `json:"refund_terms,omitempty"`
 	Promotion     *dto.WalletTopUpPromotion `json:"promotion,omitempty"`
 	TierSelection string                    `json:"tier_selection,omitempty"`
@@ -144,7 +145,7 @@ func walletModelError(c *gin.Context, err error) {
 		status = 409
 	default:
 		// Model lifecycle errors carry stable public codes; database errors never do.
-		for _, candidate := range []string{"CURRENT_FLOW_ACTIVE", "FLOW_CHANGED", "ORDER_CHANGED", "IDEMPOTENCY_CONFLICT", "RESULT_NOT_FINAL", "PAYMENT_NOT_RESUMABLE", "CANCEL_UNSUPPORTED", "PAYMENT_CHECK_RATE_LIMITED"} {
+		for _, candidate := range []string{"QUOTE_STALE", "QUOTE_EXPIRED", "CURRENT_FLOW_ACTIVE", "FLOW_CHANGED", "ORDER_CHANGED", "IDEMPOTENCY_CONFLICT", "RESULT_NOT_FINAL", "PAYMENT_NOT_RESUMABLE", "CANCEL_UNSUPPORTED", "PAYMENT_CHECK_RATE_LIMITED"} {
 			if err != nil && err.Error() == candidate {
 				code = candidate
 				status = 409
@@ -209,8 +210,11 @@ func WalletTopUpOrderDTO(order *model.TopUp, current bool) dto.WalletOrder {
 		q := strconv.FormatInt(order.CreditedQuota, 10)
 		out.CreditedQuota = &q
 		out.CreditDisplay = &dto.WalletCreditDisplay{Amount: order.CreditDisplayAmount, Unit: order.CreditDisplayUnit}
-		if order.WalletLifecycleVersion > 0 && order.TenantID == 0 && order.PaymentProvider == model.PaymentProviderEpay && order.PaymentMethod == "alipay" {
-			out.Promotion = walletTopUpOrderPromotion(order)
+		if order.WalletLifecycleVersion > 0 && order.TenantID == 0 && order.PaymentProvider == model.PaymentProviderEpay {
+			out.Campaign = walletOrderCampaign(order)
+			if out.Campaign == nil && order.PaymentMethod == "alipay" {
+				out.Promotion = walletTopUpOrderPromotion(order)
+			}
 		}
 	}
 	if order.WalletLifecycleVersion == 0 {
@@ -447,7 +451,12 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bo
 	q := &walletQuoteClaims{UserID: scope.UserID, TenantID: scope.TenantID, Input: input, ExpiresAt: time.Now().Add(5 * time.Minute).Unix(), PricingMode: "fixed"}
 	s := &service.WalletGatewaySnapshot{Provider: input.PaymentProvider, Environment: "prod", Email: user.Email, Username: user.Username, CustomerID: user.StripeCustomer, ReturnURL: paymentReturnPath("/wallet"), CanResume: true}
 	var amount int64
-	if input.ProductID == "" {
+	cashInput := input.PaidMinor != "" || input.CampaignVersion != ""
+	if cashInput {
+		if scope.TenantID != 0 || input.PaymentProvider != model.PaymentProviderEpay || input.Amount != "" || input.ProductID != "" || input.PaidMinor == "" || input.CampaignVersion == "" || tierSelection != "" {
+			return nil, nil, errors.New("VALIDATION_FAILED")
+		}
+	} else if input.ProductID == "" {
 		if !walletAmountPattern.MatchString(input.Amount) {
 			return nil, nil, errors.New("VALIDATION_FAILED")
 		}
@@ -465,10 +474,19 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bo
 	var bonusPricing *service.EpayTopUpBonusPricing
 	switch input.PaymentProvider {
 	case model.PaymentProviderEpay:
-		if !isEpayTopUpEnabled() || input.ProductID != "" || amount < getMinTopup() || !operation_setting.ContainsPayMethod(input.PaymentMethod) || (scope.TenantID > 0 && input.PaymentMethod != "alipay" && input.PaymentMethod != "wxpay") {
+		if !isEpayTopUpEnabled() || input.ProductID != "" || !operation_setting.ContainsPayMethod(input.PaymentMethod) || (scope.TenantID > 0 && input.PaymentMethod != "alipay" && input.PaymentMethod != "wxpay") {
 			return nil, nil, errors.New("VALIDATION_FAILED")
 		}
-		if scope.TenantID == 0 && input.PaymentMethod == "alipay" {
+		if scope.TenantID == 0 {
+			pay, err = walletCampaignQuote(c.Request.Context(), q, user.Group)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if !cashInput && amount < getMinTopup() {
+			return nil, nil, errors.New("VALIDATION_FAILED")
+		}
+		if q.Campaign == nil && scope.TenantID == 0 && input.PaymentMethod == "alipay" {
 			bonus, e := readAlipayTopUpBonus(c.Request.Context())
 			if e != nil {
 				return nil, nil, e
@@ -501,7 +519,7 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bo
 				q.CreditedQuota, q.StoredAmount, pay = pricing.CreditedQuota, pricing.StoredAmount, pricing.Payable.Round(2)
 			}
 		}
-		if bonusPricing == nil {
+		if q.Campaign == nil && bonusPricing == nil {
 			q.CreditedQuota, err = validateTopUpQuota(amount)
 			pay = getPayMoneyDecimal(amount, user.Group, scope.TenantID > 0).Round(2)
 			q.StoredAmount = amount
@@ -689,10 +707,10 @@ func walletQuote(c *gin.Context, input dto.WalletQuoteRequest, allowPromotion bo
 			return nil, nil, errors.New("WALLET_STATE_UNAVAILABLE")
 		}
 		q.CreditDisplay = walletCreditDisplay(q.CreditedQuota, bonusPricing.QuotaPerUnit, bonusPricing.Tokens)
-	} else {
+	} else if q.Campaign == nil {
 		q.CreditDisplay = walletCreditDisplay(q.CreditedQuota, decimal.NewFromFloat(common.QuotaPerUnit), operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens)
 	}
-	if scope.TenantID == 0 && bonusPricing == nil {
+	if scope.TenantID == 0 && bonusPricing == nil && q.Campaign == nil {
 		q.RefundTerms = walletRefundTerms(q, s.Exponent, user.Group)
 	}
 	q.Exponent = s.Exponent
@@ -751,7 +769,7 @@ func walletRefundTermsAtPrice(currency string, exponent int, price *big.Rat) *dt
 }
 func walletQuoteResponse(q *walletQuoteClaims, token string) dto.WalletQuote {
 	money := &dto.WalletMoney{AmountMinor: strconv.FormatInt(q.ExpectedMinor, 10), Currency: q.Currency, Exponent: q.Exponent}
-	out := dto.WalletQuote{RefundTerms: q.RefundTerms, Promotion: q.Promotion, QuoteToken: token, ExpiresAt: q.ExpiresAt, ExpectedPayment: money, PricingMode: q.PricingMode, CreditedQuota: strconv.FormatInt(q.CreditedQuota, 10), CreditDisplay: q.CreditDisplay, PaymentProvider: q.Input.PaymentProvider, PaymentMethod: q.Input.PaymentMethod, ServerTime: time.Now().Unix()}
+	out := dto.WalletQuote{Campaign: q.Campaign, RefundTerms: q.RefundTerms, Promotion: q.Promotion, QuoteToken: token, ExpiresAt: q.ExpiresAt, ExpectedPayment: money, PricingMode: q.PricingMode, CreditedQuota: strconv.FormatInt(q.CreditedQuota, 10), CreditDisplay: q.CreditDisplay, PaymentProvider: q.Input.PaymentProvider, PaymentMethod: q.Input.PaymentMethod, ServerTime: time.Now().Unix()}
 	if q.PricingMode == "fixed" {
 		out.PayablePayment = money
 	} else {
@@ -768,7 +786,7 @@ func QuoteWalletTopUp(c *gin.Context) {
 	if !walletBind(c, &req) {
 		return
 	}
-	if req.TierSelection != "" && req.TierSelection != walletTierSelectionThreshold {
+	if (req.PaidMinor != "" && req.PromotionCapability != 0) || (req.TierSelection != "" && req.TierSelection != walletTierSelectionThreshold) {
 		walletError(c, http.StatusBadRequest, "VALIDATION_FAILED", nil)
 		return
 	}
@@ -788,10 +806,8 @@ func walletQuoteError(c *gin.Context, err error) {
 	switch err.Error() {
 	case "VALIDATION_FAILED":
 		walletError(c, 400, "VALIDATION_FAILED", nil)
-	case "CREATE_DISABLED":
-		walletError(c, 409, "CREATE_DISABLED", nil)
-	case "CLIENT_UPGRADE_REQUIRED":
-		walletError(c, 409, "CLIENT_UPGRADE_REQUIRED", nil)
+	case "QUOTE_STALE", "CREATE_DISABLED", "CLIENT_UPGRADE_REQUIRED":
+		walletError(c, 409, err.Error(), nil)
 	case "PAYMENT_PROVIDER_UNAVAILABLE":
 		walletError(c, 503, "PAYMENT_PROVIDER_UNAVAILABLE", nil)
 	default:
@@ -869,6 +885,10 @@ func CreateWalletTopUpOrder(c *gin.Context) {
 		return
 	}
 	fresh, gateway, err := walletQuote(c, quote.Input, true, quote.TierSelection)
+	if err != nil && err.Error() == "CLIENT_UPGRADE_REQUIRED" {
+		walletError(c, 409, "QUOTE_STALE", nil)
+		return
+	}
 	if err != nil {
 		walletQuoteError(c, err)
 		return
@@ -919,7 +939,7 @@ func walletCreate(c *gin.Context, quote *walletQuoteClaims, gateway *service.Wal
 		walletModelError(c, err)
 		return
 	}
-	order, _, replay, err := model.CreateWalletTopUp(scope, keyHash, walletRequestHash(*quote), revision, order)
+	order, _, replay, err := model.CreateQuotedWalletTopUp(scope, keyHash, walletRequestHash(*quote), revision, order, quote.ExpiresAt, quote.Input.CampaignVersion)
 	if err != nil {
 		walletModelError(c, err)
 		return

@@ -1,0 +1,1376 @@
+.wallet-campaign,
+.wallet-campaign-layer {
+  --ink: #241c17;
+  --red: #98291e;
+  --muted: #675f56;
+  --line: #ded4c6;
+  --wc-selected: #ffefdf;
+  --wc-sale: #faeadd;
+  --numeric: 'Wallet Barlow', system-ui, sans-serif;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  & button:not(:disabled) {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  & button:focus-visible {
+    outline: 3px solid var(--red);
+    outline-offset: 3px;
+  }
+  & button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  & [hidden] {
+    display: none;
+  }
+  .line,
+  .group-title,
+  .cash,
+  .methods,
+  .summary-title,
+  .balance,
+  .deal-title,
+  .rules,
+  .cash-label,
+  .flag,
+  .cta,
+  .ticket,
+  .edition,
+  .money,
+  .custom-wrap,
+  .subline {
+    display: flex;
+    align-items: center;
+  }
+  .line,
+  .cash,
+  .group-title,
+  .methods {
+    justify-content: space-between;
+  }
+
+  .checkout {
+    display: grid;
+    grid-template-columns: minmax(0, 2.04fr) minmax(310px, 1fr);
+    background: var(--wallet-options);
+    border: 1px solid var(--wallet-border);
+    border-radius: 15px;
+  }
+  .left,
+  .payment-panel {
+    padding: clamp(16px, 2cqw, 25px);
+    min-width: 0;
+  }
+  .left {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .payment-panel {
+    background: var(--wallet-panel);
+    border-left: 1px solid var(--wallet-border);
+    border-radius: 0 15px 15px 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .campaign {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 12px;
+    background: linear-gradient(
+      113deg,
+      #f9e8c8 0%,
+      #f7d9a4 49%,
+      #edbf7a 86%,
+      #e5b16c
+    );
+    color: #51251a;
+    min-height: clamp(145px, 14.6cqw, 174px);
+    display: flex;
+    align-items: center;
+  }
+  .deal {
+    position: relative;
+    z-index: 2;
+    padding: 18px clamp(18px, 2.2cqw, 27px);
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 8px;
+  }
+  .deal-title {
+    font-size: clamp(20px, 2.4cqw, 29px);
+    font-weight: 680;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    gap: 12px;
+    align-items: baseline;
+  }
+  .rate {
+    font-weight: 740;
+    font-size: clamp(24px, 2.8cqw, 32px);
+    color: #822216;
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
+  }
+  .rate b {
+    font: 600 clamp(57px, 6.2cqw, 76px)/0.95 var(--numeric);
+    letter-spacing: -0.035em;
+    margin-right: 4px;
+  }
+  .deal p {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .deal p span {
+    opacity: 0.65;
+    margin: 0 8px;
+  }
+  .rules {
+    font-size: 12px;
+    font-weight: 600;
+    min-height: 26px;
+    color: #70281b;
+    gap: 4px;
+  }
+  .rules svg {
+    width: 14px;
+    height: 14px;
+  }
+  .rules:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    overflow: hidden;
+  }
+  .art {
+    position: absolute;
+    height: 100%;
+    right: 0;
+    top: 0;
+    width: auto;
+    max-width: 60%;
+  }
+  .ticket-box {
+    position: absolute;
+    right: 6.3%;
+    top: 50%;
+    width: 30%;
+    container-type: inline-size;
+    transform: translateY(-49%) rotate(-10deg);
+    filter: drop-shadow(1px 10px 7px #86471846);
+  }
+  .ticket-box:before {
+    content: '';
+    position: absolute;
+    inset: 0 0 3% 1%;
+    background: linear-gradient(140deg, #fff1c4 3%, #fbd286 68%, #ffe6a4);
+    border-radius: 5cqw;
+    transform: rotate(17deg) translate(-1%, 5%);
+    outline: 1px solid #f6c571;
+  }
+  .ticket {
+    isolation: isolate;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2.14;
+    border-radius: 5cqw;
+    color: #ffe7aa;
+    background: linear-gradient(
+      130deg,
+      #aa332a,
+      #a3241c 44%,
+      #861810 77%,
+      #a32c20
+    );
+    mask:
+      radial-gradient(circle at 75% 0, transparent 3.5cqw, #000 3.8cqw) top /
+        100% 51% no-repeat,
+      radial-gradient(circle at 75% 100%, transparent 3.5cqw, #000 3.8cqw)
+        bottom/100% 51% no-repeat;
+  }
+  .ticket:before {
+    content: '';
+    position: absolute;
+    inset: 2.65cqw;
+    border-radius: 3.1cqw;
+    border: 0.45cqw solid #ffc779ba;
+    pointer-events: none;
+  }
+  .ticket:after {
+    content: '';
+    position: absolute;
+    height: 77%;
+    border-right: 0.55cqw dashed #f9bc70bb;
+    left: 75%;
+  }
+  .edition {
+    width: 75%;
+    height: 100%;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .edition strong {
+    font: 600 30cqw/0.96 var(--numeric);
+    letter-spacing: -0.028em;
+    color: #ffe4a4;
+    transform: translateY(-4%);
+    text-shadow: 0 1cqw 0.3cqw #6d0d0699;
+  }
+  .edition svg {
+    position: absolute;
+    left: 14%;
+    width: 73%;
+    height: 96%;
+    color: #ffe5a0;
+    opacity: 0.87;
+  }
+  .stub {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    font-weight: 650;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    line-height: 1.05;
+    font-size: 9cqw;
+  }
+  .group-title {
+    gap: 5px;
+    margin-bottom: 11px;
+  }
+  .group-title h3,
+  .summary-title {
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .group-title span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 11px;
+  }
+  .choice,
+  .extras {
+    position: relative;
+    text-align: left;
+    border: 1px solid var(--line);
+    background: var(--wallet-tile);
+    border-radius: 10px;
+    padding: 12px clamp(10px, 1.3cqw, 16px);
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+  .choice {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    min-height: clamp(82px, 7.9cqw, 96px);
+  }
+  .choice:hover,
+  .extras:hover {
+    border-color: #b99465;
+  }
+  .choice[aria-pressed='true'],
+  .extras[aria-pressed='true'] {
+    background: var(--wc-selected);
+    border-color: var(--red);
+    box-shadow: inset 0 0 0 0.5px var(--red);
+    color: var(--red);
+  }
+  .choice[aria-pressed='true'] .subline {
+    color: var(--red);
+  }
+  .money {
+    font: 600 clamp(28px, 2.9cqw, 36px)/1 var(--numeric);
+    align-items: baseline;
+    letter-spacing: -0.022em;
+    font-variant-numeric: tabular-nums;
+  }
+  .money span {
+    font-size: 0.66em;
+    margin-right: 3px;
+  }
+  .subline {
+    font-size: 12px;
+    color: var(--muted);
+    gap: 3px;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .subline b {
+    font: 600 15px/1.1 var(--numeric);
+    font-variant-numeric: tabular-nums;
+  }
+  .tick {
+    position: absolute;
+    right: 9px;
+    top: 9px;
+    color: var(--red);
+    width: 17px;
+    height: 17px;
+    display: none;
+  }
+  button[aria-pressed='true'] .tick {
+    display: block;
+  }
+  .extras {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .extras svg {
+    width: 15px;
+    height: 15px;
+  }
+  .extras .tick {
+    top: 13px;
+  }
+  .extras.mobile {
+    display: none;
+  }
+  .custom-wrap {
+    margin-top: auto;
+    gap: 12px;
+  }
+  .custom-wrap .extras {
+    white-space: nowrap;
+    min-width: 138px;
+  }
+  .field {
+    background: var(--wallet-tile);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 9px;
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .field:focus-within {
+    outline: 2px solid #ac4e2f;
+    outline-offset: 1px;
+  }
+  .field strong {
+    font: 600 22px/1 var(--numeric);
+  }
+  .field input {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+    appearance: none;
+    border: 0;
+    background: transparent;
+    outline: 0;
+  }
+  .field input::placeholder {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .field small {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .alert {
+    margin-top: 7px;
+    color: var(--red);
+    font-size: 13px;
+  }
+  .entry:has(.alert:not([hidden])) .field {
+    border-color: #aa3122;
+  }
+  .summary-title {
+    gap: 8px;
+  }
+  .summary-title svg {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
+  .balance {
+    align-items: baseline;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin: 3px 0 16px;
+    overflow-wrap: anywhere;
+    line-height: 1;
+  }
+  .totalTxt {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 22px;
+  }
+  .number {
+    font-family: var(--numeric);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .balance strong {
+    font-size: clamp(52px, 5.4cqw, 67px);
+  }
+  .balance span {
+    font: 600 18px var(--numeric);
+    color: var(--muted);
+  }
+  .line {
+    color: var(--muted);
+    font-size: 13px;
+    padding: 0 0 11px;
+    gap: 8px;
+  }
+  .line del {
+    font: 600 17px var(--numeric);
+    text-decoration-thickness: 1px;
+  }
+  .discount {
+    color: var(--red);
+    background: var(--wc-sale);
+    gap: 6px;
+    min-height: 42px;
+    padding: 7px 11px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .flag {
+    gap: 6px;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .flag svg {
+    width: 18px;
+    height: 18px;
+  }
+  .discount strong {
+    font: 600 21px/1.15 var(--numeric);
+    letter-spacing: -0.01em;
+  }
+  .discount span {
+    font-size: 12px;
+    margin-right: 4px;
+    font-weight: 550;
+  }
+  .cash {
+    font-size: 14px;
+    font-weight: 550;
+    border-top: 1px dashed var(--wallet-border);
+    margin-top: clamp(17px, 2cqw, 23px);
+    padding-top: 17px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .cash strong {
+    font-size: clamp(35px, 3.4cqw, 42px);
+  }
+  .methods {
+    margin: 16px 0 22px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .cash-label {
+    gap: 6px;
+    color: var(--ink);
+    font-weight: 520;
+    font-size: 14px;
+  }
+  .cta {
+    justify-content: center;
+    gap: 6px;
+    min-height: 49px;
+    background: #98291d;
+    color: #fffaf5;
+    font-size: 16px;
+    font-weight: 630;
+    border-radius: 10px;
+    width: 100%;
+    margin-top: auto;
+    transition: background 0.16s;
+  }
+  .cta:hover:not(:disabled) {
+    background: #802419;
+  }
+  .cta svg {
+    width: 18px;
+    height: 18px;
+    margin-left: 3px;
+  }
+  .policy {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 12px;
+    line-height: 1.6;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .policy svg {
+    margin-top: 2px;
+    width: 14px;
+    height: 14px;
+  }
+  @container wallet-recharge (max-width:1020px) {
+    .left,
+    .payment-panel {
+      padding: 17px;
+    }
+    .choices {
+      gap: 8px;
+    }
+    .subline {
+      font-size: 11px;
+    }
+    .subline b {
+      font-size: 14px;
+    }
+    .ticket-box {
+      right: 4%;
+      width: 30%;
+    }
+    .deal {
+      padding: 16px;
+    }
+    .deal p {
+      font-size: 12px;
+    }
+    .deal-title {
+      font-size: 21px;
+      gap: 8px;
+    }
+    .rate b {
+      font-size: 54px;
+    }
+    .left {
+      gap: 17px;
+    }
+    .choice {
+      padding: 10px;
+    }
+    .tick {
+      top: 6px;
+      right: 6px;
+      width: 15px;
+      height: 15px;
+    }
+  }
+  @container wallet-recharge (min-width:801px) and (max-width:900px) {
+    .checkout {
+      grid-template-columns: minmax(0, 1fr) 288px;
+    }
+    .choice {
+      padding: 10px 7px;
+    }
+    .subline {
+      font-size: 10px;
+      gap: 2px;
+    }
+    .subline b {
+      font-size: 13px;
+    }
+    .deal-title {
+      font-size: 20px;
+    }
+    .deal p span {
+      margin: 0 3px;
+    }
+    .ticket-box {
+      width: 29%;
+      right: 4%;
+    }
+    .tick {
+      top: 4px;
+      right: 4px;
+      width: 13px;
+      height: 13px;
+    }
+  }
+  @container wallet-recharge (max-width:800px) {
+    .checkout {
+      grid-template-columns: 1fr;
+    }
+    .left {
+      gap: 16px;
+    }
+    .payment-panel {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0 0 15px 15px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 20px;
+    }
+    .offerprice {
+      grid-column: 1;
+      grid-row: 1/3;
+    }
+    .cash {
+      border-top: none;
+      margin-top: 0;
+      padding-top: 0;
+    }
+    .methods {
+      margin: 5px 0 12px;
+    }
+    .policy {
+      grid-column: 1/-1;
+    }
+    .totalTxt {
+      margin-top: 10px;
+    }
+    .balance {
+      margin: 3px 0 10px;
+    }
+    .line {
+      padding-bottom: 8px;
+    }
+    .cta {
+      align-self: end;
+    }
+    .discount {
+      min-height: 36px;
+    }
+    .choices {
+      gap: 8px;
+    }
+    .group-title h3,
+    .summary-title {
+      font-size: 14px;
+    }
+    .group-title {
+      margin-bottom: 9px;
+    }
+  }
+  @container wallet-recharge (max-width:565px) {
+    .left {
+      padding: 12px;
+      gap: 14px;
+    }
+    .payment-panel {
+      display: flex;
+      padding: 16px;
+    }
+    .campaign {
+      min-height: 121px;
+    }
+    .deal {
+      padding: 12px 14px;
+      gap: 4px;
+    }
+    .deal-title {
+      font-size: 18px;
+      gap: 6px;
+    }
+    .rate {
+      font-size: 20px;
+    }
+    .rate b {
+      font-size: 46px;
+      margin-right: 2px;
+    }
+    .ticket-box {
+      width: 29%;
+      right: 4.8%;
+    }
+    .art {
+      max-width: 53%;
+    }
+    .rules {
+      min-height: 26px;
+      font-size: 12px;
+      gap: 2px;
+    }
+    .deal p {
+      font-size: 12px;
+    }
+    .deal p span {
+      margin: 0 4px;
+    }
+    .choices {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .choice {
+      min-height: 69px;
+      padding: 10px 5px 9px;
+      align-items: center;
+      gap: 5px;
+    }
+    .money {
+      font-size: 25px;
+    }
+    .money span {
+      margin-right: 2px;
+    }
+    .subline {
+      font-size: 11px;
+      line-height: 1.2;
+      gap: 3px;
+      justify-content: center;
+    }
+    .subline b {
+      font-size: 14px;
+    }
+    .subline i {
+      display: none;
+    }
+    .tick {
+      right: 5px;
+      top: 5px;
+      width: 14px;
+      height: 14px;
+    }
+    .extras.mobile {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 5px 3px;
+      font-size: 12px;
+    }
+    .extras.mobile svg:not(.tick) {
+      width: 19px;
+      height: 19px;
+    }
+    .extras.desktop,
+    .entry:not(.editing) {
+      display: none;
+    }
+    .entry.editing {
+      margin-top: -4px;
+    }
+    .group-title span {
+      font-size: 11px;
+    }
+    .offerprice {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: center;
+    }
+    .summary-title {
+      grid-column: 1/-1;
+      margin-bottom: 12px;
+    }
+    .totalTxt {
+      margin: 0;
+      font-size: 13px;
+    }
+    .balance {
+      margin: 0;
+      gap: 4px;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+    }
+    .balance strong {
+      font-size: 40px;
+    }
+    .balance span {
+      font-size: 14px;
+    }
+    .line,
+    .discount {
+      grid-column: 1/-1;
+    }
+    .line {
+      padding: 10px 0;
+    }
+    .discount strong {
+      font-size: 19px;
+    }
+    .discount {
+      min-height: 36px;
+      padding: 7px 9px;
+    }
+    .cash {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--wallet-border);
+      font-size: 13px;
+    }
+    .cash strong {
+      font-size: 32px;
+    }
+    .methods {
+      margin: 11px 0 15px;
+    }
+    .cta {
+      min-height: 46px;
+      font-size: 15px;
+    }
+    .policy {
+      font-size: 11px;
+      margin-top: 10px;
+    }
+  }
+  @container wallet-recharge (max-width:430px) {
+    .deal-title {
+      font-size: 17px;
+    }
+    .rate b {
+      font-size: 42px;
+    }
+    .deal p {
+      font-size: 11px;
+    }
+    .ticket-box {
+      width: 28%;
+      right: 4%;
+    }
+    .deal {
+      padding-left: 12px;
+    }
+    .totalTxt {
+      width: 92px;
+    }
+    .offerprice {
+      grid-template-columns: 92px minmax(0, 1fr);
+    }
+  }
+  @container wallet-recharge (max-width:352px) {
+    .ticket-box {
+      width: 23%;
+      right: 3%;
+    }
+    .deal-title {
+      font-size: 16px;
+      gap: 3px;
+    }
+    .rate b {
+      font-size: 37px;
+    }
+    .deal p {
+      font-size: 10px;
+    }
+    .deal p span {
+      margin: 0 2px;
+    }
+    .deal {
+      padding: 10px;
+    }
+    .tick {
+      width: 12px;
+      height: 12px;
+      right: 3px;
+      top: 4px;
+    }
+    .money {
+      font-size: 23px;
+    }
+    .subline {
+      font-size: 10px;
+    }
+    .subline b {
+      font-size: 12px;
+    }
+    .balance strong {
+      font-size: 32px;
+    }
+    .left {
+      padding: 9px;
+    }
+    .payment-panel {
+      padding: 13px;
+    }
+    .choices {
+      gap: 6px;
+    }
+    .group-title span {
+      font-size: 10px;
+    }
+  }
+  @container wallet-recharge (max-width:302px) {
+    .group-title {
+      flex-wrap: wrap;
+    }
+    .balance strong {
+      font-size: 28px;
+    }
+    .balance {
+      flex-wrap: wrap;
+    }
+    .cash strong {
+      font-size: 28px;
+    }
+  }
+  .art {
+    mask-image: linear-gradient(90deg, transparent, #000 19%);
+  }
+  .policy {
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .termsUnit {
+    display: none;
+  }
+  @container wallet-recharge (max-width:565px) {
+    .art {
+      max-width: 55%;
+      mask-image: linear-gradient(90deg, transparent 10%, #000 52%);
+      right: -6%;
+    }
+    .group-title span.termsUnit {
+      display: block;
+    }
+    .group-title span.minimum {
+      display: none;
+    }
+    .campaign {
+      min-height: 116px;
+    }
+    .totalTxt,
+    .line,
+    .methods,
+    .cash {
+      font-size: 13px;
+    }
+    .balance span {
+      white-space: nowrap;
+    }
+    .ticket-box {
+      top: 51%;
+    }
+
+    .left {
+      gap: 13px;
+    }
+    .summary-title {
+      margin-bottom: 9px;
+    }
+    .payment-panel {
+      padding-block: 14px;
+    }
+    .policy {
+      font-size: 11px;
+    }
+  }
+  @container wallet-recharge (max-width:352px) {
+    .ticket-box {
+      width: 26%;
+    }
+    .campaign {
+      min-height: 104px;
+    }
+  }
+  @container wallet-recharge (max-width:302px) {
+    .ticket-box {
+      display: block;
+      width: 23%;
+      right: 2.8%;
+    }
+    .deal p {
+      font-size: 10px;
+    }
+    .deal p span {
+      margin: 0 1px;
+    }
+    .deal {
+      padding: 8px;
+    }
+    .subline {
+      font-size: 9px;
+      gap: 2px;
+    }
+    .subline b {
+      font-size: 11px;
+    }
+  }
+  @container wallet-recharge (max-width:270px) {
+    .ticket-box {
+      display: none;
+    }
+    .choices {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .extras.mobile {
+      grid-column: 1/-1;
+      min-height: 42px;
+      flex-direction: row;
+    }
+  }
+
+  &.wallet-campaign-layer {
+    position: fixed;
+    z-index: 45;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+  }
+  #wc-spot {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(
+        ellipse 250px 185px at var(--x) var(--y),
+        #ffd99270,
+        transparent
+      ),
+      #21100b78;
+    opacity: 0;
+  }
+  #wc-coupon,
+  #wc-glory {
+    position: absolute;
+    top: var(--y);
+    left: var(--x);
+    translate: -50% -50%;
+    transform-origin: center;
+    opacity: 0;
+  }
+  #wc-coupon {
+    width: min(294px, calc(100% - 42px));
+    container-type: inline-size;
+    filter: drop-shadow(0 9px 18px #340d0359);
+  }
+  #wc-glory {
+    width: min(406px, 104%);
+  }
+  #wc-glory svg {
+    width: 100%;
+  }
+  .foil {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 73%) 27%;
+    align-items: stretch;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 4.5cqw;
+    aspect-ratio: 2.18;
+    background: linear-gradient(
+      136deg,
+      #d19341,
+      #ffe3aa 18%,
+      #fff0c9 36%,
+      #f2c785 72%,
+      #d99743
+    );
+    mask:
+      radial-gradient(circle at 73% 0, transparent 2.55cqw, #000 2.87cqw) top /
+        100% 51% no-repeat,
+      radial-gradient(circle at 73% 100%, transparent 2.55cqw, #000 2.87cqw)
+        bottom / 100% 51% no-repeat;
+  }
+  .foil:before {
+    content: '';
+    position: absolute;
+    inset: 1.8cqw;
+    border-radius: 3.1cqw;
+    border: 1px solid #a9682a80;
+    z-index: 1;
+  }
+  .foil:after {
+    content: '';
+    position: absolute;
+    inset: 1.8cqw;
+    border-radius: 3.1cqw;
+    border: 1px solid #ffd38bc4;
+    clip-path: inset(0 0 0 74%);
+    z-index: 2;
+  }
+  .couponValue {
+    padding: 0 1cqw 0 7.3cqw;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 2.1cqw;
+    color: #681d14;
+    min-width: 0;
+  }
+  .couponValue span {
+    font-size: 4.85cqw;
+    line-height: 1.15;
+    font-weight: 680;
+    letter-spacing: 0.05em;
+  }
+  #wc-prize {
+    color: #8b2319;
+    white-space: nowrap;
+  }
+  .couponStub {
+    border-left: 1.5px dashed #ffe3a9;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 1.25cqw;
+    color: #ffe7ae;
+    background: linear-gradient(150deg, #b63224, #82170f);
+  }
+  .couponStub svg {
+    width: 18cqw;
+    margin-bottom: 1.1cqw;
+  }
+  .couponStub small {
+    font: 600 4.7cqw/1.5 var(--numeric);
+    letter-spacing: 0.19em;
+    padding-left: 0.2em;
+  }
+  .ray,
+  .ticket:after {
+    pointer-events: none;
+  }
+  .ray,
+  .banner-ray {
+    position: absolute;
+    inset: -55% -18%;
+    opacity: 0;
+    transform: translateX(-75%);
+    background: linear-gradient(
+      110deg,
+      transparent 36%,
+      #fff6d236 42%,
+      #fffdf393 49%,
+      #ffe4a945 52%,
+      transparent 60%
+    );
+    z-index: 3;
+  }
+  #wc-shine {
+    width: 11cqw;
+    height: 13cqw;
+    position: absolute;
+    right: 5cqw;
+    top: -5cqw;
+    opacity: 0;
+  }
+  .wc-saving {
+    display: inline-block;
+  }
+  .balance strong,
+  .wc-saving {
+    position: relative;
+    transform-origin: center;
+  }
+  .roll-track {
+    opacity: 0;
+    color: var(--red);
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: flex-end;
+    white-space: pre;
+    align-items: center;
+  }
+  .roll-slot {
+    height: 1.12em;
+    overflow: hidden;
+    display: inline-block;
+    line-height: 1.12;
+  }
+  .roll-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.12;
+  }
+  .roll-stack b {
+    font: inherit;
+    line-height: 1.12;
+    height: 1.12em;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &.wallet-campaign-layer {
+      display: none;
+    }
+    .cta,
+    .choice,
+    .extras {
+      transition: none;
+    }
+  }
+
+  :is(.wc-credits, .wc-saving) .roll-track,
+  :is(.wc-credits, .wc-saving) .roll-track span {
+    margin: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    line-height: 1.12;
+    color: var(--red);
+    font-variant-numeric: tabular-nums;
+  }
+  .roll-stack b::before,
+  .roll-fixed::before {
+    content: attr(data-char);
+    white-space: pre;
+  }
+  .checkout {
+    margin-bottom: 16px;
+  }
+  .deal {
+    max-width: 69%;
+    overflow-wrap: anywhere;
+  }
+  .deal-title,
+  .deal p {
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+  .stub.sideways {
+    text-orientation: sideways;
+    white-space: nowrap;
+    font-size: 7.5cqw;
+  }
+  .custom-wrap .field {
+    background: var(--wallet-tile);
+  }
+  .campaign .ticket-box {
+    animation: wc-arrive 0.65s cubic-bezier(0.21, 0.74, 0.32, 1);
+  }
+  .banner-ray,
+  .ray {
+    animation: wc-ray 0.65s ease-out both;
+  }
+  .banner-ray {
+    animation-delay: 0.33s;
+  }
+  .money,
+  .number,
+  .subline b {
+    font-family: var(--numeric);
+    font-weight: 600;
+  }
+  .cash-label {
+    gap: 5px;
+  }
+  .money {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .wc-credits {
+    min-width: 0;
+  }
+  .methods select {
+    color: var(--ink);
+    background: var(--wallet-tile);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px;
+  }
+  .balance {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .balance strong.long {
+    font-size: clamp(18px, 3cqw, 36px);
+  }
+  .discount {
+    overflow-wrap: anywhere;
+  }
+  .policy svg {
+    flex-shrink: 0;
+  }
+  .flag svg {
+    flex-shrink: 0;
+  }
+  .extras.mobile .tick {
+    top: 4px;
+  }
+  .choice .subline {
+    overflow-wrap: anywhere;
+  }
+  .cta {
+    padding: 9px 12px;
+    flex-wrap: wrap;
+  }
+  .alert {
+    overflow-wrap: anywhere;
+  }
+  .couponStub span {
+    font: 600 8cqw var(--numeric);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  @container wallet-recharge (max-width:565px) {
+    .balance {
+      flex-wrap: wrap;
+    }
+    .choice .money {
+      font-size: clamp(18px, 6.2cqw, 25px);
+    }
+    .choice .subline {
+      font-size: clamp(9px, 2.8cqw, 11px);
+    }
+    .choice .subline b {
+      font-size: clamp(11px, 3.65cqw, 14px);
+    }
+    .deal {
+      max-width: 72%;
+    }
+    .balance strong.long {
+      font-size: clamp(18px, 6cqw, 25px);
+    }
+  }
+  @container wallet-recharge (max-width:320px) {
+    .deal {
+      max-width: 78%;
+    }
+    .choice .subline {
+      flex-wrap: wrap;
+    }
+    .choices {
+      gap: 5px;
+    }
+  }
+  @container wallet-recharge (max-width:270px) {
+    .deal {
+      max-width: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .campaign .ticket-box,
+    .banner-ray,
+    .ray {
+      animation: none;
+    }
+  }
+}
+.dark .wallet-campaign {
+  --ink: #fff5e5;
+  --red: #ffb3a4;
+  --muted: #d0c4b8;
+  --line: #67564e;
+  --wc-selected: #452b23;
+  --wc-sale: #49291f;
+}
+@keyframes wc-arrive {
+  from {
+    transform: translate(7%, -37%) rotate(2deg) scale(0.93);
+  }
+}
+@keyframes wc-ray {
+  0% {
+    transform: translateX(-65%);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(65%);
+    opacity: 0;
+  }
+}

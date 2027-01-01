@@ -84,6 +84,7 @@ import { AmountDiscountVisualEditor } from './amount-discount-visual-editor'
 import { AmountOptionsVisualEditor } from './amount-options-visual-editor'
 import { CreemProductsVisualEditor } from './creem-products-visual-editor'
 import { PaymentMethodsVisualEditor } from './payment-methods-visual-editor'
+import { TopupCampaignEditor } from './topup-campaign-editor'
 import {
   formatJsonForEditor,
   getJsonError,
@@ -278,6 +279,14 @@ export function PaymentSettingsSection({
       setAlipayOptionsLoading(false)
     }
   }, [refetchSystemOptions])
+  const campaignOption =
+    alipayOptionsChecked &&
+    systemOptionsReady &&
+    systemOptions?.topup_campaign_supported
+      ? systemOptions.data.find(
+          (o) => o.key === 'payment_setting.topup_campaign'
+        )
+      : undefined
   const alipayBonusOption =
     alipayOptionsChecked && systemOptionsReady
       ? getAlipayBonusOption(systemOptions)
@@ -1526,6 +1535,17 @@ export function PaymentSettingsSection({
                     )}
                   />
                 </div>
+                {epayOpen && campaignOption && systemOptions && (
+                  <TopupCampaignEditor
+                    options={systemOptions}
+                    raw={campaignOption.value}
+                    canEdit={
+                      complianceConfirmed &&
+                      !updateOption.isPending &&
+                      !isSubmitting
+                    }
+                  />
+                )}
                 {epayOpen && (
                   <AlipayBonusEditor
                     raw={alipayBonusOption?.raw}

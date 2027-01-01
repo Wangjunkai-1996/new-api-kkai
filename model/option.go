@@ -52,6 +52,7 @@ func InitOptionMap() error {
 	setting.ResetGroupDisplayNames()
 	common.OptionMap = make(map[string]string)
 	common.OptionMap[operation_setting.AlipayTopUpBonusOptionKey] = operation_setting.DefaultAlipayTopUpBonus
+	common.OptionMap[operation_setting.TopUpCampaignOptionKey] = operation_setting.DefaultTopUpCampaign
 
 	// 添加原有的系统配置
 	common.OptionMap["FileUploadPermission"] = strconv.Itoa(common.FileUploadPermission)
@@ -338,7 +339,7 @@ func UpdateOption(key string, value string) error {
 	if key == "GroupRatio" || key == operation_setting.EpaySignTypeOptionKey || QualityReady() && qualityOptionChange(map[string]string{key: value}) {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
-	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey || key == common.ResponsesFirst503Option {
+	if key == WalletRefundNewEnabledOption || key == WalletRefundEnrollmentOption || key == operation_setting.TopUpCampaignOptionKey || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey || key == common.ResponsesFirst503Option {
 		// Publish the option value in one statement. Refund admission also
 		// locks its option row to serialize confirmation with an initial pause.
 		option := Option{Key: key, Value: value}
@@ -454,7 +455,7 @@ func updateOptionMap(key string, value string) (err error) {
 	if key == retiredThemeOptionKey {
 		return nil
 	}
-	if key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey {
+	if key == operation_setting.TopUpCampaignOptionKey || key == operation_setting.AlipayTopUpBonusOptionKey || key == operation_setting.SystemTaskRetentionDaysOptionKey {
 		if err := validateOptionValue(key, value); err != nil {
 			return err
 		}
@@ -845,6 +846,9 @@ func validateOptionValue(key, value string) error {
 		return common.NewMessage("Request plugin instances cannot be changed through the general settings API")
 	case operation_setting.SystemTaskRetentionDaysOptionKey:
 		_, err := operation_setting.ParseSystemTaskRetentionDays(value)
+		return err
+	case operation_setting.TopUpCampaignOptionKey:
+		_, err := operation_setting.ParseTopUpCampaign(value)
 		return err
 	case operation_setting.AlipayTopUpBonusOptionKey:
 		_, err := operation_setting.ParseAlipayTopUpBonus(value)

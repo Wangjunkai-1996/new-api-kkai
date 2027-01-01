@@ -84,6 +84,16 @@ const orderSchema = z.object({
   pricing_notice_code: z.string().nullable(),
   credited_quota: decimal.nullable(),
   credit_display: creditDisplay.nullable(),
+  campaign: z
+    .object({
+      version: z.string().min(1),
+      name: z.string().min(1),
+      rate_bps: z.number().int().min(1).max(9999),
+      regular_minor: decimal,
+      saved_minor: decimal,
+      ends_at: z.number().int(),
+    })
+    .optional(),
   promotion: z
     .object({
       mode: z.literal('bonus'),
@@ -344,6 +354,7 @@ export async function quoteWalletPayment(
       pricing_notice_code: true,
       credited_quota: true,
       credit_display: true,
+      campaign: true,
       promotion: true,
       payment_provider: true,
       payment_method: true,
@@ -364,6 +375,32 @@ export async function quoteWalletPayment(
       server_time: z.number(),
     })
   return schema
+    .refine((value) => {
+      if (!request.paid_minor) return !value.campaign
+      const cash = value.payable_payment
+      return (
+        !!value.campaign &&
+        !value.promotion &&
+        !!value.refund_terms &&
+        value.campaign.version === request.campaign_version &&
+        value.payment_provider === 'epay' &&
+        value.payment_method === request.payment_method &&
+        value.pricing_mode === 'fixed' &&
+        cash?.currency === 'CNY' &&
+        cash.exponent === 2 &&
+        cash.amount_minor === request.paid_minor &&
+        value.expected_payment?.amount_minor === cash.amount_minor &&
+        value.expected_payment.currency === 'CNY' &&
+        value.expected_payment.exponent === 2 &&
+        !!value.credit_display &&
+        /^\d+(?:\.\d+)?$/.test(value.credit_display.amount) &&
+        BigInt(value.campaign.regular_minor) -
+          BigInt(value.campaign.saved_minor) ===
+          BigInt(cash.amount_minor) &&
+        value.server_time < value.expires_at &&
+        value.expires_at <= value.campaign.ends_at
+      )
+    })
     .refine(
       (value) =>
         value.pricing_mode !== 'unknown' &&

@@ -31,6 +31,7 @@ import {
 } from './payment-flow-api'
 import {
   alipayBonusPricing,
+  campaignQuote,
   paymentOrder,
   paymentQuote,
   paymentWallet,
@@ -152,6 +153,35 @@ it('preserves the quoted refund fee for display before payment', async () => {
     amount: '10',
   })
   expect(quote.refund_terms).toEqual(terms)
+})
+it('accepts only a matching, unexpired cash quote without a second promotion', async () => {
+  const request = {
+    payment_provider: 'epay',
+    payment_method: 'alipay',
+    paid_minor: '100',
+    campaign_version: 'v1',
+  }
+  const signed = campaignQuote()
+  api.request.mockResolvedValue({ data: { success: true, data: signed } })
+  await expect(quoteWalletPayment(request)).resolves.toEqual(signed)
+  await expect(
+    quoteWalletPayment({ ...request, paid_minor: '101' })
+  ).rejects.toThrow()
+  await expect(
+    quoteWalletPayment({ ...request, campaign_version: 'v2' })
+  ).rejects.toThrow()
+  for (const mismatch of [
+    { campaign: undefined },
+    { campaign: { ...signed.campaign, saved_minor: '19' } },
+    { expires_at: signed.server_time },
+    { expires_at: 1_790_002_000 },
+    { promotion: alipayBonusPricing().promotion },
+  ]) {
+    api.request.mockResolvedValue({
+      data: { success: true, data: { ...signed, ...mismatch } },
+    })
+    await expect(quoteWalletPayment(request)).rejects.toThrow()
+  }
 })
 it('preserves the signed Alipay breakdown in quote and order responses', async () => {
   const price = alipayBonusPricing()
