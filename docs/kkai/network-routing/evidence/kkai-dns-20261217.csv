@@ -1,0 +1,19 @@
+﻿北京时间,测点,ASN,与HTTPS测点资料相符,查询域名,类型,状态,应答,各项TTL秒,用时毫秒,测量链接
+2026-12-17 23:49:31,上海联通,17621,1,api-lab.kkai.win,A,offline,,,,https://api.globalping.io/v1/measurements/2Ayaxba1EmM6Gmvtz00021hcz
+2026-12-17 23:50:05,北京联通,4808,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 104.29.125.7 | 104.17.158.96,201 | 501 | 82 | 82,3,https://api.globalping.io/v1/measurements/2k0MdTuageRUfls4E00021hd0
+2026-12-17 23:50:22,杭州电信,4134,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 108.162.198.229 | 172.64.52.32,191 | 275 | 209 | 209,0,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:22,东莞电信,4134,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 108.162.198.229 | 172.64.52.32,300 | 276 | 235 | 235,56,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:22,桂林电信,4134,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 108.162.198.229 | 172.64.52.32,30 | 274 | 30 | 30,8,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:22,广州移动,9808,1,api-lab.kkai.win,A,finished,162.159.130.234 | 162.159.135.234,5 | 5,5,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:22,郑州移动,24445,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 104.25.244.197,300 | 600 | 60 | 60,67,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:22,北京移动,56041,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 104.25.244.197,1 | 275 | 18 | 42,67,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:22,南昌移动,56045,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 104.25.245.145,43 | 275 | 5 | 38,104,https://api.globalping.io/v1/measurements/2j4WmlZ3QGFADlxFI00021hd0
+2026-12-17 23:50:29,北京联通,4808,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 104.17.158.96 | 104.29.125.7,176 | 476 | 57 | 57,0,https://api.globalping.io/v1/measurements/2XMbJCTaEfSJYllMW00021hd0
+2026-12-17 23:50:29,杭州电信,4134,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 108.162.198.229 | 172.64.52.32,30 | 267 | 164 | 164,0,https://api.globalping.io/v1/measurements/2XMbJCTaEfSJYllMW00021hd0
+2026-12-17 23:50:29,东莞电信,4134,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 108.162.198.229 | 172.64.52.32,227 | 227 | 227 | 227,0,https://api.globalping.io/v1/measurements/2XMbJCTaEfSJYllMW00021hd0
+2026-12-17 23:50:29,桂林电信,4134,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 172.64.52.32 | 108.162.198.229,137 | 437 | 300 | 300,12,https://api.globalping.io/v1/measurements/2XMbJCTaEfSJYllMW00021hd0
+2026-12-17 23:50:36,北京联通,4808,1,pick.route-lab.kkai.win,CNAME,finished,cf.xreak.top.,469,0,https://api.globalping.io/v1/measurements/2HuDofd9OdeDfTt6b00021hd0
+2026-12-17 23:50:36,杭州电信,4134,1,pick.route-lab.kkai.win,CNAME,finished,cf.xreak.top.,261,0,https://api.globalping.io/v1/measurements/2HuDofd9OdeDfTt6b00021hd0
+2026-12-17 23:50:36,东莞电信,4134,1,pick.route-lab.kkai.win,CNAME,finished,cf.xreak.top.,261,0,https://api.globalping.io/v1/measurements/2HuDofd9OdeDfTt6b00021hd0
+2026-12-17 23:50:36,桂林电信,4134,1,pick.route-lab.kkai.win,CNAME,finished,cf.xreak.top.,260,8,https://api.globalping.io/v1/measurements/2HuDofd9OdeDfTt6b00021hd0
+2026-12-17 23:56:41,上海联通,17621,1,api-lab.kkai.win,A,finished,pick.route-lab.kkai.win. | cf.xreak.top. | 104.17.158.96 | 104.29.125.7,1 | 553 | 89 | 89,72,https://api.globalping.io/v1/measurements/20t7weGv7aGu81hvC00021hd6

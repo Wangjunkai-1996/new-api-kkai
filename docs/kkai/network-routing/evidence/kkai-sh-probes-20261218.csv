@@ -1,0 +1,25 @@
+﻿北京时间,测点,类型,目标,查询服务器,状态,结果,HTTP,TLS通过,机房,毫秒,备注,测量链接
+2026-12-18 00:45:28,甲,dns,cf.xreak.top,,offline,,,,,,This probe is currently offline. Please try again later.,https://api.globalping.io/v1/measurements/2EbDRmQelkFrK0hdV00021hdt
+2026-12-18 00:45:36,乙,dns,pick.route.kkai.win,223.5.5.5,有 IPv4,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,,,,68,,https://api.globalping.io/v1/measurements/2PufEsy20lRo5UZhu00021hdt
+2026-12-18 00:47:49,乙,dns,cf.xreak.top,8.8.8.8,缺 IPv4,,,,,172,,https://api.globalping.io/v1/measurements/22xMrmbTBc8m1I2y600021hdv
+2026-12-18 00:47:49,乙,dns,pick.route.kkai.win,8.8.8.8,有 IPv4,cf.xreak.top. | 104.17.158.96 | 104.29.125.7,,,,372,,https://api.globalping.io/v1/measurements/2t5TnQTDLdfGwJn1a00021hdv
+2026-12-18 00:47:56,乙,dns,api.kkai.win,8.8.8.8,有 IPv4,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,,,,396,,https://api.globalping.io/v1/measurements/25j7yQFvsNvf4hTKP00021hdv
+2026-12-18 00:47:59,乙,dns,cf.xreak.top,114.114.114.114,有 IPv4,104.17.158.96 | 104.29.125.7,,,,16,,https://api.globalping.io/v1/measurements/2lIX8COLclBIW6Bmm00021hdv
+2026-12-18 00:48:04,乙,dns,pick.route.kkai.win,114.114.114.114,有 IPv4,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,,,,308,,https://api.globalping.io/v1/measurements/2fac9hPHdDnYfaFLx00021hdw
+2026-12-18 00:48:06,乙,dns,api.kkai.win,223.5.5.5,有 IPv4,cf.xreak.top. | 104.17.158.96 | 104.29.125.7,,,,240,,https://api.globalping.io/v1/measurements/2TnLXrJA0j9Urtmod00021hdw
+2026-12-18 00:48:11,乙,http,pick.route.kkai.win,,finished,104.29.125.7,204,True,FRA,752,,https://api.globalping.io/v1/measurements/29rdf6cYm8oVSUqjX00021hdw
+2026-12-18 00:48:13,乙,http,api.kkai.win,,finished,104.29.125.7,204,True,FRA,2130,,https://api.globalping.io/v1/measurements/26MAFFd7XOn183QNt00021hdw
+2026-12-18 00:48:38,乙,dns,cf.xreak.top,223.5.5.5,有 IPv4,104.17.158.96 | 104.29.125.7,,,,12,,https://api.globalping.io/v1/measurements/263FloOVaLQBLPPD100021hdw
+2026-12-18 00:49:42,乙,http,104.29.125.7,,finished,104.29.125.7,204,True,FRA,728,,https://api.globalping.io/v1/measurements/2Wr8Yl3IxKGfy2Lr500021hdx
+2026-12-18 00:49:46,乙,http,saas.sin.fan,,failed,172.64.152.5,,,,15000,Request timed out during the TLS handshake.,https://api.globalping.io/v1/measurements/2MwUT2fE1qc99aOC700021hdx
+2026-12-18 00:49:52,乙,dns,saas.sin.fan,8.8.8.8,有 IPv4,singgcdn.singgnetworkcdn.com. | 172.64.152.5 | 172.64.156.171,,,,184,,https://api.globalping.io/v1/measurements/25CxWe0vmYGmK54XQ00021hdx
+2026-12-18 00:50:02,乙,dns,saas.sin.fan,223.5.5.5,有 IPv4,singgcdn.singgnetworkcdn.com. | 172.64.156.171 | 172.64.152.5,,,,4,,https://api.globalping.io/v1/measurements/2OIpxnRvuHWdWuqU300021hdy
+2026-12-18 00:50:29,甲,dns,pick.route.kkai.win,,offline,,,,,,This probe is currently offline. Please try again later.,https://api.globalping.io/v1/measurements/2HaDTNksm2IeIgH1G00021hdy
+2026-12-18 00:51:06,乙,http,104.21.36.12,,finished,104.21.36.12,204,True,HKG,853,,https://api.globalping.io/v1/measurements/29iRMtDBFEkHnOm3o00021hdz
+2026-12-18 00:51:07,乙,http,104.17.158.96,,finished,104.17.158.96,204,True,SJC,638,,https://api.globalping.io/v1/measurements/2MnX9G1qjFz2VooYL00021hdz
+2026-12-18 00:51:11,乙,http,saas.sin.fan,,finished,172.64.156.171,204,True,LAX,1014,,https://api.globalping.io/v1/measurements/24ydllOIn4MAuQUCi00021hdz
+2026-12-18 00:51:13,乙,http,cf.xreak.top,,finished,104.29.125.7,204,True,FRA,758,,https://api.globalping.io/v1/measurements/2VmrJxW7Kf82NpyP400021hdz
+2026-12-18 00:53:01,乙,dns,pick.route.kkai.win,8.8.8.8,缺 IPv4,cf.xreak.top.,,,,180,,https://api.globalping.io/v1/measurements/2luJ9PJOSLZ5ChPkK00021he1
+2026-12-18 00:53:03,乙,dns,cf.xreak.top,8.8.8.8,缺 IPv4,,,,,160,,https://api.globalping.io/v1/measurements/2yBHAbdQ9fjwObbT400021he1
+2026-12-18 00:53:07,乙,dns,api.kkai.win,8.8.8.8,有 IPv4,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,,,,336,,https://api.globalping.io/v1/measurements/2leO2MMvC6HqF8JeK00021he1
+2026-12-18 00:54:02,乙,dns,pick.route.kkai.win,223.5.5.5,有 IPv4,cf.xreak.top. | 104.17.158.96 | 104.29.125.7,,,,12,,https://api.globalping.io/v1/measurements/2xtRAwtm2VJy6BWIt00021he2

@@ -1,0 +1,33 @@
+﻿批次,北京时间,测点,ASN,目标,类型,结果,地址或应答,响应码,服务器,证书,TLS,节点,毫秒,测量链接
+61,2026-12-18 01:55:28,Beijing,4808,api.kkai.win,http,经 Cloudflare,172.64.156.171,204,cloudflare,api.kkai.win,True,LAX,919,https://api.globalping.io/v1/measurements/2lWiRsAbexIKHMvTV00021hf1
+61,2026-12-18 01:55:28,Shanghai乙,17621,api.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,703,https://api.globalping.io/v1/measurements/2lWiRsAbexIKHMvTV00021hf1
+61,2026-12-18 01:55:28,Shanghai甲,17621,api.kkai.win,http,ENODATA api.kkai.win,,,,,,,81,https://api.globalping.io/v1/measurements/2lWiRsAbexIKHMvTV00021hf1
+61,2026-12-18 01:55:28,Xi'an,4837,api.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,1034,https://api.globalping.io/v1/measurements/2lWiRsAbexIKHMvTV00021hf1
+61,2026-12-18 01:55:32,Beijing,4808,pick.route.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,583,https://api.globalping.io/v1/measurements/20X65tyoG5PH32WoC00021hf1
+61,2026-12-18 01:55:32,Shanghai乙,17621,pick.route.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,669,https://api.globalping.io/v1/measurements/20X65tyoG5PH32WoC00021hf1
+61,2026-12-18 01:55:32,Shanghai甲,17621,pick.route.kkai.win,http,ENODATA pick.route.kkai.win,,,,,,,99,https://api.globalping.io/v1/measurements/20X65tyoG5PH32WoC00021hf1
+61,2026-12-18 01:55:32,Xi'an,4837,pick.route.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,789,https://api.globalping.io/v1/measurements/20X65tyoG5PH32WoC00021hf1
+61,2026-12-18 01:55:38,Beijing,4808,api-lab.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,536,https://api.globalping.io/v1/measurements/2vFjFeoingA8pN1QX00021hf1
+61,2026-12-18 01:55:38,Shanghai乙,17621,api-lab.kkai.win,http,经 Cloudflare,104.17.158.96,204,cloudflare,api.kkai.win,True,SJC,724,https://api.globalping.io/v1/measurements/2vFjFeoingA8pN1QX00021hf1
+61,2026-12-18 01:55:38,Shanghai甲,17621,api-lab.kkai.win,http,ENODATA api-lab.kkai.win,,,,,,,70,https://api.globalping.io/v1/measurements/2vFjFeoingA8pN1QX00021hf1
+61,2026-12-18 01:55:38,Xi'an,4837,api-lab.kkai.win,http,经 Cloudflare,104.17.158.96,204,cloudflare,api.kkai.win,True,SJC,788,https://api.globalping.io/v1/measurements/2vFjFeoingA8pN1QX00021hf1
+61,2026-12-18 01:55:45,Beijing,4808,pick.route.kkai.win,dns,有 IPv4,104.17.158.96 | 104.29.125.7,0,,,,,3,https://api.globalping.io/v1/measurements/2E9YEwbfM2FmDv8rY00021hf1
+61,2026-12-18 01:55:45,Shanghai乙,17621,pick.route.kkai.win,dns,有 IPv4,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,0,,,,,188,https://api.globalping.io/v1/measurements/2E9YEwbfM2FmDv8rY00021hf1
+61,2026-12-18 01:55:45,Shanghai甲,17621,pick.route.kkai.win,dns,缺 IPv4,cf.xreak.top.,0,,,,,0,https://api.globalping.io/v1/measurements/2E9YEwbfM2FmDv8rY00021hf1
+61,2026-12-18 01:55:45,Xi'an,4837,pick.route.kkai.win,dns,有 IPv4,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,0,,,,,3,https://api.globalping.io/v1/measurements/2E9YEwbfM2FmDv8rY00021hf1
+80,2026-12-18 01:55:48,Hangzhou,4134,pick.route.kkai.win,http,旧泛解析地址,51.81.109.154,204,openresty,*.kkai.win,True,,1079,https://api.globalping.io/v1/measurements/27h2djjPQbOAcPsVl00021hf1
+80,2026-12-18 01:55:55,Hangzhou,4134,api.kkai.win,http,经 Cloudflare,172.64.229.66,204,cloudflare,api.kkai.win,True,NRT,1611,https://api.globalping.io/v1/measurements/2vMaUK2i1LGavqhgK00021hf1
+110,2026-12-18 01:55:56,Zhengzhou,24445,pick.route.kkai.win,http,经 Cloudflare,104.25.244.197,204,cloudflare,api.kkai.win,True,HKG,566,https://api.globalping.io/v1/measurements/2ZjhUgLcbypangwr100021hf1
+110,2026-12-18 01:55:56,Nanchang,56045,pick.route.kkai.win,http,经 Cloudflare,104.25.244.197,204,cloudflare,api.kkai.win,True,HKG,942,https://api.globalping.io/v1/measurements/2ZjhUgLcbypangwr100021hf1
+110,2026-12-18 01:55:56,Beijing,56041,pick.route.kkai.win,http,经 Cloudflare,104.25.244.197,204,cloudflare,api.kkai.win,True,HKG,4406,https://api.globalping.io/v1/measurements/2ZjhUgLcbypangwr100021hf1
+90,2026-12-18 01:56:02,Xi'an,4134,api.kkai.win,http,经 Cloudflare,172.64.229.66,204,cloudflare,api.kkai.win,True,NRT,498,https://api.globalping.io/v1/measurements/2BN6Orq6S1ZPtNdjR00021hf2
+110,2026-12-18 01:56:02,Zhengzhou,24445,api.kkai.win,http,经 Cloudflare,104.17.112.66,204,cloudflare,api.kkai.win,True,HKG,957,https://api.globalping.io/v1/measurements/2RNPTNtS8DMK45jNE00021hf2
+110,2026-12-18 01:56:02,Nanchang,56045,api.kkai.win,http,经 Cloudflare,104.18.42.163,204,cloudflare,api.kkai.win,True,HKG,2052,https://api.globalping.io/v1/measurements/2RNPTNtS8DMK45jNE00021hf2
+110,2026-12-18 01:56:02,Beijing,56041,api.kkai.win,http,经 Cloudflare,104.17.112.66,204,cloudflare,api.kkai.win,True,HKG,3950,https://api.globalping.io/v1/measurements/2RNPTNtS8DMK45jNE00021hf2
+90,2026-12-18 01:56:05,Xi'an,4134,pick.route.kkai.win,http,经 Cloudflare,108.162.198.229,204,cloudflare,api.kkai.win,True,NRT,849,https://api.globalping.io/v1/measurements/2bP5soGY4gpoTqT5p00021hf2
+110,2026-12-18 01:56:09,Zhengzhou,24445,pick.route.kkai.win,dns,有 IPv4,saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 104.25.244.197,0,,,,,63,https://api.globalping.io/v1/measurements/2zwOLSWAF27KvxH5Y00021hf2
+110,2026-12-18 01:56:09,Nanchang,56045,pick.route.kkai.win,dns,有 IPv4,saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 104.25.244.197,0,,,,,27,https://api.globalping.io/v1/measurements/2zwOLSWAF27KvxH5Y00021hf2
+110,2026-12-18 01:56:09,Beijing,56041,pick.route.kkai.win,dns,有 IPv4,saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 104.25.244.197,0,,,,,0,https://api.globalping.io/v1/measurements/2zwOLSWAF27KvxH5Y00021hf2
+140,2026-12-18 01:56:54,Hangzhou,4134,pick.route.kkai.win,dns,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,0,,,,,0,https://api.globalping.io/v1/measurements/2MHifgpLTFTGuHFno00021hf2
+140,2026-12-18 01:56:57,Hangzhou,4134,pick.route.kkai.win,http,经 Cloudflare,108.162.198.229,204,cloudflare,api.kkai.win,True,NRT,334,https://api.globalping.io/v1/measurements/28gPAHKoG2fKRZmOD00021hf2
+140,2026-12-18 01:57:06,Hangzhou,4134,api-lab.kkai.win,http,经 Cloudflare,108.162.198.229,204,cloudflare,api.kkai.win,True,NRT,370,https://api.globalping.io/v1/measurements/2RMksHERShF4v4Ljq00021hf3

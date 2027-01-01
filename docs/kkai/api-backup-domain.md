@@ -1,5 +1,7 @@
 # 主站域名 api.kkai.win
 
+> 2026 年 12 月主站改用 DNSPod 三网分流。下方 11 月记录中的 `api → saas.sin.fan` 已由 `api → pick.route.kkai.win` 取代。详见[三网优化方案与最终配置](./network-routing/README.md)、[测试记录](./network-routing/measurements.md)和[回退与验收](./network-routing/rollback.md)。
+
 主站地址为 `https://api.kkai.win`。OpenAI 兼容客户端使用 `https://api.kkai.win/v1`。从新站令牌页导入 CC Switch 时，Codex 使用带 `/v1` 的地址，Claude 和 Gemini 使用根地址。已经导入的客户端可以在 Provider 中更新地址，也可以重新导入。
 
 ## 控制台设置

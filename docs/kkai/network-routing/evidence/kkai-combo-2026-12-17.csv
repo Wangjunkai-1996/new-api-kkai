@@ -1,0 +1,26 @@
+﻿组,轮次,北京时间,城市运营商,ASN,线路,测试目标,实际地址,机房,状态,HTTP,证书,DNS毫秒,TCP毫秒,TLS毫秒,等待毫秒,累计首字节毫秒,总毫秒,三秒内,失败原因,原始测量
+1-0,1,2026-12-17 22:59:16.892,北京联通,4808,现用解析,api.kkai.win,172.64.156.171,LAX,finished,204,True,7,242,300,605,1154,1154,1,,https://api.globalping.io/v1/measurements/2ysd14u9PbnRm8P3L00021hcB
+1-0,1,2026-12-17 22:59:18.855,北京联通,4808,组合测试,api-lab.kkai.win,104.29.125.7,FRA,finished,204,True,467,140,139,454,1200,1200,1,,https://api.globalping.io/v1/measurements/2v4u7J479WgnuMBor00021hcB
+1-0,1,2026-12-17 22:59:21.107,北京联通,4808,旧联通固定IP,104.21.36.12,104.21.36.12,HKG,finished,204,True,,178,191,426,795,795,1,,https://api.globalping.io/v1/measurements/2Qc1d12KfMzBQCScv00021hcB
+3-0,1,2026-12-17 22:59:24.874,杭州电信,4134,现用解析,api.kkai.win,172.64.229.66,NRT,finished,204,True,10,2242,1464,949,4665,4666,0,,https://api.globalping.io/v1/measurements/2NnZz3K1M0ad38Rli00021hcB
+3-0,1,2026-12-17 22:59:22.979,杭州电信,4134,组合测试,api-lab.kkai.win,172.64.229.66,NRT,finished,204,True,4,143,1236,472,1855,1855,1,,https://api.globalping.io/v1/measurements/2M8bDwRFyZ8zPSLVp00021hcB
+3-1,1,2026-12-17 22:59:24.874,郑州移动,24445,现用解析,api.kkai.win,104.25.244.197,HKG,finished,204,True,68,85,102,512,767,768,1,,https://api.globalping.io/v1/measurements/2NnZz3K1M0ad38Rli00021hcB
+3-1,1,2026-12-17 22:59:22.979,郑州移动,24445,组合测试,api-lab.kkai.win,104.25.244.197,HKG,finished,204,True,2101,83,93,322,2599,2599,1,,https://api.globalping.io/v1/measurements/2M8bDwRFyZ8zPSLVp00021hcB
+3-2,1,2026-12-17 22:59:24.874,广州移动,9808,现用解析,api.kkai.win,162.159.135.234,LHR,finished,204,True,9,1272,523,536,2340,2341,1,,https://api.globalping.io/v1/measurements/2NnZz3K1M0ad38Rli00021hcB
+3-2,1,2026-12-17 22:59:22.979,广州移动,9808,组合测试,api-lab.kkai.win,162.159.135.234,LHR,finished,204,True,4,2306,838,546,3694,3694,0,,https://api.globalping.io/v1/measurements/2M8bDwRFyZ8zPSLVp00021hcB
+5-0,1,2026-12-17 23:03:01.381,北京移动,56041,现用解析,api.kkai.win,104.25.244.197,HKG,finished,204,True,70,38,104,293,505,505,1,,https://api.globalping.io/v1/measurements/2rrltpbsgEGwKQypu00021hcF
+5-0,1,2026-12-17 23:03:03.697,北京移动,56041,组合测试,api-lab.kkai.win,104.25.244.197,HKG,finished,204,True,254,40,49,1074,1417,1417,1,,https://api.globalping.io/v1/measurements/2pbLPbEmizBnJBXlm00021hcF
+2-0,2,2026-12-17 23:08:16.899,北京联通,4808,现用解析,api.kkai.win,,,offline,,,,,,,,,0,This probe is currently offline. Please try again later.,https://api.globalping.io/v1/measurements/2evvgKTYRfTxwPTJT00021hcK
+2-0,2,2026-12-17 23:08:14.885,北京联通,4808,组合测试,api-lab.kkai.win,,,internal,,,,,,,,,0,The measurement timed out.,https://api.globalping.io/v1/measurements/2JbtYXdHVjWDkbZvw00021hcK
+2-0,2,2026-12-17 23:08:12.989,北京联通,4808,旧联通固定IP,104.21.36.12,104.21.36.12,HKG,finished,204,True,,189,192,685,1066,1066,1,,https://api.globalping.io/v1/measurements/2Cph0j8j9DJqZLma900021hcK
+2-1,2,2026-12-17 23:08:16.899,上海联通,9929,现用解析,api.kkai.win,172.64.156.171,HKG,finished,204,True,70,41,56,307,474,474,1,,https://api.globalping.io/v1/measurements/2evvgKTYRfTxwPTJT00021hcK
+2-1,2,2026-12-17 23:08:14.885,上海联通,9929,组合测试,api-lab.kkai.win,104.17.158.96,HKG,finished,204,True,826,44,57,281,1208,1208,1,,https://api.globalping.io/v1/measurements/2JbtYXdHVjWDkbZvw00021hcK
+2-1,2,2026-12-17 23:08:12.989,上海联通,9929,旧联通固定IP,104.21.36.12,104.21.36.12,HKG,finished,204,True,,44,63,293,400,401,1,,https://api.globalping.io/v1/measurements/2Cph0j8j9DJqZLma900021hcK
+4-0,2,2026-12-17 23:08:18.838,杭州电信,4134,现用解析,api.kkai.win,172.64.229.66,NRT,finished,204,True,4,5359,840,495,6698,6698,0,,https://api.globalping.io/v1/measurements/230SUJBtI52L81kUG00021hcK
+4-0,2,2026-12-17 23:08:21.105,杭州电信,4134,组合测试,api-lab.kkai.win,172.64.229.66,NRT,finished,204,True,4,151,4809,960,5924,5924,0,,https://api.globalping.io/v1/measurements/2wOoBaWHkv832xxl100021hcK
+4-1,2,2026-12-17 23:08:18.838,郑州移动,24445,现用解析,api.kkai.win,104.25.244.197,HKG,finished,204,True,70,82,93,323,568,568,1,,https://api.globalping.io/v1/measurements/230SUJBtI52L81kUG00021hcK
+4-1,2,2026-12-17 23:08:21.105,郑州移动,24445,组合测试,api-lab.kkai.win,104.25.244.197,HKG,finished,204,True,64,85,95,305,549,549,1,,https://api.globalping.io/v1/measurements/2wOoBaWHkv832xxl100021hcK
+4-2,2,2026-12-17 23:08:18.838,广州移动,9808,现用解析,api.kkai.win,162.159.130.234,LHR,finished,204,True,5,254,2058,559,2876,2876,1,,https://api.globalping.io/v1/measurements/230SUJBtI52L81kUG00021hcK
+4-2,2,2026-12-17 23:08:21.105,广州移动,9808,组合测试,api-lab.kkai.win,162.159.135.234,LHR,finished,204,True,4,1229,1718,493,3444,3444,0,,https://api.globalping.io/v1/measurements/2wOoBaWHkv832xxl100021hcK
+4-3,2,2026-12-17 23:08:18.838,北京移动,56041,现用解析,api.kkai.win,104.25.244.197,HKG,finished,204,True,13,1044,141,280,1478,1479,1,,https://api.globalping.io/v1/measurements/230SUJBtI52L81kUG00021hcK
+4-3,2,2026-12-17 23:08:21.105,北京移动,56041,组合测试,api-lab.kkai.win,104.25.244.197,HKG,finished,204,True,129,41,887,356,1413,1413,1,,https://api.globalping.io/v1/measurements/2wOoBaWHkv832xxl100021hcK

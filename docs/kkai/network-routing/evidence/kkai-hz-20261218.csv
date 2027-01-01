@@ -1,0 +1,69 @@
+﻿北京时间,批次,名称,类型,解析器,协议,结果,地址或应答,各项TTL秒,状态码,TLS,证书,服务器,机房,毫秒,测量链接
+2026-12-18T00:28:55.820+08:00,历史,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,1212,https://api.globalping.io/v1/measurements/21pvPI0MKzK968shO00021hdc
+2026-12-18T00:29:24.411+08:00,历史,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,572 | 218 | 218,0,,,,,10,https://api.globalping.io/v1/measurements/2xTQz9ICfKmqVgaV200021hdd
+2026-12-18T00:30:09.646+08:00,历史,pick.route.kkai.win,http,,,直达泛解析地址,51.81.109.154,,204,True,*.kkai.win,openresty,,848,https://api.globalping.io/v1/measurements/2CoEyXSO1YMa9bVtm00021hde
+2026-12-18T00:30:11.842+08:00,历史,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,524 | 170 | 170,0,,,,,0,https://api.globalping.io/v1/measurements/2WdFEiHsIfRhipVkq00021hde
+2026-12-18T00:31:38.173+08:00,历史,pick.route.kkai.win,http,,,直达泛解析地址,51.81.109.154,,204,True,*.kkai.win,openresty,,1115,https://api.globalping.io/v1/measurements/2P7CvSNlmYhURgRPg00021hdf
+2026-12-18T00:31:40.536+08:00,历史,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,436 | 221 | 221,0,,,,,10,https://api.globalping.io/v1/measurements/2lnUovoNrw67w6mPw00021hdf
+2026-12-18T00:38:37.337+08:00,历史,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,568,https://api.globalping.io/v1/measurements/224OTMthwU2ZdGXCF00021hdm
+2026-12-18T00:50:29.586+08:00,历史,pick.route.kkai.win,dns,202.101.172.35,UDP,直接返回泛解析地址,51.81.109.154,30,0,,,,,0,https://api.globalping.io/v1/measurements/2HaDTNksm2IeIgH1G00021hdy
+2026-12-18T01:55:48.908+08:00,历史,pick.route.kkai.win,http,,,直达泛解析地址,51.81.109.154,,204,True,*.kkai.win,openresty,,1079,https://api.globalping.io/v1/measurements/27h2djjPQbOAcPsVl00021hf1
+2026-12-18T01:56:54.557+08:00,历史,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,535 | 162 | 162,0,,,,,0,https://api.globalping.io/v1/measurements/2MHifgpLTFTGuHFno00021hf2
+2026-12-18T01:56:57.909+08:00,历史,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,334,https://api.globalping.io/v1/measurements/28gPAHKoG2fKRZmOD00021hf2
+2026-12-18T02:00:30.271+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,326,https://api.globalping.io/v1/measurements/2G1qrbGsCNVqYmjla00021hf6
+2026-12-18T02:00:30.925+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,30 | 180 | 180,0,,,,,0,https://api.globalping.io/v1/measurements/2i4IIk0uR3vrO59yE00021hf6
+2026-12-18T02:00:31.645+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,599 | 134 | 134,0,,,,,0,https://api.globalping.io/v1/measurements/2Icnf5aZnvuH5hSt500021hf6
+2026-12-18T02:00:33.401+08:00,本次,route.kkai.win,dns,202.101.172.35,UDP,两条 NS,f1g1ns2.dnspod.net. | f1g1ns1.dnspod.net.,86400 | 86400,0,,,,,40,https://api.globalping.io/v1/measurements/2IoXuvEbcwlDrpUJE00021hf6
+2026-12-18T02:00:34.362+08:00,本次,route.kkai.win,dns,202.101.172.46,UDP,两条 NS,f1g1ns1.dnspod.net. | f1g1ns2.dnspod.net.,86400 | 86400,0,,,,,90,https://api.globalping.io/v1/measurements/2EvlXpBeHm7d3jbIL00021hf6
+2026-12-18T02:00:35.034+08:00,本次,api-lab.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,312,https://api.globalping.io/v1/measurements/2qDImezdTa0EjpkVA00021hf6
+2026-12-18T02:00:36.561+08:00,本次,api.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,376,https://api.globalping.io/v1/measurements/2m5u7MKINrTWYGSoX00021hf6
+2026-12-18T02:00:37.810+08:00,本次,pick.route.kkai.win,dns,223.5.5.5,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,600 | 54 | 54,0,,,,,110,https://api.globalping.io/v1/measurements/2dV1Mo1h9p50l0tEK00021hf6
+2026-12-18T02:00:38.347+08:00,本次,pick.route.kkai.win,dns,8.8.8.8,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,600 | 300 | 300,0,,,,,380,https://api.globalping.io/v1/measurements/2U286RJg2bR8m4qS200021hf6
+2026-12-18T02:01:00.644+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,421,https://api.globalping.io/v1/measurements/235ST9f5rDxVqCSgq00021hf7
+2026-12-18T02:01:01.358+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,570 | 150 | 150,0,,,,,10,https://api.globalping.io/v1/measurements/23cxhaVpZFVmQ9l0E00021hf7
+2026-12-18T02:01:02.028+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,356 | 103 | 103,0,,,,,10,https://api.globalping.io/v1/measurements/2hYy9StbqeiFp34Zp00021hf7
+2026-12-18T02:01:04.128+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,TCP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,354 | 248 | 248,0,,,,,0,https://api.globalping.io/v1/measurements/2BbN5jeyEuT6p96Up00021hf7
+2026-12-18T02:01:04.850+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,TCP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,353 | 247 | 247,0,,,,,0,https://api.globalping.io/v1/measurements/2lIiSbPPbjRovfRmJ00021hf7
+2026-12-18T02:01:05.586+08:00,本次,cf.xreak.top,dns,202.101.172.35,UDP,有 IPv4,172.64.52.32 | 108.162.198.229,235 | 235,0,,,,,0,https://api.globalping.io/v1/measurements/2yUyPel6s3YeLHIoX00021hf7
+2026-12-18T02:01:07.319+08:00,本次,cf.xreak.top,dns,202.101.172.46,UDP,有 IPv4,108.162.198.229 | 172.64.52.32,286 | 286,0,,,,,10,https://api.globalping.io/v1/measurements/2tuOdGnkpFd8AaGwq00021hf7
+2026-12-18T02:01:08.300+08:00,本次,api-lab.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,367,https://api.globalping.io/v1/measurements/2gi7aM587lGEudEu700021hf7
+2026-12-18T02:01:51.011+08:00,本次,pick.route.kkai.win,dns,172.64.35.64,UDP,委派到 DNSPod,,,0,,,,,60,https://api.globalping.io/v1/measurements/2PEijPoGJfgwZHHaT00021hf7
+2026-12-18T02:01:51.412+08:00,本次,pick.route.kkai.win,dns,162.159.38.191,UDP,委派到 DNSPod,,,0,,,,,60,https://api.globalping.io/v1/measurements/2ZXT8gVLiBYT20wF700021hf7
+2026-12-18T02:01:52.356+08:00,本次,pick.route.kkai.win,dns,1.14.119.35,UDP,子区权威 CNAME,cf.xreak.top.,600,0,,,,,40,https://api.globalping.io/v1/measurements/2nSDXYBFLSG4GWDlq00021hf7
+2026-12-18T02:01:54.468+08:00,本次,pick.route.kkai.win,dns,220.196.136.35,UDP,子区权威 CNAME,cf.xreak.top.,600,0,,,,,20,https://api.globalping.io/v1/measurements/2NRCnWsMZA7M3SMsC00021hf7
+2026-12-18T02:01:54.872+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,306,https://api.globalping.io/v1/measurements/2IGkHe5TLcoTsXwyW00021hf7
+2026-12-18T02:01:55.789+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,303 | 197 | 197,0,,,,,0,https://api.globalping.io/v1/measurements/2mB49wVo55XwTVVJl00021hf7
+2026-12-18T02:01:57.904+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,512 | 235 | 235,0,,,,,0,https://api.globalping.io/v1/measurements/2J4NyBP8Hkcu8L88q00021hf7
+2026-12-18T02:02:37.163+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,281,https://api.globalping.io/v1/measurements/2gkw6HrF2OxxW7EME00021hf8
+2026-12-18T02:02:37.717+08:00,本次,pick.route-lab.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,316,https://api.globalping.io/v1/measurements/2jTnqg4IqjLxJyBjs00021hf8
+2026-12-18T02:02:38.372+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,260 | 53 | 53,0,,,,,0,https://api.globalping.io/v1/measurements/25wyTWu3mFYjSbx2S00021hf8
+2026-12-18T02:02:40.585+08:00,本次,pick.route-lab.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,268 | 193 | 193,0,,,,,0,https://api.globalping.io/v1/measurements/2TTGbLBjbxEg4yYZ200021hf8
+2026-12-18T02:02:41.136+08:00,本次,pick.route-lab.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,266 | 50 | 50,0,,,,,160,https://api.globalping.io/v1/measurements/2hFBiFxNQDFkUfBta00021hf8
+2026-12-18T02:02:41.242+08:00,本次,route.kkai.win,dns,202.101.172.35,UDP,子区根无 A,,,0,,,,,10,https://api.globalping.io/v1/measurements/2KLVYgD7c8L5jQs0K00021hf8
+2026-12-18T02:02:43.740+08:00,本次,route.kkai.win,dns,202.101.172.46,UDP,子区根无 A,,,0,,,,,0,https://api.globalping.io/v1/measurements/2QCBchwIDoJA8FHZ100021hf8
+2026-12-18T02:02:44.793+08:00,本次,api.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,368,https://api.globalping.io/v1/measurements/2MwwS60iJZMCvOw0q00021hf8
+2026-12-18T02:03:29.206+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,324,https://api.globalping.io/v1/measurements/2okHf9eeYThTBVUC700021hf9
+2026-12-18T02:03:29.901+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,208 | 1 | 1,0,,,,,0,https://api.globalping.io/v1/measurements/2X88DPKOxAnS6I9Ia00021hf9
+2026-12-18T02:03:30.458+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,420 | 143 | 143,0,,,,,0,https://api.globalping.io/v1/measurements/2wbQJ4zPlB00FQSac00021hf9
+2026-12-18T02:03:32.539+08:00,本次,cf.xreak.top,dns,202.101.172.35,UDP,有 IPv4,172.64.52.32 | 108.162.198.229,100 | 100,0,,,,,0,https://api.globalping.io/v1/measurements/2JAwkiOeTVYhPVrCs00021hf9
+2026-12-18T02:03:33.416+08:00,本次,cf.xreak.top,dns,202.101.172.46,UDP,有 IPv4,108.162.198.229 | 172.64.52.32,30 | 30,0,,,,,10,https://api.globalping.io/v1/measurements/2ZnJXS1heCf03xywP00021hf9
+2026-12-18T02:03:33.943+08:00,本次,api-lab.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,417,https://api.globalping.io/v1/measurements/2aTWtp2VAs2OtDVGm00021hf9
+2026-12-18T02:03:36.596+08:00,本次,api.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,295,https://api.globalping.io/v1/measurements/2ggWAimwznmvSHxpL00021hf9
+2026-12-18T02:04:41.098+08:00,本次,dns-check-1218-0204.route.kkai.win,dns,1.14.119.35,UDP,NXDOMAIN,,,3,,,,,40,https://api.globalping.io/v1/measurements/2BWEOEGnj8ygY5AtN00021hfA
+2026-12-18T02:04:42.102+08:00,本次,dns-check-1218-0204.route.kkai.win,dns,220.196.136.35,UDP,NXDOMAIN,,,3,,,,,20,https://api.globalping.io/v1/measurements/2XSBsyBV9DhuoMNCn00021hfA
+2026-12-18T02:04:42.772+08:00,本次,dns-check-1218-0204.route.kkai.win,dns,202.101.172.35,UDP,NXDOMAIN,,,3,,,,,130,https://api.globalping.io/v1/measurements/2nxjlAS5pjHIcyBuA00021hfA
+2026-12-18T02:04:44.528+08:00,本次,dns-check-1218-0204.route.kkai.win,dns,202.101.172.46,UDP,NXDOMAIN,,,3,,,,,10,https://api.globalping.io/v1/measurements/26YKyDjtmjcRMGlC400021hfA
+2026-12-18T02:04:45.588+08:00,本次,dns-check-1218-0204.route.kkai.win,dns,223.5.5.5,UDP,NXDOMAIN,,,3,,,,,100,https://api.globalping.io/v1/measurements/20h9i5TI3f7psD16S00021hfA
+2026-12-18T02:04:46.301+08:00,本次,dns-check-1218-0204.route.kkai.win,dns,8.8.8.8,UDP,NXDOMAIN,,,3,,,,,210,https://api.globalping.io/v1/measurements/2LnfLP0aFh5CjALEs00021hfA
+2026-12-18T02:04:48.192+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,289,https://api.globalping.io/v1/measurements/23JgF7d0Vgex2kHrQ00021hfA
+2026-12-18T02:04:48.859+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,341 | 169 | 169,0,,,,,0,https://api.globalping.io/v1/measurements/2ZfQA5NcBhdlLHIXa00021hfA
+2026-12-18T02:07:03.996+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,108.162.198.229,,204,True,api.kkai.win,cloudflare,NRT,622,https://api.globalping.io/v1/measurements/2U4kbvnN348PRo6AP00021hfD
+2026-12-18T02:07:04.403+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,206 | 173 | 173,0,,,,,0,https://api.globalping.io/v1/measurements/27nwfFxwKvMz6FCOC00021hfD
+2026-12-18T02:07:05.361+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,206 | 215 | 215,0,,,,,0,https://api.globalping.io/v1/measurements/2UeKv3A2RyPLdgBcb00021hfD
+2026-12-18T02:07:07.145+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,TCP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,204 | 213 | 213,0,,,,,0,https://api.globalping.io/v1/measurements/2XLc9exMpQLMXPKCv00021hfD
+2026-12-18T02:07:07.481+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,TCP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,30 | 170 | 170,0,,,,,0,https://api.globalping.io/v1/measurements/2Uo7yV6oE4lz30DQW00021hfD
+2026-12-18T02:07:08.502+08:00,本次,api-lab.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,411,https://api.globalping.io/v1/measurements/2dVu727xwdaRD5sTa00021hfD
+2026-12-18T02:07:47.700+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,TCP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,163 | 173 | 173,0,,,,,0,https://api.globalping.io/v1/measurements/28bt0wqdrsZKfPkVm00021hfD
+2026-12-18T02:07:48.350+08:00,本次,pick.route.kkai.win,dns,202.101.172.46,UDP,有 IPv4,cf.xreak.top. | 108.162.198.229 | 172.64.52.32,163 | 134 | 134,0,,,,,0,https://api.globalping.io/v1/measurements/2EA4j8Fz7JCoB4Pqe00021hfD
+2026-12-18T02:07:48.906+08:00,本次,pick.route.kkai.win,http,,,经 Cloudflare,172.64.52.32,,204,True,api.kkai.win,cloudflare,NRT,738,https://api.globalping.io/v1/measurements/2cOWaMnr4xbnrtppB00021hfD
+2026-12-18T02:07:51.150+08:00,本次,pick.route.kkai.win,dns,202.101.172.35,UDP,有 IPv4,cf.xreak.top. | 172.64.52.32 | 108.162.198.229,160 | 131 | 131,0,,,,,0,https://api.globalping.io/v1/measurements/2LilqLSdwzXd83biD00021hfD

@@ -1,0 +1,122 @@
+﻿监测点,阶段,查询名称,类型,应答（地址顺序合并）,DNS毫秒
+电信 山西太原家庭,第一轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,762
+电信 山西太原家庭,第二轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,406
+电信 山西太原家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,253
+电信 山西太原家庭,直查地址,pick.route-lab.kkai.win,A,没有记录,259
+电信 山西太原家庭,第三轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,424
+电信 浙江嘉兴4家庭,第一轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,67
+电信 浙江嘉兴4家庭,第二轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,312
+电信 浙江嘉兴4家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,306
+电信 浙江嘉兴4家庭,直查地址,pick.route-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,53
+电信 浙江嘉兴4家庭,第三轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,113
+电信 浙江嘉兴6家庭,第一轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,1356
+电信 浙江嘉兴6家庭,第二轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,438
+电信 浙江嘉兴6家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,56
+电信 浙江嘉兴6家庭,直查地址,pick.route-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,59
+电信 浙江嘉兴6家庭,第三轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,87
+电信 浙江温州家庭,第一轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,12
+电信 浙江温州家庭,第二轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,418
+电信 浙江温州家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,21
+电信 浙江温州家庭,直查地址,pick.route-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,19
+电信 浙江温州家庭,第三轮,api-lab.kkai.win,A,108.162.198.229 / 172.64.52.32,79
+联通 上海5家庭,第一轮,api-lab.kkai.win,A,104.21.36.12,6
+联通 上海5家庭,第二轮,api-lab.kkai.win,A,104.21.36.12,9
+联通 上海5家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,227
+联通 上海5家庭,直查地址,pick.route-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,7
+联通 上海5家庭,第三轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,8
+联通 上海6家庭,第一轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,2811
+联通 上海6家庭,第二轮,api-lab.kkai.win,A,104.21.36.12,23
+联通 上海6家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,8
+联通 上海6家庭,直查地址,pick.route-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,1099
+联通 上海6家庭,第三轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,10
+联通 上海9家庭,第一轮,api-lab.kkai.win,A,104.21.36.12,9
+联通 上海9家庭,第二轮,api-lab.kkai.win,A,104.21.36.12,8
+联通 上海9家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,8
+联通 上海9家庭,直查地址,pick.route-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,1099
+联通 上海9家庭,第三轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,13
+联通 北京3家庭,第一轮,api-lab.kkai.win,A,104.21.36.12,10
+联通 北京3家庭,第二轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,10
+联通 北京3家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,9
+联通 北京3家庭,直查地址,pick.route-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,375
+联通 北京3家庭,第三轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,328
+联通 北京4家庭,第一轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,899
+联通 北京4家庭,第二轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,669
+联通 北京4家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,8
+联通 北京4家庭,直查地址,pick.route-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,380
+联通 北京4家庭,第三轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,318
+联通 北京7家庭,第一轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,638
+联通 北京7家庭,第二轮,api-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,618
+联通 北京7家庭,直查别名,pick.route-lab.kkai.win,CNAME,cf.xreak.top,6
+联通 北京7家庭,直查地址,pick.route-lab.kkai.win,A,104.17.158.96 / 104.29.125.7,325
+联通 北京7家庭,第三轮,api-lab.kkai.win,A,104.21.36.12,4
+移动 北京2家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,12
+移动 北京2家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,14
+移动 北京2家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,23
+移动 北京2家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,261
+移动 北京2家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,15
+移动 北京6家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,8
+移动 北京6家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,7
+移动 北京6家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,7
+移动 北京6家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,222
+移动 北京6家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,6
+移动 北京8家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,10
+移动 北京8家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,8
+移动 北京8家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,1376
+移动 北京8家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,2255
+移动 北京8家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,10
+移动 四川巴中家庭,第一轮,api-lab.kkai.win,A,DNS服务器未响应,5002
+移动 四川巴中家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,79
+移动 四川巴中家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,53
+移动 四川巴中家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,19
+移动 四川巴中家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,136
+移动 广东广州3家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,351
+移动 广东广州3家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,366
+移动 广东广州3家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,205
+移动 广东广州3家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,15
+移动 广东广州3家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,15
+移动 广东广州4家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,12
+移动 广东广州4家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,541
+移动 广东广州4家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,191
+移动 广东广州4家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,193
+移动 广东广州4家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,10
+移动 新疆乌鲁木齐家庭,第一轮,api-lab.kkai.win,A,104.18.42.163,868
+移动 新疆乌鲁木齐家庭,第二轮,api-lab.kkai.win,A,104.18.42.163,1394
+移动 新疆乌鲁木齐家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,416
+移动 新疆乌鲁木齐家庭,直查地址,pick.route-lab.kkai.win,A,104.18.42.163,2
+移动 新疆乌鲁木齐家庭,第三轮,api-lab.kkai.win,A,104.18.42.163,9
+移动 新疆乌鲁木齐4家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,3
+移动 新疆乌鲁木齐4家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,2
+移动 新疆乌鲁木齐4家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,3
+移动 新疆乌鲁木齐4家庭,直查地址,pick.route-lab.kkai.win,A,104.18.42.163,2
+移动 新疆乌鲁木齐4家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,3
+移动 新疆伊犁家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,7
+移动 新疆伊犁家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,8
+移动 新疆伊犁家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,8
+移动 新疆伊犁家庭,直查地址,pick.route-lab.kkai.win,A,104.18.42.163,424
+移动 新疆伊犁家庭,第三轮,api-lab.kkai.win,A,104.18.42.163,7
+移动 新疆伊犁2家庭,第一轮,api-lab.kkai.win,A,104.18.42.163,2805
+移动 新疆伊犁2家庭,第二轮,api-lab.kkai.win,A,104.18.42.163,3211
+移动 新疆伊犁2家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,293
+移动 新疆伊犁2家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,84
+移动 新疆伊犁2家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,88
+移动 新疆图木舒克家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,26
+移动 新疆图木舒克家庭,第二轮,api-lab.kkai.win,A,104.18.42.163,581
+移动 新疆图木舒克家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,26
+移动 新疆图木舒克家庭,直查地址,pick.route-lab.kkai.win,A,104.18.42.163,75
+移动 新疆图木舒克家庭,第三轮,api-lab.kkai.win,A,104.18.42.163,23
+移动 河南信阳2家庭,第一轮,api-lab.kkai.win,A,104.25.244.197,1352
+移动 河南信阳2家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,671
+移动 河南信阳2家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,281
+移动 河南信阳2家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,323
+移动 河南信阳2家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,1405
+移动 河南安阳2家庭,第一轮,api-lab.kkai.win,A,104.25.245.145,4158
+移动 河南安阳2家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,4173
+移动 河南安阳2家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,267
+移动 河南安阳2家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,2071
+移动 河南安阳2家庭,第三轮,api-lab.kkai.win,A,104.25.244.197,33
+移动 河南新乡2家庭,第一轮,api-lab.kkai.win,A,104.25.245.145,1693
+移动 河南新乡2家庭,第二轮,api-lab.kkai.win,A,104.25.244.197,8
+移动 河南新乡2家庭,直查别名,pick.route-lab.kkai.win,CNAME,saas.sin.fan,1249
+移动 河南新乡2家庭,直查地址,pick.route-lab.kkai.win,A,104.25.244.197,1492
+移动 河南新乡2家庭,第三轮,api-lab.kkai.win,A,104.25.245.145,9
+移动 贵州贵阳家庭,第三轮,api-lab.kkai.win,A,DNS服务器未响应,5000

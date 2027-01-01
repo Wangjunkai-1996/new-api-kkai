@@ -1,0 +1,53 @@
+﻿发起时间（北京时间）,城市,ASN,查询域名,类型,DNS,探针状态,响应码,权威应答,返回值（TTL 秒）,解析毫秒,测量链接
+21:44:04,Beijing,4808,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2zSseFlICjzLDngk100021hay
+21:44:04,Shanghai,17621,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2zSseFlICjzLDngk100021hay
+21:44:04,Guangzhou,9808,api-lab.kkai.win,A,private,finished,NOERROR,,162.159.135.234 (60) | 162.159.130.234 (60),54,https://api.globalping.io/v1/measurements/2zSseFlICjzLDngk100021hay
+21:44:04,Zhengzhou,24445,api-lab.kkai.win,A,6.10.241.7,finished,NOERROR,,pick.route-lab.kkai.win. (300) | 104.25.244.197 (600),71,https://api.globalping.io/v1/measurements/2zSseFlICjzLDngk100021hay
+21:44:04,Hangzhou,4134,api-lab.kkai.win,A,202.101.172.35,finished,NOERROR,,pick.route-lab.kkai.win. (299) | saas.sin.fan. (599) | singgcdn.singgnetworkcdn.com. (21) | 172.64.229.66 (47),330,https://api.globalping.io/v1/measurements/2zSseFlICjzLDngk100021hay
+21:44:06,Beijing,4808,pick.route-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2EdVnCKvpzMxjI9Dg00021hay
+21:44:06,Shanghai,17621,pick.route-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2EdVnCKvpzMxjI9Dg00021hay
+21:44:06,Guangzhou,9808,pick.route-lab.kkai.win,A,private,finished,NOERROR,,162.159.130.234 (60) | 162.159.135.234 (60),96,https://api.globalping.io/v1/measurements/2EdVnCKvpzMxjI9Dg00021hay
+21:44:06,Zhengzhou,24445,pick.route-lab.kkai.win,A,6.10.241.7,finished,NOERROR,,104.25.244.197 (600),71,https://api.globalping.io/v1/measurements/2EdVnCKvpzMxjI9Dg00021hay
+21:44:06,Hangzhou,4134,pick.route-lab.kkai.win,A,202.101.172.35,finished,NOERROR,,saas.sin.fan. (598) | singgcdn.singgnetworkcdn.com. (20) | 172.64.229.66 (46),10,https://api.globalping.io/v1/measurements/2EdVnCKvpzMxjI9Dg00021hay
+21:44:22,Beijing,4808,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2W4bt5GC13YN43xbi00021hay
+21:44:22,Shanghai,17621,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2W4bt5GC13YN43xbi00021hay
+21:44:22,Guangzhou,9808,api-lab.kkai.win,A,119.29.29.29,failed,,,,,https://api.globalping.io/v1/measurements/2W4bt5GC13YN43xbi00021hay
+21:44:22,Zhengzhou,24445,api-lab.kkai.win,A,119.29.29.29,failed,,,,,https://api.globalping.io/v1/measurements/2W4bt5GC13YN43xbi00021hay
+21:44:22,Hangzhou,4134,api-lab.kkai.win,A,119.29.29.29,failed,,,,,https://api.globalping.io/v1/measurements/2W4bt5GC13YN43xbi00021hay
+21:44:38,Beijing,4808,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2NTbqzJg5UUgwd3nH00021hay
+21:44:38,Shanghai,17621,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2NTbqzJg5UUgwd3nH00021hay
+21:44:38,Guangzhou,9808,api-lab.kkai.win,A,223.5.5.5,finished,NOERROR,,pick.route-lab.kkai.win. (300) | 104.25.244.197 (600),773,https://api.globalping.io/v1/measurements/2NTbqzJg5UUgwd3nH00021hay
+21:44:38,Zhengzhou,24445,api-lab.kkai.win,A,223.5.5.5,finished,NOERROR,,pick.route-lab.kkai.win. (300) | 104.25.244.197 (599),711,https://api.globalping.io/v1/measurements/2NTbqzJg5UUgwd3nH00021hay
+21:44:38,Hangzhou,4134,api-lab.kkai.win,A,223.5.5.5,finished,NOERROR,,pick.route-lab.kkai.win. (300) | saas.sin.fan. (599) | singgcdn.singgnetworkcdn.com. (7) | 172.64.229.66 (26),480,https://api.globalping.io/v1/measurements/2NTbqzJg5UUgwd3nH00021hay
+21:44:44,Beijing,4808,pick.route-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2ykNY8tvdAjHKY1zh00021hay
+21:44:44,Shanghai,17621,pick.route-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2ykNY8tvdAjHKY1zh00021hay
+21:44:44,Guangzhou,9808,pick.route-lab.kkai.win,A,1.12.0.4,finished,NOERROR,是,104.25.244.197 (600),9,https://api.globalping.io/v1/measurements/2ykNY8tvdAjHKY1zh00021hay
+21:44:44,Zhengzhou,24445,pick.route-lab.kkai.win,A,1.12.0.4,finished,NOERROR,是,104.25.244.197 (600),47,https://api.globalping.io/v1/measurements/2ykNY8tvdAjHKY1zh00021hay
+21:44:44,Hangzhou,4134,pick.route-lab.kkai.win,A,1.12.0.4,finished,NOERROR,是,saas.sin.fan. (600),10,https://api.globalping.io/v1/measurements/2ykNY8tvdAjHKY1zh00021hay
+21:44:46,Beijing,4808,pick.route-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2T5VwTgP4zKBoqnZK00021hay
+21:44:46,Shanghai,17621,pick.route-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2T5VwTgP4zKBoqnZK00021hay
+21:44:46,Guangzhou,9808,pick.route-lab.kkai.win,A,1.12.0.1,finished,NOERROR,是,104.25.244.197 (600),8,https://api.globalping.io/v1/measurements/2T5VwTgP4zKBoqnZK00021hay
+21:44:46,Zhengzhou,24445,pick.route-lab.kkai.win,A,1.12.0.1,finished,NOERROR,是,104.25.244.197 (600),43,https://api.globalping.io/v1/measurements/2T5VwTgP4zKBoqnZK00021hay
+21:44:46,Hangzhou,4134,pick.route-lab.kkai.win,A,1.12.0.1,finished,NOERROR,是,saas.sin.fan. (600),20,https://api.globalping.io/v1/measurements/2T5VwTgP4zKBoqnZK00021hay
+21:45:01,Shanghai,17621,api-lab.kkai.win,A,223.5.5.5,finished,NOERROR,,pick.route-lab.kkai.win. (300) | 104.21.36.12 (600),864,https://api.globalping.io/v1/measurements/2QMprmaN33Q8oN32L00021haz
+21:45:07,Shanghai,17621,pick.route-lab.kkai.win,A,223.5.5.5,finished,NOERROR,,104.21.36.12 (594),36,https://api.globalping.io/v1/measurements/2KEjhVhE5Vf3F9tef00021haz
+21:45:10,Shanghai,17621,api-lab.kkai.win,A,223.5.5.5,finished,NOERROR,,pick.route-lab.kkai.win. (300) | 104.21.36.12 (600),1868,https://api.globalping.io/v1/measurements/2rYqnNWSHeEsAABbD00021haz
+21:45:16,Shanghai,17621,pick.route-lab.kkai.win,A,1.12.0.4,finished,NOERROR,是,104.21.36.12 (600),8,https://api.globalping.io/v1/measurements/2TxhsVP42wGmhINOX00021haz
+21:45:18,Shanghai,17621,pick.route-lab.kkai.win,A,1.12.0.1,finished,NOERROR,是,104.21.36.12 (600),4,https://api.globalping.io/v1/measurements/2XBkdRjAel2u2i2uh00021haz
+21:45:29,Beijing,4808,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2tC34m8OYmn3gc6NO00021haz
+21:45:29,Zhengzhou,24445,api-lab.kkai.win,A,6.10.241.7,failed,,,,,https://api.globalping.io/v1/measurements/2tC34m8OYmn3gc6NO00021haz
+21:45:44,Beijing,4808,api-lab.kkai.win,CNAME,,offline,,,,,https://api.globalping.io/v1/measurements/220Q3Hyu0SjNJktSM00021haz
+21:45:44,Shanghai,17621,api-lab.kkai.win,CNAME,,offline,,,,,https://api.globalping.io/v1/measurements/220Q3Hyu0SjNJktSM00021haz
+21:45:44,Guangzhou,9808,api-lab.kkai.win,CNAME,private,finished,NOERROR,,pick.route-lab.kkai.win. (300),1096,https://api.globalping.io/v1/measurements/220Q3Hyu0SjNJktSM00021haz
+21:45:44,Zhengzhou,24445,api-lab.kkai.win,CNAME,6.10.241.7,finished,NOERROR,,pick.route-lab.kkai.win. (300),59,https://api.globalping.io/v1/measurements/220Q3Hyu0SjNJktSM00021haz
+21:45:44,Hangzhou,4134,api-lab.kkai.win,CNAME,202.101.172.35,finished,NOERROR,,pick.route-lab.kkai.win. (300),220,https://api.globalping.io/v1/measurements/220Q3Hyu0SjNJktSM00021haz
+21:45:56,Beijing,4808,pick.route-lab.kkai.win,CNAME,,offline,,,,,https://api.globalping.io/v1/measurements/26iYdeVqrwezGFbV900021haz
+21:45:56,Shanghai,17621,pick.route-lab.kkai.win,CNAME,,offline,,,,,https://api.globalping.io/v1/measurements/26iYdeVqrwezGFbV900021haz
+21:45:56,Guangzhou,9808,pick.route-lab.kkai.win,CNAME,private,finished,NOERROR,,saas.sin.fan. (600),108,https://api.globalping.io/v1/measurements/26iYdeVqrwezGFbV900021haz
+21:45:56,Zhengzhou,24445,pick.route-lab.kkai.win,CNAME,6.10.241.7,finished,NOERROR,,,67,https://api.globalping.io/v1/measurements/26iYdeVqrwezGFbV900021haz
+21:45:56,Hangzhou,4134,pick.route-lab.kkai.win,CNAME,202.101.172.35,finished,NOERROR,,saas.sin.fan. (488),50,https://api.globalping.io/v1/measurements/26iYdeVqrwezGFbV900021haz
+21:45:58,Beijing,4808,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2TX54GmfFWDo6nmiq00021haz
+21:45:58,Shanghai,17621,api-lab.kkai.win,A,,offline,,,,,https://api.globalping.io/v1/measurements/2TX54GmfFWDo6nmiq00021haz
+21:45:58,Guangzhou,9808,api-lab.kkai.win,A,private,finished,NOERROR,,162.159.135.234 (5) | 162.159.130.234 (5),5,https://api.globalping.io/v1/measurements/2TX54GmfFWDo6nmiq00021haz
+21:45:58,Zhengzhou,24445,api-lab.kkai.win,A,6.10.241.7,finished,NOERROR,,pick.route-lab.kkai.win. (300) | 104.25.244.197 (600),71,https://api.globalping.io/v1/measurements/2TX54GmfFWDo6nmiq00021haz
+21:45:58,Hangzhou,4134,api-lab.kkai.win,A,202.101.172.35,finished,NOERROR,,pick.route-lab.kkai.win. (186) | saas.sin.fan. (486) | singgcdn.singgnetworkcdn.com. (287) | 172.64.229.66 (287),0,https://api.globalping.io/v1/measurements/2TX54GmfFWDo6nmiq00021haz

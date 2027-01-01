@@ -1,0 +1,277 @@
+2026 年 12 月分流变更的 DNS 应答摘录（北京时间）
+字段依次为时间、查询服务器、ECS 样本、ECS 是否回显、查询名、类型、响应码、回答区记录。每条回答保留名称、TTL 秒、类型和值。
+SH-CU 上海联通 / HZ-CT 杭州电信 / CM 移动 / default 境外对照。BJ-cloud 北京阿里云 / GZ-cloud 广州腾讯云 / SC-CU 四川联通均为脱敏的网段提示。
+仅收录带 ECS、具有时间戳与响应头的 A 或 AAAA 查询。空回答记作 EMPTY，只有 CNAME 也可能缺少最终 IP。
+
+[12-18 广州解析排查]
+10:13:36 coleman.ns.cloudflare.com GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win
+10:13:37 ursula.ns.cloudflare.com GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win
+10:13:37 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:13:37 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:13:37 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:13:37 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:13:37 vip1.volcengine-dns.com GZ-cloud yes cf.xreak.top A NOERROR | EMPTY
+10:13:37 vip1.volcengine-dns.com GZ-cloud yes cf.xreak.top AAAA NOERROR | EMPTY
+10:13:37 vip1.volcengine-dns.com SH-CU yes cf.xreak.top A NOERROR | cf.xreak.top 300 A 104.17.158.96 / cf.xreak.top 300 A 104.29.125.7
+10:13:38 vip2.volcengine-dns.com GZ-cloud yes cf.xreak.top A NOERROR | EMPTY
+10:13:38 vip2.volcengine-dns.com GZ-cloud yes cf.xreak.top AAAA NOERROR | EMPTY
+10:13:38 vip2.volcengine-dns.com SH-CU yes cf.xreak.top A NOERROR | cf.xreak.top 300 A 104.17.158.96 / cf.xreak.top 300 A 104.29.125.7
+10:13:38 119.29.29.29 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 120 CNAME pick.route.kkai.win / pick.route.kkai.win 120 CNAME cf.xreak.top
+10:13:38 119.29.29.29 GZ-cloud yes api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+10:13:38 119.29.29.29 GZ-cloud yes cf.xreak.top A NOERROR | EMPTY
+10:13:38 119.29.29.29 GZ-cloud yes saas.sin.fan A NOERROR | saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+10:13:39 223.5.5.5 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 143 CNAME cf.xreak.top / cf.xreak.top 140 A 172.64.52.32 / cf.xreak.top 140 A 108.162.198.229
+10:13:40 223.5.5.5 GZ-cloud yes api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+10:13:40 223.5.5.5 GZ-cloud yes cf.xreak.top A NOERROR | cf.xreak.top 138 A 108.162.198.229 / cf.xreak.top 138 A 172.64.52.32
+10:13:40 223.5.5.5 GZ-cloud yes saas.sin.fan A NOERROR | saas.sin.fan 7 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 59 A 172.64.229.66
+10:13:41 8.8.8.8 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+10:13:41 8.8.8.8 GZ-cloud yes api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+10:13:42 8.8.8.8 GZ-cloud yes cf.xreak.top A NOERROR | EMPTY
+10:13:42 8.8.8.8 GZ-cloud yes saas.sin.fan A NOERROR | saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+10:13:42 1.1.1.1 GZ-cloud no api.kkai.win A NOERROR | api.kkai.win 256 CNAME pick.route.kkai.win / pick.route.kkai.win 556 CNAME cf.xreak.top / cf.xreak.top 556 CNAME 25556666.xyz / 25556666.xyz 256 A 172.67.198.166 / 25556666.xyz 256 A 104.21.92.210
+10:13:43 1.1.1.1 GZ-cloud no api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 600 CNAME 25556666.xyz / 25556666.xyz 300 AAAA 2606:4700:3034::6815:5cd2 / 25556666.xyz 300 AAAA 2606:4700:3031::ac43:c6a6
+10:13:43 1.1.1.1 GZ-cloud no cf.xreak.top A NOERROR | cf.xreak.top 20 CNAME 25556666.xyz / 25556666.xyz 300 A 172.67.198.166 / 25556666.xyz 300 A 104.21.92.210
+10:13:44 1.1.1.1 GZ-cloud no saas.sin.fan A NOERROR | saas.sin.fan 16 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 16 A 162.159.130.234 / singgcdn.singgnetworkcdn.com 16 A 162.159.135.234
+10:14:49 180.184.1.46 GZ-cloud yes cf.xreak.top A NOERROR | EMPTY
+10:14:49 180.184.1.46 GZ-cloud yes cf.xreak.top AAAA NOERROR | EMPTY
+10:14:49 180.184.1.46 SH-CU yes cf.xreak.top A NOERROR | cf.xreak.top 300 A 104.17.158.96 / cf.xreak.top 300 A 104.29.125.7
+10:14:49 115.190.175.156 GZ-cloud yes cf.xreak.top A NOERROR | EMPTY
+10:14:49 115.190.175.156 GZ-cloud yes cf.xreak.top AAAA NOERROR | EMPTY
+10:14:49 115.190.175.156 SH-CU yes cf.xreak.top A NOERROR | cf.xreak.top 300 A 104.29.125.7 / cf.xreak.top 300 A 104.17.158.96
+
+[12-18 默认线路调整]
+10:40:09 f1g1ns1.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+10:40:09 f1g1ns2.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+10:40:09 f1g1ns1.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+10:40:09 f1g1ns2.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+10:40:09 f1g1ns1.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:40:09 f1g1ns2.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:40:09 f1g1ns1.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:40:09 f1g1ns2.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns1.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+10:40:10 f1g1ns2.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+10:40:10 f1g1ns1.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns2.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns1.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns2.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns1.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns2.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+10:40:10 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:11:59 f1g1ns1.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:11:59 f1g1ns2.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:11:59 f1g1ns1.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:11:59 f1g1ns2.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:11:59 f1g1ns1.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:11:59 f1g1ns2.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:11:59 f1g1ns1.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:11:59 f1g1ns2.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:11:59 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:11:59 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:11:59 119.29.29.29 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+11:12:00 8.8.8.8 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+11:12:00 223.5.5.5 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 119 A 108.162.198.229 / cf.xreak.top 119 A 172.64.52.32
+11:12:15 223.6.6.6 GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 1 A 172.64.52.32 / cf.xreak.top 1 A 108.162.198.229
+11:12:16 223.6.6.6 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 5 A 108.162.198.229 / cf.xreak.top 5 A 172.64.52.32
+11:16:43 f1g1ns1.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:16:43 f1g1ns2.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:16:43 f1g1ns1.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:16:43 f1g1ns2.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:16:43 f1g1ns1.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:16:43 f1g1ns2.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:16:43 f1g1ns1.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:16:43 f1g1ns2.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:16:43 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:16:43 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:16:43 119.29.29.29 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+11:16:43 8.8.8.8 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+11:16:45 223.5.5.5 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 46 A 108.162.198.229 / cf.xreak.top 46 A 172.64.52.32
+
+[12-20 北京解析排查]
+11:32:08 coleman.ns.cloudflare.com BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win
+11:32:08 ursula.ns.cloudflare.com BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win
+11:32:08 f1g1ns1.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:08 f1g1ns1.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:32:08 f1g1ns2.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:08 f1g1ns2.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:32:08 vip1.volcengine-dns.com BJ-cloud yes cf.xreak.top A NOERROR | EMPTY
+11:32:08 vip1.volcengine-dns.com BJ-cloud yes cf.xreak.top AAAA NOERROR | EMPTY
+11:32:08 vip2.volcengine-dns.com BJ-cloud yes cf.xreak.top A NOERROR | EMPTY
+11:32:08 vip2.volcengine-dns.com BJ-cloud yes cf.xreak.top AAAA NOERROR | EMPTY
+11:32:08 119.29.29.29 BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 120 CNAME pick.route.kkai.win / pick.route.kkai.win 120 CNAME cf.xreak.top
+11:32:09 119.29.29.29 BJ-cloud yes api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:09 119.29.29.29 BJ-cloud yes cf.xreak.top A NOERROR | EMPTY
+11:32:09 119.29.29.29 BJ-cloud yes saas.sin.fan A NOERROR | saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 162.159.130.234 / singgcdn.singgnetworkcdn.com 60 A 162.159.135.234
+11:32:10 223.5.5.5 BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:10 223.5.5.5 BJ-cloud yes api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:10 223.5.5.5 BJ-cloud yes cf.xreak.top A NOERROR | EMPTY
+11:32:11 223.5.5.5 BJ-cloud yes saas.sin.fan A NOERROR | saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 162.159.130.234 / singgcdn.singgnetworkcdn.com 60 A 162.159.135.234
+11:32:11 8.8.8.8 BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:12 8.8.8.8 BJ-cloud yes api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top
+11:32:12 8.8.8.8 BJ-cloud yes cf.xreak.top A NOERROR | EMPTY
+11:32:12 8.8.8.8 BJ-cloud yes saas.sin.fan A NOERROR | saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 162.159.130.234 / singgcdn.singgnetworkcdn.com 60 A 162.159.135.234
+11:32:12 1.1.1.1 BJ-cloud no api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 162.159.130.234 / singgcdn.singgnetworkcdn.com 60 A 162.159.135.234
+11:32:13 1.1.1.1 BJ-cloud no api.kkai.win AAAA NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com
+11:32:13 1.1.1.1 BJ-cloud no cf.xreak.top A NOERROR | cf.xreak.top 542 CNAME 25556666.xyz / 25556666.xyz 242 A 104.21.92.210 / 25556666.xyz 242 A 172.67.198.166
+11:32:13 1.1.1.1 BJ-cloud no saas.sin.fan A NOERROR | saas.sin.fan 10 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 10 A 162.159.130.234 / singgcdn.singgnetworkcdn.com 10 A 162.159.135.234
+
+[12-20 测试区电信调整]
+11:38:05 f1g1ns1.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:38:05 f1g1ns2.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:38:05 f1g1ns1.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:38:05 f1g1ns2.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:38:05 f1g1ns1.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:38:05 f1g1ns2.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:38:05 f1g1ns1.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:38:05 f1g1ns2.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:38:05 f1g1ns1.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:38:05 f1g1ns2.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME cf.xreak.top
+11:38:05 f1g1ns1.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:38:05 f1g1ns2.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns1.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns2.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns1.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns2.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns1.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns2.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns1.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns2.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns1.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns2.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:38:06 f1g1ns1.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns2.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:38:06 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns1.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+11:50:54 f1g1ns2.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+11:50:54 f1g1ns1.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:50:54 f1g1ns2.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:50:54 f1g1ns1.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns2.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns1.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:50:54 f1g1ns2.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+11:50:54 f1g1ns1.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+11:50:54 f1g1ns2.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+11:50:54 f1g1ns1.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns2.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns1.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns2.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns1.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns2.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns1.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns2.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns1.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns2.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns1.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns2.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+11:50:54 f1g1ns1.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns2.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:50:54 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+11:51:34 119.29.29.29 BJ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+11:51:34 8.8.8.8 BJ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+11:51:35 223.5.5.5 BJ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+11:51:35 119.29.29.29 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+11:51:35 8.8.8.8 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+11:51:35 223.5.5.5 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 162 A 172.64.52.32 / cf.xreak.top 162 A 108.162.198.229
+11:51:35 8.8.8.8 SC-CU yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 104.17.158.96
+11:51:36 119.29.29.29 SC-CU yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 104.17.158.96
+11:51:36 223.5.5.5 SC-CU yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 599 A 104.17.158.96
+11:51:36 119.29.29.29 SH-CU yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 104.17.158.96
+11:51:36 8.8.8.8 SH-CU yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 104.17.158.96
+11:51:36 223.5.5.5 SH-CU yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 264 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 564 A 104.17.158.96
+11:51:36 119.29.29.29 HZ-CT yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+11:51:36 8.8.8.8 HZ-CT yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+11:51:36 223.5.5.5 HZ-CT yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 78 A 172.64.52.32 / cf.xreak.top 78 A 108.162.198.229
+11:51:36 8.8.8.8 CM yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 104.25.245.145
+11:51:37 119.29.29.29 CM yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 104.25.244.197
+11:51:37 223.5.5.5 CM yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 1 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 1 A 104.25.245.145
+11:51:59 223.5.5.5 GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+11:51:59 223.5.5.5 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 599 A 172.64.52.32
+11:51:59 223.5.5.5 HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 577 CNAME cf.xreak.top / cf.xreak.top 63 A 172.64.52.32 / cf.xreak.top 63 A 108.162.198.229
+11:51:59 223.5.5.5 HZ-CT yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 577 CNAME cf.xreak.top / cf.xreak.top 63 A 172.64.52.32 / cf.xreak.top 63 A 108.162.198.229
+12:01:51 223.5.5.5 GZ-cloud yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+12:01:52 223.5.5.5 HZ-CT yes api-lab.kkai.win A NOERROR | api-lab.kkai.win 300 CNAME pick.route-lab.kkai.win / pick.route-lab.kkai.win 600 A 172.64.52.32
+
+[12-20 生产区电信与联通调整]
+12:09:59 f1g1ns1.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:09:59 f1g1ns2.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:09:59 f1g1ns1.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:09:59 f1g1ns2.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:09:59 f1g1ns1.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns2.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns1.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:09:59 f1g1ns2.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:09:59 f1g1ns1.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:09:59 f1g1ns2.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:09:59 f1g1ns1.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns2.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns1.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns2.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns1.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns2.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns1.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns2.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns1.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns2.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns1.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns2.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME cf.xreak.top
+12:09:59 f1g1ns1.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns2.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:09:59 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns1.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:23:23 f1g1ns2.dnspod.net BJ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:23:23 f1g1ns1.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:23:23 f1g1ns2.dnspod.net SC-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:23:23 f1g1ns1.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns2.dnspod.net CM yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns1.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:23:23 f1g1ns2.dnspod.net SH-CU yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 104.17.158.96
+12:23:23 f1g1ns1.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:23:23 f1g1ns2.dnspod.net HZ-CT yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 A 172.64.52.32
+12:23:23 f1g1ns1.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns2.dnspod.net default yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns1.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns2.dnspod.net GZ-cloud yes pick.route-lab.kkai.win A NOERROR | pick.route-lab.kkai.win 600 CNAME saas.sin.fan
+12:23:23 f1g1ns1.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 172.64.52.32
+12:23:23 f1g1ns2.dnspod.net BJ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 172.64.52.32
+12:23:24 f1g1ns1.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 104.17.158.96
+12:23:24 f1g1ns2.dnspod.net SC-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 104.17.158.96
+12:23:24 f1g1ns1.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:24 f1g1ns2.dnspod.net CM yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:24 f1g1ns1.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 104.17.158.96
+12:23:24 f1g1ns2.dnspod.net SH-CU yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 104.17.158.96
+12:23:24 f1g1ns1.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 172.64.52.32
+12:23:24 f1g1ns2.dnspod.net HZ-CT yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 A 172.64.52.32
+12:23:24 f1g1ns1.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:24 f1g1ns2.dnspod.net default yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:24 f1g1ns1.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:24 f1g1ns2.dnspod.net GZ-cloud yes pick.route.kkai.win A NOERROR | pick.route.kkai.win 600 CNAME saas.sin.fan
+12:23:29 119.29.29.29 BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 172.64.52.32
+12:23:29 8.8.8.8 BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 172.64.52.32
+12:23:29 223.5.5.5 BJ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 172.64.52.32
+12:23:29 8.8.8.8 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+12:23:30 119.29.29.29 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 172.64.229.66
+12:23:30 223.5.5.5 GZ-cloud yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 172.64.52.32
+12:23:30 119.29.29.29 SC-CU yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 104.17.158.96
+12:23:30 8.8.8.8 SC-CU yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 104.17.158.96
+12:23:31 223.5.5.5 SC-CU yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 104.17.158.96
+12:23:31 119.29.29.29 SH-CU yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME cf.xreak.top / cf.xreak.top 300 A 104.29.125.7 / cf.xreak.top 300 A 104.17.158.96
+12:23:31 8.8.8.8 SH-CU yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 104.17.158.96
+12:23:31 223.5.5.5 SH-CU yes api.kkai.win A NOERROR | api.kkai.win 298 CNAME pick.route.kkai.win / pick.route.kkai.win 594 A 104.17.158.96
+12:23:31 119.29.29.29 HZ-CT yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 172.64.52.32
+12:23:31 8.8.8.8 HZ-CT yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 172.64.52.32
+12:23:31 223.5.5.5 HZ-CT yes api.kkai.win A NOERROR | api.kkai.win 45 CNAME pick.route.kkai.win / pick.route.kkai.win 341 A 172.64.52.32
+12:23:31 8.8.8.8 CM yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 104.25.244.197
+12:23:32 119.29.29.29 CM yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 60 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 60 A 104.25.244.197
+12:23:32 223.5.5.5 CM yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 CNAME saas.sin.fan / saas.sin.fan 40 CNAME singgcdn.singgnetworkcdn.com / singgcdn.singgnetworkcdn.com 26 A 104.25.244.197
+12:23:50 119.29.29.29 SH-CU yes api.kkai.win A NOERROR | api.kkai.win 300 CNAME pick.route.kkai.win / pick.route.kkai.win 600 A 104.17.158.96

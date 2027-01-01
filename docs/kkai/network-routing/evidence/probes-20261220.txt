@@ -1,0 +1,114 @@
+2026-12-20 异地测点的 IPv4 DNS 与 HTTPS 记录摘录（北京时间）
+每组首行保留起始时间、解析目标和 Globalping 公开测量编号。HTTP Host 和 TLS SNI 均为 api.kkai.win，GET /api/network-probe。
+HTTPS 行中的 IP 为实际连接地址，三字母代码取自 CF-Ray 后缀，耗时单位为毫秒。DNS 和 HTTPS 来自独立测量。
+
+[测试区与候选对照]
+
+11:38:35 172.64.52.32 2pw0Ws5OSP1uIovYh00021iYs
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT {'total': 733, 'dns': None, 'tcp': 58, 'tls': 68, 'firstByte': 607, 'download': 0} 通过
+
+11:38:39 104.17.158.96 2o1lCNRdKUGcfvgDA00021iYs
+Shanghai AS17621 104.17.158.96 HTTP 204 TLS True cloudflare SJC {'total': 662, 'dns': None, 'tcp': 177, 'tls': 197, 'firstByte': 288, 'download': 0} 通过
+Shanghai AS17621 104.17.158.96 HTTP 204 TLS True cloudflare SJC {'total': 877, 'dns': None, 'tcp': 247, 'tls': 269, 'firstByte': 361, 'download': 0} 通过
+
+11:38:44 saas.sin.fan 2aKc0pJTydePi5qBl00021iYs
+Guangzhou AS45090 172.64.229.66 HTTP 204 TLS True cloudflare NRT {'total': 362, 'dns': 1, 'tcp': 54, 'tls': 60, 'firstByte': 247, 'download': 0} 通过
+Guangzhou AS45090 172.64.229.66 HTTP 204 TLS True cloudflare NRT {'total': 357, 'dns': 3, 'tcp': 54, 'tls': 61, 'firstByte': 239, 'download': 0} 通过
+
+11:38:51 172.64.52.32 2k9fb2oH7PRdfUtJ100021iYs
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX {'total': 643, 'dns': None, 'tcp': 181, 'tls': 191, 'firstByte': 271, 'download': 0} 通过
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX {'total': 658, 'dns': None, 'tcp': 190, 'tls': 197, 'firstByte': 271, 'download': 0} 通过
+
+11:50:59 api-lab.kkai.win 2gKMekzh7EjGnWyef00021iZ4
+Beijing AS37963 pick.route-lab.kkai.win. → 172.64.52.32
+Beijing AS37963 pick.route-lab.kkai.win. → 172.64.52.32
+Guangzhou AS45090 pick.route-lab.kkai.win. → saas.sin.fan. → singgcdn.singgnetworkcdn.com. → 172.64.229.66
+Guangzhou AS45090 pick.route-lab.kkai.win. → saas.sin.fan. → singgcdn.singgnetworkcdn.com. → 172.64.229.66
+Shanghai AS17621 pick.route-lab.kkai.win. → 104.17.158.96
+Shanghai AS17621 pick.route-lab.kkai.win. → saas.sin.fan. → singgcdn.singgnetworkcdn.com. → 162.159.135.234 → 162.159.130.234
+Hangzhou AS4134 pick.route-lab.kkai.win. → 172.64.52.32
+
+11:51:03 api-lab.kkai.win 2lrO2dnLA4RjBsNou00021iZ5
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX {'total': 1058, 'dns': 377, 'tcp': 193, 'tls': 202, 'firstByte': 286, 'download': 0} 通过
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX {'total': 1210, 'dns': 392, 'tcp': 196, 'tls': 205, 'firstByte': 417, 'download': 0} 通过
+Guangzhou AS45090 172.64.229.66 HTTP 204 TLS True cloudflare NRT {'total': 583, 'dns': 171, 'tcp': 53, 'tls': 92, 'firstByte': 267, 'download': 0} 通过
+Guangzhou AS45090 172.64.229.66 HTTP 204 TLS True cloudflare NRT {'total': 364, 'dns': 1, 'tcp': 56, 'tls': 73, 'firstByte': 234, 'download': 0} 通过
+Shanghai AS17621 104.17.158.96 HTTP 204 TLS True cloudflare SJC {'total': 1020, 'dns': 205, 'tcp': 238, 'tls': 247, 'firstByte': 330, 'download': 0} 通过
+Shanghai AS17621 162.159.130.234 HTTP 204 TLS True cloudflare HKG {'total': 4331, 'dns': 2, 'tcp': 3259, 'tls': 452, 'firstByte': 618, 'download': 0} 通过
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT {'total': 727, 'dns': 4, 'tcp': 55, 'tls': 69, 'firstByte': 599, 'download': 0} 通过
+
+11:51:50 api-lab.kkai.win 2Cu6tOmcym9I4Ppeu00021iZ5
+Shanghai AS17621 104.17.158.96 HTTP 204 TLS True cloudflare SJC {'total': 655, 'dns': 12, 'tcp': 188, 'tls': 190, 'firstByte': 265, 'download': 0} 通过
+Shanghai AS17621 162.159.130.234 HTTP 204 TLS True cloudflare HKG {'total': 868, 'dns': 6, 'tcp': 200, 'tls': 239, 'firstByte': 423, 'download': 0} 通过
+
+11:51:55 api-lab.kkai.win 2A3wTuqxiQo37HKlL00021iZ5
+Beijing AS9808 pick.route-lab.kkai.win. → saas.sin.fan. → singgcdn.singgnetworkcdn.com. → 104.25.244.197
+
+11:51:59 api-lab.kkai.win 2K6ezWM7ZD0s78lGM00021iZ5
+Beijing AS9808 104.25.244.197 HTTP 204 TLS True cloudflare HKG {'total': 953, 'dns': 479, 'tcp': 76, 'tls': 89, 'firstByte': 309, 'download': 0} 通过
+
+11:52:03 api-lab.kkai.win 2ZgT6qHVcSGd42vGr00021iZ6
+Kunming AS4837 pick.route-lab.kkai.win. → 104.17.158.96
+
+11:52:08 api-lab.kkai.win 2DJvdDTLSZ0QXHbg500021iZ6
+Kunming AS4837 104.17.158.96 HTTP 204 TLS True cloudflare SJC {'total': 854, 'dns': 6, 'tcp': 203, 'tls': 202, 'firstByte': 443, 'download': 0} 通过
+
+12:01:52 api-lab.kkai.win 2WH1xgB8xv8ofuebU00021iZF
+Beijing AS37963 pick.route-lab.kkai.win. → 172.64.52.32
+Beijing AS37963 pick.route-lab.kkai.win. → 172.64.52.32
+Hangzhou AS4134 pick.route-lab.kkai.win. → 172.64.52.32
+
+12:01:57 api-lab.kkai.win 2Stt6M3l12bHmHcgx00021iZF
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX {'total': 1182, 'dns': 391, 'tcp': 181, 'tls': 189, 'firstByte': 421, 'download': 0} 通过
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX {'total': 1181, 'dns': 364, 'tcp': 197, 'tls': 206, 'firstByte': 413, 'download': 1} 通过
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT {'total': 384, 'dns': 4, 'tcp': 59, 'tls': 72, 'firstByte': 249, 'download': 0} 通过
+
+[生产分流]
+
+12:16:35 api.kkai.win 2x3JiTS0fQLIKc5NY00021iZU
+Beijing AS37963 pick.route.kkai.win. (10s) → 172.64.52.32 (10s)
+Beijing AS37963 pick.route.kkai.win. (300s) → 172.64.52.32 (600s)
+
+12:16:39 api.kkai.win 2iqE8bRJ2nN4SDMtx00021iZU
+Beijing AS37963 None HTTP None TLS None None None 124 ms ENODATA api.kkai.win
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX 679 ms 通过
+
+12:16:43 api.kkai.win 2kNiq9SLhetwmM9MF00021iZU
+Hangzhou AS4134 pick.route.kkai.win. (102s) → cf.xreak.top. (402s) → 172.64.52.32 (224s) → 108.162.198.229 (224s)
+
+12:16:48 api.kkai.win 2t0v1O2cXh1nvPICO00021iZU
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT 312 ms 通过
+
+12:23:25 api.kkai.win 2UD71NwfnRoW8j4Yo00021iZb
+Beijing AS37963 pick.route.kkai.win. (300s) → 172.64.52.32 (600s)
+Beijing AS37963 pick.route.kkai.win. (10s) → 172.64.52.32 (10s)
+Guangzhou AS45090 pick.route.kkai.win. (299s) → saas.sin.fan. (599s) → singgcdn.singgnetworkcdn.com. (59s) → 172.64.229.66 (59s)
+Guangzhou AS45090 pick.route.kkai.win. (300s) → saas.sin.fan. (600s) → singgcdn.singgnetworkcdn.com. (60s) → 172.64.229.66 (60s)
+Shanghai AS17621 pick.route.kkai.win. (300s) → 104.17.158.96 (599s)
+Shanghai AS17621 pick.route.kkai.win. (300s) → saas.sin.fan. (600s) → singgcdn.singgnetworkcdn.com. (6s) → 162.159.130.234 (60s) → 162.159.135.234 (60s)
+Hangzhou AS4134 pick.route.kkai.win. (30s) → cf.xreak.top. (1s) → 172.64.52.32 (132s) → 108.162.198.229 (132s)
+Beijing AS9808 pick.route.kkai.win. (60s) → saas.sin.fan. (60s) → singgcdn.singgnetworkcdn.com. (60s) → 104.25.244.197 (60s)
+Kunming AS4837 pick.route.kkai.win. (299s) → 104.17.158.96 (600s)
+
+12:23:29 api.kkai.win 257x6u7IOMkQjU0il00021iZb
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX 683 ms 通过
+Beijing AS37963 172.64.52.32 HTTP 204 TLS True cloudflare LAX 1163 ms 通过
+Guangzhou AS45090 172.64.229.66 HTTP 204 TLS True cloudflare NRT 411 ms 通过
+Guangzhou AS45090 172.64.229.66 HTTP 204 TLS True cloudflare NRT 536 ms 通过
+Shanghai AS17621 104.17.158.96 HTTP 204 TLS True cloudflare SJC 1131 ms 通过
+Shanghai AS17621 162.159.135.234 HTTP 204 TLS True cloudflare HKG 890 ms 通过
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT 389 ms 通过
+Beijing AS9808 104.25.244.197 HTTP 204 TLS True cloudflare HKG 527 ms 通过
+Kunming AS4837 104.17.158.96 HTTP 204 TLS True cloudflare SJC 693 ms 通过
+
+12:23:54 api.kkai.win 20x6jcXFroy02Fhwr00021iZb
+Hangzhou AS4134 pick.route.kkai.win. (30s) → cf.xreak.top. (30s) → 172.64.52.32 (202s) → 108.162.198.229 (202s)
+
+12:23:58 api.kkai.win 2LFdBsKuJdZ5G5gd500021iZb
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT 377 ms 通过
+
+12:26:21 api.kkai.win 2df16mOm0benFzhj700021iZe
+Hangzhou AS4134 pick.route.kkai.win. (30s) → 172.64.52.32 (27s)
+
+12:26:26 api.kkai.win 27BLzxJXai5KDa2yV00021iZe
+Hangzhou AS4134 172.64.52.32 HTTP 204 TLS True cloudflare NRT 1101 ms 通过

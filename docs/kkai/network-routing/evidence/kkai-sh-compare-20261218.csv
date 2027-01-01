@@ -1,0 +1,13 @@
+﻿时间UTC,上海测点,类型,目标,解析器,状态,响应码,地址或应答,TLS通过,机房,毫秒,报错,测量链接
+2026-12-17T17:46:30.139Z,乙,http,api.kkai.win,默认,finished,204,104.17.158.96,True,SJC,817,,https://api.globalping.io/v1/measurements/2LioEIY1wLwlyKprK00021hes
+2026-12-17T17:46:30.139Z,甲,http,api.kkai.win,默认,failed,,,,,116,ENODATA api.kkai.win,https://api.globalping.io/v1/measurements/2LioEIY1wLwlyKprK00021hes
+2026-12-17T17:46:36.535Z,乙,http,104.17.158.96,默认,finished,204,104.17.158.96,True,SJC,584,,https://api.globalping.io/v1/measurements/20pi52kyuiiwe4WQV00021hes
+2026-12-17T17:46:36.535Z,甲,http,104.17.158.96,默认,finished,204,104.17.158.96,True,SJC,734,,https://api.globalping.io/v1/measurements/20pi52kyuiiwe4WQV00021hes
+2026-12-17T17:46:42.872Z,乙,dns,api.kkai.win,默认,finished,0,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,,,8,,https://api.globalping.io/v1/measurements/2c5JWVfjjVux5lX0M00021hes
+2026-12-17T17:46:42.872Z,甲,dns,api.kkai.win,默认,finished,0,cf.xreak.top.,,,4,,https://api.globalping.io/v1/measurements/2c5JWVfjjVux5lX0M00021hes
+2026-12-17T17:46:49.204Z,乙,dns,api.kkai.win,223.5.5.5,finished,0,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,,,12,,https://api.globalping.io/v1/measurements/2KUwsKVEpg8QMaPKk00021hes
+2026-12-17T17:46:49.204Z,甲,dns,api.kkai.win,223.5.5.5,finished,0,cf.xreak.top.,,,336,,https://api.globalping.io/v1/measurements/2KUwsKVEpg8QMaPKk00021hes
+2026-12-17T17:46:55.692Z,乙,dns,api.kkai.win,8.8.8.8,finished,0,cf.xreak.top. | 104.17.158.96 | 104.29.125.7,,,376,,https://api.globalping.io/v1/measurements/21WjI31SOkiGlXUpQ00021hes
+2026-12-17T17:46:55.692Z,甲,dns,api.kkai.win,8.8.8.8,finished,0,cf.xreak.top. | 104.17.158.96 | 104.29.125.7,,,436,,https://api.globalping.io/v1/measurements/21WjI31SOkiGlXUpQ00021hes
+2026-12-17T17:47:02.101Z,乙,http,api-lab.kkai.win,默认,finished,204,104.17.158.96,True,SJC,738,,https://api.globalping.io/v1/measurements/2QroaZL9mUQOHbIPQ00021het
+2026-12-17T17:47:02.101Z,甲,http,api-lab.kkai.win,默认,failed,,,,,138,ENODATA api-lab.kkai.win,https://api.globalping.io/v1/measurements/2QroaZL9mUQOHbIPQ00021het

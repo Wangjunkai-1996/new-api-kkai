@@ -1,0 +1,21 @@
+﻿北京时间,运营商,ASN,轮次,来源,固定地址,机房,HTTP,证书校验,检查结果,TCP毫秒,TLS毫秒,握手后等待毫秒,总毫秒,测量链接
+2026-12-17 22:37:01,杭州电信,4134,1,现有样本,172.64.229.66,NRT,204,True,通过,1149,2626,453,4228,https://api.globalping.io/v1/measurements/22y0JacuKRX4kFpOB00021hbp
+2026-12-17 22:37:02,杭州电信,4134,1,V2RaySSR,104.18.36.171,SIN,204,True,通过,66,644,908,1618,https://api.globalping.io/v1/measurements/2lne3g98CsXoyKSyp00021hbp
+2026-12-17 22:37:03,杭州电信,4134,1,164746,172.64.159.206,SIN,204,True,通过,192,657,1373,2223,https://api.globalping.io/v1/measurements/2nlHeBtQPbSXYBqgZ00021hbp
+2026-12-17 22:37:04,杭州电信,4134,1,VPS789,172.64.146.28,SIN,204,True,通过,187,652,913,1753,https://api.globalping.io/v1/measurements/2rM8RXU9EP4YhGXeY00021hbp
+2026-12-17 22:37:16,杭州电信,4134,2,现有样本,172.64.229.66,,,,Request timed out during the TLS handshake.,172,,,15000,https://api.globalping.io/v1/measurements/2CCXkF1CQYXaGGBAF00021hbp
+2026-12-17 22:37:16,杭州电信,4134,2,V2RaySSR,104.18.36.171,SIN,204,True,通过,183,665,1404,2252,https://api.globalping.io/v1/measurements/2yzW4z26ZQAvg5ofm00021hbp
+2026-12-17 22:37:14,杭州电信,4134,2,164746,172.64.159.206,SIN,204,True,通过,179,456,1389,2024,https://api.globalping.io/v1/measurements/2AsgCHatNuBv2LHkd00021hbp
+2026-12-17 22:37:13,杭州电信,4134,2,VPS789,172.64.146.28,SIN,204,True,通过,221,662,1396,2279,https://api.globalping.io/v1/measurements/2jSaf0ZgCTNeEm5O300021hbp
+2026-12-17 22:37:37,广州移动,9808,1,现有样本,162.159.130.234,LHR,204,True,通过,1252,263,533,2048,https://api.globalping.io/v1/measurements/27W8ruTy0jobsuKs600021hbp
+2026-12-17 22:37:38,广州移动,9808,1,D 候选,104.25.244.197,,,,Request timed out while establishing the TCP connection.,,,,15000,https://api.globalping.io/v1/measurements/2y8d4BRc1Va3cWpzj00021hbp
+2026-12-17 22:37:40,广州移动,9808,1,V2RaySSR,104.25.253.115,,,,Request timed out while establishing the TCP connection.,,,,15000,https://api.globalping.io/v1/measurements/2u3XZLUbDYLtTrfqf00021hbp
+2026-12-17 22:37:41,广州移动,9808,1,VPS789,104.17.185.13,,,,Request timed out during the TLS handshake.,1126,,,15000,https://api.globalping.io/v1/measurements/2EXnrtS9oL4rSSUeH00021hbp
+2026-12-17 22:37:53,广州移动,9808,2,现有样本,162.159.130.234,LHR,204,True,通过,249,255,358,862,https://api.globalping.io/v1/measurements/2wgjRHnAknCv371aA00021hbp
+2026-12-17 22:37:52,广州移动,9808,2,D 候选,104.25.244.197,,,,Request timed out while establishing the TCP connection.,,,,15000,https://api.globalping.io/v1/measurements/2ywueBZxXjTORJbMb00021hbp
+2026-12-17 22:37:51,广州移动,9808,2,V2RaySSR,104.25.253.115,,,,Request timed out while establishing the TCP connection.,,,,15000,https://api.globalping.io/v1/measurements/2fbF5dDENXh7bmTn900021hbp
+2026-12-17 22:37:51,广州移动,9808,2,VPS789,104.17.185.13,HKG,204,True,通过,104,772,851,1727,https://api.globalping.io/v1/measurements/2BeCO5domKLkR2X1N00021hbp
+2026-12-17 22:38:14,上海联通,17621,1,D 候选,104.21.36.12,HKG,204,True,通过,184,229,486,899,https://api.globalping.io/v1/measurements/2Pnsz4ytyWPZDIT6P00021hbq
+2026-12-17 22:38:15,上海联通,17621,1,VPS789,104.21.33.54,HKG,204,True,通过,181,192,416,789,https://api.globalping.io/v1/measurements/2THequyP0HhlEVp3f00021hbq
+2026-12-17 22:38:26,上海联通,17621,2,D 候选,104.21.36.12,HKG,204,True,通过,186,215,1010,1411,https://api.globalping.io/v1/measurements/2C3b0O1JjkBAaisYH00021hbq
+2026-12-17 22:38:24,上海联通,17621,2,VPS789,104.21.33.54,HKG,204,True,通过,187,218,464,869,https://api.globalping.io/v1/measurements/2c9VodzJOXpCkGaSl00021hbq

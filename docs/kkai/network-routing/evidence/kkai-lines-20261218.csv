@@ -1,0 +1,94 @@
+﻿批次,北京时间,运营商,测点,ASN,类型,选项,目标,结论,地址,机房,HTTP,TLS验证,证书名,三秒内,总毫秒,DNS毫秒,扣除DNS毫秒,TCP毫秒,TLS毫秒,握手后等待毫秒,单独DNS应答,各记录TTL秒,测量链接
+10,2026-12-18 01:19:14.681,联通,上海乙,17621,DNS,D,api-lab.kkai.win,有 IPv4,,,,,,,480,,,,,,pick.route-lab.kkai.win. | 104.17.158.96,262 | 600,https://api.globalping.io/v1/measurements/2gBxRJ3UkAWmfdSat00021heR
+10,2026-12-18 01:19:14.681,联通,上海甲,17621,DNS,D,api-lab.kkai.win,缺 IPv4,,,,,,,200,,,,,,pick.route-lab.kkai.win. | cf.xreak.top.,300 | 600,https://api.globalping.io/v1/measurements/2gBxRJ3UkAWmfdSat00021heR
+10,2026-12-18 01:19:14.681,联通,北京,4808,DNS,D,api-lab.kkai.win,有 IPv4,,,,,,,7,,,,,,pick.route-lab.kkai.win. | cf.xreak.top. | 104.29.125.7 | 104.17.158.96,60 | 60 | 60 | 60,https://api.globalping.io/v1/measurements/2gBxRJ3UkAWmfdSat00021heR
+10,2026-12-18 01:19:14.681,联通,西安,4837,DNS,D,api-lab.kkai.win,有 IPv4,,,,,,,3,,,,,,pick.route-lab.kkai.win. | cf.xreak.top. | 104.29.125.7 | 104.17.158.96,54 | 354 | 54 | 54,https://api.globalping.io/v1/measurements/2gBxRJ3UkAWmfdSat00021heR
+10,2026-12-18 01:19:18.022,联通,上海乙,17621,HTTPS,D,api-lab.kkai.win,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,881,13,868,191,202,475,,,https://api.globalping.io/v1/measurements/23tTrT9mLknCAufvz00021heR
+10,2026-12-18 01:19:18.022,联通,上海甲,17621,HTTPS,D,api-lab.kkai.win,ENODATA api-lab.kkai.win,,,,,,0,2,,,,,,,,https://api.globalping.io/v1/measurements/23tTrT9mLknCAufvz00021heR
+10,2026-12-18 01:19:18.022,联通,北京,4808,HTTPS,D,api-lab.kkai.win,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,817,3,814,160,207,446,,,https://api.globalping.io/v1/measurements/23tTrT9mLknCAufvz00021heR
+10,2026-12-18 01:19:18.022,联通,西安,4837,HTTPS,D,api-lab.kkai.win,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,826,5,821,237,254,330,,,https://api.globalping.io/v1/measurements/23tTrT9mLknCAufvz00021heR
+10,2026-12-18 01:19:24.834,联通,上海乙,17621,HTTPS,A,api.kkai.win,通过,104.29.125.7,FRA,204,True,api.kkai.win,1,866,80,786,163,172,451,,,https://api.globalping.io/v1/measurements/2N16khw6m0zBD7Ow700021heR
+10,2026-12-18 01:19:24.834,联通,上海甲,17621,HTTPS,A,api.kkai.win,ENODATA api.kkai.win,,,,,,0,69,,,,,,,,https://api.globalping.io/v1/measurements/2N16khw6m0zBD7Ow700021heR
+10,2026-12-18 01:19:24.834,联通,北京,4808,HTTPS,A,api.kkai.win,通过,104.29.125.7,FRA,204,True,api.kkai.win,1,529,7,522,132,142,248,,,https://api.globalping.io/v1/measurements/2N16khw6m0zBD7Ow700021heR
+10,2026-12-18 01:19:24.834,联通,西安,4837,HTTPS,A,api.kkai.win,通过,104.29.125.7,FRA,204,True,api.kkai.win,1,901,4,897,193,203,501,,,https://api.globalping.io/v1/measurements/2N16khw6m0zBD7Ow700021heR
+20,2026-12-18 01:19:29.930,电信,杭州,4134,HTTPS,D,api-lab.kkai.win,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,576,4,572,59,147,365,,,https://api.globalping.io/v1/measurements/2ouqJx84VTABLSwDl00021heR
+20,2026-12-18 01:19:35.087,电信,杭州,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,580,,580,57,228,295,,,https://api.globalping.io/v1/measurements/2PyzLD7v5TnmKXVBA00021heR
+20,2026-12-18 01:19:37.910,电信,杭州,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,605,,605,38,58,509,,,https://api.globalping.io/v1/measurements/2XS3m27vu4hgsEnmU00021heR
+20,2026-12-18 01:19:40.567,电信,杭州,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,1140,,1140,157,527,456,,,https://api.globalping.io/v1/measurements/2vUyc5KW1RdyhIG1j00021heR
+21,2026-12-18 01:19:59.755,电信,杭州,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,377,,377,54,81,242,,,https://api.globalping.io/v1/measurements/2Yj9NU30r71Oov8nK00021heR
+21,2026-12-18 01:20:03.655,电信,杭州,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,LAX,204,True,api.kkai.win,1,598,,598,159,175,264,,,https://api.globalping.io/v1/measurements/2ITuNrxgtiXud1J3N00021heS
+21,2026-12-18 01:20:06.201,电信,杭州,4134,HTTPS,D,api-lab.kkai.win,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,525,4,521,38,142,341,,,https://api.globalping.io/v1/measurements/2SMkC2HvlT0BRmL8P00021heS
+21,2026-12-18 01:20:08.811,电信,杭州,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,332,,332,41,54,237,,,https://api.globalping.io/v1/measurements/2vB0jAGgRBstGaGgL00021heS
+22,2026-12-18 01:20:26.456,电信,杭州,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,290,,290,34,44,212,,,https://api.globalping.io/v1/measurements/2V6ZmtFH0Iju0y6rr00021heS
+22,2026-12-18 01:20:29.142,电信,杭州,4134,HTTPS,D,api-lab.kkai.win,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,346,4,342,56,66,220,,,https://api.globalping.io/v1/measurements/2teM34g3pZ7TBio2600021heS
+22,2026-12-18 01:20:31.886,电信,杭州,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,LAX,204,True,api.kkai.win,1,605,,605,152,181,272,,,https://api.globalping.io/v1/measurements/2JT2iNvGkZzyGRTbw00021heS
+22,2026-12-18 01:20:36.132,电信,杭州,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,367,,367,55,81,231,,,https://api.globalping.io/v1/measurements/2eDD99MFOpEQvW2Wv00021heS
+23,2026-12-18 01:20:56.558,电信,杭州,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,LAX,204,True,api.kkai.win,1,592,,592,160,174,258,,,https://api.globalping.io/v1/measurements/2N2PXCRsuEnXs0INf00021heS
+23,2026-12-18 01:20:59.486,电信,杭州,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,310,,310,37,49,224,,,https://api.globalping.io/v1/measurements/2QO8omNzWqKhGaeKE00021heS
+23,2026-12-18 01:21:02.184,电信,杭州,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,293,,293,40,53,200,,,https://api.globalping.io/v1/measurements/2SMGuljA80Aw7wJly00021heT
+23,2026-12-18 01:21:05.329,电信,杭州,4134,HTTPS,D,api-lab.kkai.win,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,454,5,449,58,126,265,,,https://api.globalping.io/v1/measurements/2rTuWuMLj2sG4Xg8K00021heT
+30,2026-12-18 01:21:19.463,电信,西安,4134,HTTPS,D,api-lab.kkai.win,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,826,148,678,106,212,360,,,https://api.globalping.io/v1/measurements/2ohwijSfvBBCqbLFw00021heT
+30,2026-12-18 01:21:23.166,电信,西安,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,585,,585,107,124,354,,,https://api.globalping.io/v1/measurements/2x8osfvTohTLGgQZ300021heT
+30,2026-12-18 01:21:25.923,电信,西安,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,733,,733,110,226,396,,,https://api.globalping.io/v1/measurements/2ntmlCKcAgeHPnB4Y00021heT
+30,2026-12-18 01:21:28.593,电信,西安,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,868,,868,164,229,475,,,https://api.globalping.io/v1/measurements/2tnauFwYuGlvO7JEs00021heT
+31,2026-12-18 01:21:49.717,电信,西安,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,527,,527,108,124,295,,,https://api.globalping.io/v1/measurements/2NZ0iH5LUltnS1aqD00021heT
+31,2026-12-18 01:21:52.444,电信,西安,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,632,,632,169,192,271,,,https://api.globalping.io/v1/measurements/2GaZb2Q77qbWowLd300021heT
+31,2026-12-18 01:21:55.781,电信,西安,4134,HTTPS,D,api-lab.kkai.win,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,876,143,733,107,228,397,,,https://api.globalping.io/v1/measurements/2IWUBvrRkT70wKbL000021heT
+31,2026-12-18 01:21:58.365,电信,西安,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,694,,694,106,220,367,,,https://api.globalping.io/v1/measurements/2CJWnJ90OS7zNoYsr00021heT
+32,2026-12-18 01:22:20.077,电信,西安,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,813,,813,108,276,429,,,https://api.globalping.io/v1/measurements/2bNx1fiPl8DsQMsy500021heU
+32,2026-12-18 01:22:22.688,电信,西安,4134,HTTPS,D,api-lab.kkai.win,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,503,5,498,106,124,267,,,https://api.globalping.io/v1/measurements/2h6SiO7qRwfs1Ct7Y00021heU
+32,2026-12-18 01:22:28.475,电信,西安,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,648,,648,170,194,284,,,https://api.globalping.io/v1/measurements/245qYIrATP9hxxek600021heU
+32,2026-12-18 01:22:33.188,电信,西安,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,602,,602,107,157,337,,,https://api.globalping.io/v1/measurements/2qPDEN13sXTsrqocG00021heU
+33,2026-12-18 01:22:47.033,电信,西安,4134,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,639,,639,170,189,279,,,https://api.globalping.io/v1/measurements/2MDuD6WvhZjFk8sls00021heU
+33,2026-12-18 01:22:49.905,电信,西安,4134,HTTPS,R,108.162.198.229,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,524,,524,106,142,276,,,https://api.globalping.io/v1/measurements/2BwaaMICDzv7Ybm6C00021heU
+33,2026-12-18 01:22:53.208,电信,西安,4134,HTTPS,T,172.64.52.32,通过,172.64.52.32,NRT,204,True,api.kkai.win,1,803,,803,107,260,436,,,https://api.globalping.io/v1/measurements/2VZaeilDIAsEgNMoD00021heU
+33,2026-12-18 01:22:56.429,电信,西安,4134,HTTPS,D,api-lab.kkai.win,通过,108.162.198.229,NRT,204,True,api.kkai.win,1,564,5,559,105,130,324,,,https://api.globalping.io/v1/measurements/2WPwf7pkqGW9N9W3n00021heU
+11,2026-12-18 01:23:36.752,联通,上海乙,17621,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,0,3836,,3836,230,3225,381,,,https://api.globalping.io/v1/measurements/2DoK4A8Q982McqPP000021heV
+11,2026-12-18 01:23:36.752,联通,上海甲,17621,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,0,3888,,3888,220,2098,1570,,,https://api.globalping.io/v1/measurements/2DoK4A8Q982McqPP000021heV
+11,2026-12-18 01:23:36.752,联通,北京,4808,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,1,1070,,1070,240,368,462,,,https://api.globalping.io/v1/measurements/2DoK4A8Q982McqPP000021heV
+11,2026-12-18 01:23:36.752,联通,西安,4837,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,0,5109,,5109,233,3628,1247,,,https://api.globalping.io/v1/measurements/2DoK4A8Q982McqPP000021heV
+11,2026-12-18 01:23:40.298,联通,上海乙,17621,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,1051,,1051,248,275,528,,,https://api.globalping.io/v1/measurements/2OOZXh2VXo3Gg6RO100021heV
+11,2026-12-18 01:23:40.298,联通,上海甲,17621,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,956,,956,238,261,457,,,https://api.globalping.io/v1/measurements/2OOZXh2VXo3Gg6RO100021heV
+11,2026-12-18 01:23:40.298,联通,北京,4808,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,840,,840,174,192,474,,,https://api.globalping.io/v1/measurements/2OOZXh2VXo3Gg6RO100021heV
+11,2026-12-18 01:23:40.298,联通,西安,4837,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,852,,852,207,206,439,,,https://api.globalping.io/v1/measurements/2OOZXh2VXo3Gg6RO100021heV
+11,2026-12-18 01:23:46.949,联通,上海乙,17621,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,720,,720,197,211,312,,,https://api.globalping.io/v1/measurements/2uxrEAOfn825KTqxF00021heV
+11,2026-12-18 01:23:46.949,联通,上海甲,17621,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,908,,908,283,296,329,,,https://api.globalping.io/v1/measurements/2uxrEAOfn825KTqxF00021heV
+11,2026-12-18 01:23:46.949,联通,北京,4808,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,790,,790,165,191,434,,,https://api.globalping.io/v1/measurements/2uxrEAOfn825KTqxF00021heV
+11,2026-12-18 01:23:46.949,联通,西安,4837,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,771,,771,227,237,307,,,https://api.globalping.io/v1/measurements/2uxrEAOfn825KTqxF00021heV
+12,2026-12-18 01:24:06.696,联通,上海乙,17621,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,829,,829,209,267,353,,,https://api.globalping.io/v1/measurements/2EbG1HXENmXrseGpj00021heW
+12,2026-12-18 01:24:06.696,联通,上海甲,17621,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,959,,959,241,254,464,,,https://api.globalping.io/v1/measurements/2EbG1HXENmXrseGpj00021heW
+12,2026-12-18 01:24:06.696,联通,北京,4808,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,649,,649,174,191,283,,,https://api.globalping.io/v1/measurements/2EbG1HXENmXrseGpj00021heW
+12,2026-12-18 01:24:06.696,联通,西安,4837,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,679,,679,181,194,304,,,https://api.globalping.io/v1/measurements/2EbG1HXENmXrseGpj00021heW
+12,2026-12-18 01:24:09.277,联通,上海乙,17621,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,828,,828,212,205,411,,,https://api.globalping.io/v1/measurements/2WmM8ZfAOcvq5EkNm00021heW
+12,2026-12-18 01:24:09.277,联通,上海甲,17621,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,886,,886,222,276,388,,,https://api.globalping.io/v1/measurements/2WmM8ZfAOcvq5EkNm00021heW
+12,2026-12-18 01:24:09.277,联通,北京,4808,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,608,,608,161,173,274,,,https://api.globalping.io/v1/measurements/2WmM8ZfAOcvq5EkNm00021heW
+12,2026-12-18 01:24:09.277,联通,西安,4837,HTTPS,V,104.17.158.96,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,738,,738,216,221,301,,,https://api.globalping.io/v1/measurements/2WmM8ZfAOcvq5EkNm00021heW
+12,2026-12-18 01:24:12.322,联通,上海乙,17621,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,0,4325,,4325,231,3671,423,,,https://api.globalping.io/v1/measurements/2f1J6NRUqCoFgg1LS00021heW
+12,2026-12-18 01:24:12.322,联通,上海甲,17621,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,1,965,,965,222,345,397,,,https://api.globalping.io/v1/measurements/2f1J6NRUqCoFgg1LS00021heW
+12,2026-12-18 01:24:12.322,联通,北京,4808,HTTPS,T,172.64.52.32,Request timed out during the TLS handshake.,172.64.52.32,,,,,0,15000,,,225,,,,,https://api.globalping.io/v1/measurements/2f1J6NRUqCoFgg1LS00021heW
+12,2026-12-18 01:24:12.322,联通,西安,4837,HTTPS,T,172.64.52.32,通过,172.64.52.32,LAX,204,True,api.kkai.win,0,3867,,3867,222,2848,797,,,https://api.globalping.io/v1/measurements/2f1J6NRUqCoFgg1LS00021heW
+50,2026-12-18 01:25:10.725,移动,北京,56041,HTTPS,D,api-lab.kkai.win,通过,104.25.244.197,HKG,204,True,api.kkai.win,1,1157,76,1081,121,619,341,,,https://api.globalping.io/v1/measurements/2p3bXkKWby6oEREh800021heX
+50,2026-12-18 01:25:10.725,移动,南昌,56045,HTTPS,D,api-lab.kkai.win,通过,104.25.244.197,HKG,204,True,api.kkai.win,1,2383,164,2219,131,301,1787,,,https://api.globalping.io/v1/measurements/2p3bXkKWby6oEREh800021heX
+50,2026-12-18 01:25:10.725,移动,郑州,24445,HTTPS,D,api-lab.kkai.win,通过,104.25.244.197,HKG,204,True,api.kkai.win,1,580,68,512,86,99,327,,,https://api.globalping.io/v1/measurements/2p3bXkKWby6oEREh800021heX
+50,2026-12-18 01:25:14.194,移动,北京,56041,HTTPS,R,108.162.198.229,Request timed out while establishing the TCP connection.,108.162.198.229,,,,,0,15000,,,,,,,,https://api.globalping.io/v1/measurements/2XKb8Pg6qz2jYGSt600021heX
+50,2026-12-18 01:25:14.194,移动,南昌,56045,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,740,,740,217,214,309,,,https://api.globalping.io/v1/measurements/2XKb8Pg6qz2jYGSt600021heX
+50,2026-12-18 01:25:14.194,移动,郑州,24445,HTTPS,R,108.162.198.229,通过,108.162.198.229,SJC,204,True,api.kkai.win,1,700,,700,195,207,298,,,https://api.globalping.io/v1/measurements/2XKb8Pg6qz2jYGSt600021heX
+50,2026-12-18 01:25:16.833,移动,北京,56041,HTTPS,V,104.17.158.96,通过,104.17.158.96,HKG,204,True,api.kkai.win,1,1499,,1499,174,916,409,,,https://api.globalping.io/v1/measurements/24IvcvLXdACuh4EWe00021heX
+50,2026-12-18 01:25:16.833,移动,南昌,56045,HTTPS,V,104.17.158.96,通过,104.17.158.96,HKG,204,True,api.kkai.win,1,753,,753,130,203,420,,,https://api.globalping.io/v1/measurements/24IvcvLXdACuh4EWe00021heX
+50,2026-12-18 01:25:16.833,移动,郑州,24445,HTTPS,V,104.17.158.96,通过,104.17.158.96,HKG,204,True,api.kkai.win,1,756,,756,118,211,427,,,https://api.globalping.io/v1/measurements/24IvcvLXdACuh4EWe00021heX
+13,2026-12-18 01:29:27.298,联通,上海乙,17621,DNS,D,api-lab.kkai.win,有 IPv4,,,,,,,136,,,,,,pick.route-lab.kkai.win. | cf.xreak.top. | 104.29.125.7 | 104.17.158.96,1 | 1 | 268 | 268,https://api.globalping.io/v1/measurements/2k3lB4cUeAH09GkkA00021heb
+13,2026-12-18 01:29:27.298,联通,上海甲,17621,DNS,D,api-lab.kkai.win,缺 IPv4,,,,,,,232,,,,,,pick.route-lab.kkai.win. | cf.xreak.top.,300 | 600,https://api.globalping.io/v1/measurements/2k3lB4cUeAH09GkkA00021heb
+13,2026-12-18 01:29:27.298,联通,北京,4808,DNS,D,api-lab.kkai.win,有 IPv4,,,,,,,7,,,,,,pick.route-lab.kkai.win. | cf.xreak.top. | 104.29.125.7 | 104.17.158.96,1 | 1 | 1 | 1,https://api.globalping.io/v1/measurements/2k3lB4cUeAH09GkkA00021heb
+13,2026-12-18 01:29:27.298,联通,西安,4837,DNS,D,api-lab.kkai.win,有 IPv4,,,,,,,3,,,,,,pick.route-lab.kkai.win. | cf.xreak.top. | 104.29.125.7 | 104.17.158.96,1 | 1 | 1 | 1,https://api.globalping.io/v1/measurements/2k3lB4cUeAH09GkkA00021heb
+13,2026-12-18 01:29:35.616,联通,上海乙,17621,HTTPS,D,api-lab.kkai.win,通过,104.21.36.12,HKG,204,True,api.kkai.win,1,1346,70,1276,188,659,429,,,https://api.globalping.io/v1/measurements/2OBc4vjOdLH1a7fsM00021heb
+13,2026-12-18 01:29:35.616,联通,上海甲,17621,HTTPS,D,api-lab.kkai.win,ENODATA api-lab.kkai.win,,,,,,0,2,,,,,,,,https://api.globalping.io/v1/measurements/2OBc4vjOdLH1a7fsM00021heb
+13,2026-12-18 01:29:35.616,联通,北京,4808,HTTPS,D,api-lab.kkai.win,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,841,131,710,157,168,385,,,https://api.globalping.io/v1/measurements/2OBc4vjOdLH1a7fsM00021heb
+13,2026-12-18 01:29:35.616,联通,西安,4837,HTTPS,D,api-lab.kkai.win,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,948,5,943,232,246,464,,,https://api.globalping.io/v1/measurements/2OBc4vjOdLH1a7fsM00021heb
+13,2026-12-18 01:29:38.479,联通,上海乙,17621,HTTPS,A,api.kkai.win,通过,104.29.125.7,FRA,204,True,api.kkai.win,1,938,73,865,184,199,482,,,https://api.globalping.io/v1/measurements/2NOECPHQ5OmjHOoCT00021heb
+13,2026-12-18 01:29:38.479,联通,上海甲,17621,HTTPS,A,api.kkai.win,ENODATA api.kkai.win,,,,,,0,67,,,,,,,,https://api.globalping.io/v1/measurements/2NOECPHQ5OmjHOoCT00021heb
+13,2026-12-18 01:29:38.479,联通,北京,4808,HTTPS,A,api.kkai.win,通过,104.17.158.96,SJC,204,True,api.kkai.win,1,634,6,628,166,186,276,,,https://api.globalping.io/v1/measurements/2NOECPHQ5OmjHOoCT00021heb
+13,2026-12-18 01:29:38.479,联通,西安,4837,HTTPS,A,api.kkai.win,通过,104.29.125.7,FRA,204,True,api.kkai.win,1,698,5,693,189,202,302,,,https://api.globalping.io/v1/measurements/2NOECPHQ5OmjHOoCT00021heb
+13,2026-12-18 01:29:41.504,联通,上海乙,17621,DNS,A,api.kkai.win,有 IPv4,,,,,,,68,,,,,,saas.sin.fan. | singgcdn.singgnetworkcdn.com. | 172.64.156.171 | 172.64.152.5,1 | 24 | 49 | 49,https://api.globalping.io/v1/measurements/2lhnhkzFOIleDmpad00021heb
+13,2026-12-18 01:29:41.504,联通,上海甲,17621,DNS,A,api.kkai.win,缺 IPv4,,,,,,,0,,,,,,cf.xreak.top.,297,https://api.globalping.io/v1/measurements/2lhnhkzFOIleDmpad00021heb
+13,2026-12-18 01:29:41.504,联通,北京,4808,DNS,A,api.kkai.win,有 IPv4,,,,,,,0,,,,,,cf.xreak.top. | 104.29.125.7 | 104.17.158.96,56 | 56 | 56,https://api.globalping.io/v1/measurements/2lhnhkzFOIleDmpad00021heb
+13,2026-12-18 01:29:41.504,联通,西安,4837,DNS,A,api.kkai.win,有 IPv4,,,,,,,3,,,,,,cf.xreak.top. | 104.17.158.96 | 104.29.125.7,297 | 297 | 297,https://api.globalping.io/v1/measurements/2lhnhkzFOIleDmpad00021heb

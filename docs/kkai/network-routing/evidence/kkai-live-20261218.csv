@@ -1,0 +1,19 @@
+﻿北京时间,测点,ASN,与切换前测点信息相同,目标,类型,结果,地址或应答,响应码,服务器,证书,TLS,节点,毫秒,测量链接
+2026-12-18 02:17:33,Beijing,4808,True,api.kkai.win,dns,有 IPv4，未见 pick，目标匹配,cf.xreak.top | 104.29.125.7 | 104.17.158.96,0,,,,,71,https://api.globalping.io/v1/measurements/2a50urTQmvTugYiTN00021hfN
+2026-12-18 02:17:33,Shanghai乙,17621,True,api.kkai.win,dns,有 IPv4，未见 pick，目标匹配,cf.xreak.top | 104.17.158.96 | 104.29.125.7,0,,,,,64,https://api.globalping.io/v1/measurements/2a50urTQmvTugYiTN00021hfN
+2026-12-18 02:17:33,Shanghai甲,17621,True,api.kkai.win,dns,无 IPv4，新链路，目标匹配,pick.route.kkai.win | cf.xreak.top,0,,,,,240,https://api.globalping.io/v1/measurements/2a50urTQmvTugYiTN00021hfN
+2026-12-18 02:17:33,Xi'an,4837,True,api.kkai.win,dns,有 IPv4，未见 pick，目标匹配,cf.xreak.top | 104.29.125.7 | 104.17.158.96,0,,,,,3,https://api.globalping.io/v1/measurements/2a50urTQmvTugYiTN00021hfN
+2026-12-18 02:17:39,Beijing,4808,True,api.kkai.win,http,经 Cloudflare,104.29.125.7,204,cloudflare,api.kkai.win,True,FRA,1688,https://api.globalping.io/v1/measurements/2OBqrUGKRclUuq4Ng00021hfN
+2026-12-18 02:17:39,Shanghai乙,17621,True,api.kkai.win,http,经 Cloudflare,104.17.158.96,204,cloudflare,api.kkai.win,True,SJC,1133,https://api.globalping.io/v1/measurements/2OBqrUGKRclUuq4Ng00021hfN
+2026-12-18 02:17:39,Shanghai甲,17621,True,api.kkai.win,http,ENODATA api.kkai.win,,,,,,,2,https://api.globalping.io/v1/measurements/2OBqrUGKRclUuq4Ng00021hfN
+2026-12-18 02:17:39,Xi'an,4837,True,api.kkai.win,http,经 Cloudflare,104.17.158.96,204,cloudflare,api.kkai.win,True,SJC,740,https://api.globalping.io/v1/measurements/2OBqrUGKRclUuq4Ng00021hfN
+2026-12-18 02:17:42,Hangzhou,4134,True,api.kkai.win,dns,有 IPv4，未见 pick，目标匹配,cf.xreak.top | 108.162.198.229 | 172.64.52.32,0,,,,,0,https://api.globalping.io/v1/measurements/2IZtuJf2LQwT1xD8000021hfN
+2026-12-18 02:17:46,Hangzhou,4134,True,api.kkai.win,http,经 Cloudflare,172.64.52.32,204,cloudflare,api.kkai.win,True,NRT,424,https://api.globalping.io/v1/measurements/2v7uT5tpPelzWP1a900021hfN
+2026-12-18 02:17:49,Xi'an,4134,True,api.kkai.win,dns,有 IPv4，新链路，目标匹配,pick.route.kkai.win | cf.xreak.top | 172.64.52.32 | 108.162.198.229,0,,,,,360,https://api.globalping.io/v1/measurements/2AfqGRVZDItdlaBbH00021hfN
+2026-12-18 02:17:55,Xi'an,4134,True,api.kkai.win,http,经 Cloudflare,108.162.198.229,204,cloudflare,api.kkai.win,True,NRT,536,https://api.globalping.io/v1/measurements/2WqPw45nl34anwSDr00021hfN
+2026-12-18 02:17:59,Zhengzhou,24445,True,api.kkai.win,dns,有 IPv4，新链路,pick.route.kkai.win | cf.xreak.top | 25556666.xyz | 172.67.198.166 | 104.21.92.210,0,,,,,567,https://api.globalping.io/v1/measurements/2NIQJXMFJU2o1QvV400021hfN
+2026-12-18 02:17:59,Nanchang,56045,True,api.kkai.win,dns,有 IPv4，未见 pick，目标匹配,saas.sin.fan | singgcdn.singgnetworkcdn.com | 104.25.244.197,0,,,,,87,https://api.globalping.io/v1/measurements/2NIQJXMFJU2o1QvV400021hfN
+2026-12-18 02:17:59,Beijing,56041,True,api.kkai.win,dns,有 IPv4，新链路，目标匹配,pick.route.kkai.win | saas.sin.fan | singgcdn.singgnetworkcdn.com | 104.25.244.197,0,,,,,252,https://api.globalping.io/v1/measurements/2NIQJXMFJU2o1QvV400021hfN
+2026-12-18 02:18:06,Zhengzhou,24445,True,api.kkai.win,http,经 Cloudflare,104.25.244.197,204,cloudflare,api.kkai.win,True,HKG,561,https://api.globalping.io/v1/measurements/2yFrAVZSpGL5rw12200021hfO
+2026-12-18 02:18:06,Nanchang,56045,True,api.kkai.win,http,经 Cloudflare,104.25.244.197,204,cloudflare,api.kkai.win,True,HKG,1141,https://api.globalping.io/v1/measurements/2yFrAVZSpGL5rw12200021hfO
+2026-12-18 02:18:06,Beijing,56041,True,api.kkai.win,http,经 Cloudflare,104.17.112.66,204,cloudflare,api.kkai.win,True,HKG,815,https://api.globalping.io/v1/measurements/2yFrAVZSpGL5rw12200021hfO
