@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -17,7 +18,8 @@ type responsesObservation struct {
 	enabled                      bool
 	inputBytes                   int
 	published, readTag, inputTag string
-	threadTag                    string
+	threadTag, turnTag           string
+	requestTag                   string
 	providerMetadata             bool
 	outputChanged                bool
 	dispatch, match              string
@@ -39,8 +41,30 @@ func observedResponsesThread(c *gin.Context, meta responsesTurn, now time.Time) 
 	return common.GenerateHMAC("responses-observed-thread:" + string(data))[:16]
 }
 
+func responsesRequestTag(id string) string {
+	if id == "" {
+		return "unknown"
+	}
+	return common.GenerateHMAC("responses-request:" + id)[:24]
+}
+
+func (obs *responsesObservation) identify(c *gin.Context, meta responsesTurn, now time.Time) {
+	obs.requestTag = responsesRequestTag(c.GetString(common.RequestIdKey))
+	obs.threadTag = observedResponsesThread(c, meta, now)
+	if obs.threadTag == "" {
+		return
+	}
+	if meta.Turn != "" && len(meta.Turn) <= 256 {
+		obs.turnTag = common.GenerateHMAC("responses-turn:" + obs.threadTag + ":" + meta.Turn)[:24]
+	}
+}
+
+func (obs *responsesObservation) identity() string {
+	return " obs_thread=" + cmp.Or(obs.threadTag, "unknown") + " obs_turn=" + cmp.Or(obs.turnTag, "unknown")
+}
+
 func (step *wsRetryStep) observeRecord(value string) string {
-	if !step.obs.enabled || value == "" || value == wsRetryBlocked || strings.HasPrefix(value, wsRetryPending) || value == wsRetryStopped {
+	if !step.obs.enabled || value == "" || value == wsRetryBlocked || responsesPending(value) || value == wsRetryStopped {
 		return ""
 	}
 	return common.GenerateHMAC("responses-observed-record:" + step.key + ":" + value)[:16]
@@ -83,8 +107,9 @@ func (step *wsRetryStep) observationFields() string {
 	if step.obs.providerMetadata {
 		fields += " receipt_metadata=validated"
 	}
-	if step.obs.threadTag != "" {
-		fields += " obs_thread=" + step.obs.threadTag
+	fields += step.obs.identity()
+	if step.obs.requestTag != "" {
+		fields += " request=" + step.obs.requestTag
 	}
 	if step.obs.readTag != "" {
 		fields += " obs_read=" + step.obs.readTag

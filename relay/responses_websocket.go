@@ -97,6 +97,7 @@ type responsesWSControl struct {
 // Only the request worker reads or changes billing state. Socket readers pass
 // bounded messages to it; cancellation never performs an independent refund.
 type responsesWSCallState struct {
+	result           ResponsesResult
 	inbox            chan responsesWSMessage
 	controls         chan responsesWSControl
 	stopRequested    atomic.Bool
@@ -279,6 +280,7 @@ func (s *responsesWSSession) keepClientAlive(interval time.Duration) {
 
 func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []byte, envelope responsesWSCreateEvent, streamID string, requestID string) {
 	create, parseErr := normalizeResponsesWSCreateEvent(message, envelope, streamID)
+	state.result.request = responsesRequestTag(requestID)
 	var apiErr *types.NewAPIError
 	var upstreamURLs []string
 	defer func() {
@@ -307,12 +309,16 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		s.clientWriteMu.Lock()
 		s.stateMu.Lock()
 		if outgoing != nil {
+			state.result.write = "failed"
 			if err := s.client.SetWriteDeadline(s.clientWriteBudget.Deadline(time.Now(), len(outgoing.body))); err != nil {
 				state.closeCode = websocket.CloseInternalServerErr
 			} else if err := s.client.WriteMessage(outgoing.kind, outgoing.body); err != nil {
 				state.closeCode = websocket.CloseInternalServerErr
-			} else if !state.stopRequested.Load() && s.ctx.Err() == nil {
-				withdraw = nil
+			} else {
+				state.result.write = "accepted"
+				if !state.stopRequested.Load() && s.ctx.Err() == nil {
+					withdraw = nil
+				}
 			}
 		}
 		if state.closeCode != 0 {
@@ -328,6 +334,7 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		if withdraw != nil {
 			withdraw()
 		}
+		state.result.emit("ws", apiErr, state.stopRequested.Load(), 0)
 	}()
 	request := s.request.Clone(s.ctx)
 	request.Body = io.NopCloser(bytes.NewReader(message))
@@ -366,11 +373,20 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	var confirmedInterrupt bool
 	var retryStep *wsRetryStep
 	defer func() {
+		if dispatched {
+			state.result.attempts = 1
+		}
+		state.result.capture(info)
+	}()
+	defer func() {
 		if retryStep != nil {
 			if dispatched {
 				retryStep.attempt = kkaiattribution.WSAttemptTag(kkaiattribution.WSInterruptField(s.upstreamNonce), s.upstreamCreates)
 			}
 			retryStep.uncertain = info != nil && info.ResponsesBillingUncertain()
+			if info != nil && retryStep.codex && state.terminal == nil {
+				retryStep.partial = info.ResponsesBoundary.Risk
+			}
 			settled := apiErr == nil && info != nil && info.ResponsesSettled && !retryStep.uncertain &&
 				state.terminal != nil && info.StreamStatus != nil && info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)
 			retainClaim := info != nil && (info.ResponsesPossiblySent || retryStep.uncertain)
@@ -480,6 +496,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		return apiErr
 	}
 	step := responsesRetryStep(c, create)
+	state.result.step = step
 	state.checkFirst503Frame(step)
 	if step != nil {
 		step.ws = true
@@ -499,9 +516,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			}
 		}
 		if state.terminal != nil {
+			state.result.restored = true
 			if step.replay != nil {
 				if err := s.writeClient(websocket.TextMessage, step.replay); err != nil {
 					state.terminal = nil
+					state.result.write = "failed"
 					return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 				}
 				step.logRetry("ws", "output_written")
@@ -1005,6 +1024,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 				return nil
 			}
 			if stopErr == nil {
+				if retryStep != nil && retryStep.codex {
+					info.ResponsesBoundary.Observe(event.Type, string(incoming.body))
+				}
 				if socket != nil && incoming.kind == websocket.TextMessage {
 					socket.Event(incoming.body)
 					stopErr = socket.Stopped()

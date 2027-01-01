@@ -29,6 +29,11 @@ import (
 const wsTakeoverTTL = 2 * time.Minute
 const wsClaimTTL = 30 * time.Minute
 const wsRetryBlocked = "blocked"
+
+// Legacy blocked:<id> conflates lost text, delivered tools and ordinary
+// retries. Only the writer can distinguish a fresh generation from a stop.
+const wsFresh = "regenerate-v1:"
+const wsPartial = "partial-v1:"
 const wsRetryStopped = "stopped"
 const wsRetryPending = "pending:"
 const wsReasoningReceipt = "reasoning-v1:"
@@ -56,6 +61,8 @@ var recentResponseText = hot.NewHotCache[string, []byte](hot.LRU, 512).
 	WithTTL(wsClaimTTL).WithJanitor().Build()
 
 type wsRetryStep struct {
+	partial string
+
 	first503                               *first503Attempt
 	namedStream                            bool
 	obs                                    responsesObservation
@@ -453,7 +460,7 @@ func responsesRetryStep(c *gin.Context, create responsesWSCreateRequest) *wsRetr
 		refusalGroups: [3]string{c.GetString(string(constant.ContextKeyUserGroup)), c.GetString(string(constant.ContextKeyTokenGroup)), c.GetString(string(constant.ContextKeyUsingGroup))},
 	}
 	if step.obs.enabled {
-		step.obs.threadTag = observedResponsesThread(c, meta, time.Now())
+		step.obs.identify(c, meta, time.Now())
 	}
 	if req.PreviousResponseID != "" {
 		step.parent = common.GenerateHMAC("responses-parent:" + req.PreviousResponseID)
@@ -595,29 +602,14 @@ func (step *wsRetryStep) checkReplay(body []byte) ([]byte, *types.NewAPIError) {
 	}
 	var replacement []byte
 	if step.createdOnly {
-		// Remove optional hosted search from this takeover alone. Keep raw
-		// client tool schemas and history intact, then check the final bytes.
-		doc := ojson.NewDoc(body)
-		tools := doc.Get("tools").Array()
-		local := make([]common.RawMessage, 0, len(tools))
-		for _, tool := range tools {
-			if kind := tool.Get("type").Str; kind != "web_search" && kind != "web_search_preview" {
-				local = append(local, common.RawMessage(tool.Raw))
-			}
-		}
-		choice := doc.Get("tool_choice")
-		if choice.Type == ojson.String && choice.Str != "auto" && choice.Str != "none" &&
-			(choice.Str != "required" || len(local) != len(tools)) {
+		var ok bool
+		replacement, ok = localReplayBody(body)
+		if !ok {
 			step.logRetry("http_stream", "regenerating_with_original_tools")
 			return nil, nil
 		}
-		if len(local) != len(tools) {
-			if relaycommon.SetJSONMember(doc, "", "tools", local) != nil {
-				step.logRetry("http_stream", "regenerating_with_original_tools")
-				return nil, nil
-			}
-			body = doc.Bytes()
-			replacement = body
+		if replacement != nil {
+			body = replacement
 		}
 	}
 	var fields map[string]any
@@ -636,6 +628,34 @@ func (step *wsRetryStep) checkReplay(body []byte) ([]byte, *types.NewAPIError) {
 		step.logRetry("http_stream", "regenerating_with_channel_options")
 	}
 	return nil, nil
+}
+
+// Remove optional hosted search only for this recovery, preserving the
+// client's local tools and the exact numeric types in their schemas.
+func localReplayBody(body []byte) ([]byte, bool) {
+	doc := ojson.NewDoc(body)
+	tools := doc.Get("tools").Array()
+	local := make([]common.RawMessage, 0, len(tools))
+	for _, tool := range tools {
+		if kind := tool.Get("type").Str; kind != "web_search" && kind != "web_search_preview" {
+			if nested := tool.Get("tools"); nested.Exists() && !responsesReplayToolsSafe(nested.Value(), false, false) {
+				return nil, false
+			}
+			local = append(local, common.RawMessage(tool.Raw))
+		}
+	}
+	choice := doc.Get("tool_choice")
+	if choice.Type == ojson.String && choice.Str != "auto" && choice.Str != "none" &&
+		(choice.Str != "required" || len(local) != len(tools)) {
+		return nil, false
+	}
+	if len(local) != len(tools) {
+		if relaycommon.SetJSONMember(doc, "", "tools", local) != nil {
+			return nil, false
+		}
+		return doc.Bytes(), true
+	}
+	return nil, true
 }
 
 // A POST supplies its own input. A non-Codex WS event is also self-keyed
@@ -665,10 +685,10 @@ func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, 
 	if strings.HasPrefix(value, wsRefusal) {
 		return nil, step.resumeRefusal(value, responsesPending(previous) || followOnly || ctx.Err() != nil)
 	}
-	if strings.HasPrefix(value, wsRetryPending) {
+	if responsesPending(value) {
 		return nil, responsesInProgress()
 	}
-	if step.httpStream {
+	if step.httpStream || (step.codex && isProtectedReceipt(value)) {
 		terminal, apiErr := step.restore(value, create)
 		if terminal != nil || apiErr != nil {
 			return terminal, apiErr
@@ -700,7 +720,7 @@ func (step *wsRetryStep) resumeGeneration(ctx context.Context, previous string, 
 		if strings.HasPrefix(current, wsRefusal) {
 			return nil, step.resumeRefusal(current, true)
 		}
-		if step.httpStream {
+		if step.httpStream || (step.codex && isProtectedReceipt(current)) {
 			if terminal, apiErr := step.restore(current, create); terminal != nil || apiErr != nil {
 				return terminal, apiErr
 			}
@@ -764,6 +784,9 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 		return nil, nil
 	}
 	step.httpStream = stream
+	if step.obs.enabled {
+		c.Set("responses_step", step)
+	}
 	step.timing = timing
 	if timing != nil {
 		timing.Bytes = len(body)
@@ -814,6 +837,7 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	}
 	if terminal != nil {
 		info.ResponsesRestored = true
+		info.ResponsesWrite = "failed"
 		helper.SetEventStreamHeaders(c)
 		c.Header("Cache-Control", "no-store")
 		if step.replay != nil {
@@ -825,6 +849,7 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 		}
 		if err := helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: "response.completed"}, string(terminal.body)); err == nil {
 			helper.Done(c)
+			info.ResponsesWrite = "accepted"
 			step.logRetry("http_stream", "terminal_written")
 		} else {
 			step.logRetry("http_stream", "terminal_write_failed")
@@ -834,7 +859,10 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	info.ResponsesRetryGuard = true
 	if stream {
 		info.ResponsesObserveOutput = step.obs.enabled
-		info.ResponsesCheckReplay = step.checkReplay
+		info.ResponsesCheckReplay = func(body []byte) ([]byte, *types.NewAPIError) {
+			info.ResponsesBoundary = relaycommon.ResponsesBoundary{}
+			return step.checkReplay(body)
+		}
 		info.ResponsesCompleted = func(data []byte) {
 			step.obs.outputChanged = info.ResponsesOutputChanged
 			step.httpReceipt = step.completionReceipt(data)
@@ -848,6 +876,19 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 		if stream && info.StreamStatus != nil && !info.ResponsesSettled && !info.ResponsesRefundFailed && !info.MembershipSettlementFailed {
 			step.stopped = c.Request.Context().Err() != nil
 			step.interrupted = info.StreamStatus.EndedWithoutEvent() || info.ResponsesEarlyFailure
+		}
+		if stream && step.codex && (!completed || !info.ResponsesSettled) {
+			code := common.GetContextKeyString(c, constant.ContextKeyResponsesStreamUpstreamErrorCode)
+			missing := common.GetContextKeyString(c, constant.ContextKeyResponsesStreamFailedEventType) == "stream.no_successful_terminal"
+			b := info.ResponsesBoundary
+			if missing || code == "upstream_stream_read_error" || code == "upstream_http2_stream_error" || code == "upstream_stream_truncated" {
+				step.partial = b.Risk
+				if step.partial == "" && step.tools {
+					step.partial = "result_sent"
+				}
+
+			}
+
 		}
 		step.uncertain = info.ResponsesBillingUncertain()
 		if value := step.refusalReceipt(info); value != "" {
@@ -961,9 +1002,10 @@ func (step *wsRetryStep) claim() (string, error) {
 		ok, err = step.redis.SetNX(ctx, step.key, step.owner, wsClaimTTL).Result()
 	} else {
 		step.recoveryStarted = time.Now()
-		const take = `local ttl=redis.call('PTTL',KEYS[1])
-if redis.call('GET',KEYS[1]) ~= ARGV[1] or ttl <= tonumber(ARGV[3]) then return 0 end
+		const take = readStepRecord + `
+if value ~= ARGV[1] or ttl <= tonumber(ARGV[3]) then return 0 end
 redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[4])
+if detailed then redis.call('DEL',detail) end
 return ttl`
 		// A new generation may take longer than the old receipt has left.
 		// Renew atomically and undo the extension if nothing is sent.
@@ -1013,6 +1055,22 @@ return ttl`
 
 // A retry waiting for settlement only reads. A missing key must never
 // turn this wait into a new dispatch. Use the Redis clock across slots.
+// A rollback reader understands only "stopped". Never expose an
+// interruption as a running lease or as permission to regenerate. A new
+// reader can use the extension only within the same atomic snapshot and
+// lifetime. Claim compares the complete record and consumes it atomically.
+const readStepRecord = `
+local value=redis.call('GET',KEYS[1])
+local ttl=redis.call('PTTL',KEYS[1])
+local detail=KEYS[1]..':detail'
+local detailed=false
+if value=='` + wsRetryStopped + `' and ttl>0 and redis.call('PTTL',detail)==ttl then
+ local data=redis.call('GET',detail)
+ local partial='` + wsPartial + `'
+ if data and string.sub(data,1,#partial)==partial then value=data; detailed=true end
+end
+`
+
 func (step *wsRetryStep) previous(ctx context.Context) (string, error) {
 	if step.redis == nil {
 		if value, ok := localWSSteps.Load(step.key); ok {
@@ -1022,7 +1080,7 @@ func (step *wsRetryStep) previous(ctx context.Context) (string, error) {
 		}
 		return wsRetryBlocked, nil
 	}
-	const read = `return {redis.call('GET',KEYS[1]),redis.call('PTTL',KEYS[1])}`
+	const read = readStepRecord + ` return {value,ttl}`
 	pair, err := step.redis.Eval(ctx, read, []string{step.key}).Slice()
 	if err != nil {
 		return "", err
@@ -1125,7 +1183,13 @@ func (step *wsRetryStep) publish(value string) {
    ttl=redis.call('PTTL',KEYS[1])-tonumber(ARGV[5])
    if ttl<=0 then redis.call('DEL',KEYS[1]); return release() end
  end
- redis.call('SET',KEYS[1],ARGV[2],'PX',ttl)
+ local partial='` + wsPartial + `'
+ if string.sub(ARGV[2],1,#partial)==partial then
+   redis.call('SET',KEYS[1],'` + wsRetryStopped + `','PX',ttl)
+   redis.call('SET',KEYS[1]..':detail',ARGV[2],'PX',ttl)
+ else
+   redis.call('SET',KEYS[1],ARGV[2],'PX',ttl)
+ end
  return release()`
 	if n, err := step.redis.Eval(ctx, finish, step.leaseKeys(), step.owner, value, ttl.Milliseconds(), handback, step.leaseExtension.Milliseconds()).Int(); err != nil || n != 1 {
 		common.SysError("WebSocket retry receipt could not be published" + step.traceFields())
@@ -1233,15 +1297,19 @@ func (step *wsRetryStep) finish(dispatched, success bool, terminal *responsesWSM
 	}
 	if !success && step.ws && step.stopped {
 		value = wsRetryStopped
+	} else if !success && step.partial != "" {
+		value = wsPartial + common.NewRequestId() + ":" + step.partial
+
 	} else if value == wsRetryBlocked {
-		// Distinguish successive unsuccessful attempts during compare-and-swap.
-		if !success && step.ws && step.interrupted && step.replayBlocked && step.tailCount == 0 && step.recoveryClaim == "" && step.first503 != nil && first503Mode() != "off" {
-			// canResume established zero output, not zero execution. Preserve
-			// the block and distinguish it from a completed, unusable receipt.
-			value = wsQuietBlock + common.NewRequestId()
-		} else {
-			value += ":" + common.NewRequestId()
+		// No guarded frames. Preserve normal retry behavior for the
+		// transport paths which permit a fresh request.
+		prefix := wsFresh
+		if !step.codex {
+			prefix = wsRetryBlocked + ":"
+		} else if !success && step.ws && step.interrupted && step.replayBlocked && step.tailCount == 0 && step.recoveryClaim == "" && step.first503 != nil && first503Mode() != "off" {
+			prefix = wsQuietBlock
 		}
+		value = prefix + common.NewRequestId()
 	}
 	step.publish(value)
 	step.logFinish(value, success)
@@ -1531,7 +1599,10 @@ func (step *wsRetryStep) awaitSettlement(ctx context.Context, value string) (str
 
 func (step *wsRetryStep) restore(value string, create responsesWSCreateRequest) (*responsesWSMessage, *types.NewAPIError) {
 	if step.codex {
-		if strings.HasPrefix(value, wsRetryPending) {
+		if isProtectedReceipt(value) {
+			return nil, step.rejectPartial(value)
+		}
+		if responsesPending(value) {
 			return nil, responsesInProgress()
 		}
 		if value == wsRetryStopped {
