@@ -166,11 +166,7 @@ func (scenario codexScenario) run(t *testing.T) {
 	engine.Use(func(c *gin.Context) {
 		c.Next()
 		if c.Request.Method == http.MethodPost {
-			if scenario.pending == "tools" && c.Writer.Status() == http.StatusBadRequest {
-				assert.True(t, trace.pendingPing.Load())
-			} else {
-				assert.Equal(t, http.StatusOK, c.Writer.Status())
-			}
+			assert.Equal(t, http.StatusOK, c.Writer.Status())
 			if scenario.pending != "" {
 				timing := common.ResponsesTimingFor(c)
 				if timing.ClientGoneMS.Load() > 0 {
@@ -229,29 +225,27 @@ func (scenario codexScenario) run(t *testing.T) {
 		assert.True(t, trace.sawDisconnect.Load())
 		assert.True(t, trace.pendingPing.Load())
 	}
-	if scenario.pending == "tools" {
-		// The original completed on the provider. Re-dispatching its
-		// unverified command could execute it twice.
-		assert.GreaterOrEqual(t, trace.httpAttempts.Load(), int32(2))
-		assert.EqualValues(t, 1, trace.httpDispatches.Load())
-		assertCodexAccounting(t, f, 1)
-		return
-	}
 	wantHTTP := int(scenario.answerIndex()) + 1
 	dispatches := wantHTTP
 	if scenario.earlyFailure != "" {
 		dispatches++
 	}
-	assert.EqualValues(t, dispatches, trace.httpDispatches.Load(), "no repeated generation on fallback")
-
+	attempts, charges := wantHTTP, wantHTTP
 	if scenario.drop || scenario.earlyFailure != "" {
-		assert.EqualValues(t, wantHTTP+1, trace.httpAttempts.Load())
-	} else {
-		assert.EqualValues(t, wantHTTP, trace.httpAttempts.Load())
+		attempts++
 	}
+	if scenario.pending == "tools" {
+		// The waiting connection cannot dispatch. A later retry of the
+		// original input can generate again after the first call settled.
+		attempts++
+		dispatches++
+		charges++
+	}
+	assert.EqualValues(t, attempts, trace.httpAttempts.Load())
+	assert.EqualValues(t, dispatches, trace.httpDispatches.Load())
 	require.EqualValues(t, wantHTTP, trace.turns.Load())
 	require.True(t, trace.recovered.Load(), "the second turn must contain the first reply once")
-	assertCodexAccounting(t, f, wantHTTP)
+	assertCodexAccounting(t, f, charges)
 }
 
 const codexRejectSecret = "0123456789abcdef0123456789abcdef"
@@ -300,15 +294,6 @@ func (scenario codexScenario) proxy(t *testing.T, gateway string, handler http.H
 				return
 			}
 			defer res.Body.Close()
-			if scenario.pending == "tools" && res.StatusCode == http.StatusBadRequest {
-				body, err := io.ReadAll(res.Body)
-				assert.NoError(t, err)
-				assert.Contains(t, string(body), "responses_outcome_unknown")
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(res.StatusCode)
-				_, _ = w.Write(body)
-				return
-			}
 			if !assert.Equal(t, http.StatusOK, res.StatusCode) {
 				return
 			}
@@ -483,10 +468,6 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 				require.NotEmpty(t, turn)
 				require.Equal(t, thread, r.Params.ThreadID)
 				require.Equal(t, turn, r.Params.Turn.ID)
-				if scenario.pending == "tools" {
-					require.Equal(t, "failed", r.Params.Turn.Status)
-					return
-				}
 				require.Equal(t, "completed", r.Params.Turn.Status)
 
 				if !scenario.drop && scenario.earlyFailure == "" {
@@ -513,11 +494,6 @@ func (scenario codexScenario) exerciseCodexTurns(t *testing.T, gateway, token st
 	require.NotEmpty(t, thread)
 	for i := 1; i <= 2; i++ {
 		call(2+i, "turn/start", map[string]any{"threadId": thread, "input": []any{map[string]string{"type": "text", "text": fmt.Sprintf("synthetic-user-%d", i)}}})
-		if scenario.pending == "tools" {
-			require.Zero(t, calls)
-			require.Zero(t, answers)
-			return
-		}
 		require.Equal(t, i, answers, "client must see each answer exactly once")
 
 		if tools {

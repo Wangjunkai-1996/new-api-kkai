@@ -149,6 +149,8 @@ func TestToolReceiptUnverifiableTerminal(t *testing.T) {
 		{"mixed", tool + "," + recoveryAnswer, false, false},
 		{"over limit", strings.Repeat(recoveryAnswer+",", 16) + tool, false, false},
 		{"settlement", tool, false, true},
+		{"extension without settlement", tool[:len(tool)-1] + `,"extension":1}`, false, true},
+		{"incomplete tool", tool[:len(tool)-1] + `,"extension":1,"status":"in_progress"}`, false, false},
 		{"tool followed by stream error", "", true, true},
 		{"empty completion after tool", "", true, false},
 	} {
@@ -175,6 +177,52 @@ func TestToolReceiptUnverifiableTerminal(t *testing.T) {
 			require.Nil(t, done)
 			require.NotNil(t, e)
 			require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+		})
+	}
+}
+
+func TestSettledToolRetryWithUnknownFields(t *testing.T) {
+	store := recoveryRedis(t)
+	const call = `{"type":"custom_tool_call","name":"edit","call_id":"call_1","input":"private patch","extension":"private field"}`
+	const input = recoveryUser + `,{"type":"function_call","name":"lookup","call_id":"prior","arguments":"{}"},{"type":"function_call_output","call_id":"prior","output":"result"}`
+	c, _ := recoveryContext()
+	req := recoveryRequest(t, "turn", input, false)
+	req.Request.Stream = common.GetPointer(true)
+	info := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
+	finish, err := BeginResponsesHTTP(c, info, &req.Request, req.Body)
+	require.Nil(t, err)
+	require.NotNil(t, finish)
+	info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + call + `]}}`))
+	info.StreamStatus.MarkCompleted()
+	info.ResponsesSettled = true
+	finish()
+	assert.NotContains(t, store.Dump(), "private")
+
+	for _, tc := range []struct {
+		name, history string
+		stream, retry bool
+	}{
+		{"already received", input + "," + call, true, false},
+		{"stripped extension", input + "," + strings.Replace(call, `,"extension":"private field"`, "", 1), true, false},
+		{"changed history", strings.Replace(input, "lookup", "write", 1), true, false},
+		{"non-stream", input, false, false},
+		{"same input without output", input, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, w := recoveryContext()
+			next := recoveryRequest(t, "turn", tc.history, false)
+			next.Request.Stream = common.GetPointer(tc.stream)
+			done, e := BeginResponsesHTTP(ctx, &relaycommon.RelayInfo{}, &next.Request, next.Body)
+			assert.Empty(t, w.Body.String())
+			if tc.retry {
+				require.Nil(t, e)
+				require.NotNil(t, done)
+				done()
+				return
+			}
+			require.Nil(t, done)
+			require.NotNil(t, e)
+			assert.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
 		})
 	}
 }
