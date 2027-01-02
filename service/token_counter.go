@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -124,6 +125,13 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 	// 是否在非流模式下本地计算媒体token数量
 	if !constant.GetMediaTokenNotStream && !info.IsStream {
 		shouldFetchFiles = false
+	}
+
+	if shouldFetchFiles && len(meta.Files) > 0 && info.RelayFormat == types.RelayFormatOpenAIResponses &&
+		c != nil && c.Request != nil && c.Request.Method == http.MethodPost && c.Request.URL.Path == "/v1/responses" {
+		if err := prefetchResponsesImages(c, meta.Files); err != nil {
+			return 0, fmt.Errorf("error getting file type: %w", err)
+		}
 	}
 
 	// 使用统一的文件服务获取文件类型

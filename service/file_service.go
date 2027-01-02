@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -89,7 +90,12 @@ func LoadFileSource(c *gin.Context, source types.FileSource, reason ...string) (
 				return data, nil
 			}
 		}
-		cachedData, err = loadFromURL(c, s.URL, reason...)
+		// Preserve the original lifetime for non-prefetched loads.
+		ctx := context.Background()
+		if c != nil {
+			ctx = context.WithoutCancel(c)
+		}
+		cachedData, err = loadFromURL(ctx, s.URL, reason...)
 	case *types.Base64Source:
 		if c != nil {
 			contextKey = getBase64ContextCacheKey(s.Base64Data, s.MimeType)
@@ -154,14 +160,14 @@ func CleanupFileSources(c *gin.Context) {
 }
 
 // loadFromURL 从 URL 加载文件
-func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFileData, error) {
+func loadFromURL(ctx context.Context, url string, reason ...string) (*types.CachedFileData, error) {
 	// 下载文件
 	var maxFileSize = constant.MaxFileDownloadMB * 1024 * 1024
 
 	if common.DebugEnabled {
-		logger.LogDebug(c, "loadFromURL: initiating download")
+		logger.LogDebug(ctx, "loadFromURL: initiating download")
 	}
-	resp, err := DoDownloadRequest(url, reason...)
+	resp, err := doDownloadRequest(ctx, url, reason...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to download file from %s: %w", url, err)
 	}
@@ -173,7 +179,7 @@ func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFil
 
 	// 读取文件内容（限制大小）
 	if common.DebugEnabled {
-		logger.LogDebug(c, "loadFromURL: reading response body")
+		logger.LogDebug(ctx, "loadFromURL: reading response body")
 	}
 	fileBytes, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxFileSize+1)))
 	if err != nil {
@@ -198,7 +204,7 @@ func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFil
 		diskPath, err := writeToDiskCache(base64Data)
 		if err != nil {
 			// 磁盘缓存失败，回退到内存
-			logger.LogWarn(c, common.LogText("Failed to write to disk cache, falling back to memory: %v", err))
+			logger.LogWarn(ctx, common.LogText("Failed to write to disk cache, falling back to memory: %v", err))
 			cachedData = types.NewMemoryCachedData(base64Data, mimeType, int64(len(fileBytes)))
 		} else {
 			cachedData = types.NewDiskCachedData(diskPath, mimeType, int64(len(fileBytes)))
@@ -208,7 +214,7 @@ func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFil
 			}
 			common.IncrementDiskFiles(base64Size)
 			if common.DebugEnabled {
-				logger.LogDebug(c, "File cached to disk: %s, size: %d bytes", diskPath, base64Size)
+				logger.LogDebug(ctx, "File cached to disk: %s, size: %d bytes", diskPath, base64Size)
 			}
 		}
 	} else {
@@ -219,7 +225,7 @@ func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFil
 	// 如果是图片，尝试获取图片配置
 	if strings.HasPrefix(mimeType, "image/") {
 		if common.DebugEnabled {
-			logger.LogDebug(c, "loadFromURL: decoding image config")
+			logger.LogDebug(ctx, "loadFromURL: decoding image config")
 		}
 		config, format, err := decodeImageConfig(fileBytes)
 		if err == nil {
