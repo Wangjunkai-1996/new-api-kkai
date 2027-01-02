@@ -586,6 +586,18 @@ func TestResponsesRecoveryDeliveredToolBatch(t *testing.T) {
 		assert.NotContains(t, server.Dump(), raw)
 	}
 
+	// With no tool history, an exact retry can start over. If it is never
+	// dispatched, the original batch must still be restorable below.
+	ctx, w := recoveryContext()
+	info := &relaycommon.RelayInfo{}
+	done, e := BeginResponsesHTTP(ctx, info, &req.Request, req.Body)
+	require.Nil(t, e)
+	require.NotNil(t, done)
+	assert.True(t, info.ResponsesRetryGuard)
+	assert.False(t, info.ResponsesRestored)
+	assert.Empty(t, w.Body.String())
+	done()
+
 	for _, tc := range []struct {
 		name, tail string
 		delivered  bool
@@ -599,14 +611,9 @@ func TestResponsesRecoveryDeliveredToolBatch(t *testing.T) {
 		{"duplicate id", strings.Replace(batch, "call_b", "call_a", 1), false},
 		{"wrong order", second + "," + first, false},
 		{"extra final text", batch + "," + recoveryAnswer, false},
-		{"missing", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			input := recoveryUser
-			if tc.tail != "" {
-				input += "," + tc.tail
-			}
-			retry := recoveryRequest(t, "batch", input, false)
+			retry := recoveryRequest(t, "batch", recoveryUser+","+tc.tail, false)
 			retry.Request.Stream = common.GetPointer(true)
 			ctx, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}

@@ -88,6 +88,7 @@ type responsesRetryState struct {
 	finalText, replay                      []byte
 	key, owner, options, delivered, parent string
 	model                                  string
+	toolMetadata                           string
 	httpReceipt                            string
 	input                                  []any
 	redis                                  *redis.Client
@@ -95,10 +96,11 @@ type responsesRetryState struct {
 }
 
 type responsesReceipt struct {
-	ToolBatch bool `json:",omitempty"`
-	ID        string
-	Options   string
-	Output    string
+	ToolBatch    bool   `json:",omitempty"`
+	ToolMetadata string `json:",omitempty"`
+	ID           string
+	Options      string
+	Output       string
 	receiptOutputPrefix
 	Parent       string
 	History      string `json:",omitempty"`
@@ -152,10 +154,11 @@ func (item responsesRetryItem) textDigest() string {
 // A matching batch proves the client already has every call. Store only a
 // digest and acknowledge only the terminal, never cache or replay tool items.
 // Codex may omit the provider's item ID and completed status in history.
-func deliveredToolBatch(items []any) (string, receiptOutputPrefix) {
+func deliveredToolBatch(items []any) (string, receiptOutputPrefix, string) {
 	end := len(items)
 	seen := make(map[string]bool)
 	var calls [][]string
+	var metadata [][3]any
 	for end > 0 {
 		item, _ := items[end-1].(map[string]any)
 		kind, _ := item["type"].(string)
@@ -169,37 +172,53 @@ func deliveredToolBatch(items []any) (string, receiptOutputPrefix) {
 		name, _ := item["name"].(string)
 		value, ok := item[arg].(string)
 		if !ok || value == "" || id == "" || seen[id] || name == "" {
-			return "", receiptOutputPrefix{}
+			return "", receiptOutputPrefix{}, ""
 		}
 		for field, raw := range item {
 			switch field {
 			case "type", "call_id", "name", arg:
+			case "metadata", "provider_metadata":
+				// Recorded below in a fixed order, independent of map iteration.
+				if _, ok := raw.(map[string]any); raw != nil && !ok {
+					return "", receiptOutputPrefix{}, ""
+				}
 			case "id", "namespace":
 				if _, ok := raw.(string); raw != nil && !ok {
-					return "", receiptOutputPrefix{}
+					return "", receiptOutputPrefix{}, ""
 				}
 			case "status":
 				if raw != nil && raw != "completed" {
-					return "", receiptOutputPrefix{}
+					return "", receiptOutputPrefix{}, ""
 				}
 			default:
-				return "", receiptOutputPrefix{}
+				return "", receiptOutputPrefix{}, ""
 			}
 		}
 		seen[id] = true
+		if item["metadata"] != nil || item["provider_metadata"] != nil {
+			metadata = append(metadata, [3]any{id, item["metadata"], item["provider_metadata"]})
+		}
 		namespace, _ := item["namespace"].(string)
 		calls = append(calls, []string{kind, id, namespace, name, value})
 		end--
 	}
 	if len(calls) == 0 {
-		return "", receiptOutputPrefix{}
+		return "", receiptOutputPrefix{}, ""
 	}
 	prefix, ok := responsesOutputPrefix(items[:end])
 	data, err := common.Marshal(calls)
 	if err != nil || !ok {
-		return "", receiptOutputPrefix{}
+		return "", receiptOutputPrefix{}, ""
 	}
-	return common.GenerateHMAC("ws-tool-batch:" + string(data)), prefix
+	var tag string
+	if metadata != nil {
+		raw, err := common.Marshal(metadata)
+		if err != nil || len(raw) > 16<<10 {
+			return "", receiptOutputPrefix{}, ""
+		}
+		tag = common.GenerateHMAC("ws-tool-meta:" + string(raw))
+	}
+	return common.GenerateHMAC("ws-tool-batch:" + string(data)), prefix, tag
 }
 
 // Codex omits the item ID and can insert nulls for these optional fields
@@ -352,7 +371,7 @@ func completeToolBatchStart(input []any) int {
 			return -1
 		}
 	}
-	digest, _ := deliveredToolBatch(input[start:end])
+	digest, _, _ := deliveredToolBatch(input[start:end])
 	if digest == "" {
 		return -1
 	}
@@ -402,7 +421,7 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 	if common.DecodeJsonNumbers(bytes.NewReader(body), &fields) != nil {
 		return nil
 	}
-	var delivered string
+	var delivered, toolMetadata string
 	var prefix receiptOutputPrefix
 	var tailCount int
 	var tools bool
@@ -441,7 +460,10 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 			}
 		}
 		if last["type"] == "function_call" || last["type"] == "custom_tool_call" {
-			delivered, prefix = deliveredToolBatch(tail)
+			delivered, prefix, toolMetadata = deliveredToolBatch(tail)
+			if delivered != "" && !validToolTail(req.Input, tail, end) {
+				delivered = ""
+			}
 		} else {
 			var valid bool
 			prefix, valid = responsesOutputPrefix(tail)
@@ -498,15 +520,16 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 		obs:           responsesObservation{enabled: common.GetEnvOrDefaultBool("KKAI_RESPONSES_HTTP_LOGS", true), inputBytes: len(req.Input)},
 		replayBlocked: tools || !responsesReplaySafe(fields, items, true),
 		// Keep the Redis namespace shared with older writers.
-		key:       "ws:step:" + common.GenerateHMAC(string(scope)),
-		owner:     responsesRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
-		model:     req.Model,
-		tools:     tools,
-		tailCount: tailCount,
-		options:   common.GenerateHMAC(string(options)),
-		delivered: delivered,
-		prefix:    prefix,
-		input:     items,
+		key:          "ws:step:" + common.GenerateHMAC(string(scope)),
+		owner:        responsesRetryPending + strconv.FormatInt(time.Now().Unix(), 10) + ":" + common.NewRequestId(),
+		model:        req.Model,
+		tools:        tools,
+		tailCount:    tailCount,
+		options:      common.GenerateHMAC(string(options)),
+		delivered:    delivered,
+		prefix:       prefix,
+		input:        items,
+		toolMetadata: toolMetadata,
 		refusalGroups: [3]string{
 			c.GetString(string(constant.ContextKeyUserGroup)),
 			c.GetString(string(constant.ContextKeyTokenGroup)),
@@ -528,6 +551,7 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 	}
 	if common.RedisEnabled {
 		step.redis = common.RDB
+
 	}
 	return step
 }
@@ -736,15 +760,15 @@ func (step *responsesRetryState) resumeGeneration(ctx context.Context, previous 
 	if responsesPending(value) {
 		return nil, responsesInProgress()
 	}
+	// Waiters may acknowledge a tool, but must not dispatch it again.
+	if toolReceipt(value) && (!step.httpStream || responsesPending(previous) && step.tailCount == 0) {
+		return nil, unknownResponsesOutcome("tool")
+	}
 	if step.httpStream || isProtectedReceipt(value) {
 		terminal, apiErr := step.restore(value)
 		if terminal != nil || apiErr != nil {
 			return terminal, apiErr
 		}
-	}
-	// A missing or changed tool batch is never permission to run it again.
-	if strings.HasPrefix(strings.TrimPrefix(value, responsesDeltaProof), responsesToolReceipt) {
-		return nil, unknownResponsesOutcome("tool")
 	}
 	if ctx.Err() != nil {
 		return nil, types.NewError(ctx.Err(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
@@ -915,6 +939,9 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 		info.ResponsesCompleted = func(data []byte) {
 			step.obs.outputChanged = info.ResponsesOutputChanged
 			step.httpReceipt = step.completionReceipt(data)
+			if toolReceipt(step.httpReceipt) {
+				step.partial = "tool"
+			}
 		}
 	}
 	return func() {
@@ -956,6 +983,10 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 
 func retryStoreUnavailable() *types.NewAPIError {
 	return types.NewErrorWithStatusCode(errors.New("cannot verify response retry state"), types.ErrorCodeUpdateDataError, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+}
+
+func toolReceipt(value string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(value, responsesDeltaProof), responsesToolReceipt)
 }
 
 // Never reconstruct an answer from an expired or malformed receipt.
@@ -1390,19 +1421,20 @@ func (step *responsesRetryState) completionReceipt(body []byte) (receipt string)
 	step.finalText = nil
 	var answer responsesRetryItem
 	var prefix receiptOutputPrefix
-	var output string
+	var output, toolMetadata string
 	last := r.Output[len(r.Output)-1]
 	kind := ojson.GetBytes(last, "type").Str
 	tools := kind == "function_call" || kind == "custom_tool_call"
 	if tools && !step.compactSummary {
 		items := make([]any, len(r.Output))
 		for i, raw := range r.Output {
-			if common.DecodeJsonNumbers(bytes.NewReader(raw), &items[i]) != nil {
+			if common.DecodeJsonNumbers(bytes.NewReader(raw), &items[i]) != nil || !unambiguousToolMetadata(raw, items[i]) {
 				step.reason = "invalid_tool_batch"
 				return responsesRetryBlocked
 			}
 		}
-		output, prefix = deliveredToolBatch(items)
+		output, prefix, toolMetadata = deliveredToolBatch(items)
+		step.obs.providerMetadata = step.obs.providerMetadata || toolMetadata != ""
 		if output == "" {
 			step.reason = "unsupported_tool_batch"
 			return responsesRetryBlocked
@@ -1458,6 +1490,7 @@ func (step *responsesRetryState) completionReceipt(body []byte) (receipt string)
 		return responsesRetryBlocked
 	}
 	proof.ID, proof.Output, proof.receiptOutputPrefix, proof.ToolBatch = r.ID, output, prefix, tools
+	proof.ToolMetadata = toolMetadata
 	proof.InputTokens, proof.OutputTokens, proof.TotalTokens = r.Usage.Input, r.Usage.Output, r.Usage.Total
 	data, err := common.Marshal(proof)
 	if err != nil {
@@ -1515,7 +1548,7 @@ func (step *responsesRetryState) matchRecovery(value string) bool {
 	data, createdOnly := strings.CutPrefix(data, responsesCreatedOnly)
 	var r responsesReceipt
 	if !ok || step.receiptAge >= responsesTakeoverTTL+step.ingressTime || step.replayBlocked || step.parent != "" || step.tailCount != 0 ||
-		common.UnmarshalJsonStr(data, &r) != nil || delta != (r.Parent != "") || !step.matchesInput(r) {
+		common.UnmarshalJsonStr(data, &r) != nil || r.ToolBatch || delta != (r.Parent != "") || !step.matchesInput(r) {
 		return false
 	}
 	step.createdOnly = createdOnly
@@ -1622,10 +1655,14 @@ func (step *responsesRetryState) restore(value string) ([]byte, *types.NewAPIErr
 	}
 	receipt, valid := decodeResponsesReceipt(value)
 	if !valid {
+		if toolReceipt(value) {
+			return nil, unknownResponsesOutcome("tool")
+		}
 		step.reason = "no_receipt"
 		return nil, nil
 	}
 	inputOK := step.matchesInput(receipt)
+	metadataOK := step.toolMetadata == "" || step.toolMetadata == receipt.ToolMetadata
 	if step.obs.enabled {
 		switch {
 		case receipt.Options != step.options:
@@ -1634,18 +1671,30 @@ func (step *responsesRetryState) restore(value string) ([]byte, *types.NewAPIErr
 			step.obs.match = "input_mismatch"
 		case receipt.receiptOutputPrefix != step.prefix:
 			step.obs.match = "prefix_mismatch"
+		case !metadataOK:
+			step.obs.match = "tool_metadata_mismatch"
 		case step.delivered != receipt.Output:
 			step.obs.match = "output_mismatch"
 		default:
 			step.obs.match = "matched"
 		}
 	}
+	// Only a retry of the original input with no returned output can start over.
+	if receipt.ToolBatch && inputOK && step.tailCount == 0 {
+		step.reason = "missing_tool_history"
+		return nil, nil
+	}
+	if receipt.ToolBatch &&
+		(!metadataOK || !inputOK || receipt.receiptOutputPrefix != step.prefix || step.delivered != receipt.Output) {
+		step.reason = "unverified_tool_delivery"
+		return nil, unknownResponsesOutcome("tool")
+	}
 	if !inputOK || receipt.receiptOutputPrefix != step.prefix {
 		step.reason = "history_mismatch"
 		return nil, nil
 	}
 	if step.delivered != receipt.Output {
-		if receipt.ToolBatch || step.delivered != "" || (step.tailCount > 0 && step.prefix == (receiptOutputPrefix{})) || step.parent != "" {
+		if step.delivered != "" || (step.tailCount > 0 && step.prefix == (receiptOutputPrefix{})) || step.parent != "" {
 			step.reason = "output_mismatch"
 			return nil, nil
 		}

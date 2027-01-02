@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strconv"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 )
 
@@ -49,4 +50,39 @@ func receiptOutputItem(raw common.RawMessage, index int) (common.RawMessage, boo
 		return raw, false
 	}
 	return clean, true
+}
+
+// The normal decoder accepts duplicate keys. Keep the no-extension path
+// cheap and reject ambiguous tool metadata before it can certify delivery.
+func unambiguousToolMetadata(raw []byte, decoded any) bool {
+	item, _ := decoded.(map[string]any)
+	_, meta := item["metadata"]
+	_, provider := item["provider_metadata"]
+	if !meta && !provider {
+		return true
+	}
+	var fields map[string]common.RawMessage
+	return len(raw) <= 1<<20 && common.UnmarshalStrict(raw, &fields) == nil
+}
+
+// Avoid a second scan of long inputs unless the rebuilt tail has metadata.
+func validToolTail(raw []byte, tail []any, start int) bool {
+	for _, value := range tail {
+		item, _ := value.(map[string]any)
+		_, meta := item["metadata"]
+		_, provider := item["provider_metadata"]
+		if !meta && !provider {
+			continue
+		}
+		i := -start
+		ojson.GetBytesNoCopy(raw, "@this").ForEach(func(_, item ojson.Result) bool {
+			if i >= 0 && (i >= len(tail) || !unambiguousToolMetadata([]byte(item.Raw), tail[i])) {
+				return false
+			}
+			i++
+			return true
+		})
+		return i == len(tail)
+	}
+	return true
 }

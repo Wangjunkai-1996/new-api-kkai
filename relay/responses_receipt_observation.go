@@ -203,7 +203,12 @@ func receiptRejectionDetail(output []common.RawMessage, reason string) string {
 			if s := item.Get("status"); s.Exists() && s.Type != ojson.Null && s.Str != "completed" {
 				return "tool_status"
 			}
-			if d := observedExtra(item, "type", "call_id", "name", "id", "namespace", "status", arg); d != "" {
+			for _, key := range []string{"metadata", "provider_metadata"} {
+				if m := item.Get(key); m.Type != ojson.Null && !m.IsObject() {
+					return "tool_" + key + "_type"
+				}
+			}
+			if d := observedExtra(item, "type", "call_id", "name", "id", "namespace", "status", arg, "metadata", "provider_metadata"); d != "" {
 				return "tool_" + d
 			}
 			for _, key := range []string{"namespace", "id"} {
