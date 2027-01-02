@@ -47,7 +47,6 @@ function dialogTree(queryClient: QueryClient, tokenId: number, open = true) {
         open={open}
         onOpenChange={vi.fn()}
         tokenKey='sk-test'
-        tokenGroup='default'
         tokenId={tokenId}
       />
     </QueryClientProvider>
@@ -129,7 +128,7 @@ describe('CC Switch dialog', () => {
     if (entry.app === 'Codex') {
       expect(url.searchParams.get('configFormat')).toBe('toml')
       expect(atob(url.searchParams.get('config') ?? '')).toContain(
-        '[model_providers.custom]\nsupports_websockets = true\nstream_max_retries = 1'
+        '[model_providers.custom]\nsupports_websockets = false'
       )
     } else {
       expect(url.searchParams.has('config')).toBe(false)
@@ -646,22 +645,17 @@ describe('CC Switch dialog', () => {
     expect(atob(params.get('usageScript') ?? '')).toContain('/api/usage/token/')
   })
 
-  test.each([
-    ['codex-plus', 'gpt-6.3-astra', false],
-    ['default', 'codex-auto-review', false],
-    ['default', 'gpt-6.1-terra', false],
-    ['svip', 'gpt-6.1-terra', true],
-    ['GPT - 企业 Fast', 'gpt-5.6-terra', false],
-    ['GPT - 官 KEY', 'gpt-5.6-terra', true],
-  ] as const)(
-    'checks the WebSocket route for %s / %s',
-    (group, model, enabled) => {
-      const url = buildCCSwitchURL('codex', 'KKAI', { model }, 'sk-test', group)
-      const params = new URL(url).searchParams
-      expect(params.has('config')).toBe(enabled)
-      expect(params.has('configFormat')).toBe(enabled)
-    }
-  )
+  test('uses HTTP for any Codex model and leaves stream retries to the client', () => {
+    const url = buildCCSwitchURL(
+      'codex',
+      'KKAI',
+      { model: 'custom' },
+      'sk-test'
+    )
+    const config = atob(new URL(url).searchParams.get('config') ?? '')
+    expect(config).toContain('supports_websockets = false')
+    expect(config).not.toContain('stream_max_retries')
+  })
 
   test('ignores a stale server address when exporting a key', () => {
     const storageKey = getStatusStorageKey()

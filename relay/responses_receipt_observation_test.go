@@ -31,22 +31,22 @@ func TestReceiptObservationPreservesDecisions(t *testing.T) {
 			c, _ := recoveryContext()
 			req := recoveryRequest(t, "turn", recoveryUser, false)
 			body := []byte(`{"type":"response.completed","response":{"id":"resp_test","status":"completed","output":[` + tc.output + `]}}`)
-			t.Setenv("KKAI_RESPONSES_WS_SHADOW", "false")
+			t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "false")
 			original := responsesRetryStep(c, req)
 			want := original.completionReceipt(body)
 			require.Empty(t, original.observationFields())
-			t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+			t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "true")
 			step := responsesRetryStep(c, req)
 			require.Equal(t, want, step.completionReceipt(body))
 			assert.Equal(t, tc.reason, step.reason)
 			assert.Equal(t, tc.detail, step.obs.detail)
-			assert.Equal(t, tc.reason != "", want == wsRetryBlocked)
+			assert.Equal(t, tc.reason != "", want == responsesRetryBlocked)
 		})
 	}
 }
 
 func TestReceiptObservationCorrelation(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+	t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "true")
 	c, _ := recoveryContext()
 	original := responsesRetryStep(c, recoveryRequest(t, "turn", recoveryUser, true))
 	var prefix []any
@@ -57,7 +57,7 @@ func TestReceiptObservationCorrelation(t *testing.T) {
 	different := responsesRetryStep(c, recoveryRequest(t, "turn", strings.Replace(recoveryHistory, "original", "changed", 1)+","+recoveryUser, false))
 	require.Equal(t, full.key, different.key)
 	require.NotEqual(t, full.observedInput(), different.observedInput())
-	record := wsRetryBlocked + ":private_unique_record"
+	record := responsesRetryBlocked + ":private_unique_record"
 	originalTag := original.observeRecord(record)
 	require.NotEmpty(t, originalTag)
 	require.Equal(t, record, full.readReceipt(record, 0))
@@ -66,14 +66,14 @@ func TestReceiptObservationCorrelation(t *testing.T) {
 	for _, secret := range []string{"private", "same question", "original history", full.key, full.options} {
 		assert.NotContains(t, full.observationFields(), secret)
 	}
-	require.Empty(t, full.observeRecord(wsRetryBlocked))
+	require.Empty(t, full.observeRecord(responsesRetryBlocked))
 	different.obs.inputTag = ""
 	different.obs.inputBytes = 2 << 20
 	assert.Equal(t, "oversize", different.observedInput())
 }
 
 func TestResponsesThreadObservationScope(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+	t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "true")
 	c, _ := recoveryContext()
 	a := responsesRetryStep(c, recoveryRequest(t, "first", recoveryUser, false))
 	b := responsesRetryStep(c, recoveryRequest(t, "next", recoveryUser, false))
@@ -88,7 +88,7 @@ func TestResponsesThreadObservationScope(t *testing.T) {
 	assert.NotEqual(t, tag, observedResponsesThread(c, meta, now.Add(time.Second)))
 	c.Set("token_id", 321)
 	assert.NotEqual(t, tag, observedResponsesThread(c, meta, now))
-	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "false")
+	t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "false")
 	c, _ = recoveryContext()
 	off := responsesRetryStep(c, recoveryRequest(t, "first", recoveryUser, false))
 	assert.Empty(t, off.obs.threadTag)

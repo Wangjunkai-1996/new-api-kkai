@@ -27,7 +27,6 @@ import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { useSiteConfig } from '@/features/site-config'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { privateUserQueryKey } from '@/lib/private-query-cache'
@@ -75,7 +74,6 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   tokenKey: string
-  tokenGroup?: string | null
   tokenId: number
 }
 
@@ -94,8 +92,6 @@ export function CCSwitchDialog(props: Props) {
 function CCSwitchForm(props: Props & { userId: number }) {
   const { t } = useTranslation()
   const { systemName } = useSystemConfig()
-  const site = useSiteConfig()
-  const userGroup = useAuthStore((state) => state.auth.user?.group)
   const [launch, setLaunch] = useState<CCSwitchLaunchResult>()
   const [selectedApp, setSelectedApp] = useState<CCSwitchApp | null>(null)
   const [customName, setCustomName] = useState<string | null>(null)
@@ -168,9 +164,7 @@ function CCSwitchForm(props: Props & { userId: number }) {
       toast.warning(t('Please select a primary model'))
       return
     }
-    const platformGroup =
-      site.data?.tenant_id === 0 ? props.tokenGroup || userGroup : undefined
-    const url = buildCCSwitchURL(app, name, models, key, platformGroup)
+    const url = buildCCSwitchURL(app, name, models, key)
     // Keep the manual endpoint and retry model stable during a focus refetch.
     setSelectedApp(app)
     setModelOverrides(models)

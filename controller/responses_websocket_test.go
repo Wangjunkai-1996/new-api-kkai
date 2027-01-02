@@ -766,6 +766,28 @@ func TestResponsesWebSocketDisconnectSettlesDeliveredOutputOnce(t *testing.T) {
 	assert.Empty(t, keys, "client cancellation must not affect model health")
 }
 
+func TestCodexResponsesDeclinesUpgrade(t *testing.T) {
+	for header, value := range map[string]string{
+		"Originator":            "Codex Desktop",
+		"User-Agent":            "codex_cli_rs/1.0",
+		"X-Codex-Beta-Features": "responses_websockets_v2",
+		"X-Codex-Turn-Metadata": "{}",
+	} {
+		t.Run(header, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+			c.Request.Header.Set("Connection", "Upgrade")
+			c.Request.Header.Set("Upgrade", "websocket")
+			c.Request.Header.Set(header, value)
+			ResponsesWebSocket(c)
+			require.Equal(t, http.StatusUpgradeRequired, w.Code)
+			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			assert.Empty(t, w.Header().Get("Sec-WebSocket-Accept"))
+		})
+	}
+}
+
 func TestResponsesWebSocketCancelErrorDoesNotFinishActiveRequest(t *testing.T) {
 	complete := make(chan struct{})
 	defer close(complete)
@@ -802,10 +824,10 @@ func TestResponsesWebSocketCancelErrorDoesNotFinishActiveRequest(t *testing.T) {
 		t.Fatal("upstream did not receive the initial request")
 	}
 	// Queue cancellation before the upstream accepts the response. The following
-	// busy response is an acknowledgement that the client loop processed both frames.
+	// conflict is an acknowledgement that the client loop processed both frames.
 	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.cancel","response_id":"wrong"}`)))
 	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"ws-billing","input":"before-acceptance"}`)))
-	assert.Equal(t, float64(http.StatusServiceUnavailable), readResponsesWSTestEvent(t, fixture.client)["status"])
+	assert.Equal(t, float64(http.StatusConflict), readResponsesWSTestEvent(t, fixture.client)["status"])
 	allowCreated <- struct{}{}
 	assert.Equal(t, "response.created", readResponsesWSTestEvent(t, fixture.client)["type"])
 	cancelError := readResponsesWSTestEvent(t, fixture.client)
@@ -814,7 +836,7 @@ func TestResponsesWebSocketCancelErrorDoesNotFinishActiveRequest(t *testing.T) {
 	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"ws-billing","input":"overlapping","stream_id":"other","event_id":"busy"}`)))
 	conflict := readResponsesWSTestEvent(t, fixture.client)
 	assert.Equal(t, "error", conflict["type"])
-	assert.Equal(t, float64(http.StatusServiceUnavailable), conflict["status"])
+	assert.Equal(t, float64(http.StatusConflict), conflict["status"])
 	assert.Equal(t, "other", conflict["stream_id"])
 	assert.Equal(t, "busy", conflict["event_id"])
 	complete <- struct{}{}

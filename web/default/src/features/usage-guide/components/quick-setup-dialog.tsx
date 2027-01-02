@@ -507,8 +507,7 @@ export function QuickSetupDialog(props: QuickSetupDialogProps) {
       PRESETS[preset].app,
       PRESETS[preset].groupLabel,
       { ...current.modelOverrides, model: current.selectedModel },
-      secret,
-      siteConfig.data?.tenant_id === 0 ? current.groupKey : undefined
+      secret
     )
     const result = launchCCSwitch(url, compatibility)
     updateFlow(preset, (state) => ({

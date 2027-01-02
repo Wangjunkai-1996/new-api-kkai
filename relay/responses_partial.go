@@ -9,14 +9,14 @@ import (
 )
 
 // Old writers used one opaque block for several incompatible outcomes.
-// A zero-output WS handoff already has its own explicit marker.
+// A legacy no-output receipt has its own explicit marker.
 func isProtectedReceipt(value string) bool {
-	return strings.HasPrefix(value, wsPartial) || value == wsRetryBlocked ||
-		strings.HasPrefix(value, wsRetryBlocked+":") && !strings.HasPrefix(value, wsQuietBlock)
+	return strings.HasPrefix(value, responsesPartial) || value == responsesRetryBlocked ||
+		strings.HasPrefix(value, responsesRetryBlocked+":") && !strings.HasPrefix(value, responsesQuietBlock)
 }
 
-func (step *wsRetryStep) rejectPartial(value string) *types.NewAPIError {
-	raw, partial := strings.CutPrefix(value, wsPartial)
+func (step *responsesRetryState) rejectPartial(value string) *types.NewAPIError {
+	raw, partial := strings.CutPrefix(value, responsesPartial)
 	if !partial {
 		if step.tools {
 			return unknownResponsesOutcome("result_sent")

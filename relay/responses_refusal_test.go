@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,17 +17,15 @@ import (
 const refusalInput = `{"role":"user","content":"history A"},{"type":"function_call","name":"local","arguments":"{}","call_id":"one"},{"type":"function_call_output","call_id":"one","output":"result"}`
 
 func TestResponsesContinuationRefusalScope(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_FIRST_503", "tools")
 	r := recoveryRedis(t)
 	c, _ := recoveryContext()
 	q := recoveryRequest(t, "refusal", refusalInput, false)
 	q.Request.Stream = common.GetPointer(true)
 	step := responsesRetryStep(c, q)
-	step.ws = true
 	prior, err := step.claim()
 	require.NoError(t, err)
 	require.Empty(t, prior)
-	step.finish(false, false, nil)
+	step.finish(false, false)
 
 	owner := &relaycommon.RelayInfo{ResponsesRefused: true, ResponsesObservedHTTP: true}
 	finish, e := BeginResponsesHTTP(c, owner, &q.Request, q.Body)
@@ -35,7 +34,7 @@ func TestResponsesContinuationRefusalScope(t *testing.T) {
 	finish()
 	value, err := r.Get(step.key)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(value, wsRetryPending), "legacy readers must wait, never regenerate")
+	require.True(t, strings.HasPrefix(value, responsesRetryPending), "legacy readers must wait, never regenerate")
 	assert.NotContains(t, value, "history")
 	assert.NotContains(t, value, "result")
 	r.FastForward(25 * time.Second)
@@ -44,7 +43,6 @@ func TestResponsesContinuationRefusalScope(t *testing.T) {
 	require.Nil(t, done)
 	assert.Equal(t, http.StatusBadRequest, e.StatusCode)
 	assert.LessOrEqual(t, r.TTL(step.key), 5*time.Second)
-	assert.False(t, r.Exists(step.first503.scope+":busy"), "a refusal is not an active owner")
 
 	// A delta cannot replace the held step. Changed history or options can,
 	// but the loser of the CAS cannot overwrite the new execution owner.
@@ -67,7 +65,6 @@ func TestResponsesContinuationRefusalScope(t *testing.T) {
 	require.NotEqual(t, step.refusalDigest(), rebound.refusalDigest())
 	revised := recoveryRequest(t, "refusal", strings.Replace(refusalInput, "history A", "history B", 1), false)
 	changed := responsesRetryStep(c, revised)
-	changed.ws = true
 	prev, err := changed.claim()
 	require.NoError(t, err)
 	require.Equal(t, value, prev)
@@ -77,26 +74,26 @@ func TestResponsesContinuationRefusalScope(t *testing.T) {
 	past, err := retry.claim()
 	require.NoError(t, err)
 	require.Equal(t, value, past)
-	// Neither a waiter, a partial frame nor a stopped connection can
-	// replace a refusal. A fresh complete WS frame can compete by CAS.
-	stopped := &responsesWSCallState{}
-	stopped.stopRequested.Store(true)
-	require.NotNil(t, changed.resume(t.Context(), prev, revised, stopped))
-	require.NotNil(t, changed.resume(t.Context(), wsRetryPending+"active", revised, &responsesWSCallState{}))
+	// A waiter, cancelled request or partial input cannot replace a refusal.
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, stopped := changed.resumeGeneration(cancelled, prev, nil)
+	require.NotNil(t, stopped)
 	deltaStep := responsesRetryStep(c, delta)
-	deltaStep.ws = true
-	require.NotNil(t, deltaStep.resume(t.Context(), prev, delta, &responsesWSCallState{}))
-	_, joined := changed.resumeGeneration(t.Context(), wsRetryPending+"earlier", revised, nil)
+	_, partial := deltaStep.resumeGeneration(t.Context(), prev, nil)
+	require.NotNil(t, partial)
+	_, joined := changed.resumeGeneration(t.Context(), responsesRetryPending+"earlier", nil)
 	require.NotNil(t, joined)
 	still, err := r.Get(step.key)
 	require.NoError(t, err)
 	require.Equal(t, value, still)
-	require.Nil(t, changed.resume(t.Context(), prev, revised, &responsesWSCallState{}))
+	_, resumed := changed.resumeGeneration(t.Context(), prev, nil)
+	require.Nil(t, resumed)
 	assert.NotNil(t, retry.resumeRefusal(past, false))
 	current, err := r.Get(step.key)
 	require.NoError(t, err)
 	assert.Equal(t, changed.owner, current)
-	changed.finish(false, false, nil)
+	changed.finish(false, false)
 	require.NoError(t, r.Set(step.key, value))
 	r.SetTTL(step.key, 5*time.Second)
 	done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &newOptions.Request, newOptions.Body)
@@ -124,7 +121,7 @@ func TestResponsesRefusalLocalWaiter(t *testing.T) {
 		c, _ := recoveryContext()
 		q := recoveryRequest(t, "join-refusal", refusalInput, false)
 		q.Request.Stream = common.GetPointer(true)
-		defer localWSSteps.Delete(responsesRetryStep(c, q).key)
+		defer localResponsesSteps.Delete(responsesRetryStep(c, q).key)
 		owner := &relaycommon.RelayInfo{ResponsesRefused: true, ResponsesObservedHTTP: true}
 		finish, e := BeginResponsesHTTP(c, owner, &q.Request, q.Body)
 		require.Nil(t, e)
@@ -144,31 +141,6 @@ func TestResponsesRefusalLocalWaiter(t *testing.T) {
 	})
 }
 
-func TestResponsesRefusalLegacyBusy(t *testing.T) {
-	r := recoveryRedis(t)
-	t.Setenv("KKAI_RESPONSES_FIRST_503", "signed")
-	c := recoveryHandshake("legacy-busy")
-	q := recoveryRequest(t, "legacy-busy", recoveryUser, false)
-	step := responsesRetryStep(c, q)
-	step.ws = true
-	previous, err := step.claim()
-	require.NoError(t, err)
-	require.Empty(t, previous)
-	step.finish(false, false, nil)
-	key := step.first503.scope + ":busy"
-	const owner = "pending:100:legitimate"
-	_, err = r.SAdd(key, wsRefusal+"old", owner)
-	require.NoError(t, err)
-	require.Nil(t, step.offerFirst503(t.Context(), "signed", ""))
-	active, err := r.SMembers(key)
-	require.NoError(t, err)
-	require.Equal(t, []string{owner}, active)
-	_, err = r.SRem(key, owner)
-	require.NoError(t, err)
-	require.NotNil(t, step.offerFirst503(t.Context(), "signed", ""))
-	assert.True(t, ConsumeResponsesHTTPHint(c))
-}
-
 func TestResponsesRefusalDoesNotEraseEvidence(t *testing.T) {
 	r := recoveryRedis(t)
 	c, _ := recoveryContext()
@@ -185,7 +157,7 @@ func TestResponsesRefusalDoesNotEraseEvidence(t *testing.T) {
 		require.NotNil(t, finish)
 		finish()
 		stored, _ := r.Get(key)
-		assert.False(t, strings.HasPrefix(stored, wsRefusal))
+		assert.False(t, strings.HasPrefix(stored, responsesRefusal))
 		r.Del(key)
 	}
 	// A legacy block is already a veto. A refused request cannot erase
@@ -202,7 +174,7 @@ func TestResponsesRefusalDoesNotEraseEvidence(t *testing.T) {
 	assert.Equal(t, legacy, original)
 	assert.LessOrEqual(t, r.TTL(key), 5*time.Minute)
 
-	const old = wsFresh + "prior-generation"
+	const old = responsesFresh + "prior-generation"
 	require.NoError(t, r.Set(key, old))
 	r.SetTTL(key, 5*time.Minute)
 	info := &relaycommon.RelayInfo{ResponsesRefused: true, ResponsesObservedHTTP: true}
@@ -229,7 +201,7 @@ func TestResponsesRefusalWithoutNewToolBatch(t *testing.T) {
 	finish()
 	before, err := r.Get(step.key)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(before, wsRefusal))
+	require.True(t, strings.HasPrefix(before, responsesRefusal))
 	done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &q.Request, q.Body)
 	require.Nil(t, done)
 	require.NotNil(t, e)

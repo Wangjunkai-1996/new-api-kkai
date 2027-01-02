@@ -13,14 +13,11 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,7 +76,8 @@ func TestResponsesRecoveryDeltaHistory(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, prior)
 			orig.interrupted = !completed
-			orig.finish(true, completed, &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + recoveryAnswer + `]}}`)})
+			orig.httpReceipt = orig.completionReceipt([]byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + recoveryAnswer + `]}}`))
+			orig.finish(true, completed)
 			assert.NotContains(t, server.Dump(), "original history")
 			for _, prefix := range []string{"", strings.Replace(recoveryHistory, "original", "different", 1) + ",", recoveryHistory + ","} {
 				input := prefix + recoveryUser
@@ -125,7 +123,7 @@ func TestResponsesRecoveryDeadlineAfterUndispatchedAttempt(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, prior)
 		orig.interrupted = true
-		orig.finish(true, false, nil)
+		orig.finish(true, false)
 		advance(118 * time.Second)
 		done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
 		require.Nil(t, e)
@@ -151,198 +149,6 @@ func TestResponsesRecoveryDeadlineAfterUndispatchedAttempt(t *testing.T) {
 		t.Cleanup(func() { common.RedisEnabled = enabled })
 		synctest.Test(t, func(t *testing.T) { run(t, func(d time.Duration) { time.Sleep(d); synctest.Wait() }) })
 	})
-}
-
-func recoveryHandshake(turn string) *gin.Context {
-	c, _ := recoveryContext()
-	c.Request.Method = http.MethodGet
-	h := c.Request.Header
-	h.Set("Connection", "Upgrade")
-	h.Set("Upgrade", "websocket")
-	h.Set("Originator", "fixture")
-	h.Set("User-Agent", "fixture/0.177.3 local")
-	h.Set("X-Client-Request-Id", "fixture-request")
-	h.Set("Session-Id", "test-session")
-	h.Set("Thread-Id", "test-thread")
-	h.Set("X-Codex-Turn-Metadata", `{"session_id":"test-session","thread_id":"test-thread","turn_id":"`+turn+`","request_kind":"turn"}`)
-	return c
-}
-
-func interruptRecoveryStep(t *testing.T, turn string, req responsesWSCreateRequest) {
-	t.Helper()
-	orig := responsesRetryStep(recoveryHandshake(turn), req)
-	orig.ws = true
-	prior, err := orig.claim()
-	require.NoError(t, err)
-	require.Empty(t, prior)
-	orig.interrupted = true
-	orig.finish(true, false, nil)
-}
-
-func waitForHTTPRecovery(t *testing.T, c *gin.Context, req responsesWSCreateRequest) {
-	t.Helper()
-	step := responsesRetryStep(c, req)
-	step.ws = true
-	prior, err := step.claim()
-	require.NoError(t, err)
-	require.NotEmpty(t, prior)
-	state := &responsesWSCallState{}
-	e := step.resume(t.Context(), prior, req, state)
-	require.NotNil(t, e)
-	require.Equal(t, http.StatusServiceUnavailable, e.StatusCode)
-	state.first503OnError(t.Context(), e.StatusCode)
-}
-
-func TestResponsesRecoveryHintAfterVerifiedReconnect(t *testing.T) {
-	server := recoveryRedis(t)
-	t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
-	const turn = "single"
-	req := recoveryRequest(t, turn, recoveryHistory+","+recoveryUser, false)
-	req.Request.Stream = common.GetPointer(true)
-	interruptRecoveryStep(t, turn, req)
-	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(turn)))
-	drift := recoveryRequest(t, turn, strings.Replace(recoveryHistory, "original", "wrong", 1)+","+recoveryUser, false)
-	drift.Request.Stream = common.GetPointer(true)
-	wrong := responsesRetryStep(recoveryHandshake(turn), drift)
-	wrong.ws = true
-	prior, err := wrong.claim()
-	require.NoError(t, err)
-	e := wrong.resume(t.Context(), prior, drift, &responsesWSCallState{})
-	require.NotNil(t, e)
-	require.Equal(t, http.StatusServiceUnavailable, e.StatusCode)
-	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(turn)))
-
-	waitForHTTPRecovery(t, recoveryHandshake(turn), req)
-	for _, change := range []func(*gin.Context){
-		func(c *gin.Context) { c.Set("id", 1) },
-		func(c *gin.Context) { c.Set("token_id", 1) },
-		func(c *gin.Context) { c.Set(string(constant.ContextKeyTenantID), int64(1)) },
-		func(c *gin.Context) { c.Request.Header.Set("Session-Id", "other") },
-		func(c *gin.Context) { c.Request.Header.Set("Thread-Id", "other") },
-		func(c *gin.Context) { c.Request.Header.Set("X-Client-Request-Id", "other") },
-		func(c *gin.Context) { c.Request.Header.Set("Originator", "other") },
-		func(c *gin.Context) { c.Request.Header.Set("User-Agent", "fixture/0.177.4") },
-		func(c *gin.Context) { c.Request.Header.Add("X-Codex-Turn-Metadata", "{}") },
-		func(c *gin.Context) { c.Request.Header.Del("Upgrade") },
-		func(c *gin.Context) { c.Request.Method = http.MethodPost },
-	} {
-		c := recoveryHandshake(turn)
-		change(c)
-		require.False(t, ConsumeResponsesHTTPHint(c))
-	}
-	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake("other")))
-	t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "false")
-	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(turn)))
-	t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
-	for _, raw := range []string{"same question", "fixture-request", "original history", "test-session", "test-thread"} {
-		assert.NotContains(t, server.Dump(), raw)
-	}
-	results := make(chan bool, 2)
-	for range 2 {
-		c := recoveryHandshake(turn)
-		go func() { results <- ConsumeResponsesHTTPHint(c) }()
-	}
-	require.NotEqual(t, <-results, <-results, "two concurrent handshakes must consume exactly one hint")
-	waitForHTTPRecovery(t, recoveryHandshake(turn), req)
-	assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(turn)))
-	c, _ := recoveryContext()
-	done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &drift.Request, drift.Body)
-	require.Nil(t, e)
-	require.NotNil(t, done)
-	done()
-	info := &relaycommon.RelayInfo{}
-	done, e = BeginResponsesHTTP(c, info, &req.Request, req.Body)
-	require.Nil(t, e)
-	require.NotNil(t, done)
-	info.ResponsesPossiblySent = true
-	info.StreamStatus = relaycommon.NewStreamStatus()
-	done()
-	done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-	require.Nil(t, e)
-	require.NotNil(t, done)
-	done()
-}
-
-func TestResponsesRecoveryHintVeto(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_FAST_FALLBACK", "true")
-	for _, kind := range []string{"tool", "parallel_before", "parallel_after", "other_model", "other_request", "persistent_hint", "lost_turn_marker", "changed_version", "hint_expired", "too_late", "slow_post", "handback", "settled", "store_unavailable"} {
-		t.Run(kind, func(t *testing.T) {
-			server := recoveryRedis(t)
-			const tool = `{"type":"function_call_output","call_id":"fixture_call","output":"ok"}`
-			input := recoveryUser
-			if kind == "tool" {
-				input = tool
-			}
-			req := recoveryRequest(t, kind, input, false)
-			req.Request.Stream = common.GetPointer(true)
-			interruptRecoveryStep(t, kind, req)
-			parallel := func() {
-				other := recoveryRequest(t, kind, tool, false)
-				if kind == "other_model" {
-					other = req
-					other.Request.Model = "other"
-				}
-				step := responsesRetryStep(recoveryHandshake(kind), other)
-				step.ws = true
-				prior, err := step.claim()
-				require.NoError(t, err)
-				require.Empty(t, prior)
-				step.finish(true, false, nil)
-			}
-			c := recoveryHandshake(kind)
-			switch kind {
-			case "parallel_before":
-				parallel()
-			case "lost_turn_marker":
-				turn, _ := inspectResponsesTurn(c)
-				require.True(t, server.Del(turn))
-			case "changed_version":
-				c.Request.Header.Set("User-Agent", "fixture/0.150.0")
-			case "too_late":
-				server.FastForward(106 * time.Second)
-			}
-			waitForHTTPRecovery(t, c, req)
-			switch kind {
-			case "parallel_after", "other_model":
-				parallel()
-			case "other_request":
-				other := recoveryHandshake(kind)
-				other.Request.Header.Set("X-Client-Request-Id", "other-request")
-				waitForHTTPRecovery(t, other, req)
-				assert.False(t, ConsumeResponsesHTTPHint(other))
-			case "persistent_hint":
-				turn, _ := inspectResponsesTurn(c)
-				server.SetTTL(turn, 0)
-			case "hint_expired":
-				server.FastForward(15 * time.Second)
-			case "slow_post":
-				require.True(t, ConsumeResponsesHTTPHint(recoveryHandshake(kind)))
-				server.FastForward(120 * time.Second)
-				post, _ := recoveryContext()
-				done, e := BeginResponsesHTTP(post, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-				require.Nil(t, e)
-				require.NotNil(t, done)
-				done()
-			case "handback", "settled":
-				post, _ := recoveryContext()
-				info := &relaycommon.RelayInfo{}
-				done, e := BeginResponsesHTTP(post, info, &req.Request, req.Body)
-				require.Nil(t, e)
-				require.NotNil(t, done)
-				assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(kind)))
-				if kind == "settled" {
-					info.StreamStatus = relaycommon.NewStreamStatus()
-					info.StreamStatus.MarkCompleted()
-					info.ResponsesSettled = true
-					info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + recoveryAnswer + `]}}`))
-				}
-				done()
-			case "store_unavailable":
-				server.SetError("ERR offline")
-			}
-			assert.False(t, ConsumeResponsesHTTPHint(recoveryHandshake(kind)))
-		})
-	}
 }
 
 func TestResponsesRecoveryLateHTTPText(t *testing.T) {
@@ -449,6 +255,14 @@ func TestResponsesRecoveryCompaction(t *testing.T) {
 			c, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(c, info, &req.Request, req.Body)
+			if tc.name == "tool output" {
+				// Even an unexpected tool in a summary must not be replayed.
+				require.Nil(t, done)
+				require.NotNil(t, e)
+				require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+				require.Empty(t, w.Body.String())
+				return
+			}
 			require.Nil(t, e)
 			require.Equal(t, tc.restore, info.ResponsesRestored)
 			if !tc.restore {
@@ -485,7 +299,7 @@ func TestResponsesRecoveryCompactionPending(t *testing.T) {
 		req := summaryRequest(t, "manual", "standalone_turn", recoveryUser)
 		c, _ := recoveryContext()
 		// The virtual clock stops before the local record's expiry timer.
-		defer localWSSteps.Delete(responsesRetryStep(c, req).key)
+		defer localResponsesSteps.Delete(responsesRetryStep(c, req).key)
 		owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
 		finish, e := BeginResponsesHTTP(c, owner, &req.Request, req.Body)
 		require.Nil(t, e)
@@ -537,13 +351,18 @@ func TestResponsesRecoveryInFlightUpload(t *testing.T) {
 			}
 			req := recoveryRequest(t, tc.name, input, false)
 			req.Request.Stream = common.GetPointer(true)
-			orig := responsesRetryStep(recoveryHandshake(tc.name), req)
-			orig.ws = true
+			original, _ := recoveryContext()
+			orig := responsesRetryStep(original, req)
 			prior, err := orig.claim()
 			require.NoError(t, err)
 			require.Empty(t, prior)
-			orig.interrupted, orig.stopped = true, tc.name == "stopped"
-			orig.finish(true, false, nil)
+			if tc.name == "stopped" {
+				// An explicit stop recorded by an older gateway must survive an HTTP retry.
+				orig.publish(responsesRetryStopped)
+			} else {
+				orig.interrupted = true
+				orig.finish(true, false)
+			}
 			server.FastForward(tc.age * time.Second)
 			// A racing POST can now wait for settlement. Publish the winning
 			// answer before joining both goroutines instead of holding the
@@ -616,80 +435,54 @@ func TestResponsesRecoveryRejectsInvalidDone(t *testing.T) {
 	}
 }
 
+// During a rolling upgrade an HTTP retry can still find a legacy receipt.
+// Only the known empty creation permits removing optional hosted tools.
 func TestResponsesRecoveryCreatedDisconnect(t *testing.T) {
-	const created = `{"type":"response.created","response":{"id":"r","status":"in_progress","output":[]}}`
-	const search = `,"tools":[{"type":"web_search"},{"type":"function","name":"lookup","parameters":{"const":9007199254740993}},{"type":"web_search_preview"}]`
-	for _, tc := range []struct {
-		name, first, next, options string
-	}{
-		{"empty", strings.Replace(created, `"output":[]`, `"output":[]`+search, 1), "", search},
-		{"tool", created, `{"type":"response.output_item.added","item":{"type":"function_call","call_id":"a","name":"lookup"}}`, search},
-		{"search", created, `{"type":"response.web_search_call.in_progress","item_id":"a"}`, search},
-		{"text", created, `{"type":"response.output_text.delta","delta":"already seen"}`, ""},
-		{"progress", created, `{"type":"response.in_progress","response":{"id":"r","status":"in_progress","output":[]}}`, ""},
-		{"second_creation", created, created, ""},
-		{"usage", strings.Replace(created, `"output":[]`, `"output":[],"usage":{"input_tokens":1}`, 1), "", ""},
-		{"inline_tool", strings.Replace(created, `"output":[]`, `"output":[{"type":"function_call","call_id":"a"}]`, 1), "", ""},
-		{"tool_calls", strings.Replace(created, `"output":[]`, `"output":[],"tool_calls":[{"id":"a"}]`, 1), "", ""},
-		{"envelope_tool", strings.Replace(created, `"response":`, `"item":{"type":"custom_tool_call"},"response":`, 1), "", ""},
-		{"missing_output", strings.Replace(created, `,"output":[]`, "", 1), "", ""},
-		{"mcp", created, "", `,"tools":[{"type":"mcp","server_label":"remote"}]`},
-		{"upstream_mcp", strings.Replace(created, `"output":[]`, `"output":[],"tools":[{"type":"mcp"}]`, 1), "", ""},
-		{"forced_search_string", created, "", search + `,"tool_choice":"web_search"`},
-		{"forced_without_declaration", created, "", `,"tool_choice":"web_search"`},
-		{"forced_search", created, "", search + `,"tool_choice":{"type":"web_search"}`},
-		{"required_search", created, "", search + `,"tool_choice":"required"`},
-		{"nested_search", created, "", `,"tools":[{"type":"namespace","name":"nested","tools":[{"type":"web_search"}]}]`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newResponsesWSBillingFixture(t, model.MembershipEnabled(), 500000, 200000)
-			body := `{"model":"ws-wallet-cancel","stream":true,"client_metadata":{"session_id":"s","thread_id":"th","turn_id":"` + common.NewRequestId() + `"},"input":[` + recoveryUser + `]` + tc.options + "}"
-			c, finished := f.startCreate(t, "original", `{"type":"response.create",`+body[1:])
-			defer common.CleanupBodyStorage(c)
-			require.NoError(t, f.upstream.WriteMessage(websocket.TextMessage, []byte(tc.first)))
-			if tc.next != "" {
-				require.NoError(t, f.upstream.WriteMessage(websocket.TextMessage, []byte(tc.next)))
+	recoveryRedis(t)
+	for _, name := range []string{"empty", "tool", "forced_search"} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"model":"m","stream":true,"client_metadata":{"session_id":"s","thread_id":"th","turn_id":"` + name + `"},"input":[` + recoveryUser + `],"tools":[{"type":"web_search"},{"type":"function","name":"lookup","parameters":{"const":9007199254740993}}]}`
+			if name == "forced_search" {
+				body = body[:len(body)-1] + `,"tool_choice":"web_search"}`
 			}
-			require.NoError(t, f.upstream.Close())
-			select {
-			case outcome := <-finished:
-				require.NotNil(t, outcome)
-			case <-time.After(5 * time.Second):
-				t.Fatal("upstream disconnect did not settle")
-			}
-			post := f.context(httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)), "retry")
-			defer common.CleanupBodyStorage(post)
-			common.SetContextKey(post, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
-			common.SetContextKey(post, constant.ContextKeyChannelSetting, dto.ChannelSettings{PassThroughBodyEnabled: true})
 			var req responsesWSCreateRequest
-			require.NoError(t, common.UnmarshalBodyReusable(post, &req.Request))
-			info := &relaycommon.RelayInfo{OriginModelName: req.Request.Model, Request: &req.Request, RelayMode: relayconstant.RelayModeResponses, RelayFormat: types.RelayFormatOpenAIResponses}
-			done, apiErr := BeginResponsesHTTP(post, info, &req.Request, []byte(body))
-			switch tc.name {
-			case "tool", "search", "inline_tool", "tool_calls", "envelope_tool":
-				// A tool seen on WS cannot be regenerated by switching to POST.
+			req.Body = []byte(body)
+			require.NoError(t, common.Unmarshal(req.Body, &req.Request))
+			c, _ := recoveryContext()
+			old := responsesRetryStep(c, req)
+			prior, err := old.claim()
+			require.NoError(t, err)
+			require.Empty(t, prior)
+			if name == "tool" {
+				old.publish(responsesPartial + common.NewRequestId() + ":tool")
+			} else {
+				proof, ok := old.inputProof()
+				require.True(t, ok)
+				raw, err := common.Marshal(proof)
+				require.NoError(t, err)
+				old.publish(responsesInterrupted + responsesCreatedOnly + string(raw))
+			}
+			post, _ := recoveryContext()
+			info := &relaycommon.RelayInfo{}
+			done, apiErr := BeginResponsesHTTP(post, info, &req.Request, req.Body)
+			if name == "tool" {
 				require.NotNil(t, apiErr)
-				assert.Equal(t, types.ErrorCode("responses_outcome_unknown"), apiErr.GetErrorCode())
-				assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
-				assert.Nil(t, done)
+				require.Equal(t, types.ErrorCode("responses_outcome_unknown"), apiErr.GetErrorCode())
+				require.Nil(t, done)
 				return
 			}
 			require.Nil(t, apiErr)
 			require.NotNil(t, done)
 			defer done()
-			_, outbound, closer, prepareErr := PrepareResponsesRequest(post, info, &req.Request)
-			require.Nil(t, prepareErr)
-			data, err := io.ReadAll(outbound)
-			require.NoError(t, err)
-			require.NoError(t, closer.Close())
-			if tc.name == "empty" {
+			data, apiErr := info.ResponsesCheckReplay(req.Body)
+			require.Nil(t, apiErr)
+			if name == "forced_search" {
+				require.Nil(t, data, "keep the original request")
+			} else {
 				assert.NotContains(t, string(data), "web_search")
 				assert.Contains(t, string(data), "lookup")
 				assert.Contains(t, string(data), "9007199254740993")
-			} else {
-				assert.JSONEq(t, body, string(data), "a fresh generation must preserve the request")
 			}
-			info.ResponsesPossiblySent = true
 		})
 	}
 }
@@ -818,19 +611,19 @@ func TestResponsesRecoveryDeliveredToolBatch(t *testing.T) {
 			ctx, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(ctx, info, &retry.Request, retry.Body)
-			require.Nil(t, e)
+			require.Nil(t, done, "a partial or changed batch cannot authorize another generation")
 			assert.Equal(t, tc.delivered, info.ResponsesRestored)
 			if tc.delivered {
-				require.Nil(t, done)
+				require.Nil(t, e)
 				assert.Contains(t, w.Body.String(), "resp_tools")
 				assert.Contains(t, w.Body.String(), `"output":[]`)
 				assert.NotContains(t, w.Body.String(), "output_item")
 				assert.NotContains(t, w.Body.String(), "call_a")
 				return
 			}
-			require.NotNil(t, done)
+			require.NotNil(t, e)
+			require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
 			require.Empty(t, w.Body.String())
-			done()
 		})
 	}
 }
@@ -845,7 +638,8 @@ func TestResponsesRecoveryMultipartText(t *testing.T) {
 	prev, err := step.claim()
 	require.NoError(t, err)
 	require.Empty(t, prev)
-	step.finish(true, true, &responsesWSMessage{body: []byte(`{"type":"response.completed","response":{"id":"resp_text","status":"completed","output":[` + answer + `]}}`)})
+	step.httpReceipt = step.completionReceipt([]byte(`{"type":"response.completed","response":{"id":"resp_text","status":"completed","output":[` + answer + `]}}`))
+	step.finish(true, true)
 	assert.NotContains(t, server.Dump(), "first part")
 	for _, delivered := range []bool{false, true} {
 		if delivered {
@@ -876,9 +670,20 @@ func TestResponsesRecoveryRenewsOldClaim(t *testing.T) {
 	req := recoveryRequest(t, "lease", recoveryUser, false)
 	req.Request.Stream = common.GetPointer(true)
 	step := responsesRetryStep(c, req)
+	// A legacy "blocked" record could represent an already delivered tool.
+	// Verify the old slot cannot authorize a new execution, even near expiry.
 	require.NoError(t, server.Set(step.key, "blocked"))
 	server.SetTTL(step.key, time.Second)
 	done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
+	require.Nil(t, done)
+	require.NotNil(t, e)
+	require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+	require.Equal(t, time.Second, server.TTL(step.key))
+
+	// Only a writer which explicitly allowed regeneration can renew a lease.
+	require.NoError(t, server.Set(step.key, responsesFresh+common.NewRequestId()))
+	server.SetTTL(step.key, time.Second)
+	done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
 	require.Nil(t, e)
 	require.NotNil(t, done)
 	done()

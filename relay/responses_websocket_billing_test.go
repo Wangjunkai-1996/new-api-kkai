@@ -54,11 +54,6 @@ type responsesWSBillingFixture struct {
 
 func newResponsesWSBillingFixture(t *testing.T, member bool, startingQuota int, memberQuota int64) *responsesWSBillingFixture {
 	t.Helper()
-	return newResponsesWSBillingFixtureWithNonce(t, member, startingQuota, memberQuota, "")
-}
-
-func newResponsesWSBillingFixtureWithNonce(t *testing.T, member bool, startingQuota int, memberQuota int64, nonce string) *responsesWSBillingFixture {
-	t.Helper()
 	database := setupRelayChannelDB(t)
 	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Token{}))
 	previousRedis, previousBatch, previousLogs := common.RedisEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled
@@ -110,8 +105,7 @@ func newResponsesWSBillingFixtureWithNonce(t *testing.T, member bool, startingQu
 	ctx, cancel := context.WithCancel(context.Background())
 	state := &responsesWSCallState{inbox: make(chan responsesWSMessage), controls: make(chan responsesWSControl, 1), done: make(chan struct{})}
 	session := &responsesWSSession{ctx: ctx, cancel: cancel, client: downstream, target: target, current: state,
-		upstreamNonce: nonce,
-		lockedModel:   "ws-wallet-cancel", lockedChannelID: channel.Id, lockedGroup: "ws-wallet", lockedKey: channel.Key,
+		lockedModel: "ws-wallet-cancel", lockedChannelID: channel.Id, lockedGroup: "ws-wallet", lockedKey: channel.Key,
 		lockedContext: map[constant.ContextKey]any{
 			constant.ContextKeyChannelId: channel.Id, constant.ContextKeyChannelType: channel.Type,
 			constant.ContextKeyChannelKey: channel.Key, constant.ContextKeyChannelBaseUrl: channel.GetBaseURL(),

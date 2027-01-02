@@ -60,44 +60,12 @@ export function getCCSwitchEndpoint(app: string): string {
   return app === 'codex' ? appendPath(serverAddress, 'v1') : serverAddress
 }
 
-// The token models endpoint lists names only. Limit the provider-wide opt-in
-// to verified platform routes until the endpoint exposes transport support.
-const CODEX_WS_GROUPS = new Set([
-  'default',
-  'KK 座上宾',
-  'GPT - 企业专用',
-  'svip',
-  'GPT - 官 KEY',
-  'GPT - 企业 Fast',
-])
-const CODEX_WS_MODELS = new Set([
-  'gpt-6.3-astra',
-  'gpt-6.2-astra',
-  'gpt-6.2-sol',
-  'gpt-6.1-sol',
-  'gpt-6-astra',
-  'gpt-6-sol',
-  'gpt-6-luna',
-  'gpt-5.6-sol',
-  'gpt-5.6-luna',
-])
-
-function supportsCodexWebSockets(group: string, model: string) {
-  if (!CODEX_WS_GROUPS.has(group)) return false
-  if (model === 'gpt-6.1-terra') {
-    return ['GPT - 企业专用', 'svip', 'GPT - 官 KEY'].includes(group)
-  }
-  if (model === 'gpt-5.6-terra') return group !== 'GPT - 企业 Fast'
-  return CODEX_WS_MODELS.has(model)
-}
-
 // The URL builder is shared by the existing API key action and the usage guide.
 export function buildCCSwitchURL(
   app: string,
   name: string,
   models: Record<string, string>,
-  apiKey: string,
-  platformGroup = ''
+  apiKey: string
 ): string {
   const serverAddress = getCCSwitchServerAddress()
   const endpoint = getCCSwitchEndpoint(app)
@@ -107,16 +75,15 @@ export function buildCCSwitchURL(
   params.set('name', name)
   params.set('endpoint', endpoint)
   params.set('apiKey', apiKey)
-  if (app === 'codex' && supportsCodexWebSockets(platformGroup, models.model)) {
-    // Keep one reconnect for both native WS and the client's SSE fallback.
+  if (app === 'codex') {
+    // Inline config replaces CC Switch's template. Keep its reasoning default.
     params.set('configFormat', 'toml')
     params.set(
       'config',
       btoa(`model_reasoning_effort = "high"
 
 [model_providers.custom]
-supports_websockets = true
-stream_max_retries = 1`)
+supports_websockets = false`)
     )
   }
   for (const [key, value] of Object.entries(models)) {

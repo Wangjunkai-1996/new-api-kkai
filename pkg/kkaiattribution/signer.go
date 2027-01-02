@@ -81,18 +81,6 @@ func randomNonce() (string, error) {
 	return hex.EncodeToString(value), nil
 }
 
-// VerifyWSNotSent checks the private refusal of one create on a signed
-// handshake. The nonce is unique per connection, not per conversation.
-func (s *Signer) VerifyWSNotSent(nonce string, turn int, reason string) bool {
-	if s == nil || !validNonce(nonce) || turn <= 0 {
-		return false
-	}
-	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte("kkai.ws.not-sent.v1\n" + nonce + "\n" + strconv.Itoa(turn)))
-	want := "kkai.ws.not-sent.v1:" + hex.EncodeToString(mac.Sum(nil))
-	return hmac.Equal([]byte(want), []byte(reason))
-}
-
 // A negative acknowledgement covers one signed POST. Exact bytes deliberately
 // exclude any extensions, including usage, output or a different refusal.
 const ResponsesRefusalHeader = "X-Kkai-Responses-Refusal"
