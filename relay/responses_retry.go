@@ -29,8 +29,6 @@ const responsesTakeoverTTL = 2 * time.Minute
 const responsesClaimTTL = 30 * time.Minute
 const responsesRetryBlocked = "blocked"
 
-// Legacy blocked:<id> conflates lost text, delivered tools and ordinary
-// retries. Only the writer can distinguish a fresh generation from a stop.
 const responsesFresh = "regenerate-v1:"
 const responsesPartial = "partial-v1:"
 const responsesRetryStopped = "stopped"
@@ -38,7 +36,6 @@ const responsesRetryPending = "pending:"
 const responsesReasoningReceipt = "reasoning-v1:"
 const responsesSequenceReceipt = "sequence-v1:"
 const responsesToolReceipt = "tool-batch-v1:"
-const unverifiedToolOutput = "unverified_tool_output"
 
 // Bound the work done to validate a rebuilt output. Store a single digest,
 // never the individual messages or their count in shared storage.
@@ -66,11 +63,7 @@ type responsesTurn struct {
 	Turn    string `json:"turn_id"`
 }
 
-// Keep the existing Redis key and receipt formats across rolling upgrades.
-const responsesQuietBlock = responsesRetryBlocked + ":no-output:"
-
 type responsesRetryState struct {
-	partial                                string
 	obs                                    responsesObservation
 	replayBlocked, regenerate              bool
 	tools, stopped, uncertain              bool
@@ -155,8 +148,7 @@ func (item responsesRetryItem) textDigest() string {
 // A matching batch proves the client already has every call. Store only a
 // digest and acknowledge only the terminal, never cache or replay tool items.
 // Codex may omit the provider's item ID and completed status in history.
-func toolBatchDigest(items []any, providerOutput bool) (string, receiptOutputPrefix, string) {
-	var hasExtension bool
+func deliveredToolBatch(items []any) (string, receiptOutputPrefix, string) {
 	end := len(items)
 	seen := make(map[string]bool)
 	var calls [][]string
@@ -193,7 +185,7 @@ func toolBatchDigest(items []any, providerOutput bool) (string, receiptOutputPre
 					return "", receiptOutputPrefix{}, ""
 				}
 			default:
-				hasExtension = true
+				return "", receiptOutputPrefix{}, ""
 			}
 		}
 		seen[id] = true
@@ -208,16 +200,8 @@ func toolBatchDigest(items []any, providerOutput bool) (string, receiptOutputPre
 		return "", receiptOutputPrefix{}, ""
 	}
 	prefix, ok := responsesOutputPrefix(items[:end])
-	if !ok || (hasExtension && !providerOutput) {
-		return "", receiptOutputPrefix{}, ""
-	}
-	// Keep the input proof for exact retries after settlement. A client
-	// digest can never match this marker and acknowledge unknown output.
-	if hasExtension {
-		return unverifiedToolOutput, prefix, ""
-	}
 	data, err := common.Marshal(calls)
-	if err != nil {
+	if !ok || err != nil {
 		return "", receiptOutputPrefix{}, ""
 	}
 	var tag string
@@ -381,7 +365,7 @@ func completeToolBatchStart(input []any) int {
 			return -1
 		}
 	}
-	digest, _, _ := toolBatchDigest(input[start:end], false)
+	digest, _, _ := deliveredToolBatch(input[start:end])
 	if digest == "" {
 		return -1
 	}
@@ -470,7 +454,7 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 			}
 		}
 		if last["type"] == "function_call" || last["type"] == "custom_tool_call" {
-			delivered, prefix, toolMetadata = toolBatchDigest(tail, false)
+			delivered, prefix, toolMetadata = deliveredToolBatch(tail)
 			if delivered != "" && !validToolTail(req.Input, tail, end) {
 				delivered = ""
 			}
@@ -769,11 +753,7 @@ func (step *responsesRetryState) resumeGeneration(ctx context.Context, previous 
 	if responsesPending(value) {
 		return nil, responsesInProgress()
 	}
-	// Waiters may acknowledge a tool, but must not dispatch it again.
-	if toolReceipt(value) && (!step.httpStream || responsesPending(previous) && step.tailCount == 0) {
-		return nil, unknownResponsesOutcome("tool")
-	}
-	if step.httpStream || isProtectedReceipt(value) {
+	if step.httpStream {
 		terminal, apiErr := step.restore(value)
 		if terminal != nil || apiErr != nil {
 			return terminal, apiErr
@@ -782,8 +762,8 @@ func (step *responsesRetryState) resumeGeneration(ctx context.Context, previous 
 	if ctx.Err() != nil {
 		return nil, types.NewError(ctx.Err(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 	}
+	// A concurrent retry already claimed the replacement generation.
 	if followOnly {
-		// Another retry already started the replacement generation.
 		return nil, responsesInProgress()
 	}
 	step.regenerate = !step.httpStream || !step.matchRecovery(value)
@@ -805,7 +785,7 @@ func (step *responsesRetryState) resumeGeneration(ctx context.Context, previous 
 		if strings.HasPrefix(current, responsesRefusal) {
 			return nil, step.resumeRefusal(current, true)
 		}
-		if step.httpStream || isProtectedReceipt(current) {
+		if step.httpStream {
 			if terminal, apiErr := step.restore(current); terminal != nil || apiErr != nil {
 				return terminal, apiErr
 			}
@@ -941,16 +921,10 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 	info.ResponsesRetryGuard = true
 	if stream {
 		info.ResponsesObserveOutput = step.obs.enabled
-		info.ResponsesCheckReplay = func(body []byte) ([]byte, *types.NewAPIError) {
-			info.ResponsesBoundary = relaycommon.ResponsesBoundary{}
-			return step.checkReplay(body)
-		}
+		info.ResponsesCheckReplay = step.checkReplay
 		info.ResponsesCompleted = func(data []byte) {
 			step.obs.outputChanged = info.ResponsesOutputChanged
 			step.httpReceipt = step.completionReceipt(data)
-			if toolReceipt(step.httpReceipt) {
-				step.partial = "tool"
-			}
 		}
 	}
 	return func() {
@@ -961,20 +935,6 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 		if stream && info.StreamStatus != nil && !info.ResponsesSettled && !info.ResponsesRefundFailed && !info.MembershipSettlementFailed {
 			step.stopped = c.Request.Context().Err() != nil
 			step.interrupted = info.StreamStatus.EndedWithoutEvent() || info.ResponsesEarlyFailure
-		}
-		if stream && (!completed || !info.ResponsesSettled) {
-			code := common.GetContextKeyString(c, constant.ContextKeyResponsesStreamUpstreamErrorCode)
-			missing := common.GetContextKeyString(c, constant.ContextKeyResponsesStreamFailedEventType) == "stream.no_successful_terminal"
-			b := info.ResponsesBoundary
-			if missing || code == "upstream_stream_read_error" || code == "upstream_http2_stream_error" || code == "upstream_stream_truncated" {
-				step.partial = b.Risk
-				if step.partial == "" && step.tools {
-					step.partial = "result_sent"
-				}
-			}
-		}
-		if info.ResponsesBoundary.Risk == "tool" {
-			step.partial = "tool"
 		}
 		step.uncertain = info.ResponsesBillingUncertain()
 		if value := step.refusalReceipt(info); value != "" {
@@ -992,10 +952,6 @@ func BeginResponsesHTTP(c *gin.Context, info *relaycommon.RelayInfo, req *dto.Op
 
 func retryStoreUnavailable() *types.NewAPIError {
 	return types.NewErrorWithStatusCode(errors.New("cannot verify response retry state"), types.ErrorCodeUpdateDataError, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
-}
-
-func toolReceipt(value string) bool {
-	return strings.HasPrefix(strings.TrimPrefix(value, responsesDeltaProof), responsesToolReceipt)
 }
 
 // Never reconstruct an answer from an expired or malformed receipt.
@@ -1143,10 +1099,8 @@ return ttl`
 
 // A retry waiting for settlement only reads. A missing key must never
 // turn this wait into a new dispatch. Use the Redis clock across slots.
-// A rollback reader understands only "stopped". Never expose an
-// interruption as a running lease or as permission to regenerate. A new
-// reader can use the extension only within the same atomic snapshot and
-// lifetime. Claim compares the complete record and consumes it atomically.
+// An old slot stored partial output as a stopped key plus a detail key.
+// Compare both atomically so a retry cannot take over a different request.
 const readStepRecord = `
 local value=redis.call('GET',KEYS[1])
 local ttl=redis.call('PTTL',KEYS[1])
@@ -1341,12 +1295,7 @@ func (step *responsesRetryState) finish(dispatched, success bool) {
 		// Even identical upstream output is a newly settled receipt.
 		step.recoveryClaim = ""
 	}
-	if step.partial == "tool" && (!success || value == responsesRetryBlocked) {
-		// Terminal validation and settlement can fail after the tool was sent.
-		value = responsesPartial + common.NewRequestId() + ":tool"
-	} else if !success && step.partial != "" {
-		value = responsesPartial + common.NewRequestId() + ":" + step.partial
-	} else if value == responsesRetryBlocked {
+	if value == responsesRetryBlocked {
 		value = responsesFresh + common.NewRequestId()
 	}
 	step.publish(value)
@@ -1376,21 +1325,6 @@ func (step *responsesRetryState) completionReceipt(body []byte) (receipt string)
 		return responsesRetryBlocked
 	}
 	r := event.Response
-	// Some providers send calls only in the terminal, including mixed
-	// outputs and oversized batches. Scan only when validation fails.
-	if step.partial != "tool" {
-		defer func() {
-			if receipt != responsesRetryBlocked {
-				return
-			}
-			for _, item := range r.Output {
-				if strings.HasSuffix(ojson.GetBytesNoCopy(item, "type").Str, "_call") {
-					step.partial = "tool"
-					break
-				}
-			}
-		}()
-	}
 	if !validResponseCompletion(event.Type, r.ID, r.Status) || r.Error != nil || len(r.Output) < 1 || len(r.Output) > responsesMaxReceiptItems || len(step.input) == 0 {
 		if step.obs.enabled {
 			invalid := "input_empty"
@@ -1442,14 +1376,11 @@ func (step *responsesRetryState) completionReceipt(body []byte) (receipt string)
 				return responsesRetryBlocked
 			}
 		}
-		output, prefix, toolMetadata = toolBatchDigest(items, true)
+		output, prefix, toolMetadata = deliveredToolBatch(items)
 		step.obs.providerMetadata = step.obs.providerMetadata || toolMetadata != ""
 		if output == "" {
 			step.reason = "unsupported_tool_batch"
 			return responsesRetryBlocked
-		}
-		if output == unverifiedToolOutput {
-			step.reason = unverifiedToolOutput
 		}
 	} else {
 		if common.UnmarshalStrict(last, &answer) != nil ||
@@ -1656,9 +1587,6 @@ func (step *responsesRetryState) awaitSettlement(ctx context.Context, value stri
 }
 
 func (step *responsesRetryState) restore(value string) ([]byte, *types.NewAPIError) {
-	if isProtectedReceipt(value) {
-		return nil, step.rejectPartial(value)
-	}
 	if responsesPending(value) {
 		return nil, responsesInProgress()
 	}
@@ -1667,9 +1595,6 @@ func (step *responsesRetryState) restore(value string) ([]byte, *types.NewAPIErr
 	}
 	receipt, valid := decodeResponsesReceipt(value)
 	if !valid {
-		if toolReceipt(value) {
-			return nil, unknownResponsesOutcome("tool")
-		}
 		step.reason = "no_receipt"
 		return nil, nil
 	}
@@ -1691,22 +1616,13 @@ func (step *responsesRetryState) restore(value string) ([]byte, *types.NewAPIErr
 			step.obs.match = "matched"
 		}
 	}
-	// Only a retry of the original input with no returned output can start over.
-	if receipt.ToolBatch && inputOK && step.tailCount == 0 {
-		step.reason = "missing_tool_history"
-		return nil, nil
-	}
-	if receipt.ToolBatch &&
-		(!metadataOK || !inputOK || receipt.receiptOutputPrefix != step.prefix || step.delivered != receipt.Output) {
-		step.reason = "unverified_tool_delivery"
-		return nil, unknownResponsesOutcome("tool")
-	}
-	if !inputOK || receipt.receiptOutputPrefix != step.prefix {
+	// Only acknowledge a fully matched output. Otherwise let the client retry normally.
+	if !inputOK || !metadataOK || receipt.receiptOutputPrefix != step.prefix {
 		step.reason = "history_mismatch"
 		return nil, nil
 	}
 	if step.delivered != receipt.Output {
-		if step.delivered != "" || (step.tailCount > 0 && step.prefix == (receiptOutputPrefix{})) || step.parent != "" {
+		if receipt.ToolBatch || step.delivered != "" || (step.tailCount > 0 && step.prefix == (receiptOutputPrefix{})) || step.parent != "" {
 			step.reason = "output_mismatch"
 			return nil, nil
 		}

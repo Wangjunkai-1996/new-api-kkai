@@ -103,14 +103,13 @@ func TestResponsesPendingStream(t *testing.T) {
 					}
 					finish()
 				case unsupported, tool:
-					// A duplicate arriving during generation must not resend a tool.
-					require.NotNil(t, e)
-					assert.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
-					assert.Equal(t, http.StatusBadRequest, e.StatusCode)
-					require.Nil(t, done)
-					assert.False(t, info.ResponsesRetryGuard)
+					// The retry can dispatch only after the first owner finishes.
+					require.Nil(t, e)
+					require.NotNil(t, done)
+					assert.True(t, info.ResponsesRetryGuard)
 					assert.False(t, info.ResponsesRestored)
 					assert.NotContains(t, w.Body.String(), "data:")
+					done()
 				default:
 					require.Nil(t, e)
 					require.Nil(t, done)

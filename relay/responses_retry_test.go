@@ -381,7 +381,7 @@ func TestResponsesRetryOrderedOutput(t *testing.T) {
 		{"wrong order", "", "", complete, reasoning + "," + progress + "," + final, "regenerate", false},
 		{"incomplete answer", "", "", complete, prefix + "," + strings.Replace(final, "finished", "fin", 1), "regenerate", false},
 		{"missing progress", "", "", complete, reasoning + "," + final, "regenerate", false},
-		{"tool side effects", "", "", progress + "," + tool + "," + final, progress, "block", false},
+		{"tool side effects", "", "", progress + "," + tool + "," + final, progress, "regenerate", false},
 		{"unknown field", "", "", complete, strings.Replace(complete, `"text":"working"`, `"text":"working","extra":true`, 1), "regenerate", false},
 		{"too long", "", "", strings.Repeat(progress+",", 16) + final, final, "regenerate", false},
 		{"warmup match", parent, warm + ",", complete, prefix, "replay", false},
@@ -429,13 +429,6 @@ func TestResponsesRetryOrderedOutput(t *testing.T) {
 			require.NoError(t, common.Unmarshal(b, &retry.Request))
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(c, info, &retry.Request, b)
-			if tc.want == "block" {
-				require.Nil(t, done)
-				require.NotNil(t, e)
-				require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
-				require.Empty(t, w.Body.String())
-				return
-			}
 			require.Nil(t, e)
 			body := w.Body.String()
 			switch tc.want {
