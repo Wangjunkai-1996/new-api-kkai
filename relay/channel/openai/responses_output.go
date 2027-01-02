@@ -1,39 +1,10 @@
-// Package wsttft defines the private Responses WebSocket timing protocol
-// between NewAPI and Sub2API. Keep the two implementations in sync.
-package wsttft
+package openai
 
-import (
-	"crypto/sha256"
-	"fmt"
-	"time"
+import "github.com/tidwall/gjson"
 
-	"github.com/tidwall/gjson"
-)
-
-const Header = "X-NewAPI-WS-TTFT"
-
-// Field scopes the extension to one authenticated connection. Ordinary model
-// output (including output from an older gateway) cannot supply a fixed key.
-func Field(nonce string) string {
-	if nonce == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(nonce))
-	return fmt.Sprintf("_kkai_ttft_ms_%x", sum[:12])
-}
-
-// Millis rounds a positive sub-millisecond remainder up, so a real output
-// within the first millisecond is distinguishable from missing timing.
-func Millis(elapsed time.Duration) int64 {
-	if elapsed <= 0 {
-		return 0
-	}
-	return (elapsed - 1).Milliseconds() + 1
-}
-
-// StartsOutput is deliberately narrower than the replay/commit guard.
+// startsResponsesOutput is deliberately narrower than the replay/commit guard.
 // A terminal event alone cannot establish a first-token time.
-func StartsOutput(event string, data []byte) bool {
+func startsResponsesOutput(event string, data []byte) bool {
 	switch event {
 	case "response.output_text.delta", "response.reasoning_summary_text.delta",
 		"response.reasoning_text.delta", "response.function_call_arguments.delta",

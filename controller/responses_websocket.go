@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,7 +134,12 @@ func newResponsesWSRequestRunner(c *gin.Context) relay.ResponsesWSRequestRunner 
 }
 
 func ResponsesWebSocket(c *gin.Context) {
-	if relay.ConsumeResponsesHTTPHint(c) {
+	// Codex rebuilds the request as an HTTP stream on 426. Decline before
+	// upgrading or dispatching anything, including the client's prewarm.
+	h := c.Request.Header
+	if h.Get("X-Codex-Turn-Metadata") != "" || h.Get("X-Codex-Beta-Features") != "" ||
+		strings.HasPrefix(strings.ToLower(h.Get("Originator")), "codex") ||
+		strings.HasPrefix(strings.ToLower(c.Request.UserAgent()), "codex") {
 		c.Header("Cache-Control", "no-store")
 		c.AbortWithStatus(http.StatusUpgradeRequired)
 		return

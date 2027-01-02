@@ -14,7 +14,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
-	"github.com/QuantumNous/new-api/pkg/wsttft"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -189,7 +188,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				common.SetContextKey(c, constant.ContextKeyAdminRejectReason, "openai_responses_incomplete_reason=content_filter")
 			}
 		}
-		if timing != nil && timing.FirstOutput.Load() == nil && wsttft.StartsOutput(streamResponse.Type, []byte(data)) {
+		if timing != nil && timing.FirstOutput.Load() == nil && startsResponsesOutput(streamResponse.Type, []byte(data)) {
 			now := time.Now()
 			timing.FirstOutput.CompareAndSwap(nil, &now)
 		}

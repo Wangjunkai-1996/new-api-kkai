@@ -676,16 +676,7 @@ func DoWssRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 		}
 		return nil, fmt.Errorf("dial failed to %s: %w", common.SanitizeURLForLog(fullRequestURL), err)
 	}
-	info.ResponsesWSNonce = targetHeader.Get(kkaiattribution.NonceHeader)
 	return targetConn, nil
-}
-
-// ConfirmedWSNotSent only accepts an authenticated local refusal from the
-// configured gateway. A bare 1013, timeout or upstream message proves nothing.
-func ConfirmedWSNotSent(err error, nonce string, turn int) bool {
-	var closed *websocket.CloseError
-	return errors.As(err, &closed) && closed.Code == websocket.CloseTryAgainLater &&
-		internalAttributionSigner.VerifyWSNotSent(nonce, turn, closed.Text)
 }
 
 // toWebSocketURL maps an http(s) endpoint to ws(s). Realtime adaptors already

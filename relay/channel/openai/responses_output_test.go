@@ -1,13 +1,12 @@
-package wsttft
+package openai
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 )
 
-func TestWSTTFTOutputKinds(t *testing.T) {
+func TestResponsesOutputKinds(t *testing.T) {
 	for _, tc := range []struct {
 		event, payload string
 		output         bool
@@ -34,10 +33,6 @@ func TestWSTTFTOutputKinds(t *testing.T) {
 		{"response.failed", `{"error":{"message":"failed"}}`, false},
 		{"response.completed", `{"response":{"usage":{"output_tokens":7}}}`, false},
 	} {
-		assert.Equal(t, tc.output, StartsOutput(tc.event, []byte(tc.payload)), "%s %s", tc.event, tc.payload)
+		assert.Equal(t, tc.output, startsResponsesOutput(tc.event, []byte(tc.payload)), "%s %s", tc.event, tc.payload)
 	}
-	assert.Equal(t, "_kkai_ttft_ms_3eb1bd439947eb762998e566", Field("0123456789abcdef0123456789abcdef"))
-	assert.Empty(t, Field(""))
-	assert.EqualValues(t, 1, Millis(time.Microsecond))
-	assert.EqualValues(t, 765, Millis(765*time.Millisecond))
 }

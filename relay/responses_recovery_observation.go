@@ -9,16 +9,13 @@ import (
 )
 
 // Fixed labels only. Never emit the receipt, client IDs, input or Redis key.
-func (step *wsRetryStep) traceFields() string {
+func (step *responsesRetryState) traceFields() string {
 	if step == nil {
 		return ""
 	}
 	fields := " step=" + common.GenerateHMAC("responses-retry-log:" + step.key)[:16]
 	if step.reason != "" {
 		fields += " reason=" + step.reason
-	}
-	if step.attempt != "" {
-		fields += " attempt=" + step.attempt
 	}
 	if step.compactSummary {
 		fields += " compaction=summary"
@@ -27,25 +24,25 @@ func (step *wsRetryStep) traceFields() string {
 }
 
 func receiptKind(value string) string {
-	payload := strings.TrimPrefix(value, wsDeltaProof)
+	payload := strings.TrimPrefix(value, responsesDeltaProof)
 	switch {
-	case payload == wsRetryBlocked || strings.HasPrefix(payload, wsRetryBlocked+":") || strings.HasPrefix(payload, wsFresh):
+	case payload == responsesRetryBlocked || strings.HasPrefix(payload, responsesRetryBlocked+":") || strings.HasPrefix(payload, responsesFresh):
 		return "blocked"
-	case payload == wsRetryStopped:
+	case payload == responsesRetryStopped:
 		return "stopped"
-	case strings.HasPrefix(payload, wsRefusal):
+	case strings.HasPrefix(payload, responsesRefusal):
 		return "refused"
-	case strings.HasPrefix(payload, wsPartial):
+	case strings.HasPrefix(payload, responsesPartial):
 		return "partial"
-	case strings.HasPrefix(payload, wsRetryPending):
+	case strings.HasPrefix(payload, responsesRetryPending):
 		return "pending"
-	case strings.HasPrefix(payload, wsInterrupted):
+	case strings.HasPrefix(payload, responsesInterrupted):
 		return "interrupted"
-	case strings.HasPrefix(payload, wsToolReceipt):
+	case strings.HasPrefix(payload, responsesToolReceipt):
 		return "tool_batch"
-	case strings.HasPrefix(payload, wsSequenceReceipt):
+	case strings.HasPrefix(payload, responsesSequenceReceipt):
 		return "sequence"
-	case strings.HasPrefix(payload, wsReasoningReceipt):
+	case strings.HasPrefix(payload, responsesReasoningReceipt):
 		return "reasoning"
 	case strings.HasPrefix(payload, "{"):
 		return "text"
@@ -54,11 +51,8 @@ func receiptKind(value string) string {
 	}
 }
 
-func (step *wsRetryStep) logRetry(transport, outcome string) {
+func (step *responsesRetryState) logRetry(transport, outcome string) {
 	fields := step.traceFields() + step.observationFields()
-	if step.observation != nil && (outcome == "awaiting_http_regeneration" || outcome == "awaiting_http_recovery") {
-		fields += step.observation.stepFields(step)
-	}
 	if step.obs.match != "" {
 		fields += " receipt_match=" + step.obs.match
 	}
@@ -71,7 +65,7 @@ func (step *wsRetryStep) logRetry(transport, outcome string) {
 			age = "ge600"
 		case step.receiptAge >= 5*time.Minute:
 			age = "300_599"
-		case step.receiptAge >= wsTakeoverTTL:
+		case step.receiptAge >= responsesTakeoverTTL:
 			age = "120_299"
 		}
 		fields += " receipt=" + step.receipt + " age_s=" + age
@@ -81,25 +75,20 @@ func (step *wsRetryStep) logRetry(transport, outcome string) {
 
 // Keep dispatch and settlement separate from the existing retry counters.
 // A server-side completion does not prove that a client received the answer.
-func (step *wsRetryStep) logFinish(value string, success bool) {
-	if !step.codex {
-		return
-	}
+func (step *responsesRetryState) logFinish(value string, success bool) {
 	transport := "http"
-	if step.ws {
-		transport = "ws"
-	} else if step.httpStream {
+	if step.httpStream {
 		transport = "http_stream"
 	}
 	outcome := "unconfirmed"
 	switch {
 	case value == "":
 		outcome = "not_dispatched"
-	case strings.HasPrefix(value, wsRefusal):
+	case strings.HasPrefix(value, responsesRefusal):
 		outcome = "continuation_refused"
 	case value == step.recoveryClaim:
 		outcome = "returned_undispatched"
-	case success && strings.HasPrefix(value, wsFresh):
+	case success && strings.HasPrefix(value, responsesFresh):
 		outcome = "completed_unsupported"
 	case success:
 		outcome = "completed"
@@ -133,10 +122,6 @@ func (step *wsRetryStep) logFinish(value string, success bool) {
 	}
 	if step.uncertain {
 		fields += " billing_uncertain=true"
-	}
-	if step.observation != nil {
-		finished := time.Now().UnixMilli()
-		fields += step.observation.stepFields(step) + " finished_ms=" + strconv.FormatInt(finished, 10)
 	}
 	common.SysLog("responses_step transport=" + transport + " outcome=" + outcome + fields + step.timing.Fields())
 }

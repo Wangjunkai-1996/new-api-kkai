@@ -28,7 +28,7 @@ type responsesObservation struct {
 	items                        int
 }
 
-// Join WS -> HTTP -> next WS only within the same authenticated context
+// Correlate HTTP attempts only within the same authenticated context
 // and UTC day. This short tag has no role in deduplication or routing.
 func observedResponsesThread(c *gin.Context, meta responsesTurn, now time.Time) string {
 	if len(meta.Session) > 256 || len(meta.Thread) > 256 || meta.Thread == "" || meta.Session == "" {
@@ -63,14 +63,14 @@ func (obs *responsesObservation) identity() string {
 	return " obs_thread=" + cmp.Or(obs.threadTag, "unknown") + " obs_turn=" + cmp.Or(obs.turnTag, "unknown")
 }
 
-func (step *wsRetryStep) observeRecord(value string) string {
-	if !step.obs.enabled || value == "" || value == wsRetryBlocked || responsesPending(value) || value == wsRetryStopped {
+func (step *responsesRetryState) observeRecord(value string) string {
+	if !step.obs.enabled || value == "" || value == responsesRetryBlocked || responsesPending(value) || value == responsesRetryStopped {
 		return ""
 	}
 	return common.GenerateHMAC("responses-observed-record:" + step.key + ":" + value)[:16]
 }
 
-func (step *wsRetryStep) observedInput() string {
+func (step *responsesRetryState) observedInput() string {
 	if step.obs.inputTag != "" {
 		return step.obs.inputTag
 	}
@@ -90,7 +90,7 @@ func (step *wsRetryStep) observedInput() string {
 	return step.obs.inputTag
 }
 
-func (step *wsRetryStep) observationFields() string {
+func (step *responsesRetryState) observationFields() string {
 	if !step.obs.enabled {
 		return ""
 	}
@@ -117,12 +117,12 @@ func (step *wsRetryStep) observationFields() string {
 	return fields
 }
 
-func (step *wsRetryStep) observeCompletion(body []byte, output []common.RawMessage, invalid string) {
+func (step *responsesRetryState) observeCompletion(body []byte, output []common.RawMessage, invalid string) {
 	if !step.obs.enabled {
 		return
 	}
 	obs := &step.obs
-	obs.items = min(len(output), wsMaxReceiptItems+1)
+	obs.items = min(len(output), responsesMaxReceiptItems+1)
 	obs.tail = "none"
 	obs.detail = invalid
 	if len(output) == 0 {
@@ -154,7 +154,7 @@ func (step *wsRetryStep) observeCompletion(body []byte, output []common.RawMessa
 // Inspect only a rejected, bounded output. No free-form field, key, type,
 // argument, ID, error text, or receipt data is returned to the logger.
 func receiptRejectionDetail(output []common.RawMessage, reason string) string {
-	if len(output) == 0 || len(output) > wsMaxReceiptItems {
+	if len(output) == 0 || len(output) > responsesMaxReceiptItems {
 		return "count"
 	}
 	seen := make(map[string]bool)
@@ -258,7 +258,7 @@ func receiptRejectionDetail(output []common.RawMessage, reason string) string {
 			content.ForEach(func(_, part ojson.Result) bool {
 				partCount++
 				switch {
-				case partCount > wsMaxReceiptItems:
+				case partCount > responsesMaxReceiptItems:
 					detail = "part_limit"
 				case part.Get("type").Str != "output_text":
 					detail = "part_type"

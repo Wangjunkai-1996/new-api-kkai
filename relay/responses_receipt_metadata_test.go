@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWSCompletionMetadataRecovery(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+func TestResponsesCompletionMetadataRecovery(t *testing.T) {
+	t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "true")
 	c, _ := recoveryContext()
 	const tool = `{"type":"function_call","name":"lookup","call_id":"call_1","arguments":"{}"}`
 	const custom = `{"type":"custom_tool_call","name":"edit","call_id":"call_2","input":"data"}`
@@ -39,18 +39,16 @@ func TestWSCompletionMetadataRecovery(t *testing.T) {
 			receipt := original.completionReceipt([]byte(`{"type":"response.completed","response":{"status":"completed","id":"resp_1","output":[` + tc.output + `]}}`))
 			req = recoveryRequest(t, "turn", recoveryUser+","+tc.acknowledged, false)
 			retry := responsesRetryStep(c, req)
-			state := &responsesWSCallState{}
-			err := retry.resume(t.Context(), receipt, req, state)
+			terminal, err := retry.restore(receipt)
 			if !tc.restore {
-				require.NotNil(t, err)
-				require.Nil(t, state.terminal)
+				require.Nil(t, terminal)
 				assert.Empty(t, retry.replay)
 				return
 			}
 			require.Nil(t, err)
 			assert.Contains(t, original.observationFields(), "receipt_metadata=validated")
-			require.NotNil(t, state.terminal)
-			assert.Contains(t, string(state.terminal.body), `"output":[]`)
+			require.NotNil(t, terminal)
+			assert.Contains(t, string(terminal), `"output":[]`)
 			assert.Empty(t, retry.replay)
 			assert.NotContains(t, receipt, "lookup")
 			assert.NotContains(t, receipt, "synthetic reply")

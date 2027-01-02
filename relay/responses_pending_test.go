@@ -42,12 +42,12 @@ func TestResponsesPendingStream(t *testing.T) {
 				req.Request.Stream = common.GetPointer(true)
 				c, _ := recoveryContext()
 				key := responsesRetryStep(c, req).key
-				defer localWSSteps.Delete(key)
+				defer localResponsesSteps.Delete(key)
 				owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
 				finish, e := BeginResponsesHTTP(c, owner, &req.Request, req.Body)
 				require.Nil(t, e)
 				require.NotNil(t, finish)
-				original, ok := localWSSteps.Load(key)
+				original, ok := localResponsesSteps.Load(key)
 				require.True(t, ok)
 
 				retry, w := recoveryContext()
@@ -86,7 +86,7 @@ func TestResponsesPendingStream(t *testing.T) {
 					assert.False(t, info.ResponsesRestored)
 					assert.False(t, info.ResponsesRetryGuard)
 					assert.NotContains(t, w.Body.String(), "data:")
-					still, _ := localWSSteps.Load(key)
+					still, _ := localResponsesSteps.Load(key)
 					assert.Equal(t, original, still)
 					assert.Equal(t, tc.after, time.Since(timing.Arrival))
 					assert.Contains(t, timing.Fields(), "last_write_ms=-1")
@@ -101,13 +101,15 @@ func TestResponsesPendingStream(t *testing.T) {
 					}
 					finish()
 				case unsupported:
-					require.Nil(t, e)
-					require.NotNil(t, done)
-					assert.True(t, info.ResponsesRetryGuard)
-					assert.Equal(t, w.Body.Len(), info.ResponsesWaitBytes)
+					// This writer may already have delivered a real tool. Never
+					// regenerate it on an unverifiable completion.
+					require.NotNil(t, e)
+					assert.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+					assert.Equal(t, http.StatusBadRequest, e.StatusCode)
+					require.Nil(t, done)
+					assert.False(t, info.ResponsesRetryGuard)
 					assert.False(t, info.ResponsesRestored)
 					assert.NotContains(t, w.Body.String(), "data:")
-					done()
 				default:
 					require.Nil(t, e)
 					require.Nil(t, done)
@@ -136,7 +138,7 @@ func TestResponsesPendingConcurrentRecovery(t *testing.T) {
 		req := recoveryRequest(t, "pending-concurrent", recoveryUser, false)
 		req.Request.Stream = common.GetPointer(true)
 		c, _ := recoveryContext()
-		defer localWSSteps.Delete(responsesRetryStep(c, req).key)
+		defer localResponsesSteps.Delete(responsesRetryStep(c, req).key)
 		owner := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
 		finish, e := BeginResponsesHTTP(c, owner, &req.Request, req.Body)
 		require.Nil(t, e)

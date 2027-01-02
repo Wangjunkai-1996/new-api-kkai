@@ -83,9 +83,6 @@ export function reply(ctx, res) { return {action: "stop", code: "reply.blocked"}
 		}
 		assert.EqualValues(t, 1, requests.Load())
 	}
-	require.NoError(t, f.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create",`+body[1:])))
-	rejected := readResponsesWSTestEvent(t, f.client)
-	assert.EqualValues(t, http.StatusBadRequest, rejected["status"])
 	f.closeAndWait(t)
 	assertCodexAccounting(t, f, 0)
 }

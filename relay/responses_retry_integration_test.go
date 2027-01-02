@@ -49,7 +49,7 @@ func TestResponsesRetryToolBatchAndLostResult(t *testing.T) {
 	prev, err := first.claim()
 	require.NoError(t, err)
 	require.Empty(t, prev)
-	first.finish(true, false, nil)
+	first.finish(true, false)
 	server.FastForward(3 * time.Minute)
 	for _, input := range []string{
 		b + "," + a + "," + instruction,
@@ -83,7 +83,7 @@ func TestResponsesRetryToolBatchAndLostResult(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
 }
 
-func TestResponsesFailedWalletSettlementCannotRestoreSuccess(t *testing.T) {
+func TestResponsesWSWalletSettlementFailure(t *testing.T) {
 	if model.MembershipEnabled() {
 		t.Skip("requires wallet")
 	}
@@ -116,19 +116,31 @@ func TestResponsesFailedWalletSettlementCannotRestoreSuccess(t *testing.T) {
 		t.Fatal("wallet settlement did not return")
 	}
 	require.True(t, failed.Load())
-	retry, _, err := normalizeResponsesWSTestMessage([]byte(prefix + "," + answer + `]}`))
-	require.NoError(t, err)
+}
+
+func TestResponsesHTTPFailedSettlementCannotRestoreSuccess(t *testing.T) {
+	recoveryRedis(t)
+	c, _ := recoveryContext()
+	req := recoveryRequest(t, "wallet-failure", recoveryUser, false)
+	req.Request.Stream = common.GetPointer(true)
+	info := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus()}
+	done, apiErr := BeginResponsesHTTP(c, info, &req.Request, req.Body)
+	require.Nil(t, apiErr)
+	require.NotNil(t, done)
+	info.ResponsesPossiblySent, info.BillingOutcomeUnknown = true, true
+	info.StreamStatus.MarkCompleted()
+	info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[` + recoveryAnswer + `]}}`))
+	done()
+	retry := recoveryRequest(t, "wallet-failure", recoveryUser+","+recoveryAnswer, false)
+	retry.Request.Stream = common.GetPointer(true)
 	step := responsesRetryStep(c, retry)
 	require.NotNil(t, step)
 	prior, err := step.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, prior)
-	state := &responsesWSCallState{}
-	apiErr := step.resume(t.Context(), prior, retry, state)
-	require.NotNil(t, apiErr)
-	assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
-	assert.Equal(t, websocket.CloseTryAgainLater, state.closeCode)
-	assert.Nil(t, state.terminal)
+	terminal, _ := step.restore(prior)
+	assert.Nil(t, terminal)
+	assert.Empty(t, step.replay)
 }
 
 func TestResponsesRetryPartialWalletStreamRequiresFullInput(t *testing.T) {
@@ -155,9 +167,9 @@ func TestResponsesRetryPartialWalletStreamRequiresFullInput(t *testing.T) {
 	previousResult, err := step.claim()
 	require.NoError(t, err)
 	require.NotEmpty(t, previousResult)
-	apiErr = step.resume(t.Context(), previousResult, create, &responsesWSCallState{})
-	require.NotNil(t, apiErr)
-	assert.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
+	terminal, _ := step.restore(previousResult)
+	assert.Nil(t, terminal)
+	assert.Empty(t, step.replay)
 }
 
 func TestResponsesRetryCannotChargeRejectionFeeTwice(t *testing.T) {

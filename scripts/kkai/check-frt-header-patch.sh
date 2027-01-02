@@ -24,14 +24,10 @@ require_match 'info\.SetUpstreamHeaderTime\(\)' \
   relay/channel/api_request.go 'upstream header timestamp is not recorded'
 require_match 'UpstreamHeaderTime\.Sub\(relayInfo\.StartTime\)\.Milliseconds\(\)' \
   service/log_info_generate.go 'upstream header timing fallback is missing'
-require_match 'other\.SetPublic\("first_sse_ms",' \
+require_match 'other\["first_sse_ms"\]' \
   service/log_info_generate.go 'first SSE latency is not retained'
-require_match 'other\.SetPublic\("sub2_ttft_ms",' \
+require_match 'other\["sub2_ttft_ms"\]' \
   service/log_info_generate.go 'Sub2 timing source is not retained'
-require_match 'other\.SetPublic\("ws_first_output_ms",' \
-  service/log_info_generate.go 'WebSocket output timing is not retained'
-require_match 'TestResponsesWSTTFTLogPerTurn' \
-  relay/responses_websocket_ttft_test.go 'WebSocket per-turn timing coverage is missing'
 require_match 'TestGenerateTextOtherInfoUsesSub2TTFTSidebandForDisplayedFRT' \
   service/log_info_generate_test.go 'Sub2 timing display regression coverage is missing'
 require_match 'TestGenerateTextOtherInfoUsesUpstreamHeaderForDisplayedFRT' \

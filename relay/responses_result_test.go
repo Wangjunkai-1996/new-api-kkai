@@ -14,7 +14,7 @@ import (
 )
 
 func TestResponsesResultScope(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+	t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "true")
 	c, _ := recoveryContext()
 	c.Set(common.RequestIdKey, "private-request-a")
 	first := responsesRetryStep(c, recoveryRequest(t, "private-turn", recoveryUser, false))
@@ -40,7 +40,7 @@ func TestResponsesResultScope(t *testing.T) {
 }
 
 func TestResponsesResultDoesNotInferDelivery(t *testing.T) {
-	t.Setenv("KKAI_RESPONSES_WS_SHADOW", "true")
+	t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "true")
 	c, _ := recoveryContext()
 	info := &relaycommon.RelayInfo{StreamStatus: relaycommon.NewStreamStatus(), ResponsesSettled: true}
 	var r ResponsesResult
@@ -67,7 +67,7 @@ func TestResponsesResultDoesNotInferDelivery(t *testing.T) {
 func TestResponsesPartialBlocksOnlyUnconfirmedStep(t *testing.T) {
 	for _, kind := range []string{"tool", "reasoning", "message"} {
 		t.Run(kind, func(t *testing.T) {
-			t.Setenv("KKAI_RESPONSES_WS_SHADOW", "false")
+			t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "false")
 			server := recoveryRedis(t)
 			c, _ := recoveryContext()
 			create := recoveryRequest(t, "same-turn", recoveryUser, false)
@@ -109,7 +109,7 @@ func TestResponsesMixedReceipt(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, prior)
 			owner.partial = "private"
-			owner.finish(true, false, nil)
+			owner.finish(true, false)
 			// An unmodified rollback reader accepts exactly this terminal.
 			legacy, err := store.Get(owner.key)
 			require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestResponsesMixedReceipt(t *testing.T) {
 				store.FastForward(3 * time.Minute)
 			case "wrong_generation":
 				store.FastForward(time.Second)
-				require.NoError(t, store.Set(detail, strings.Replace(serverValue, wsPartial, wsPartial+"new", 1)))
+				require.NoError(t, store.Set(detail, strings.Replace(serverValue, responsesPartial, responsesPartial+"new", 1)))
 				store.SetTTL(detail, store.TTL(owner.key))
 			case "stale_owner":
 				owner.publish("")
@@ -163,7 +163,7 @@ func TestResponsesMixedReceipt(t *testing.T) {
 				require.NoError(t, err)
 				require.NotEmpty(t, raced)
 				reader.partial = "exhausted"
-				reader.finish(true, false, nil)
+				reader.finish(true, false)
 			} else {
 				require.NotEmpty(t, current)
 				if scenario == "wrong_generation" {

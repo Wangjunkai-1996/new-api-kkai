@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/model"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
@@ -33,17 +36,12 @@ func TestResponsesWSUpstreamCapacityNotice(t *testing.T) {
 	require.NotContains(t, detail["message"], "The usage limit")
 	require.EqualValues(t, 400, ev["status"])
 	require.EqualValues(t, 1, f.connections.Load())
+	require.Eventually(t, func() bool {
+		var token model.Token
+		return model.DB.First(&token, f.token.Id).Error == nil && token.RemainQuota == 3000
+	}, 3*time.Second, 10*time.Millisecond)
 	assertResponsesWSAccounting(t, f, nil)
-	keys := f.redisServer.Keys()
-	found := false
-	for _, key := range keys {
-		if strings.HasPrefix(key, "ws:step:") {
-			value, err := f.redisServer.Get(key)
-			require.NoError(t, err)
-			require.True(t, strings.HasPrefix(value, "blocked:"))
-			require.NotContains(t, value, "completed")
-			found = true
-		}
+	for _, key := range f.redisServer.Keys() {
+		assert.False(t, strings.HasPrefix(key, "ws:step:"), "ordinary WS must not create an HTTP retry receipt")
 	}
-	require.True(t, found, "a supply error is not proof of non-dispatch")
 }

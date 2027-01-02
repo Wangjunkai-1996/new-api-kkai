@@ -10,7 +10,6 @@ import (
 	commonpkg "github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/kkaiattribution"
-	"github.com/QuantumNous/new-api/pkg/wsttft"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -75,8 +74,8 @@ func applyInternalAttributionHeadersForURL(
 	c *gin.Context,
 	info *relaycommon.RelayInfo,
 ) error {
-	headers.Del(wsttft.Header)
-	headers.Del(kkaiattribution.WSInterruptHeader)
+	headers.Del("X-NewAPI-WS-TTFT")
+	headers.Del("X-NewAPI-WS-Interrupt")
 	applied, err := internalAttributionSigner.Apply(headers, method, upstreamURL, authority, internalAttributionClaims(c, info))
 	if !applied && err == nil && strings.HasPrefix(upstreamURL, "wss://") {
 		applied, err = internalAttributionSigner.Apply(headers, method, "https://"+strings.TrimPrefix(upstreamURL, "wss://"), authority, internalAttributionClaims(c, info))
@@ -84,10 +83,6 @@ func applyInternalAttributionHeadersForURL(
 		applied, err = internalAttributionSigner.Apply(headers, method, "http://"+strings.TrimPrefix(upstreamURL, "ws://"), authority, internalAttributionClaims(c, info))
 	}
 	if applied {
-		if method == http.MethodGet && info != nil && info.RelayFormat == types.RelayFormatOpenAIResponses {
-			headers.Set(wsttft.Header, "1")
-			headers.Set(kkaiattribution.WSInterruptHeader, "1")
-		}
 		headers.Del("X-Session-Id")
 		if sessionID := service.KKAIPolicyClientSessionID(c); sessionID != "" {
 			headers.Set("X-Session-Id", sessionID)

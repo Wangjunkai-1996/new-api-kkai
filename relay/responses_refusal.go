@@ -12,18 +12,18 @@ import (
 
 // Old readers wait on pending: instead of treating an unfamiliar value as
 // permission to generate again. This is not an active execution lease.
-const wsRefusal = wsRetryPending + "refusal-v1:"
-const wsRefusalTTL = 30 * time.Second
+const responsesRefusal = responsesRetryPending + "refusal-v1:"
+const responsesRefusalTTL = 30 * time.Second
 
 func responsesPending(value string) bool {
-	return strings.HasPrefix(value, wsRetryPending) && !strings.HasPrefix(value, wsRefusal)
+	return strings.HasPrefix(value, responsesRetryPending) && !strings.HasPrefix(value, responsesRefusal)
 }
 
 // The ordinary step key intentionally identifies only the latest tool batch.
 // A refusal is much narrower. Compare the whole input and generation options
 // before reusing it, and do that work only when writing or reading a refusal.
-func (step *wsRetryStep) refusalDigest() string {
-	if !step.codex || step.parent != "" || step.tailCount != 0 || step.compactSummary || len(step.input) == 0 {
+func (step *responsesRetryState) refusalDigest() string {
+	if step.parent != "" || step.tailCount != 0 || step.compactSummary || len(step.input) == 0 {
 		return ""
 	}
 	history := responsesHistoryDigest(step.input)
@@ -37,7 +37,7 @@ func (step *wsRetryStep) refusalDigest() string {
 	return common.GenerateHMAC("responses-refusal-input:" + step.key + ":" + step.options + ":" + history + ":" + string(groups))
 }
 
-func (step *wsRetryStep) refusalReceipt(info *relaycommon.RelayInfo) string {
+func (step *responsesRetryState) refusalReceipt(info *relaycommon.RelayInfo) string {
 	if !info.ResponsesRefused || !info.ResponsesObservedHTTP || info.RetryIndex != 0 || step.recoveryClaim != "" ||
 		info.ResponsesPossiblySent || info.ResponsesSettled || info.ResponsesBillingUncertain() ||
 		info.BillingHasReportedUsage || info.BillingFailureUsage != nil || info.MembershipHasBillableUsage ||
@@ -52,11 +52,11 @@ func (step *wsRetryStep) refusalReceipt(info *relaycommon.RelayInfo) string {
 	// Bind the immutable record to its owner generation. A stale CAS must
 	// not replace a newer refusal, even if both rejected the same input.
 	data := digest + ":" + common.GenerateHMAC(step.owner)
-	return wsRefusal + data + ":" + common.GenerateHMAC("responses-refusal-record:"+step.key+":"+data)
+	return responsesRefusal + data + ":" + common.GenerateHMAC("responses-refusal-record:"+step.key+":"+data)
 }
 
-func (step *wsRetryStep) resumeRefusal(value string, followOnly bool) *types.NewAPIError {
-	record := strings.TrimPrefix(value, wsRefusal)
+func (step *responsesRetryState) resumeRefusal(value string, followOnly bool) *types.NewAPIError {
+	record := strings.TrimPrefix(value, responsesRefusal)
 	original, rest, _ := strings.Cut(record, ":")
 	generation, proof, _ := strings.Cut(rest, ":")
 	if len(original) != 64 || len(generation) != 64 ||

@@ -40,7 +40,7 @@ test.each([
   'keeps %s within the Windows protocol budget with balance queries',
   (app, name, models) => {
     const navigate = captureCCSwitchLaunch()
-    const url = buildCCSwitchURL(app, name, models, apiKey, 'default')
+    const url = buildCCSwitchURL(app, name, models, apiKey)
     expect(url.length).toBeLessThanOrEqual(1800)
     expect(launchCCSwitch(url)).toBe('requested')
     expect(navigate).toHaveBeenCalledExactlyOnceWith(url)
@@ -59,9 +59,7 @@ test.each([1800, 1801, 2000, 2001])(
   'applies the encoded length policy at %i characters',
   (length) => {
     const navigate = captureCCSwitchLaunch()
-    const link = new URL(
-      buildCCSwitchURL('codex', '中文', codex, apiKey, 'default')
-    )
+    const link = new URL(buildCCSwitchURL('codex', '中文', codex, apiKey))
     const name = `中文${'x'.repeat(length - link.href.length)}`
     link.searchParams.set('name', name)
     expect(link.href).toHaveLength(length)
