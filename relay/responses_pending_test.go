@@ -23,6 +23,7 @@ func TestResponsesPendingStream(t *testing.T) {
 	common.RedisEnabled = false
 	t.Cleanup(func() { common.RedisEnabled = enabled })
 	const unsupported = `{"type":"function_call","name":"lookup","arguments":"{}","call_id":"call_old","extension":"unknown"}`
+	const tool = `{"type":"function_call","name":"lookup","arguments":"{}","call_id":"call_old"}`
 	for _, tc := range []struct {
 		name   string
 		after  time.Duration
@@ -32,6 +33,7 @@ func TestResponsesPendingStream(t *testing.T) {
 		{"short", 3700 * time.Millisecond, recoveryAnswer, 0},
 		{"long", 41500 * time.Millisecond, recoveryAnswer, 4},
 		{"unsupported tools", 41500 * time.Millisecond, unsupported, 4},
+		{"pending tool", 3700 * time.Millisecond, tool, 0},
 		{"cancel", 12 * time.Second, "", 1},
 		{"timeout", 45 * time.Second, "", 4},
 		{"broken ping", 10 * time.Second, "", 0},
@@ -100,9 +102,8 @@ func TestResponsesPendingStream(t *testing.T) {
 						assert.Equal(t, "responses_in_progress", string(e.GetErrorCode()))
 					}
 					finish()
-				case unsupported:
-					// This writer may already have delivered a real tool. Never
-					// regenerate it on an unverifiable completion.
+				case unsupported, tool:
+					// A duplicate arriving during generation must not resend a tool.
 					require.NotNil(t, e)
 					assert.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
 					assert.Equal(t, http.StatusBadRequest, e.StatusCode)
