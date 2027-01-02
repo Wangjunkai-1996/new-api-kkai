@@ -38,6 +38,7 @@ const responsesRetryPending = "pending:"
 const responsesReasoningReceipt = "reasoning-v1:"
 const responsesSequenceReceipt = "sequence-v1:"
 const responsesToolReceipt = "tool-batch-v1:"
+const unverifiedToolOutput = "unverified_tool_output"
 
 // Bound the work done to validate a rebuilt output. Store a single digest,
 // never the individual messages or their count in shared storage.
@@ -154,7 +155,8 @@ func (item responsesRetryItem) textDigest() string {
 // A matching batch proves the client already has every call. Store only a
 // digest and acknowledge only the terminal, never cache or replay tool items.
 // Codex may omit the provider's item ID and completed status in history.
-func deliveredToolBatch(items []any) (string, receiptOutputPrefix, string) {
+func toolBatchDigest(items []any, providerOutput bool) (string, receiptOutputPrefix, string) {
+	var hasExtension bool
 	end := len(items)
 	seen := make(map[string]bool)
 	var calls [][]string
@@ -191,7 +193,7 @@ func deliveredToolBatch(items []any) (string, receiptOutputPrefix, string) {
 					return "", receiptOutputPrefix{}, ""
 				}
 			default:
-				return "", receiptOutputPrefix{}, ""
+				hasExtension = true
 			}
 		}
 		seen[id] = true
@@ -206,8 +208,16 @@ func deliveredToolBatch(items []any) (string, receiptOutputPrefix, string) {
 		return "", receiptOutputPrefix{}, ""
 	}
 	prefix, ok := responsesOutputPrefix(items[:end])
+	if !ok || (hasExtension && !providerOutput) {
+		return "", receiptOutputPrefix{}, ""
+	}
+	// Keep the input proof for exact retries after settlement. A client
+	// digest can never match this marker and acknowledge unknown output.
+	if hasExtension {
+		return unverifiedToolOutput, prefix, ""
+	}
 	data, err := common.Marshal(calls)
-	if err != nil || !ok {
+	if err != nil {
 		return "", receiptOutputPrefix{}, ""
 	}
 	var tag string
@@ -371,7 +381,7 @@ func completeToolBatchStart(input []any) int {
 			return -1
 		}
 	}
-	digest, _, _ := deliveredToolBatch(input[start:end])
+	digest, _, _ := toolBatchDigest(input[start:end], false)
 	if digest == "" {
 		return -1
 	}
@@ -460,7 +470,7 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 			}
 		}
 		if last["type"] == "function_call" || last["type"] == "custom_tool_call" {
-			delivered, prefix, toolMetadata = deliveredToolBatch(tail)
+			delivered, prefix, toolMetadata = toolBatchDigest(tail, false)
 			if delivered != "" && !validToolTail(req.Input, tail, end) {
 				delivered = ""
 			}
@@ -551,7 +561,6 @@ func newResponsesRetryStep(c *gin.Context, req *dto.OpenAIResponsesRequest, body
 	}
 	if common.RedisEnabled {
 		step.redis = common.RDB
-
 	}
 	return step
 }
@@ -1433,11 +1442,14 @@ func (step *responsesRetryState) completionReceipt(body []byte) (receipt string)
 				return responsesRetryBlocked
 			}
 		}
-		output, prefix, toolMetadata = deliveredToolBatch(items)
+		output, prefix, toolMetadata = toolBatchDigest(items, true)
 		step.obs.providerMetadata = step.obs.providerMetadata || toolMetadata != ""
 		if output == "" {
 			step.reason = "unsupported_tool_batch"
 			return responsesRetryBlocked
+		}
+		if output == unverifiedToolOutput {
+			step.reason = unverifiedToolOutput
 		}
 	} else {
 		if common.UnmarshalStrict(last, &answer) != nil ||
