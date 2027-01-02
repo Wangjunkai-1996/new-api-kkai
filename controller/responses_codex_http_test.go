@@ -235,9 +235,7 @@ func (scenario codexScenario) run(t *testing.T) {
 		attempts++
 	}
 	if scenario.pending == "tools" {
-		// The waiting connection cannot dispatch. A later retry of the
-		// original input can generate again after the first call settled.
-		attempts++
+		// Once the owner settles, the waiting request can continue on the same stream.
 		dispatches++
 		charges++
 	}

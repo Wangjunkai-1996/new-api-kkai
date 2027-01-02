@@ -110,14 +110,14 @@ func TestToolReceiptLateReconnect(t *testing.T) {
 			ctx, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, apiErr := BeginResponsesHTTP(ctx, info, &req.Request, req.Body)
-			require.Nil(t, done, "never dispatch the same tool-result step twice")
+			require.Nil(t, apiErr)
 			if !tc.ack {
-				require.NotNil(t, apiErr)
-				require.Equal(t, "responses_outcome_unknown", string(apiErr.GetErrorCode()))
-				require.Empty(t, w.Body.String())
+				require.NotNil(t, done)
+				assert.Empty(t, w.Body.String())
+				done()
 				return
 			}
-			require.Nil(t, apiErr)
+			require.Nil(t, done)
 			require.True(t, info.ResponsesRestored)
 			require.Contains(t, w.Body.String(), `"output":[]`)
 			require.NotContains(t, w.Body.String(), "output_item")
@@ -127,9 +127,9 @@ func TestToolReceiptLateReconnect(t *testing.T) {
 	plain.Request.Stream = common.GetPointer(false)
 	ctx, _ := recoveryContext()
 	done, apiErr := BeginResponsesHTTP(ctx, &relaycommon.RelayInfo{}, &plain.Request, plain.Body)
-	require.Nil(t, done)
-	require.NotNil(t, apiErr)
-	require.Equal(t, "responses_outcome_unknown", string(apiErr.GetErrorCode()))
+	require.Nil(t, apiErr)
+	require.NotNil(t, done)
+	done()
 	next := recoveryRequest(t, "step", input+","+call+`,{"type":"custom_tool_call_output","call_id":"call_8","output":"done"}`, false)
 	next.Request.Stream = common.GetPointer(true)
 	ctx, _ = recoveryContext()
@@ -144,15 +144,14 @@ func TestToolReceiptUnverifiableTerminal(t *testing.T) {
 	const tool = `{"type":"function_call","call_id":"first","name":"edit","arguments":"{}"}`
 	for _, tc := range []struct {
 		name, output string
-		sent, failed bool
+		failed       bool
 	}{
-		{"mixed", tool + "," + recoveryAnswer, false, false},
-		{"over limit", strings.Repeat(recoveryAnswer+",", 16) + tool, false, false},
-		{"settlement", tool, false, true},
-		{"extension without settlement", tool[:len(tool)-1] + `,"extension":1}`, false, true},
-		{"incomplete tool", tool[:len(tool)-1] + `,"extension":1,"status":"in_progress"}`, false, false},
-		{"tool followed by stream error", "", true, true},
-		{"empty completion after tool", "", true, false},
+		{"mixed", tool + "," + recoveryAnswer, false},
+		{"over limit", strings.Repeat(recoveryAnswer+",", 16) + tool, false},
+		{"settlement", tool, true},
+		{"extension without settlement", tool[:len(tool)-1] + `,"extension":1}`, true},
+		{"incomplete tool", tool[:len(tool)-1] + `,"extension":1,"status":"in_progress"}`, false},
+		{"stream error", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := recoveryContext()
@@ -163,9 +162,6 @@ func TestToolReceiptUnverifiableTerminal(t *testing.T) {
 			require.Nil(t, e)
 			require.NotNil(t, finish)
 			info.ResponsesPossiblySent = true
-			if tc.sent {
-				info.ResponsesBoundary.Observe("response.output_item.done", `{"item":`+tool+`}`)
-			}
 			if !tc.failed || tc.output != "" {
 				info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + tc.output + `]}}`))
 				info.StreamStatus.MarkCompleted()
@@ -174,9 +170,9 @@ func TestToolReceiptUnverifiableTerminal(t *testing.T) {
 			finish()
 			ctx, _ := recoveryContext()
 			done, e := BeginResponsesHTTP(ctx, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-			require.Nil(t, done)
-			require.NotNil(t, e)
-			require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+			require.Nil(t, e)
+			require.NotNil(t, done)
+			done()
 		})
 	}
 }
@@ -192,7 +188,7 @@ func TestSettledToolRetryWithUnknownFields(t *testing.T) {
 	finish, err := BeginResponsesHTTP(c, info, &req.Request, req.Body)
 	require.Nil(t, err)
 	require.NotNil(t, finish)
-	info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + call + `]}}`))
+	info.ResponsesCompleted([]byte(`{"type":"response.completed","response":{"id":"resp_final","status":"completed","output":[` + `{"type":"reasoning","summary":[],"extension":1},` + call + `]}}`))
 	info.StreamStatus.MarkCompleted()
 	info.ResponsesSettled = true
 	finish()
@@ -200,13 +196,13 @@ func TestSettledToolRetryWithUnknownFields(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, history string
-		stream, retry bool
+		stream        bool
 	}{
-		{"already received", input + "," + call, true, false},
-		{"stripped extension", input + "," + strings.Replace(call, `,"extension":"private field"`, "", 1), true, false},
-		{"changed history", strings.Replace(input, "lookup", "write", 1), true, false},
-		{"non-stream", input, false, false},
-		{"same input without output", input, true, true},
+		{"already received", input + "," + call, true},
+		{"stripped extension", input + "," + strings.Replace(call, `,"extension":"private field"`, "", 1), true},
+		{"changed history", strings.Replace(input, "lookup", "write", 1), true},
+		{"non-stream", input, false},
+		{"same input without output", input, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, w := recoveryContext()
@@ -214,15 +210,9 @@ func TestSettledToolRetryWithUnknownFields(t *testing.T) {
 			next.Request.Stream = common.GetPointer(tc.stream)
 			done, e := BeginResponsesHTTP(ctx, &relaycommon.RelayInfo{}, &next.Request, next.Body)
 			assert.Empty(t, w.Body.String())
-			if tc.retry {
-				require.Nil(t, e)
-				require.NotNil(t, done)
-				done()
-				return
-			}
-			require.Nil(t, done)
-			require.NotNil(t, e)
-			assert.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+			require.Nil(t, e)
+			require.NotNil(t, done)
+			done()
 		})
 	}
 }

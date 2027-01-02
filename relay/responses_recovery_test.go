@@ -255,14 +255,6 @@ func TestResponsesRecoveryCompaction(t *testing.T) {
 			c, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(c, info, &req.Request, req.Body)
-			if tc.name == "tool output" {
-				// Even an unexpected tool in a summary must not be replayed.
-				require.Nil(t, done)
-				require.NotNil(t, e)
-				require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
-				require.Empty(t, w.Body.String())
-				return
-			}
 			require.Nil(t, e)
 			require.Equal(t, tc.restore, info.ResponsesRestored)
 			if !tc.restore {
@@ -465,18 +457,12 @@ func TestResponsesRecoveryCreatedDisconnect(t *testing.T) {
 			post, _ := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, apiErr := BeginResponsesHTTP(post, info, &req.Request, req.Body)
-			if name == "tool" {
-				require.NotNil(t, apiErr)
-				require.Equal(t, types.ErrorCode("responses_outcome_unknown"), apiErr.GetErrorCode())
-				require.Nil(t, done)
-				return
-			}
 			require.Nil(t, apiErr)
 			require.NotNil(t, done)
 			defer done()
 			data, apiErr := info.ResponsesCheckReplay(req.Body)
 			require.Nil(t, apiErr)
-			if name == "forced_search" {
+			if name == "forced_search" || name == "tool" {
 				require.Nil(t, data, "keep the original request")
 			} else {
 				assert.NotContains(t, string(data), "web_search")
@@ -618,19 +604,19 @@ func TestResponsesRecoveryDeliveredToolBatch(t *testing.T) {
 			ctx, w := recoveryContext()
 			info := &relaycommon.RelayInfo{}
 			done, e := BeginResponsesHTTP(ctx, info, &retry.Request, retry.Body)
-			require.Nil(t, done, "a partial or changed batch cannot authorize another generation")
+			require.Nil(t, e)
 			assert.Equal(t, tc.delivered, info.ResponsesRestored)
 			if tc.delivered {
-				require.Nil(t, e)
+				require.Nil(t, done)
 				assert.Contains(t, w.Body.String(), "resp_tools")
 				assert.Contains(t, w.Body.String(), `"output":[]`)
 				assert.NotContains(t, w.Body.String(), "output_item")
 				assert.NotContains(t, w.Body.String(), "call_a")
 				return
 			}
-			require.NotNil(t, e)
-			require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
+			require.NotNil(t, done)
 			require.Empty(t, w.Body.String())
+			done()
 		})
 	}
 }
@@ -677,20 +663,10 @@ func TestResponsesRecoveryRenewsOldClaim(t *testing.T) {
 	req := recoveryRequest(t, "lease", recoveryUser, false)
 	req.Request.Stream = common.GetPointer(true)
 	step := responsesRetryStep(c, req)
-	// A legacy "blocked" record could represent an already delivered tool.
-	// Verify the old slot cannot authorize a new execution, even near expiry.
+	// Even a legacy receipt can be retried. An undispatched claim keeps its original TTL.
 	require.NoError(t, server.Set(step.key, "blocked"))
 	server.SetTTL(step.key, time.Second)
 	done, e := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-	require.Nil(t, done)
-	require.NotNil(t, e)
-	require.Equal(t, "responses_outcome_unknown", string(e.GetErrorCode()))
-	require.Equal(t, time.Second, server.TTL(step.key))
-
-	// Only a writer which explicitly allowed regeneration can renew a lease.
-	require.NoError(t, server.Set(step.key, responsesFresh+common.NewRequestId()))
-	server.SetTTL(step.key, time.Second)
-	done, e = BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
 	require.Nil(t, e)
 	require.NotNil(t, done)
 	done()

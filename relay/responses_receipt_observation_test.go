@@ -22,9 +22,9 @@ func TestReceiptObservationPreservesDecisions(t *testing.T) {
 		{"duplicate", tool + "," + tool, "unsupported_tool_batch", "tool_duplicate_id"},
 		{"annotation type", tool[:len(tool)-1] + `,"metadata":"private"}`, "unsupported_tool_batch", "tool_metadata_type"},
 		{"provider type", tool[:len(tool)-1] + `,"provider_metadata":[]}`, "unsupported_tool_batch", "tool_provider_metadata_type"},
-		{"annotation and extension", tool[:len(tool)-1] + `,"metadata":{},"other":"private"}`, "unverified_tool_output", "tool_unknown_value"},
-		{"caller", tool[:len(tool)-1] + `,"caller":null}`, "unverified_tool_output", "tool_caller_extension_null"},
-		{"unknown", tool[:len(tool)-1] + `,"sensitive":"secret"}`, "unverified_tool_output", "tool_unknown_value"},
+		{"annotation and extension", tool[:len(tool)-1] + `,"metadata":{},"other":"private"}`, "unsupported_tool_batch", "tool_unknown_value"},
+		{"caller", tool[:len(tool)-1] + `,"caller":null}`, "unsupported_tool_batch", "tool_caller_extension_null"},
+		{"unknown", tool[:len(tool)-1] + `,"sensitive":"secret"}`, "unsupported_tool_batch", "tool_unknown_value"},
 		{"message", recoveryAnswer[:len(recoveryAnswer)-1] + `,"end_turn":null}`, "unsupported_item", "message_turn_marker_null"},
 		{"part", strings.Replace(recoveryAnswer, `"text":`, `"sensitive":null,"text":`, 1), "unsupported_item", "message_part_unknown_null"},
 		{"reason", `{"type":"reasoning","status":null},` + tool, "unsupported_tool_batch", "reasoning_status_null"},
@@ -43,7 +43,7 @@ func TestReceiptObservationPreservesDecisions(t *testing.T) {
 			require.Equal(t, want, step.completionReceipt(body))
 			assert.Equal(t, tc.reason, step.reason)
 			assert.Equal(t, tc.detail, step.obs.detail)
-			assert.Equal(t, tc.reason != "" && tc.reason != "unverified_tool_output", want == responsesRetryBlocked)
+			assert.Equal(t, tc.reason != "", want == responsesRetryBlocked)
 		})
 	}
 }

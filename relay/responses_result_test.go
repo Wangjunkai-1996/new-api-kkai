@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/stretchr/testify/assert"
@@ -64,38 +63,6 @@ func TestResponsesResultDoesNotInferDelivery(t *testing.T) {
 	assert.Empty(t, r.write)
 }
 
-func TestResponsesPartialBlocksOnlyUnconfirmedStep(t *testing.T) {
-	for _, kind := range []string{"tool", "reasoning", "message"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Setenv("KKAI_RESPONSES_HTTP_LOGS", "false")
-			server := recoveryRedis(t)
-			c, _ := recoveryContext()
-			create := recoveryRequest(t, "same-turn", recoveryUser, false)
-			create.Request.Stream = common.GetPointer(true)
-			info := &relaycommon.RelayInfo{ResponsesPossiblySent: true, ResponsesBoundary: relaycommon.ResponsesBoundary{Risk: kind}, StreamStatus: relaycommon.NewStreamStatus()}
-			finish, err := BeginResponsesHTTP(c, info, &create.Request, create.Body)
-			require.Nil(t, err)
-			require.NotNil(t, finish)
-			info.StreamStatus.MarkFailed("upstream_stream_read_error", "error", 502)
-			common.SetContextKey(c, constant.ContextKeyResponsesStreamUpstreamErrorCode, "upstream_stream_read_error")
-			finish()
-			c, _ = recoveryContext()
-			again, rejected := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &create.Request, create.Body)
-			require.Nil(t, again)
-			require.NotNil(t, rejected)
-			assert.Equal(t, 400, rejected.StatusCode)
-			assert.Equal(t, types.ErrorCode("responses_outcome_unknown"), rejected.GetErrorCode())
-			assert.NotContains(t, server.Dump(), "same question")
-			next := recoveryRequest(t, "manual-continue", recoveryUser, false)
-			next.Request.Stream = common.GetPointer(true)
-			allowed, err := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &next.Request, next.Body)
-			require.Nil(t, err)
-			require.NotNil(t, allowed)
-			allowed()
-		})
-	}
-}
-
 func TestResponsesMixedReceipt(t *testing.T) {
 	for _, scenario := range []string{"claim", "lost_detail", "wrong_lifetime", "stale_owner", "wrong_generation", "expired"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -105,30 +72,26 @@ func TestResponsesMixedReceipt(t *testing.T) {
 			req.Request.Stream = common.GetPointer(true)
 			owner := responsesRetryStep(c, req)
 			owner.httpStream = true
-			prior, err := owner.claim()
-			require.NoError(t, err)
-			require.Empty(t, prior)
-			owner.partial = "private"
-			owner.finish(true, false)
-			// An unmodified rollback reader accepts exactly this terminal.
-			legacy, err := store.Get(owner.key)
-			require.NoError(t, err)
-			require.Equal(t, "stopped", legacy)
+
+			// A pre-upgrade writer saved a stopped marker and a paired tool detail.
 			detail := owner.key + ":detail"
+			require.NoError(t, store.Set(owner.key, "stopped"))
+			store.SetTTL(owner.key, responsesClaimTTL)
+			require.NoError(t, store.Set(detail, responsesPartial+common.NewRequestId()+":tool"))
+			store.SetTTL(detail, responsesClaimTTL)
+
 			serverValue, err := store.Get(detail)
 			require.NoError(t, err)
 			require.NotContains(t, serverValue, "same question")
-			// An upgraded producer may also attach a proof. A rollback must
-			// still stop this step without dispatching or consuming the detail.
+			// No dispatch must restore both legacy keys without extending their lifetime.
+			store.FastForward(383 * time.Second)
 			ttl := store.TTL(owner.key)
-			require.NoError(t, store.Set(detail, serverValue+"::"+common.GenerateHMAC("synthetic")))
-			store.SetTTL(detail, ttl)
-			serverValue, err = store.Get(detail)
-			require.NoError(t, err)
-			finish, rejected := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-			require.Nil(t, finish)
-			require.NotNil(t, rejected)
-			require.Equal(t, types.ErrorCode("responses_outcome_unknown"), rejected.GetErrorCode())
+			finish, retryErr := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
+			require.Nil(t, retryErr)
+			require.NotNil(t, finish)
+			finish()
+			require.Equal(t, ttl, store.TTL(owner.key))
+			require.Equal(t, ttl, store.TTL(detail))
 			reader := responsesRetryStep(c, req)
 			reader.httpStream = true
 			value, err := reader.claim()
@@ -140,7 +103,7 @@ func TestResponsesMixedReceipt(t *testing.T) {
 			case "wrong_lifetime":
 				store.SetTTL(detail, time.Minute)
 			case "expired":
-				store.FastForward(3 * time.Minute)
+				store.FastForward(responsesClaimTTL)
 			case "wrong_generation":
 				store.FastForward(time.Second)
 				require.NoError(t, store.Set(detail, strings.Replace(serverValue, responsesPartial, responsesPartial+"new", 1)))
@@ -151,6 +114,7 @@ func TestResponsesMixedReceipt(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, serverValue, kept)
 			}
+			reader.regenerate = true
 			reader.recoveryClaim = value
 			current, err := reader.claim()
 			require.NoError(t, err)
@@ -158,11 +122,11 @@ func TestResponsesMixedReceipt(t *testing.T) {
 				require.Empty(t, current)
 				assert.False(t, store.Exists(detail))
 				stale := responsesRetryStep(c, req)
+				stale.regenerate = true
 				stale.recoveryClaim = value
 				raced, err := stale.claim()
 				require.NoError(t, err)
 				require.NotEmpty(t, raced)
-				reader.partial = "exhausted"
 				reader.finish(true, false)
 			} else {
 				require.NotEmpty(t, current)
@@ -170,10 +134,16 @@ func TestResponsesMixedReceipt(t *testing.T) {
 					return
 				}
 			}
-			done, denied := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
-			require.Nil(t, done)
-			require.NotNil(t, denied)
-			assert.Equal(t, 400, denied.StatusCode)
+			done, apiErr := BeginResponsesHTTP(c, &relaycommon.RelayInfo{}, &req.Request, req.Body)
+			if scenario == "lost_detail" || scenario == "wrong_lifetime" {
+				require.Nil(t, done)
+				require.NotNil(t, apiErr)
+				assert.Equal(t, types.ErrorCode("response_cancelled"), apiErr.GetErrorCode())
+				return
+			}
+			require.Nil(t, apiErr)
+			require.NotNil(t, done)
+			done()
 		})
 	}
 }

@@ -130,7 +130,6 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	var toolUsage responsesToolUsage
 	sawSuccessfulTerminal := false
 	var downstreamWriteErr error
-	boundary := &info.ResponsesBoundary
 	write := func(kind, data string) error {
 		return helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: kind}, data)
 	}
@@ -241,7 +240,6 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		if streamErr == nil {
 			toolUsage.observeEvent(&streamResponse)
 			if downstreamWriteErr == nil {
-				boundary.Observe(streamResponse.Type, data)
 				if err := write(streamResponse.Type, data); err != nil {
 					info.ResponsesWrite = "failed"
 					// Preserve the bounded upstream drain after a downstream write

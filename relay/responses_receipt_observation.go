@@ -167,7 +167,7 @@ func receiptRejectionDetail(output []common.RawMessage, reason string) string {
 		kind := item.Get("type").Str
 		switch kind {
 		case "function_call", "custom_tool_call":
-			if prefix || (reason != "unsupported_tool_batch" && reason != unverifiedToolOutput) {
+			if prefix || reason != "unsupported_tool_batch" {
 				return "interleaved_tool"
 			}
 			arg := "arguments"
